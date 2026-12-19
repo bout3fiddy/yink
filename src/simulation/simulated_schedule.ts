@@ -81,6 +81,13 @@ const dst_cases: readonly DstCase[] = [
     zone: (at_ms) => (at_ms < Date.UTC(2026, 5, 16, 1, 30) ? -120 : -60),
     minutes: [0, 15, 30, 60, 23 * 60 + 30],
   },
+  {
+    name: 'rollback_midnight',
+    date: '2026-01-12',
+    next_date: '2026-01-13',
+    zone: (at_ms) => (at_ms < Date.UTC(2026, 0, 11, 16, 0) ? 510 : 420),
+    minutes: [0, 15, 30, 45, 23 * 60 + 30],
+  },
 ]
 
 function date_format(utc_ms: number): ScheduleDate {
@@ -91,14 +98,15 @@ function random_dst_case(prng: Prng): DstCase {
   const day_index = prng.between(1, 360)
   const local_midnight = Date.UTC(2026, 0, 1) + day_index * day_ms
   const base_offset = prng.between(-22, 24) * 30
-  const shifts = [-60, 30, 60] as const
+  const shifts = [-90, -60, 30, 60] as const
   const shift = shifts[prng.below(shifts.length)]!
-  const hour = prng.below(4)
-  const transition_ms = local_midnight + hour * 60 * 60_000 - base_offset * 60_000
+  const offsets = [0, 30, 60, 120, 180] as const
+  const at_min = offsets[prng.below(offsets.length)]!
+  const transition_ms = local_midnight + at_min * 60_000 - base_offset * 60_000
   const zone: ZoneOffset = (at_ms) => (at_ms < transition_ms ? base_offset : base_offset + shift)
-  const minutes = [0, hour * 60, hour * 60 + 30, prng.below(24 * 60), 23 * 60 + 30]
+  const minutes = [0, at_min, at_min + 30, prng.below(24 * 60), 23 * 60 + 30]
   return {
-    name: `rand_${day_index}_${base_offset}_${shift}_${hour}`,
+    name: `rand_${day_index}_${base_offset}_${shift}_${at_min}`,
     date: date_format(local_midnight),
     next_date: date_format(local_midnight + day_ms),
     zone,
@@ -112,10 +120,13 @@ function schedule_case_check(item: DstCase, prng: Prng): void {
   const start_ms = schedule_day_start_ms(item.date, item.zone)
   const end_ms = schedule_day_start_ms(item.next_date, item.zone)
   assert(start_ms + item.zone(start_ms) * 60_000 >= local_midnight, `${item.name} day start`)
-  assert(
-    start_ms - 60_000 + item.zone(start_ms - 60_000) * 60_000 < local_midnight,
-    `${item.name} day start is earliest`,
-  )
+  for (let back = 60_000; back <= 4 * 60 * 60_000; back += 60_000) {
+    const earlier_ms = start_ms - back
+    assert(
+      earlier_ms + item.zone(earlier_ms) * 60_000 < local_midnight,
+      `${item.name} day start is earliest`,
+    )
+  }
   assert(end_ms > start_ms, `${item.name} day end follows start`)
 
   for (const minute of item.minutes) {
@@ -146,6 +157,10 @@ function schedule_case_check(item: DstCase, prng: Prng): void {
 
     const next_due = schedule_after([weekday], minute, due_ms, item.zone)
     assert(next_due >= end_ms, `${item.name}:${minute} does not double-fire same day`)
+    if (due_ms + 60 * 60_000 < end_ms) {
+      const later = schedule_after([weekday], minute, due_ms + 60 * 60_000, item.zone)
+      assert(later >= end_ms, `${item.name}:${minute} skips repeated occurrence after rollback`)
+    }
   }
 }
 

@@ -185,4 +185,27 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   // A spring-forward jumping across midnight (23:30 -> 00:30) starts the next day at 00:30.
   const across = (at_ms: number) => (at_ms < Date.UTC(2026, 5, 16, 1, 30) ? -120 : -60)
   expect(schedule_day_start_ms('2026-06-16', across)).toBe(Date.UTC(2026, 5, 16, 1, 30))
+
+  // A rollback from 00:30 Monday back to 23:00 Sunday keeps Monday's first midnight and skips
+  // re-firing Monday 00:00 if queried during the repeated Sunday hour.
+  const rollback = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 11, 16, 0) ? 510 : 420)
+  const first_midnight = Date.UTC(2026, 0, 11, 15, 30)
+  expect(schedule_day_start_ms('2026-01-12', rollback)).toBe(first_midnight)
+  expect(schedule_after([1], 0, Date.UTC(2026, 0, 11, 15, 0), rollback)).toBe(first_midnight)
+  expect(schedule_after([1], 0, Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
+    Date.UTC(2026, 0, 18, 17, 0),
+  )
+  expect(schedule_after([1], 45, Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
+    Date.UTC(2026, 0, 11, 17, 45),
+  )
+  const mon_sched = {
+    days: [1] as const,
+    minute: 0,
+    due_ms: first_midnight,
+    on: true,
+    from: '2026-01-12',
+    until: '2026-01-12',
+  }
+  expect(schedule_within(mon_sched, first_midnight, first_midnight, rollback)).toBe(true)
+  expect(schedule_ended(mon_sched, Date.UTC(2026, 0, 12, 17, 0), rollback)).toBe(true)
 })
