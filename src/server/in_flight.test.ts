@@ -17,6 +17,7 @@ import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
 import { BoardRegistry } from './board_registry'
 import { claude_listed } from './agent_models'
 import { Devices } from './devices'
@@ -25,6 +26,7 @@ import { device_sockets_close_one, server_start, socket_minimal } from './http'
 import { agents_serve } from './http_agents'
 import { guest_socket_track, guests_reset, guests_store } from './http_guest_gate'
 import { settings_serve } from './http_settings'
+import { whiteboard_route } from './http_whiteboard'
 import { pairing_create } from './pairing'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-in-flight-'))
@@ -579,6 +581,71 @@ test('a guest out of time by the clock, before its timer, is sent nothing more',
     at.close()
   }
 })
+
+// InFlight Still + Quiet for board members: a removed member's held sound long-poll returns 403
+// and never invokes hear_next() / early.hear() after waking.
+for (const route of ['take/hear', 'voice/hear'] as const) {
+  test(`a removed member cannot receive ${route} audio from its held request`, async () => {
+    const time = new VirtualTime()
+    const registry = BoardRegistry.open(registry_environment_simulated(time))
+    const key = 'a'.repeat(64)
+    const owner = 'agent'
+    const linked = registry.link(owner)
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw new Error(lookup.kind)
+    const board = lookup.board
+    const hear_spy =
+      route === 'take/hear' ? spyOn(board.takes, 'hear_next') : spyOn(board.early, 'hear')
+
+    try {
+      const request = new Request(
+        `http://localhost/api/whiteboard/${route}?session=${session}&wait=1`,
+        {
+          headers: {
+            authorization: `Bearer ${registry.credential(key, session, owner)}`,
+            'x-board-owner': owner,
+          },
+        },
+      )
+      const held = whiteboard_route(request, registry, session, key, true)
+      expect(hear_spy).toHaveBeenCalledTimes(1)
+
+      const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8])
+      if (route === 'take/hear') {
+        expect(
+          board.takes.piece({
+            take: '0190f3a2-7c1e-7b0a-9d3e-000000000001',
+            page: 'page:one',
+            phrase: 1,
+            piece: 0,
+            start_ms: 0,
+            end_ms: 1000,
+            ids: [],
+            closed: true,
+            audio: Buffer.from(bytes).toString('base64'),
+          }),
+        ).toBe('kept')
+      } else {
+        expect(board.early.put('0190f3a2-7c1e-7b0a-9d3e-000000000002', 0, bytes)).toBe('kept')
+      }
+
+      const revision = registry.membership_revision(key, session)
+      expect(registry.change_members(key, session, null, 'initial', revision)).toEqual({
+        member: null,
+      })
+
+      const response = await held
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ code: 'access_ended' })
+      expect(hear_spy).toHaveBeenCalledTimes(1)
+    } finally {
+      hear_spy.mockRestore()
+      registry.destroy()
+    }
+  })
+}
 
 // Paths not asked for above yet. The list may only shrink: a new path is asked for, not added.
 const unasked = [

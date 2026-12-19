@@ -16,7 +16,7 @@ import {
 } from '../shared/chat_voice'
 import { piece_base64_max, piece_bytes_max } from '../shared/take'
 import type { Board } from './board'
-import { body_read, json_error } from './http_body'
+import { body_read, body_revoked, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const early_drafts_max = 4
@@ -172,6 +172,8 @@ export async function early_host_route(board: Board, url: URL, request: Request)
 
   if (sound === null && url.searchParams.get('wait') === '1') {
     await grown(board, request)
+    const refused = body_revoked(request)
+    if (refused !== null) return refused
     sound = board.early.hear(heard_id, pieces)
   }
 

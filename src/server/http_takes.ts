@@ -10,7 +10,7 @@ import { record_plain } from '../shared/ink_points'
 import { piece_base64_max, takes_held_max, takes_named, type TakeView } from '../shared/take'
 import type { Board } from './board'
 import type { TakeRead } from './board_takes'
-import { admission_revoked, body_discard, body_read, json_error } from './http_body'
+import { admission_revoked, body_discard, body_read, body_revoked, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
 
@@ -119,6 +119,8 @@ async function hear_route(board: Board, url: URL, request: Request): Promise<Res
 
   if (next === null && url.searchParams.get('wait') === '1') {
     await wait_for_change(request, board.takes, chat_wait_ms)
+    const refused = body_revoked(request)
+    if (refused !== null) return refused
     next = board.takes.hear_next()
   }
 
