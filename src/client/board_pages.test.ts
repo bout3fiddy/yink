@@ -40,6 +40,24 @@ test('a page is called by its name, or by its number until it has one', () => {
   expect(page_name_clean('  Login \n  flow ')).toBe('Login flow')
   expect(page_name_clean(' \t ')).toBeNull()
   expect(page_name_clean('x'.repeat(80))).toBe('x'.repeat(60))
+  expect(page_name_clean(`${'a'.repeat(59)}  b`)).toBe('a'.repeat(59))
+  expect(page_name_clean(`${'a'.repeat(58)}  b`)).toBe(`${'a'.repeat(58)} b`)
+  expect(page_name_clean('😀'.repeat(70))).toBe('😀'.repeat(60))
+})
+
+// A synced page can carry an unbounded or multi-line name because tldraw's page schema allows
+// any string; listing cleans it with the same bound used on write.
+test('a synced page name stays within the page-name bound on one line', () => {
+  const listed = pages_listed(
+    [
+      page('page:a', 'a1', 1, 'x'.repeat(100_000)),
+      page('page:b', 'a2', 2, '  First\n  line  '),
+    ],
+    null,
+  )
+  expect(listed[0]!.name).toBe('x'.repeat(60))
+  expect(page_title(listed[0]!)).toBe('x'.repeat(60))
+  expect(listed[1]!.name).toBe('First line')
 })
 
 test('a device opens on the page it was on, or else the newest', () => {

@@ -7,7 +7,7 @@
 // names, the day each was started, and where a device opens. The page record is tldraw's own.
 
 import { assert } from '../shared/assert'
-import { page_name_numbered } from '../shared/page_name'
+import { page_name_clean, page_name_numbered } from '../shared/page_name'
 
 export type PageLike = {
   readonly id: string
@@ -39,7 +39,7 @@ export function pages_listed(pages: readonly PageLike[], board_started_ms: numbe
     const started = page.meta?.['started_ms']
     const own = typeof started === 'number' && Number.isFinite(started) ? started : null
     // The board's first page was there when the board was made, before pages had a day.
-    const name = page.name?.trim() ?? ''
+    const name = page_name_clean(page.name ?? '') ?? ''
     return {
       id: page.id,
       number: n + 1,

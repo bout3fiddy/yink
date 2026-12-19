@@ -11,14 +11,32 @@ export const pages_max = 40
 // The name as kept: one line, its spaces run together, at most `page_name_length_max`
 // characters. Null when nothing is left.
 export function page_name_clean(text: string): string | null {
-  const clean = Array.from(text.replace(/\s+/g, ' ').trim())
-    .slice(0, page_name_length_max)
-    .join('')
-    .trim()
+  let clean = ''
+  let count = 0
+  let space = false
 
-  if (clean.length === 0) return null
+  for (const ch of text) {
+    if (/\s/.test(ch)) {
+      if (count > 0) space = true
+      continue
+    }
 
-  assert(Array.from(clean).length <= page_name_length_max, 'a kept name is bounded')
+    if (count + (space ? 2 : 1) > page_name_length_max) break
+
+    if (space) {
+      clean += ' '
+      count += 1
+      space = false
+    }
+
+    clean += ch
+    count += 1
+  }
+
+  if (count === 0) return null
+
+  assert(count <= page_name_length_max, 'a kept name is bounded')
+  assert(clean === clean.trim(), 'a kept name has no outer spaces')
   return clean
 }
 
