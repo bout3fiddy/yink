@@ -2,7 +2,7 @@
 // host was off runs once, and a full workflow only moves on.
 
 import { expect, test } from 'bun:test'
-import { day_ms } from './workflow_schedule'
+import { day_ms, schedule_after } from './workflow_schedule'
 import { schedule_fire } from './workflow_runs'
 import { workflow_add, workflow_runs_max, workflows_empty, type WorkflowState } from './workflows'
 
@@ -65,4 +65,33 @@ test('one switched off decides nothing; one outside its window only moves on', (
   // Its last day over, a time missed on it runs nothing.
   const late = schedule_fire(daily(true, null, '2026-12-14'), monday_9 + day_ms, ids, () => 0)
   expect(late.decided).toEqual([])
+})
+
+test('a workflow fires during the final hour of a 25-hour DST last day', () => {
+  const ny = (at_ms: number) => (at_ms < Date.UTC(2026, 10, 1, 6, 0) ? -240 : -300)
+  const before = Date.UTC(2026, 9, 31, 12)
+  const due_ms = schedule_after([0], 23 * 60 + 30, before, ny)
+  expect(due_ms).toBe(Date.UTC(2026, 10, 2, 4, 30))
+  const added = workflow_add(
+    workflows_empty(),
+    {
+      id: '000000000000000b',
+      name: 'Late digest',
+      board,
+      recipe: 'Summarize the day.',
+      schedule: {
+        days: [0],
+        minute: 23 * 60 + 30,
+        due_ms,
+        on: true,
+        from: null,
+        until: '2026-11-01',
+      },
+    },
+    before,
+  )
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  const fired = schedule_fire(added.state, due_ms, ids, ny)
+  expect(fired.decided).toHaveLength(1)
 })

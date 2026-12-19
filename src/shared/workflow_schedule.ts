@@ -153,21 +153,38 @@ export function schedule_date_valid(value: unknown): value is ScheduleDate {
   )
 }
 
+// The first moment of a calendar day on this computer's clock, refining the zone offset once so
+// eastern zones and midnight transitions resolve to exact local midnight.
+function day_start_ms(local: number, zone: ZoneOffset): number {
+  assert(Number.isSafeInteger(local), 'a day is a moment')
+  const first = local - zone(local) * 60_000
+  const second = local - zone(first) * 60_000
+  const start_ms = second + zone(second) * 60_000 >= local ? second : first
+  assert(Number.isSafeInteger(start_ms), 'a day starts at a moment')
+  return start_ms
+}
+
 // The first moment of a day on this computer's clock.
 export function schedule_day_start_ms(date: ScheduleDate, zone: ZoneOffset): number {
   assert(schedule_date_valid(date), 'a day is named as year, month and day')
-  const local = Date.parse(`${date}T00:00:00Z`)
-  const start_ms = local - zone(local) * 60_000
+  const start_ms = day_start_ms(Date.parse(`${date}T00:00:00Z`), zone)
   assert(Number.isSafeInteger(start_ms), 'a day starts at a moment')
   return start_ms
+}
+
+// The first moment after a day, which is not always 24 hours away when the clock changes.
+function schedule_day_end_ms(date: ScheduleDate, zone: ZoneOffset): number {
+  assert(schedule_date_valid(date), 'a last day is named as year, month and day')
+  const end_ms = day_start_ms(Date.parse(`${date}T00:00:00Z`) + day_ms, zone)
+  assert(end_ms > schedule_day_start_ms(date, zone), 'a day ends after it starts')
+  return end_ms
 }
 
 // The window's ends as moments: from the first moment of `from` to the first moment after
 // `until`. An open end is no bound.
 function window_of(schedule: Schedule, zone: ZoneOffset) {
   const start_ms = schedule.from === null ? -Infinity : schedule_day_start_ms(schedule.from, zone)
-  const end_ms =
-    schedule.until === null ? Infinity : schedule_day_start_ms(schedule.until, zone) + day_ms
+  const end_ms = schedule.until === null ? Infinity : schedule_day_end_ms(schedule.until, zone)
   assert(start_ms < end_ms, 'a window runs forward')
   assert(end_ms - start_ms >= day_ms - 2 * 60 * 60_000, 'a window holds its last day')
   return { start_ms, end_ms }

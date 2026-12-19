@@ -70,3 +70,44 @@ test('a window bounds the days a schedule runs, by this computer clock', () => {
   expect(schedule_ended(schedule, Date.UTC(2026, 11, 12), () => 0)).toBe(true)
   expect(schedule_ended({ ...schedule, until: null }, friday_10 + 99 * day_ms, () => 0)).toBe(false)
 })
+
+test('a window follows local midnight across DST fall-back and spring-forward days', () => {
+  // America/New_York: 2026-11-01 falls back at 06:00 UTC (-240 -> -300); 2026-03-08 springs ahead
+  // at 07:00 UTC (-300 -> -240).
+  const ny_fall = (at_ms: number) => (at_ms < Date.UTC(2026, 10, 1, 6, 0) ? -240 : -300)
+  const ny_spring = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 7, 0) ? -300 : -240)
+  const fall_due = Date.UTC(2026, 10, 2, 4, 30) // 2026-11-01 23:30 EST
+  const fall_end = Date.UTC(2026, 10, 2, 5, 0) // 2026-11-02 00:00 EST
+  const fall_schedule = {
+    days: [0] as const,
+    minute: 23 * 60 + 30,
+    due_ms: fall_due,
+    on: true,
+    from: '2026-11-01',
+    until: '2026-11-01',
+  }
+  expect(schedule_within(fall_schedule, fall_due, fall_due, ny_fall)).toBe(true)
+  expect(schedule_ended(fall_schedule, fall_due, ny_fall)).toBe(false)
+  expect(schedule_ended(fall_schedule, fall_end, ny_fall)).toBe(true)
+
+  const spring_next = Date.UTC(2026, 2, 9, 4, 30) // 2026-03-09 00:30 EDT (after 23h last day)
+  const spring_schedule = {
+    days: [0, 1] as const,
+    minute: 30,
+    due_ms: spring_next,
+    on: true,
+    from: '2026-03-08',
+    until: '2026-03-08',
+  }
+  expect(schedule_within(spring_schedule, spring_next, spring_next, ny_spring)).toBe(false)
+  expect(schedule_ended(spring_schedule, Date.UTC(2026, 2, 9, 4, 0), ny_spring)).toBe(true)
+
+  // Eastern zone crossing DST before UTC midnight (Auckland +12 -> +13 at 2026-09-26 14:00 UTC)
+  // and midnight spring-forward (Havana -5 -> -4 at 2026-03-08 05:00 UTC), plus year 9999 bound.
+  const auckland = (at_ms: number) => (at_ms < Date.UTC(2026, 8, 26, 14, 0) ? 720 : 780)
+  expect(schedule_day_start_ms('2026-09-27', auckland)).toBe(Date.UTC(2026, 8, 26, 12, 0))
+  const havana = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 5, 0) ? -300 : -240)
+  expect(schedule_day_start_ms('2026-03-08', havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  const far = { ...fall_schedule, from: null, until: '9999-12-31' }
+  expect(schedule_ended(far, Date.UTC(2026, 10, 2, 5, 0), () => 0)).toBe(false)
+})
