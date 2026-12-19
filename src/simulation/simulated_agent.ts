@@ -138,6 +138,9 @@ export function shape_token(record: { typeName: string; props?: unknown }): numb
 }
 
 const unplain_marks = [
+  '\u061c',
+  '\u200e',
+  '\u200f',
   '\u202e',
   '\u2066',
   '\u{e0041}',

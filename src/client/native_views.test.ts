@@ -117,7 +117,19 @@ test('a choice is of these controls, and a stale one falls back to the view at r
 })
 
 test('view control and option labels reject bidi, tag, control, and line-break marks', () => {
-  const marks = ['\u202e', '\u2066', '\u{e0041}', '\u2028', '\u2029', '\t', '\u0007', '\ud800']
+  const marks = [
+    '\u061c',
+    '\u200e',
+    '\u200f',
+    '\u202e',
+    '\u2066',
+    '\u{e0041}',
+    '\u2028',
+    '\u2029',
+    '\t',
+    '\u0007',
+    '\ud800',
+  ]
 
   for (const mark of marks) {
     const toggle = { ...controls_json[1], label: `Safe${mark}choice` }
@@ -132,4 +144,7 @@ test('view control and option labels reject bidi, tag, control, and line-break m
     }
     expect(views_controls_read({ view_controls: [choice] })).toBeNull()
   }
+
+  const emoji = { ...controls_json[1], label: 'Mode 👩‍💻' }
+  expect(views_controls_read({ view_controls: [emoji] })?.[0]?.label).toBe('Mode 👩‍💻')
 })

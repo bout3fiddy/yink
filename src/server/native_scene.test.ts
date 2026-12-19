@@ -672,6 +672,7 @@ test('view control edits refuse bidi, tag, and control characters in labels', as
   const read = await scene(native)
   const cases = [
     [{ kind: 'toggle', id: 'extra', label: 'Safe\u202edangerous\u202c' }],
+    [{ kind: 'toggle', id: 'extra', label: 'Safe\u061cchoice' }],
     [
       {
         kind: 'choice',
@@ -679,6 +680,17 @@ test('view control edits refuse bidi, tag, and control characters in labels', as
         label: 'Mode',
         options: [
           { value: 'a', label: 'First\u2028line' },
+          { value: 'b', label: 'Second' },
+        ],
+      },
+    ],
+    [
+      {
+        kind: 'choice',
+        id: 'mode',
+        label: 'Mode',
+        options: [
+          { value: 'a', label: 'First\u200foption' },
           { value: 'b', label: 'Second' },
         ],
       },
