@@ -14,7 +14,7 @@ export type TableCells = {
 export const table_columns_max = 24
 
 const break_pattern = /^<br ?\/?>/i
-const rule_pattern = /^ *\|?(?: *:?-+:? *\|)+ *(?::?-+:? *)?$/
+const rule_pattern = /^ *\|(?: *:?-+:? *\|)+ *(?::?-+:? *)?$/
 
 // A table opens with a row that starts with a bar, over the rule of dashes under its head.
 export function table_starts(lines: readonly string[], start: number): boolean {

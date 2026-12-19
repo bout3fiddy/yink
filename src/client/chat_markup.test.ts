@@ -241,6 +241,16 @@ test('a table of too many columns stays as written', () => {
   expect(markup_blocks(text)[0]).toEqual({ kind: 'code', language: null, text })
 })
 
+test('a table rule without a leading bar does not open a table or crash', () => {
+  for (const text of ['|a\n-|-', '| a | b |\n---|---']) {
+    const blocks = markup_blocks(text)
+    expect(blocks[0]?.kind).toBe('paragraph')
+    expect(leaves_text(block_leaves(blocks))).toBe(text)
+  }
+  const bulleted = markup_blocks('| a\n - | - ')
+  expect(bulleted.every((block) => block.kind !== 'table')).toBe(true)
+})
+
 test('unclosed or stray marks stay as written', () => {
   const cases = ['**not closed', 'a * b * c', '2*3*4', '`unclosed code', '[x](', '**', 'a *b']
 
