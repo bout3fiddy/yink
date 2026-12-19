@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { area_valid, render_ids_count_max, render_route } from '../shared/board_render'
-import { board_default_id, board_query } from '../shared/board_session'
+import { board_query } from '../shared/board_session'
 import { segment_points } from '../shared/ink_points'
 import { native_route_scene } from '../shared/native_scene'
 import { png_size } from '../shared/png'
@@ -17,7 +17,7 @@ import type { HostRequest } from './agent_host_core'
 import { api_request } from './board_client'
 import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
 import type { Box } from './board_map'
-import { output_directory, output_directory_root } from './commands'
+import { output_directory, output_directory_root, output_native_folders } from './commands'
 import { folder_make } from './context_files'
 import { binding_headers } from './whiteboard_scope'
 
@@ -307,11 +307,7 @@ async function render_if_open(
   const root = output_root ?? output_directory_root
   const board = output_directory(binding.session, root)
   const name = `bundle-${Date.now()}-${process.pid}.png`
-  const below =
-    binding.session === board_default_id
-      ? [path.basename(root), 'native']
-      : [path.basename(root), 'sessions', binding.session, 'native']
-  folder_make([fs.realpathSync(path.dirname(root)), ...below], (held) => {
+  folder_make(output_native_folders(binding.session, root), (held) => {
     const partial = path.join(held, `${name}.${process.pid}.partial`)
     // Made anew, so that a link put under its name is not written through.
     fs.rmSync(partial, { force: true })

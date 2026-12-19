@@ -25,8 +25,13 @@ import { error_reason } from '../shared/error_reason'
 import { record_hash_pattern } from '../server/native_room_view'
 import { api_request, type ApiAnswer } from './board_client'
 import { data_directory } from './board_process'
-import { output_directory, type Options } from './commands'
-import { folder_use, text_write } from './context_files'
+import {
+  output_directory,
+  output_directory_root,
+  output_native_folders,
+  type Options,
+} from './commands'
+import { folder_make, folder_use, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stream_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
@@ -69,7 +74,12 @@ export async function scene_fetch(port: number, binding: Binding): Promise<Scene
   return { session, base_sequence, records, hashes: hashed, view_controls }
 }
 
-export async function native_scene(port: number, binding: Binding, options: Options) {
+export async function native_scene(
+  port: number,
+  binding: Binding,
+  options: Options,
+  output_root = output_directory_root,
+) {
   const whole = await scene_fetch(port, binding)
 
   if ('kind' in whole) return whole
@@ -81,11 +91,17 @@ export async function native_scene(port: number, binding: Binding, options: Opti
   if ('kind' in scene) return scene
 
   const { session, base_sequence, records } = scene
-  const file = options.out ?? scene_path(binding.session, base_sequence)
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  json_write_atomic(file, scene)
-
-  if (options.out === null) outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
+  const custom = options.out ?? null
+  const file = custom ?? scene_path(binding.session, base_sequence, output_root)
+  if (custom === null) {
+    folder_make(output_native_folders(binding.session, output_root), (held) => {
+      json_write_atomic(path.join(held, path.basename(file)), scene)
+    })
+    outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    json_write_atomic(file, scene)
+  }
 
   const part = options.area === undefined ? {} : { area: options.area, page: scene_page(scene) }
   const data = { session, base_sequence, records_count: records.length, scene_path: file, ...part }
@@ -259,10 +275,14 @@ function picture_shape(asset_id: string, width: number, height: number, page: st
   }
 }
 
-function scene_path(session: string, base_sequence: number): string {
+function scene_path(
+  session: string,
+  base_sequence: number,
+  root = output_directory_root,
+): string {
   assert(sequence_valid(base_sequence), 'a scene is read at a base')
 
-  const directory = path.join(output_directory(session), 'native')
+  const directory = path.join(output_directory(session, root), 'native')
   const file = path.join(directory, `scene-${base_sequence}-${Date.now()}.json`)
   assert(path.isAbsolute(file), 'a scene path is absolute')
   return file
@@ -415,9 +435,7 @@ function newest_ms(directory: string): number {
 }
 
 function json_write_atomic(file: string, value: object): void {
-  const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
-  fs.renameSync(temporary, file)
+  text_write(file, `${JSON.stringify(value, null, 2)}\n`)
   assert(fs.statSync(file).size > 0, 'the scene file was written')
 }
 

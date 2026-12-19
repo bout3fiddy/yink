@@ -1,9 +1,13 @@
 import { expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { whiteboard_path, type Binding } from '../shared/whiteboard'
+import type { Options } from './commands'
 import {
   agent_log_kept_ms,
+  native_scene,
   outputs_kept_ms,
   outputs_prune,
   render_kept_ms,
@@ -221,3 +225,67 @@ test.each(['sessions', 'before-open', 'after-open'])(
     }
   },
 )
+
+// A scene read never writes through a pre-placed temporary link or a linked output folder.
+test('native_scene never writes through a temporary or ancestor link', async () => {
+  const session = '0123456789abcdef'
+  const now = 1_700_000_000_000
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === `${whiteboard_path}native/scene`) {
+      res.end(
+        JSON.stringify({ session, base_sequence: 19, records: [], hashes: {}, view_controls: {} }),
+      )
+      return
+    }
+    res.statusCode = 404
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-links-'))
+  const root = path.join(base, 'tldraw-sync')
+  const sessions = path.join(root, 'sessions')
+  const native = path.join(sessions, session, 'native')
+  const outside = path.join(base, 'outside')
+  const victim = path.join(outside, 'victim.json')
+  const old_data = process.env.BOARD_DATA_DIR
+  const clock = spyOn(Date, 'now').mockReturnValue(now)
+
+  try {
+    process.env.BOARD_DATA_DIR = path.join(base, 'data')
+    fs.mkdirSync(native, { recursive: true })
+    fs.mkdirSync(outside)
+    fs.writeFileSync(victim, 'private')
+    const file = path.join(native, `scene-19-${now}.json`)
+    fs.symlinkSync(victim, `${file}.${process.pid}.tmp`)
+
+    const read = await native_scene(port, binding, { out: null } as Options, root)
+    expect(read).toMatchObject({ kind: 'success', code: 'scene_read' })
+    expect(fs.readFileSync(victim, 'utf8')).toBe('private')
+    fs.rmSync(victim)
+
+    fs.rmSync(native, { recursive: true })
+    fs.symlinkSync(outside, native)
+    await expect(native_scene(port, binding, { out: null } as Options, root)).rejects.toThrow(
+      'is a link',
+    )
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(native)
+
+    fs.rmSync(sessions, { recursive: true })
+    fs.symlinkSync(outside, sessions)
+    await expect(native_scene(port, binding, { out: null } as Options, root)).rejects.toThrow(
+      'is a link',
+    )
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    clock.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

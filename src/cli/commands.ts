@@ -76,6 +76,17 @@ export function output_directory(session: string, root = output_directory_root):
   return directory
 }
 
+// The output folders to make and hold open for a board's native files: real tmpdir root, then
+// each folder we own beneath it so no link in the path is followed.
+export function output_native_folders(session: string, root = output_directory_root): string[] {
+  assert(board_id_pattern.test(session), 'a board id is well formed')
+  const below =
+    session === board_default_id
+      ? [path.basename(root), 'native']
+      : [path.basename(root), 'sessions', session, 'native']
+  return [fs.realpathSync(path.dirname(root)), ...below]
+}
+
 // Finds the running board and the status of the named session, or the outcome that says why
 // there is none. Capture the home id at discovery; all subsequent requests name that board.
 export async function session_find(session: string | null): Promise<SessionFound | Outcome> {
