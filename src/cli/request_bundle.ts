@@ -16,6 +16,7 @@ import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { HostRequest } from './agent_host_core'
 import { api_request } from './board_client'
 import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
+import { data_directory } from './board_process'
 import type { Box } from './board_map'
 import { output_directory, output_directory_root, output_native_folders } from './commands'
 import { folder_make } from './context_files'
@@ -316,7 +317,7 @@ async function render_if_open(
     fs.renameSync(partial, path.join(held, name))
   })
   const png_path = path.join(board, 'native', name)
-  outputs_prune(png_path, Date.now(), null)
+  outputs_prune(png_path, Date.now(), path.join(data_directory(), 'agents'))
   return { png_path, boxes: render_boxes_of(shapes) }
 }
 

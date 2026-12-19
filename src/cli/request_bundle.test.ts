@@ -6,7 +6,7 @@ import path from 'node:path'
 import { segments_free } from '../shared/ink_points'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { SceneRecord } from './board_context'
-import { render_kept_ms, scene_kept_ms } from './native_commands'
+import { agent_log_kept_ms, render_kept_ms, scene_kept_ms } from './native_commands'
 import {
   bundle_chars_max,
   selection_bundle_format,
@@ -338,9 +338,9 @@ test('take_bundle_fetch never follows a linked or swapped output ancestor', asyn
   }
 })
 
-// A board that renders take bundles without reading scenes still prunes aged bundles and partials,
-// without removing the board's newest scene file.
-test('take_bundle_fetch prunes aged bundle renders while keeping the newest scene', async () => {
+// A board that renders take bundles without reading scenes still prunes aged bundles, partials,
+// ended-host logs and older scenes while keeping the newest scene.
+test('take_bundle_fetch prunes outputs, logs and older scenes', async () => {
   const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
   const stroke = draw_stroke('shape:bird', 300, 400, false)
   const server = mock_board_server(take_id, stroke, () => true)
@@ -354,23 +354,41 @@ test('take_bundle_fetch prunes aged bundle renders while keeping the newest scen
   }
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-prune-'))
   const root = path.join(base, 'tldraw-sync')
+  const agents = path.join(base, 'data', 'agents')
+  const old_data = process.env.BOARD_DATA_DIR
   let now = 1_700_000_000_000
   const clock = spyOn(Date, 'now').mockImplementation(() => now)
 
   try {
+    process.env.BOARD_DATA_DIR = path.join(base, 'data')
+    fs.mkdirSync(agents, { recursive: true })
+    const ended = Bun.spawnSync(['true']).pid
+    const ended_log = path.join(agents, `${binding.session}-${ended}.log`)
+    const live_log = path.join(agents, `${binding.session}-${process.pid}.log`)
+    const old_log = (now - agent_log_kept_ms - 60_000) / 1000
+    for (const log of [ended_log, live_log]) {
+      fs.writeFileSync(log, 'log')
+      fs.utimesSync(log, old_log, old_log)
+    }
+
     const first = await take_bundle_fetch(request, port, binding, root)
     const first_png = /rendered_png: (\S+)/.exec(first ?? '')?.[1]
     expect(first_png).toBeDefined()
+    expect(fs.existsSync(ended_log)).toBe(false)
+    expect(fs.existsSync(live_log)).toBe(true)
+
     const native = path.dirname(first_png!)
     const partial = path.join(native, 'bundle-1-1.png.1.partial')
+    const older_scene = path.join(native, 'scene-18-1.json')
     const newest_scene = path.join(native, 'scene-19-1.json')
     fs.writeFileSync(partial, '')
+    fs.writeFileSync(older_scene, '{}')
     fs.writeFileSync(newest_scene, '{}')
-
     const old_render = (now - render_kept_ms - 60_000) / 1000
     const old_scene = (now - scene_kept_ms - 60_000) / 1000
     fs.utimesSync(first_png!, old_render, old_render)
     fs.utimesSync(partial, old_render, old_render)
+    fs.utimesSync(older_scene, old_scene - 60, old_scene - 60)
     fs.utimesSync(newest_scene, old_scene, old_scene)
 
     now += 10
@@ -380,9 +398,12 @@ test('take_bundle_fetch prunes aged bundle renders while keeping the newest scen
     expect(fs.existsSync(second_png!)).toBe(true)
     expect(fs.existsSync(first_png!)).toBe(false)
     expect(fs.existsSync(partial)).toBe(false)
+    expect(fs.existsSync(older_scene)).toBe(false)
     expect(fs.existsSync(newest_scene)).toBe(true)
   } finally {
     clock.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
     server.close()
     fs.rmSync(base, { recursive: true, force: true })
   }
