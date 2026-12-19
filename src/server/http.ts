@@ -1069,7 +1069,7 @@ function gate(
 
 // Direct connections drain a refused upload so the browser hears the 403 rather than a reset.
 // Over the relay, the answer goes back in frames: drop the body instead of letting a stalled
-// upload hold one of the shared streams (#178).
+// upload hold one of the shared streams (#178, #181).
 function gate_refuse(
   request: Request,
   relay: string | null,
@@ -1580,7 +1580,7 @@ function route_access(
     ? guest_from_request(request, relay !== null)
     : null
 
-  const refuse = (response: Response) => body_discard(request).then(() => response)
+  const refuse = (response: Response) => gate_refuse(request, relay, response)
   const foreign = () =>
     refuse(json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'))
 

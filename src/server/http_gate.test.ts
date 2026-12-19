@@ -6,7 +6,10 @@
 
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 import { beforeEach, expect, test } from 'bun:test'
+import { feature_switch } from '../cli/features_kept'
 import { HandshakeCore } from '../relay/handshake_core'
 import { png_blank } from '../shared/png'
 import { device_cookie, streams_max, type Header } from '../shared/relay_frames'
@@ -17,8 +20,11 @@ import { sketch_disk, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { Devices } from './devices'
+import { Guests } from './guests'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
+import { guests_reset } from './http_guest_gate'
+import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 import { RelayCarrier } from './relay_carrier'
 
@@ -622,5 +628,60 @@ test('over the relay, refused uploads drop their bodies and free all streams', a
   } finally {
     carrier.closed()
     host.close()
+  }
+})
+
+// Every relay body_discard drops instead of draining, including guest route refusals (#181).
+test('over the relay, guest-refused uploads drop their bodies and free all streams', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-guest-relay-'))
+  settings_serve(root)
+  feature_switch(root, 'multiplayer', true)
+  const host = await listener(handshake)
+  const guests = guests_reset(new Guests())
+  const invite = guests.invite_create(host.id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
+  if (typeof knock === 'string') throw new Error(knock)
+  guests.admit(host.id, knock.id)
+  const poll = guests.knock_poll(knock.id, knock.secret)
+  if (poll?.state !== 'admitted') throw new Error('guest not admitted')
+
+  const core = new HandshakeCore(handshake)
+  core.mac_open()
+  const statuses: number[] = []
+  const carrier = new RelayCarrier({
+    local: `http://127.0.0.1:${host.port}`,
+    send: (bytes) => {
+      for (const action of core.from_mac(bytes)) {
+        if (action.kind === 'head') statuses.push(action.status)
+      }
+    },
+    left: (reason) => { throw new Error(reason) },
+  })
+  try {
+    const headers: Header[] = [
+      ['origin', handshake],
+      ['x-board-guest', poll.token],
+      ['content-type', 'application/json'],
+      ['content-length', '16'],
+    ]
+    for (let n = 0; n < streams_max; n++) {
+      const hit = core.visit({
+        method: 'POST', path: `/api/todos?session=${host.id}`, headers,
+        websocket: false, body: true, ip: '203.0.113.1', origin: handshake, navigates: false,
+      })
+      if ('id' in hit) {
+        for (const a of hit.actions) if (a.kind === 'mac') carrier.heard(a.bytes)
+      }
+    }
+    const deadline = Date.now() + 2000
+    while (core.streams_open > 0 && Date.now() < deadline) await Bun.sleep(10)
+    expect(core.streams_open).toBe(0)
+    expect(statuses).toEqual(Array(streams_max).fill(403))
+  } finally {
+    carrier.closed()
+    host.close()
+    guests_reset()
+    settings_serve(null)
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
