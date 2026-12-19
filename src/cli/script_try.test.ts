@@ -192,6 +192,28 @@ board.on('scene', async () => {
   expect(drawing.records.get('shape:group')?.x).toBe(0)
 })
 
+// Scripts' Held: removing a shape drops bindings to it, so a locked arrow bound to it refuses
+// the removal (#183).
+test('a target of a locked arrow is not removed here, as on the board', async () => {
+  const drawing = drawing_of([
+    page,
+    shape('shape:target', 0, { name: 'target' }),
+    shape('shape:arrow', 0, { name: 'arrow' }, { type: 'arrow', isLocked: true }),
+    {
+      id: 'binding:b1', typeName: 'binding', type: 'arrow',
+      fromId: 'shape:arrow', toId: 'shape:target',
+    },
+  ])
+  const removing = `
+board.on('scene', async () => {
+  console.log(JSON.stringify(await board.edit({ remove: ['shape:target'] })))
+})`
+  const tried = await script_try(drawing, removing, [], 0.2)
+  const refused = '{"ok":false,"reason":"a shape is missing, locked or a script"}'
+  expect(tried.logs.map((log) => log.text)).toEqual([refused])
+  expect(drawing.records.has('shape:target')).toBe(true)
+})
+
 // A shape on another page is not the script's to change, though it knows its id.
 test('a shape on another page is not changed here, as on the board', async () => {
   const drawing = drawing_of([

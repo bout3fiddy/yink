@@ -151,6 +151,34 @@ test('a script edit that moves a group holding a locked shape changes nothing at
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
 
+// tldraw deletes a binding with its target shape: removing an unlocked target cannot detach a
+// locked arrow (#183).
+test('a script edit that removes a locked arrow target changes nothing at all', () => {
+  const shape = (id: string, isLocked: boolean) => {
+    return { id, type: 'geo', isLocked, x: 0, props: {}, meta: {} }
+  }
+  const shapes = new Map([
+    ['shape:held', shape('shape:held', false)],
+    ['shape:arrow', shape('shape:arrow', true)],
+  ])
+  const editor = {
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
+    getBindingsInvolvingShape: (id: string) =>
+      id === 'shape:held' ? [{ fromId: 'shape:arrow', toId: 'shape:held' }] : [],
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+
+  const edit = { update: [], remove: ['shape:held'], add: [] }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  expect(edit_apply(editor as never, edit)).toEqual(refused)
+})
+
 // A script sees only the page in view, and changes nothing on another, though it knows its ids.
 test('a script edit that reaches a shape on another page changes nothing at all', () => {
   const shape = (id: string, parentId: string) => {

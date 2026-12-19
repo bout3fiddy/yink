@@ -319,6 +319,19 @@ export class Drawing {
       return { ok: false, reason: script_edit_refused.shapes }
     }
 
+    // tldraw deletes bindings pointing at a removed shape (#183).
+    if (held.length > 0) {
+      const removed = new Set(held)
+      const tied = [...this.records.values()].some(
+        (record) =>
+          record.typeName === 'binding' &&
+          removed.has(String(record.toId)) &&
+          !removed.has(String(record.fromId)) &&
+          !editable(String(record.fromId)),
+      )
+      if (tied) return { ok: false, reason: script_edit_refused.shapes }
+    }
+
     // Props are checked by tldraw's schema before anything is made, as a screen checks them.
     const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
       const shape = this.records.get(id)!

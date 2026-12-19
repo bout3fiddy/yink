@@ -176,6 +176,18 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     return { ok: false, reason: script_edit_refused.shapes }
   }
 
+  // tldraw deletes bindings pointing at a removed shape, which would detach a locked or
+  // scripted shape bound to it (#183).
+  if (edit.remove.length > 0) {
+    const removed = editor.getShapeAndDescendantIds(edit.remove as TLShapeId[])
+    const tied = [...removed].flatMap((id) =>
+      editor.getBindingsInvolvingShape(id).filter((binding) => binding.toId === id),
+    )
+    if (!tied.every((b) => removed.has(b.fromId) || editable(editor, editor.getShape(b.fromId)))) {
+      return { ok: false, reason: script_edit_refused.shapes }
+    }
+  }
+
   // Props are checked by tldraw before anything is made, so one it refuses makes nothing.
   const changes = edit.update.map(({ id, text, props: given, ...placed }) => {
     const shape = editor.getShape(id as TLShapeId)!
