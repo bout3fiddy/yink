@@ -624,6 +624,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect(rail(ipad).locator('.rail__link')).toHaveCount(3)
   await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
   await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await home_page_open(ipad)
   await pen_take(ipad)
   await stroke(ipad, -40)
   await stroke(ipad, 40)
@@ -637,6 +638,13 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await ipad.goForward()
   await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
   return [one, two]
+}
+
+// A board chosen from the list opens on its home: its first page is a tap away.
+async function home_page_open(ipad: Page): Promise<void> {
+  const pages = ipad.getByRole('navigation', { name: 'Pages' })
+  await pages.getByRole('button', { name: 'Page 1', exact: true }).click()
+  await expect(pages).toBeHidden()
 }
 
 // Two Mac tabs present two boards at once; each is fetched by its own id.
@@ -677,6 +685,7 @@ async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   await expect(board_link(ipad, /Payments/)).toBeVisible()
   await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
   await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await home_page_open(ipad)
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
   await expect(rail(ipad)).toBeHidden()
   await rail_open(ipad)

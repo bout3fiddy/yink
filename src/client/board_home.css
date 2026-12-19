@@ -15,11 +15,7 @@
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
 
-/* The chat stands above the drawing, so it steps aside while the home is open: on a phone it
-   covered the home's pages. It is back as the home goes. */
-.board:has(.board-home:not([data-leaving])) .drawer {
-  visibility: hidden;
-}
+/* On an iPad the chat stays beside the home: a board chosen opens here, and its talk goes on. */
 
 /* The board's name, About and what waits, who works and the files on the left; the pages on the
    right, from the top to the foot. */
@@ -149,6 +145,11 @@
     grid-template-rows: none;
     padding-inline: max(var(--edge), env(safe-area-inset-left))
       max(var(--edge), env(safe-area-inset-right));
+  }
+
+  /* A phone's chat would cover the home's pages: it steps aside, and is back as the home goes. */
+  .board:has(.board-home:not([data-leaving])) .drawer {
+    visibility: hidden;
   }
 
   .board-home__pages {

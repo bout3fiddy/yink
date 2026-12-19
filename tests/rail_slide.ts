@@ -24,7 +24,7 @@ export async function rail_slide(
   await page.mouse.down()
   await expect(page.locator('.rail__nav [data-held]')).toHaveCount(1)
 
-  const nav = page.locator('.rail__nav')
+  const nav = page.getByRole('navigation', { name: 'All boards' })
   const glide_seen = () =>
     nav.evaluate((element) => {
       const glides = (motion: Animation) =>

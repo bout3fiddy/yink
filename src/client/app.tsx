@@ -3,7 +3,7 @@
 // server never has to know which board anyone is looking at. Switching boards changes the
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
 
-import { board_home_set } from './board_home_open'
+import { board_home_chosen } from './board_home_open'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LineNotice } from './line_notice'
 import { use_turn } from './motion'
@@ -190,7 +190,7 @@ function address_write(source: Navigation, path: string): void {
 // A board chosen from a list opens on its home: its pages, and what waits there.
 function board_chosen(visit: (source: Navigation, id: string) => void, id: string): void {
   visit('person', id)
-  board_home_set(id)
+  board_home_chosen(id)
 }
 
 // Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The

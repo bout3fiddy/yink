@@ -27,6 +27,22 @@ export function board_home_close(session: string): void {
   if (open_on === session) board_home_set(null)
 }
 
+// A board opened for its chat or a place on it opens on its page, not its home: said before it is
+// chosen, since Home chooses only once its sheet has gone (page_sheets.tsx).
+let held: string | null = null
+
+export function board_home_hold(session: string): void {
+  assert(board_id_pattern.test(session), 'a home is a board’s')
+  held = session
+}
+
+// A board chosen from a list opens on its home, unless it was held to its page.
+export function board_home_chosen(session: string): void {
+  const page = held === session
+  held = null
+  board_home_set(page ? null : session)
+}
+
 // The board whose home is open, if any.
 export function board_home_open_on(): string | null {
   return open_on

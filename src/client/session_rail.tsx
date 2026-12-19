@@ -66,6 +66,7 @@ import { NameField, ProjectSection } from './rail_projects'
 import { mark_words, RailMark, tally_none, tally_sum, type Tally } from './rail_mark'
 import { relist_within, use_rail_drag, type Drag } from './rail_drag'
 import type { Held, Place } from './rail_place'
+import { board_home_hold } from './board_home_open'
 import { BoardActions, menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
@@ -590,6 +591,7 @@ function use_making(
 
     if (project !== null) sessions.file((all) => projects_refiled(all, id, project))
 
+    board_home_hold(id)
     onChoose(id)
   }
 

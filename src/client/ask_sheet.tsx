@@ -8,6 +8,7 @@
 
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Ask } from '../shared/board_asks'
+import { board_home_hold } from './board_home_open'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
 import type { BoardSession } from '../shared/board_session'
@@ -165,6 +166,7 @@ function go_to_board({ onOpen, onChoose }: Props, board: string): Go {
     onOpen(null)
     chat_open_keep('draw', false)
     place_carry(board, place)
+    board_home_hold(board)
     onChoose(board)
     return true
   }
@@ -446,6 +448,7 @@ function use_foot(props: FootProps) {
     else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
     page_carry(ask.board, page)
+    board_home_hold(ask.board)
     onChoose(ask.board)
   }
   const tick = () => {
