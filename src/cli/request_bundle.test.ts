@@ -169,6 +169,21 @@ test('take_bundle_format lists phrases, base_sequence, shapes, hashes and stays 
     takes: [{ id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55', phrases: many }],
   })
   expect(listed).toContain('… and 1 more (use whiteboard-take for full phrases)')
+
+  // A single spoken phrase up to the take limit is delivered whole (#174).
+  const long_phrase =
+    'Please update the checklist and confirm every step before changing the release notes, ' +
+    'rehearsing the rollback, verifying both logs, checking every checksum, and letting the ' +
+    'owner know which files changed, why each one was edited, and when the build finished ' +
+    'cleanly with all checks green.'
+  expect(long_phrase.length).toBeGreaterThan(280)
+  const kept = take_bundle_format({
+    takes: [{
+      id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+      phrases: [{ start_ms: 0, end_ms: 12_000, text: long_phrase }],
+    }],
+  })
+  expect(kept).toContain(`"${long_phrase}"`)
 })
 
 test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when closed', async () => {

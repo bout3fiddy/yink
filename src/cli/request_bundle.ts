@@ -28,7 +28,6 @@ const bundle_fetch_ms = 2500
 const heard_wait_ms = 12_000
 const heard_look_ms = 400
 const bundle_render_ms = 2500
-const phrase_chars_max = 280
 const words_chars_max = 60
 const style_keys = ['geo', 'color', 'fill', 'dash', 'size', 'font'] as const
 
@@ -152,7 +151,7 @@ function phrase_line(phrase: BundlePhrase): string {
   const start = typeof phrase.start_ms === 'number' ? (phrase.start_ms / 1000).toFixed(1) : '?'
   const end = typeof phrase.end_ms === 'number' ? (phrase.end_ms / 1000).toFixed(1) : '?'
   const raw = typeof phrase.text === 'string' ? phrase.text.trim() : ''
-  const said = raw === '' ? '(silent)' : `"${raw.slice(0, phrase_chars_max)}"`
+  const said = raw === '' ? '(silent)' : `"${raw}"`
   const ids = Array.isArray(phrase.ids) ? phrase.ids.filter((id) => typeof id === 'string') : []
   const drew = ids.length === 0 ? '' : ` -> ${ids.join(', ')}`
   const line = `  [${start}-${end}s] ${said}${drew}`
