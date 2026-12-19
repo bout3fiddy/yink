@@ -11,10 +11,15 @@ import type { Role } from '../shared/constants'
 
 const stand_param = 'in'
 
-// A project's own link: the page of the role, standing in the project.
+// A project's own link: the page of the role, standing in the project. Keep non-place
+// query parameters such as a device pairing code so a new tab stays paired.
 export function project_href(role: Role, id: string): string {
   assert(project_id_pattern.test(id), 'a project id is well formed')
-  return `${role === 'draw' ? '/draw' : '/'}?${stand_param}=${id}`
+  const search = typeof window === 'undefined' ? '' : window.location.search
+  const query = new URLSearchParams(search)
+  query.delete('at')
+  query.set(stand_param, id)
+  return `${role === 'draw' ? '/draw' : '/'}?${query}`
 }
 
 export function use_stand(role: Role): [string | null, (id: string | null) => void] {
