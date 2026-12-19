@@ -329,12 +329,12 @@ function upload_start(
         const types = editor.store.scopedTypes.document
         return editor.store.allRecords().filter((record) => types.has(record.typeName))
       },
-      render: (signal) => views.at_rest(() => canvas_image(editor, signal)),
+      render: (signal) => canvas_image(editor, signal, views),
 
       // Called straight after the uploader has checked that the records still hash to `hash`,
       // so these bounds are the bounds of the drawing in the image.
       upload: async (hash, bytes) => {
-        const bounds = editor.getCurrentPageBounds()
+        const bounds = views.at_rest(() => editor.getCurrentPageBounds())
         const bounds_query =
           bounds === undefined
             ? ''
@@ -392,28 +392,40 @@ function rounded(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-// Everything on the canvas as one PNG, or null when there is nothing on it.
+// Everything on the canvas as one PNG, or null when there is nothing on it. When `views` is
+// given, the view at rest is held synchronously once the export lane opens, so queued exports
+// neither render in a local view nor keep the screen in rest mode while waiting.
 export async function canvas_image(
   editor: Editor,
   signal?: AbortSignal,
+  views?: NativeViewChoice,
 ): Promise<Uint8Array | null> {
-  const ids = [...editor.getCurrentPageShapeIds()]
-  const reach = blocks_reach(editor)
-  const bounds = reach ?? editor.getCurrentPageBounds()
+  const image = await export_lane(
+    () => {
+      const draw = () => {
+        const ids = [...editor.getCurrentPageShapeIds()]
+        const reach = blocks_reach(editor)
+        const bounds = reach ?? editor.getCurrentPageBounds()
 
-  if (ids.length === 0 || bounds === undefined) return null
+        if (ids.length === 0 || bounds === undefined) return Promise.resolve(null)
 
-  // Sharp for a drawing of ordinary size, and capped so a sprawling one stays a sane file.
-  const edge_px = Math.max(bounds.w, bounds.h) + image_padding_px * 2
-  const pixel_ratio = Math.min(image_scale_max, image_edge_pixels_max / edge_px)
-  const options = {
-    format: 'png' as const,
+        // Sharp for a drawing of ordinary size, and capped so a sprawling one stays a sane file.
+        const edge_px = Math.max(bounds.w, bounds.h) + image_padding_px * 2
+        const pixel_ratio = Math.min(image_scale_max, image_edge_pixels_max / edge_px)
+        const options = {
+          format: 'png' as const,
+          signal,
+          background: true,
+          padding: image_padding_px,
+          pixelRatio: pixel_ratio,
+          ...(reach && { bounds: reach }),
+        }
+        return preview_draw(editor, ids, options)
+      }
+      return views === undefined ? draw() : views.at_rest(draw)
+    },
+    editor,
     signal,
-    background: true,
-    padding: image_padding_px,
-    pixelRatio: pixel_ratio,
-    ...(reach && { bounds: reach }),
-  }
-  const image = await export_lane(() => preview_draw(editor, ids, options), editor, signal)
-  return new Uint8Array(await image.blob.arrayBuffer())
+  )
+  return image === null ? null : new Uint8Array(await image.blob.arrayBuffer())
 }
