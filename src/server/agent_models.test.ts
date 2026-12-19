@@ -352,6 +352,16 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   expect(asked).toBe(4)
 })
 
+// Its list without a Gemini model offers nothing until the agent has a model of its own (#205).
+test('the book asks agy again at once when the agent is given a model', async () => {
+  const own = 'claude-opus-5-5-medium'
+  const list = `${own}\tClaude Opus 5.5 (Medium)`
+  const book = new ModelBook(async ({ model }) => agy_listed(list, model), () => 1, () => '')
+  const agy = { ...claude, start: 'agy' }
+  expect(await book.offered(agy)).toBeNull()
+  expect((await book.offered({ ...agy, model: own }))?.chosen).toBe(own)
+})
+
 test("the book asks at once when its program's settings change, as Codex's model did", async () => {
   let stamp = '1'
   let asked = 0

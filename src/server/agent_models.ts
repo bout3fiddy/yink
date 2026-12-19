@@ -435,7 +435,9 @@ export class ModelBook {
 
   // The agent's entry, its program asked again when what is kept is out of date.
   asked(agent: AgentConfig): Kept {
-    const key = [agent.start, agent.folder, this.settings(agent)].join('\n')
+    // What agy offers depends on the agent's own model too (agy_listed).
+    const own = agent_speaks(agent) === 'agy' ? agent.model : undefined
+    const key = [agent.start, agent.folder, own, this.settings(agent)].join('\n')
     const was = this.kept.get(agent.name)
     const kept: Kept = was?.key === key ? was : { key, listed: null, query: { phase: 'cold' } }
     this.kept.set(agent.name, kept)
