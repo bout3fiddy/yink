@@ -477,6 +477,31 @@ test('a UPnP fault said only inside an XML comment does not clear an owed way', 
   expect(JSON.parse(router.kept!)).toEqual([])
 })
 
+for (const body of [
+  '<errorCode>401</errorCode>',
+  '<s:Fault><faultstring>UPnPError</faultstring></s:Fault>',
+]) {
+  test(`a DeletePortMapping fault answered with 200 stays owed: ${body.slice(0, 12)}`, async () => {
+    const router = new Router(['upnp'])
+    const fallen = new PortMap(router.deps())
+    await fallen.look()
+    expect(await fallen.open(50_000, seen)).not.toBeNull()
+
+    const deps = router.deps()
+    const started = new PortMap({
+      ...deps,
+      fetch: async (url, init) =>
+        String(init.body).includes('DeletePortMapping')
+          ? new Response(body, { status: 200 })
+          : deps.fetch(url, init),
+    })
+    await started.recover()
+    expect(router.ways.size).toBe(1)
+    expect(JSON.parse(router.kept!)).toHaveLength(1)
+    await started.close_all()
+  })
+}
+
 test('what is owed back does not stand in the way of new ways, nor wait for ever', async () => {
   const router = new Router(['upnp'])
   const day_ms = 24 * 60 * 60_000

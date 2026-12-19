@@ -230,6 +230,7 @@ export function upnp_order(
 }
 
 const upnp_error_pattern = /<([A-Za-z_][\w.-]*:)?errorCode>\s*(\d+)\s*<\/\1errorCode>/i
+const upnp_fault_pattern = /<(?:[A-Za-z_][\w.-]*:)?Fault(?:\s|>|\/)/i
 
 // XML comments are not part of an answer's meaning: strip them before reading UPnP fields
 // or faults, including an unclosed comment at the tail of a cut answer (#162).
@@ -248,6 +249,16 @@ export function upnp_error_code(answer: string): number | null {
   const code = found === undefined ? null : Number(found)
   assert(code === null || Number.isInteger(code), 'an error code is a whole number')
   return code
+}
+
+// Whether a UPnP answer carries a SOAP fault, even when sent with HTTP 200 (#163).
+export function upnp_fault(answer: string): boolean {
+  assert(typeof answer === 'string', 'an answer is text')
+  if (answer.length > 512 * 1024) return true
+  const plain = upnp_plain(answer)
+  const fault = upnp_fault_pattern.test(plain) || upnp_error_pattern.test(plain)
+  assert(typeof fault === 'boolean', 'fault detection is a boolean')
+  return fault
 }
 
 // The router's address outside, from its answer to GetExternalIPAddress.

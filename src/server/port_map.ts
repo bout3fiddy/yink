@@ -33,6 +33,7 @@ import {
   upnp_address_read,
   upnp_control,
   upnp_error_code,
+  upnp_fault,
   upnp_found,
   upnp_mapping_read,
   upnp_order,
@@ -694,7 +695,7 @@ export class PortMap {
       const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
       if (held === null) return null
       // A fault may come with 200: only "no such way" or another's name lets the debt go (#154).
-      const said = held.status === 200
+      const said = held.status === 200 && !upnp_fault(held.text)
       const whose = said ? upnp_mapping_read(held.text, via.route.local, internal) : null
       if (upnp_error_code(held.text) === 714 || whose === false) {
         return { port: 0, lifetime_s: 0, address: null }
@@ -704,7 +705,9 @@ export class PortMap {
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)
       if (gone === null) return null
-      const none = gone.status === 200 || upnp_error_code(gone.text) === 714
+      // A fault may come with 200: only a clean 200 or "no such way" lets the debt go (#163).
+      const none =
+        (gone.status === 200 && !upnp_fault(gone.text)) || upnp_error_code(gone.text) === 714
       return none ? { port: 0, lifetime_s: 0, address: null } : 'refused'
     }
     const made = await this.order(via, 'AddPortMapping', {
@@ -716,7 +719,9 @@ export class PortMap {
       NewLeaseDuration: life_s,
     })
     if (made === null) return null
-    return made.status === 200 ? { port: external, lifetime_s: life_s, address: null } : 'refused'
+    return made.status === 200 && !upnp_fault(made.text)
+      ? { port: external, lifetime_s: life_s, address: null }
+      : 'refused'
   }
 
   private order(
