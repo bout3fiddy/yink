@@ -1,6 +1,6 @@
 // The request an open sheet shows, read while the line to the computer comes back.
 
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import type { ChatResponse } from '../shared/board_chat'
 import { item_follow } from './ask_sheet'
 
@@ -45,4 +45,24 @@ test('a board with no agent is asked once, and a sheet put away asks no more', a
   const away = { read: async () => (reads++, null), wait: async () => gone.abort() }
   await item_follow(asked, gone.signal, () => undefined, away)
   expect(reads).toBe(2)
+})
+
+test('a board with no room to hold the question is asked again after a pause', async () => {
+  const none = { ...chat, items: [] }
+  const same = { ...chat, items: null }
+  let now_ms = 0
+  const clock = spyOn(performance, 'now').mockImplementation(() => now_ms)
+  // Held to its end, then sent straight back, then the request is there.
+  const answers: [ChatResponse, number][] = [[none, 0], [same, 25_000], [same, 10], [chat, 0]]
+  const waits: number[] = []
+  const read = async () => {
+    const [answer, held_ms] = answers.shift()!
+    now_ms += held_ms
+    return answer
+  }
+  const wait = async (ms: number) => void waits.push(ms)
+  await item_follow(asked, new AbortController().signal, () => undefined, { read, wait })
+  clock.mockRestore()
+  expect(answers).toEqual([])
+  expect(waits).toEqual([2990])
 })

@@ -318,6 +318,7 @@ export async function item_follow(
   const { board } = asked
   let since: number | null = null
   for (let round = 0; round < item_rounds_max && !gone.aborted; round++) {
+    const began_ms = performance.now()
     const chat: Awaited<ReturnType<typeof chat_fetch>> = await read(board, since, gone).catch(
       () => null,
     )
@@ -337,7 +338,12 @@ export async function item_follow(
 
     const found = item_found(chat, asked)
 
-    if (found === undefined) continue
+    // Nothing new. A board with no room to hold the question says so at once: the next waits.
+    if (found === undefined) {
+      const left_ms = item_retry_ms - (performance.now() - began_ms)
+      if (left_ms > 0) await wait(left_ms)
+      continue
+    }
 
     const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
 
