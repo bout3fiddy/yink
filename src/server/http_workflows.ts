@@ -375,8 +375,10 @@ async function workflows_post(request: Request, context: WorkflowsContext) {
 
   if (input.action === 'add') {
     const model = thinking ?? (await workflow_thinking_default(body_grant(request)))
-    const added = post_add(input, asker, context.registry, model, fallback ?? null)
-    return body_revoked(request) ?? added
+    const revoked = body_revoked(request)
+    if (revoked) return revoked
+
+    return post_add(input, asker, context.registry, model, fallback ?? null)
   }
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)

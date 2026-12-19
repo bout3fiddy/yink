@@ -18,6 +18,7 @@ import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
+import { claude_listed } from './agent_models'
 import { Devices } from './devices'
 import { Guests } from './guests'
 import { device_sockets_close_one, server_start, socket_minimal } from './http'
@@ -358,6 +359,21 @@ const kinds: Record<string, Kind> = {
   'a board deleted': { path: '/api/sessions/delete', body: (at) => ({ session: at.id }) },
   'a workflow added': {
     path: '/api/workflows',
+    before: (at) => agents_serve(
+      at.paired.devices,
+      undefined,
+      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: at.home }],
+      {
+        ask: async () => {
+          await later()
+          await later()
+          return claude_listed([{ value: 'opus', supportedEffortLevels: ['high'] }])
+        },
+        save: () => true,
+        settings: () => '',
+        thinking: () => true,
+      },
+    ),
     body: (at) => ({ action: 'add', name: 'Read', board: at.id, recipe: 'Read.' }),
   },
   'a to-do added': {
