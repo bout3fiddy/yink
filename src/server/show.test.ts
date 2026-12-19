@@ -11,12 +11,15 @@ import {
 import { LiveSession, read_source } from '../client/live_session'
 import { sqlite_open, type Sqlite } from '../runtime/sqlite'
 import { save_delay_ms_max } from '../shared/constants'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { board_file_name } from './board_file'
+import { BoardRegistry } from './board_registry'
+import { whiteboard_route } from './http_whiteboard'
 import { disk_open } from './storage'
-import { VoiceEarly } from './voice_early'
+import { early_watchers_max, VoiceEarly } from './voice_early'
 
 const draft = '0190f3a2-7c1e-7b0a-9d3e-000000000001'
 const take = '0190f3a2-7c1e-7b0a-9d3e-000000000002'
@@ -136,6 +139,7 @@ test('an older early-voice piece is dropped', () => {
   const early = new VoiceEarly(() => 0)
   let changes = 0
   const stop = early.watch(() => changes++)
+  if (stop === null) throw new Error('a listener waits')
   expect(early.put(draft, 0, webm)).toBe('kept')
   expect(early.put(draft, 2, Uint8Array.of(9))).toBe('order')
   expect(early.put(draft, 1, Uint8Array.of(1))).toBe('kept')
@@ -149,4 +153,48 @@ test('an older early-voice piece is dropped', () => {
   expect(next?.bytes).toEqual(Uint8Array.of(...webm, 1, 2))
   expect(changes).toBe(3)
   stop()
+})
+
+test('a 65th concurrent early-voice listener is answered cleanly instead of crashing', async () => {
+  const early = new VoiceEarly(() => 0)
+  const stops = Array.from({ length: early_watchers_max }, () => early.watch(() => {}))
+  expect(stops.every((stop) => stop !== null)).toBe(true)
+  expect(early.watch(() => {})).toBeNull()
+  stops[0]!()
+  const reopened = early.watch(() => {})
+  expect(reopened).not.toBeNull()
+  reopened!()
+  for (const stop of stops.slice(1)) stop!()
+
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const key = 'a'.repeat(64)
+    const owner = 'agent'
+    const linked = registry.link(owner)
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const token = registry.credential(key, session, owner)
+    const hear = () =>
+      whiteboard_route(
+        new Request(`http://localhost/api/whiteboard/voice/hear?session=${session}&wait=1`, {
+          headers: { authorization: `Bearer ${token}`, 'x-board-owner': owner },
+        }),
+        registry,
+        session,
+        key,
+        true,
+      )
+    const held = Array.from({ length: early_watchers_max }, () => hear())
+    const extra = hear()
+    time.advance(0)
+    expect((await extra).status).toBe(204)
+    const board = registry.board(session)
+    if (board.kind !== 'board') throw new Error(board.kind)
+    expect(board.board.early.put(draft, 0, webm)).toBe('kept')
+    const woken = await Promise.all(held)
+    expect(woken.every((res) => res.status === 200)).toBe(true)
+  } finally {
+    registry.destroy()
+  }
 })

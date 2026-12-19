@@ -21,6 +21,7 @@ import { json_no_store } from './http_sessions'
 
 export const early_drafts_max = 4
 export const early_retired_max = 32
+export const early_watchers_max = 64
 export const early_kept_ms = 10 * 60_000
 // A piece a second, and a few to spare for a recorder that sends them sooner.
 export const early_pieces_max = voice_seconds_max + 8
@@ -117,8 +118,9 @@ export class VoiceEarly {
   }
 
   // Calls `changed` when a draft grows, until the returned function is called.
-  watch(changed: () => void): () => void {
-    assert(this.watchers.size < 64, 'few listeners wait on a board')
+  watch(changed: () => void): (() => void) | null {
+    assert(this.watchers.size <= early_watchers_max, 'few listeners wait on a board')
+    if (this.watchers.size >= early_watchers_max) return null
     assert(!this.watchers.has(changed), 'a listener waits once')
     this.watchers.add(changed)
     return () => this.watchers.delete(changed)

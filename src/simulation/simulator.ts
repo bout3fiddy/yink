@@ -37,6 +37,7 @@ import { plain_words_valid } from '../server/board_multiplayer'
 import { native_outcome_reply, native_reply_json } from '../server/http_native'
 import { journal_read, type NativeOutcome } from '../server/native_scene'
 import { envelope_decode, type FileName } from '../server/storage'
+import { early_watchers_max } from '../server/voice_early'
 import { uuid_v7 } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
 import { board_name_clean } from '../shared/board_session'
@@ -1102,6 +1103,24 @@ class Simulator {
     }
   }
 
+  private early_voice_check(): void {
+    assert(this.board !== null, 'a settled board checks early voice watcher cap')
+    const stops: (() => void)[] = []
+    try {
+      for (let i = 0; i < early_watchers_max; i += 1) {
+        const stop = this.board.early.watch(() => {})
+        assert(stop !== null, 'early voice admits watchers up to its cap')
+        stops.push(stop)
+      }
+      assert(this.board.early.watch(() => {}) === null, 'full early voice refuses cleanly')
+    } finally {
+      for (const stop of stops) stop()
+    }
+    const after = this.board.early.watch(() => {})
+    assert(after !== null, 'releasing early voice watchers restores capacity')
+    after()
+  }
+
   // Undo, tapped on one pen until it ends: the walk back through the person's steps and the
   // agent's revisions together, which must leave everyone agreeing again.
   private async undo_walk(): Promise<void> {
@@ -1137,6 +1156,7 @@ class Simulator {
     this.pads_check()
     this.staged_opening_check()
     this.multiplayer_check()
+    this.early_voice_check()
 
     let result: ImageResult | null = null
     void this.board.image_get().then((settled) => {
