@@ -13,6 +13,14 @@ test('silence is counted only once the newest step is old', () => {
   expect(work_silence(steps, 61_000 + 6 * 60_000 + 10_000)).toBe(6)
 })
 
+test('a progress message resets silence and can itself age into silence', () => {
+  const said = [{ at_ms: 61_000 + work_quiet_ms, text: 'The tests passed.' }]
+  expect(work_silence(steps, said[0]!.at_ms + 1, said)).toBeNull()
+  expect(work_silence(steps, said[0]!.at_ms + work_quiet_ms, said)).toBe(2)
+  expect(work_silence([], said[0]!.at_ms + work_quiet_ms - 1, said)).toBeNull()
+  expect(work_silence([], said[0]!.at_ms + 5 * 60_000, said)).toBe(5)
+})
+
 test('finished work folds to how many steps it took and how long', () => {
   expect(work_summary(steps.slice(0, 1), 31_000)).toBe('1 step, under a minute')
   expect(work_summary(steps, 1_000 + 17 * 60_000)).toBe('2 steps, 17 min')

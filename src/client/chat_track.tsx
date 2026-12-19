@@ -57,7 +57,8 @@ export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
   const { legs, ahead } = track_legs(said, steps, final)
   const last = legs.length - 1
   const request = answer.request
-  const quiet_min = work_silence(steps, use_now(writing && steps.length > 0))
+  const running = use_now(writing && (steps.length > 0 || said.length > 0))
+  const quiet_min = work_silence(steps, running, said)
 
   return (
     <ol className="chat__track" aria-label="Messages">

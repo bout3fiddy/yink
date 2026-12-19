@@ -17,14 +17,19 @@ const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000))
 export const counted = (steps: readonly WorkStep[]) =>
   `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`
 
-// How long the agent has said nothing, in whole minutes, or null while it is still in step.
-export function work_silence(steps: readonly WorkStep[], now_ms: number): number | null {
-  const last = steps.at(-1)
+// How long the agent has said nothing, in whole minutes, or null while it is still in step or
+// soon after a progress message.
+export function work_silence(
+  steps: readonly WorkStep[],
+  now_ms: number,
+  said: readonly WorkStep[] = [],
+): number | null {
+  const last_ms = Math.max(steps.at(-1)?.at_ms ?? -Infinity, said.at(-1)?.at_ms ?? -Infinity)
 
-  if (last === undefined || now_ms - last.at_ms < work_quiet_ms) return null
+  if (last_ms === -Infinity || now_ms - last_ms < work_quiet_ms) return null
 
-  assert(now_ms > last.at_ms, 'silence is time since the last step')
-  return minutes(now_ms - last.at_ms)
+  assert(now_ms > last_ms, 'silence is time since the agent was last heard')
+  return minutes(now_ms - last_ms)
 }
 
 // The count a finished request's steps fold to: how many, and how long they took.
