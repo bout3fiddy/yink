@@ -140,3 +140,60 @@ test('message-file refuses secret files, symlinks to secrets, and the binding fi
     await board.close()
   }
 })
+
+test('whiteboard-ask --wait 1 polls through its window and --wait 0 returns once', async () => {
+  const base = temp_dir('ask-wait-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  let polls = 0
+  let answer_at_poll = 2
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/api/status') {
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    if (url.pathname === '/api/whiteboard/ask') {
+      polls += 1
+      const answered = polls >= answer_at_poll
+      res.end(JSON.stringify({
+        session, event: event_id, to: 'Reed',
+        state: answered ? 'updated' : 'queued',
+        ...(answered ? { answer: 'Done.' } : { status: 'Checking.' }),
+      }))
+      return
+    }
+    res.statusCode = 404
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const got = await whiteboard('whiteboard-ask', opts({ binding, event: event_id, wait: '1' }))
+    expect(got).toMatchObject({
+      kind: 'success', code: 'asked_answered', data: { event: event_id, answer: 'Done.' },
+    })
+    expect(polls).toBe(2)
+
+    polls = 0
+    answer_at_poll = 99
+    const immediate = await whiteboard(
+      'whiteboard-ask', opts({ binding, event: event_id, wait: '0' }),
+    )
+    expect(immediate).toMatchObject({ kind: 'success', code: 'asked_waiting' })
+    expect(polls).toBe(1)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

@@ -381,7 +381,7 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
     return usage('whiteboard-ask', 'Give --event an id that whiteboard-ask returned.')
   }
 
-  const deadline_ms = Date.now() + wait * 1000
+  const deadline_ms = performance.now() + wait * 1000
 
   for (;;) {
     const route = `${whiteboard_path}ask?${board_query(binding.session)}&event=${event}${elsewhere}`
@@ -391,8 +391,9 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
 
     // What the agent asked is doing, while it works: the board calls it status.
     const { state, to, answer, status: working } = read.body
+    const remaining_ms = deadline_ms - performance.now()
     const phase = state === 'updated' || state === 'failed' ? 'answered'
-      : Date.now() + ask_look_ms > deadline_ms ? 'waiting' : 'polling'
+      : remaining_ms <= 0 ? 'waiting' : 'polling'
 
     if (phase !== 'polling') {
       const there = read.body.board === undefined ? {} : { board: read.body.board }
@@ -402,7 +403,7 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
         : success('asked_waiting', `Waiting on ${String(to)}.`, event, data)
     }
 
-    await sleep(ask_look_ms)
+    await sleep(Math.min(ask_look_ms, remaining_ms))
   }
 }
 
