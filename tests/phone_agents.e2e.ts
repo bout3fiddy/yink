@@ -259,16 +259,26 @@ test('agents are started and carried on from a phone held upright', async ({ bro
   }
 })
 
-// A stand-in for Antigravity. It lists four variants and reports the actual launch arguments.
+// A stand-in for Antigravity. It lists multiple families and reports the actual launch arguments.
 function antigravity(root: string) {
   const file = path.join(root, 'agy')
-  const variants = ['High', 'XHigh', 'Medium', 'Low'].map(
-    (level) => `gemini-4-neon-${level.toLowerCase()}\tGemini 4 Neon (${level})`,
-  )
+  const variants = [
+    ...['High', 'XHigh', 'Medium', 'Low'].map(
+      (level) => `gemini-4-neon-${level.toLowerCase()}\tGemini Neon (${level})`,
+    ),
+    ...['Medium', 'High', 'Low'].map(
+      (level) => `gemini-4-carbon-${level.toLowerCase()}\tGemini Carbon (${level})`,
+    ),
+    ...['High', 'XHigh', 'Medium', 'Low'].map(
+      (level) => `gemini-helium-${level.toLowerCase()}\tGemini Helium (${level})`,
+    ),
+    'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+  ]
   const program = [
     '#!/bin/sh',
     'if [ "$1" = models ]; then',
     "cat <<'EOF'",
+    'Fetching available models...',
     ...variants,
     'EOF',
     'exit 0',
@@ -312,6 +322,13 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
 
     await expect(model).toHaveAccessibleName('Model: Opus')
     await expect(thinking).toHaveAccessibleName('Thinking: Medium')
+    // The inline "No agent here yet." rows and their Start buttons must fit inside the scroller
+    // on narrow screens without clipping the right edge.
+    const scroller = await box(page.locator('.chat__scroll'))
+    for (const item of await rows.all()) {
+      const start = await box(item.getByRole('button', { name: /^Start / }))
+      expect(start.x + start.width).toBeLessThanOrEqual(scroller.x + scroller.width)
+    }
     await thinking.click()
     await expect(row.getByRole('radio')).toHaveCount(6)
     const medium = row.getByRole('radio', { name: /^Medium/ })
@@ -395,7 +412,7 @@ async function full_names(page: Page, offer: Locator) {
   await page.getByRole('button', { name: 'Start an agent' }).tap()
   const gpt = offer.getByRole('button', { name: 'Model: GPT-6.3-Astra' })
   await expect(gpt).toBeVisible()
-  await expect(offer.getByRole('button', { name: 'Model: Neon' })).toBeVisible()
+  await expect(offer.getByRole('button', { name: 'Model: Gemini Neon' })).toBeVisible()
   for (const width of [393, 375, 320]) {
     const viewport = { width, height: 852 }
     await page.setViewportSize(viewport)
@@ -415,13 +432,23 @@ async function full_names(page: Page, offer: Locator) {
   await gpt.tap()
   await chatgpt.getByRole('radio', { name: 'GPT-6.3-Astra' }).tap()
   const gemini = offer.getByRole('listitem').last()
-  await gemini.getByRole('button', { name: 'Model: Neon' }).tap()
-  await expect(gemini.getByRole('radio')).toHaveText(['Neon'])
-  await gemini.getByRole('radio').tap()
+  await gemini.getByRole('button', { name: 'Model: Gemini Neon' }).tap()
+  await expect(gemini.getByRole('radio')).toHaveText([
+    'Gemini Neon',
+    'Gemini Carbon',
+    'Gemini Helium',
+    'Orchestrator (Neon)',
+  ])
+  await gemini.getByRole('radio', { name: 'Gemini Helium' }).tap()
   await gemini.getByRole('button', { name: 'Thinking: Medium' }).tap()
   const levels = gemini.getByRole('radio')
-  await expect(levels.locator('.chat__model-name')).toHaveText(['Medium', 'High', 'Extra high'])
-  await expect(levels.first()).toHaveAttribute('aria-checked', 'true')
+  await expect(levels.locator('.chat__model-name')).toHaveText([
+    'Low',
+    'Medium',
+    'High',
+    'Extra high',
+  ])
+  await expect(levels.nth(1)).toHaveAttribute('aria-checked', 'true')
   await rested(page)
   await shot(page, 'neon-levels')
   await levels.last().tap()
@@ -435,12 +462,14 @@ async function full_names(page: Page, offer: Locator) {
 
 async function neon_start(page: Page, offer: Locator, board: string) {
   const gemini = offer.getByRole('listitem').last()
+  await gemini.getByRole('button', { name: 'Model: Gemini Neon' }).tap()
+  await gemini.getByRole('radio', { name: 'Gemini Helium' }).tap()
   await gemini.getByRole('button', { name: /^Thinking:/ }).tap()
   await gemini.getByRole('radio', { name: /^Extra high/ }).tap()
   await gemini.getByRole('button', { name: 'Start Antigravity' }).tap()
   await expect(pill_name(page)).toHaveText('Fern', { timeout: joined_ms })
   const argv = fs.readFileSync(path.join(board, 'launched'), 'utf8')
-  expect(argv).toContain('--model gemini-4-neon-xhigh')
+  expect(argv).toContain('--model gemini-helium-xhigh')
   expect(argv).not.toContain('--effort')
 }
 

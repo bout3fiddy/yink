@@ -6,6 +6,7 @@
   gap: 14px;
   place-self: center;
   justify-items: center;
+  box-sizing: border-box;
   width: min(100%, 23rem);
   margin: auto;
   padding: 24px 12px;

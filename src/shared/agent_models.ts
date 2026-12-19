@@ -30,8 +30,8 @@ export type Thinkers = { readonly models: readonly Thinker[]; readonly chosen: s
 // Offered at most, newest first as the program orders them; the chosen one besides, when it is
 // an older one.
 export const thinkers_max = 3
-// Haiku can follow the first few, and the configured model can follow both.
-export const offer_max = thinkers_max + 2
+// Haiku can follow the first few, agy lists several families, and the configured model can follow.
+export const offer_max = 16
 export const thinker_name_max = 40
 export const thinker_about_max = 160
 

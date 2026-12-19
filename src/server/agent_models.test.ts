@@ -8,7 +8,7 @@ import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { thinkers_checked, thinker_about_max } from '../shared/agent_models'
+import { offer_max, thinkers_checked, thinker_about_max } from '../shared/agent_models'
 import {
   ModelBook,
   agy_listed,
@@ -156,44 +156,77 @@ test("Codex's few are its first, the one its config names ticked, else its defau
   expect(codex_listed(null, undefined)).toBeNull()
 })
 
-test('Neon has one tick and each thinking level launches its listed Gemini variant', async () => {
-  const listed = agy_listed([
-    'gemini-4-neon-high\tGemini 4 Neon (High)',
-    'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
-    'gemini-4-neon-medium\tGemini 4 Neon (Medium)',
-    'gemini-4-neon-low\tGemini 4 Neon (Low)',
-    'gemini-4-carbon-high\tGemini 4 Carbon (High)',
-    'gemini-4-carbon-medium\tGemini 4 Carbon (Medium)',
-    'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
-  ].join('\n'))!
+const agy_models_sample = [
+  'Fetching available models...',
+  'gemini-4-neon-high\tGemini Neon (High)',
+  'gemini-4-neon-xhigh\tGemini Neon (XHigh)',
+  'gemini-4-neon-medium\tGemini Neon (Medium)',
+  'gemini-4-neon-low\tGemini Neon (Low)',
+  'gemini-4-carbon-medium\tGemini Carbon (Medium)',
+  'gemini-4-carbon-high\tGemini Carbon (High)',
+  'gemini-4-carbon-low\tGemini Carbon (Low)',
+  'gemini-helium-high\tGemini Helium (High)',
+  'gemini-helium-xhigh\tGemini Helium (XHigh)',
+  'gemini-helium-medium\tGemini Helium (Medium)',
+  'gemini-helium-low\tGemini Helium (Low)',
+  'gemini-4-hydrogen-high\tGemini Hydrogen (High)',
+  'gemini-4-hydrogen-medium\tGemini Hydrogen (Medium)',
+  'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+  'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+  'claude-opus-5-5-low\tClaude Opus 5.5 (Low)',
+  'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)',
+  'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+].join('\n')
+
+test('agy groups all listed families and launches each thinking level as its variant', async () => {
+  const listed = agy_listed(agy_models_sample)!
   const model = 'gemini-4-neon-xhigh'
   const agent = { ...claude, start: 'agy', model }
   let on = true
   const book = new ModelBook(async () => listed, () => 1, () => '', () => on)
   const offer = await book.offered(agent)
-  const levels = ['medium', 'high', 'xhigh'] as const
-  const neon = {
-    id: model, name: 'Neon', about: '', efforts: levels, level_required: true,
-  } as const
-  expect(offer).toEqual({ chosen: model, models: [neon] })
+  const levels = ['low', 'medium', 'high', 'xhigh'] as const
+  expect(offer?.chosen).toBe(model)
+  expect(offer?.models.map((one) => one.name)).toEqual([
+    'Gemini Neon', 'Gemini Carbon', 'Gemini Helium', 'Gemini Hydrogen',
+    'Orchestrator (Neon)', 'Orchestrator (Carbon)', 'Claude Opus 5.5',
+  ])
+  expect(offer?.models[0]).toEqual({
+    id: model, name: 'Gemini Neon', about: '', efforts: levels, level_required: true,
+  })
+  expect(offer?.models[2]).toEqual({
+    id: 'gemini-helium-high', name: 'Gemini Helium', about: '', efforts: levels,
+    level_required: true,
+  })
+  expect(offer?.models[4]).not.toHaveProperty('efforts')
+  expect(offer?.models[6]).toEqual({
+    id: 'claude-opus-5-5-low', name: 'Claude Opus 5.5', about: '',
+    efforts: ['low', 'medium', 'high'], level_required: true,
+  })
   expect(thinkers_checked({ Antigravity: offer }, 8)).not.toBeNull()
   for (const effort of levels) {
     expect(book.resolve_effort(agent, model, effort)).toEqual({
       model: 'gemini-4-neon-' + effort, effort: undefined,
     })
+    expect(book.resolve_effort(agent, 'gemini-helium-high', effort)).toEqual({
+      model: 'gemini-helium-' + effort, effort: undefined,
+    })
   }
-  expect(book.resolve_effort(agent, model, 'low')).toBeNull()
   expect(book.resolve_effort(agent, model, 'max')).toBeNull()
+  expect(book.resolve_effort(agent, 'gemini-4-carbon-medium', 'xhigh')).toBeNull()
+  expect(book.resolve_effort(agent, 'claude-opus-5-5-low', 'high')).toEqual({
+    model: 'claude-opus-5-5-high', effort: undefined,
+  })
+  expect(book.levels(agent, 'gemini-helium-medium')).toEqual({
+    model: 'gemini-helium-high', efforts: levels, level: 'medium',
+  })
   const carbon = { ...agent, model: 'gemini-4-carbon-medium' }
-  expect((await book.offered(carbon))?.models.map((one) => one.name)).toEqual(['Neon', 'Carbon'])
+  expect((await book.offered(carbon))?.chosen).toBe('gemini-4-carbon-medium')
   expect(book.resolve_effort(carbon, carbon.model, 'xhigh')).toBeNull()
-  const other = thinkers_offered(listed, 'gemini-pro-orchestrator-neon', true)
-  expect(other.models[1]?.name).toBe('Orchestrator (Neon)')
-  expect(other.models[1]).not.toHaveProperty('efforts')
   on = false
   expect(book.resolve_effort(agent, model, 'high')).toBeNull()
   expect((await book.offered(agent))?.models.map((one) => one.name)).toEqual([
-    'Gemini 4 Neon (High)', 'Gemini 4 Neon (XHigh)', 'Gemini 4 Neon (Medium)',
+    'Gemini Neon (High)', 'Gemini Neon (XHigh)', 'Gemini Neon (Medium)',
   ])
 })
 
@@ -230,7 +263,7 @@ test('what a model is for is said briefly, and a page checks what it reads', () 
   for (const bad of [
     { Claude: { models: [one], chosen: 'opus' } },
     { Claude: { models: [], chosen: 'fable' } },
-    { Claude: { models: [one, one, one, one, one, one], chosen: 'fable' } },
+    { Claude: { models: Array.from({ length: offer_max + 1 }, () => one), chosen: 'fable' } },
     { Claude: { models: [{ ...one, id: '-x' }], chosen: '-x' } },
     { ' Claude ': { models: [one], chosen: 'fable' } },
     [],
