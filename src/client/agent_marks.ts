@@ -144,6 +144,14 @@ export class AgentMarks {
     }
   }
 
+  private merged(seq: number, extra: readonly number[] = []): { kept: Kept; newer: boolean } {
+    const latest = kept_parse(this.stored())
+    const own = this.kept.seq === seq ? this.kept.resolved : []
+    const stored = latest.seq === seq ? latest.resolved : []
+    const resolved = [...new Set([...own, ...stored, ...extra])]
+    return { kept: { seq, resolved }, newer: latest.seq > seq }
+  }
+
   // The chat as this page now holds it.
   read(
     items: readonly ChatItem[] | null,
@@ -155,8 +163,8 @@ export class AgentMarks {
     this.agents = agents
     const fresh = marks_read(this.items, messages, [], agents)
 
-    // Comments pinned since are new: what was resolved was resolved of the ones before.
-    if (fresh.seq !== this.kept.seq && fresh.seq > 0) this.kept = { seq: fresh.seq, resolved: [] }
+    // Comments pinned since are new; resolutions from another tab on this device join ours.
+    if (fresh.seq > 0) this.kept = this.merged(fresh.seq).kept
 
     const marks = marks_read(this.items, messages, this.kept.resolved, agents)
     assert(marks.seq === fresh.seq, 'resolving changes no answer')
@@ -179,12 +187,15 @@ export class AgentMarks {
   // Read and done with, on this device.
   resolve(note: Note): void {
     assert(note.n >= 1 && note.n <= comments_max, 'a note has its number')
-    this.kept = { seq: this.marks.get().seq, resolved: [...this.kept.resolved, note.n] }
+    const { kept, newer } = this.merged(this.marks.get().seq, [note.n])
+    this.kept = kept
 
-    try {
-      this.storage()?.setItem(this.key, JSON.stringify(this.kept))
-    } catch {
-      // A device that cannot store shows the note again after a reload.
+    if (!newer) {
+      try {
+        this.storage()?.setItem(this.key, JSON.stringify(this.kept))
+      } catch {
+        // A device that cannot store shows the note again after a reload.
+      }
     }
 
     this.read(this.items, this.messages)

@@ -110,9 +110,43 @@ test('a resolved comment stays resolved on this device until the agent pins agai
   const sealed = new AgentMarks('board', () => {
     throw new Error('storage is withheld')
   })
-  sealed.read([], [said(1, pins('Only'))])
+  sealed.read([], [said(1, pins('First', 'Second'))])
+  sealed.resolve(sealed.marks.get().notes[0]!)
   sealed.resolve(sealed.marks.get().notes[0]!)
   expect(sealed.marks.get().notes).toHaveLength(0)
+})
+
+test('resolving comments across two tabs merges storage and preserves newer answers', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+  const first = said(1, pins('One', 'Two'))
+  const tab_a = new AgentMarks('board', storage)
+  const tab_b = new AgentMarks('board', storage)
+  tab_a.read([], [first])
+  tab_b.read([], [first])
+
+  tab_a.resolve(tab_a.marks.get().notes[0]!)
+  tab_b.resolve(tab_b.marks.get().notes[1]!)
+
+  const reloaded = new AgentMarks('board', storage)
+  reloaded.read([], [first])
+  expect(reloaded.marks.get().notes).toEqual([])
+
+  // A stale tab resolving an older answer never clobbers resolutions saved for a newer answer.
+  const second = said(2, pins('Old'))
+  const third = said(3, pins('Fresh', 'Next'))
+  const stale = new AgentMarks('board', storage)
+  stale.read([], [first, second])
+  tab_b.read([], [first, second, third])
+  tab_b.resolve(tab_b.marks.get().notes[0]!)
+  stale.resolve(stale.marks.get().notes[0]!)
+
+  const after = new AgentMarks('board', storage)
+  after.read([], [first, second, third])
+  expect(after.marks.get().notes.map((note) => note.key)).toEqual(['3:2'])
 })
 
 test('what storage holds is read back, and anything else is nothing resolved', () => {
