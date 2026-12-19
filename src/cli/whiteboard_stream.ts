@@ -5,6 +5,7 @@
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import {
+  reply_size_bytes_max,
   reply_text_valid,
   whiteboard_path,
   whiteboard_protocol,
@@ -61,6 +62,8 @@ export async function answer_stream(
     for await (const chunk of input) {
       text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
       if (stream.current.phase === 'receiving') stream.current.phase = 'dirty'
+      // Already too long to be an answer, whatever follows: the rest is not read.
+      if (text.trim().length > reply_size_bytes_max) break
     }
   } finally {
     clearInterval(pace)
