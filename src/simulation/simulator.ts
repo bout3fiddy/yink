@@ -49,7 +49,7 @@ import { document_hash, shapes_count, type DocumentRecord } from '../shared/docu
 import { record_plain } from '../shared/ink_points'
 import { shape_as_guest } from '../shared/multiplayer'
 import { native_marker_read } from '../shared/native_scene'
-import { page_name_length_max } from '../shared/page_name'
+import { page_name_length_max, page_name_unplain_pattern } from '../shared/page_name'
 import { page_hashes } from '../shared/page_shots'
 import type { BoardEvent } from '../shared/whiteboard'
 import { Prng } from './prng'
@@ -875,7 +875,7 @@ class Simulator {
       | TLPage
       | undefined
     if (page === undefined) return
-    const variant = this.prng.below(4)
+    const variant = this.prng.below(5)
     const name =
       variant === 0
         ? 'x'.repeat(200)
@@ -883,7 +883,9 @@ class Simulator {
           ? `${' '.repeat(2000)}Tail`
           : variant === 2
             ? `First\n  ${'y'.repeat(80)}`
-            : `Page ${this.prng.between(1, 3)}`
+            : variant === 3
+              ? 'Invoice\u202Etxt.paid'
+              : `Page ${this.prng.between(1, 3)}`
     const pad = this.pads.find((candidate) => candidate.client === client)
     assert(pad !== undefined, 'a loaded pen is a pad')
     pad.person(() => {
@@ -909,6 +911,10 @@ class Simulator {
           'synced page names stay within page_name_length_max',
         )
         assert(!/[\n\r\t]/.test(item.name), 'synced page names stay on one line')
+        assert(
+          !page_name_unplain_pattern.test(item.name),
+          'synced page names carry no bidi, tag, or surrogate marks',
+        )
         assert(
           !/^\s{1025}/.test(raw_by_id.get(item.id) ?? ''),
           'synced page names stop scanning past the scan bound',

@@ -43,6 +43,24 @@ test('a page is called by its name, or by its number until it has one', () => {
   expect(page_name_clean(`${'a'.repeat(59)}  b`)).toBe('a'.repeat(59))
   expect(page_name_clean(`${'a'.repeat(58)}  b`)).toBe(`${'a'.repeat(58)} b`)
   expect(page_name_clean('😀'.repeat(70))).toBe('😀'.repeat(60))
+  expect(page_name_clean('Team 👨‍👩‍👧‍👦')).toBe('Team 👨‍👩‍👧‍👦')
+})
+
+test('a page name refuses bidi, tag, and surrogate marks within the scan bound', () => {
+  for (const bad of [
+    'Invoice\u202Etxt.paid',
+    'In\u2066voice',
+    'Mark\u200Ename',
+    'Tag\u{e0041}name',
+    'Bad\uD800surrogate',
+  ]) {
+    expect(page_name_clean(bad)).toBeNull()
+  }
+  expect(pages_listed([page('page:a', 'a1', 1, 'Invoice\u202Etxt.paid')], null)).toEqual([
+    { id: 'page:a', number: 1, name: null, started_ms: 1 },
+  ])
+  // Huge trailing payloads still stop within the scan/length cap without scanning the tail.
+  expect(page_name_clean(`${'x'.repeat(60)}${'\u202E'.repeat(100_000)}`)).toBe('x'.repeat(60))
 })
 
 // A synced page can carry an unbounded or multi-line name because tldraw's page schema allows

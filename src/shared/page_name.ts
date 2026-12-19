@@ -11,6 +11,10 @@ export const pages_max = 40
 // Cap raw scanning so a message-sized synced name cannot stall listing with whitespace.
 const page_name_scan_max = 1024
 
+// Bidi controls, Unicode tags, and lone surrogates are refused in page names, while whitespace
+// collapses to spaces and ordinary emoji (including ZWJ sequences) remain allowed.
+export const page_name_unplain_pattern = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+
 // The name as kept: one line, its spaces run together, at most `page_name_length_max`
 // characters. Null when nothing is left.
 export function page_name_clean(text: string): string | null {
@@ -31,6 +35,8 @@ export function page_name_clean(text: string): string | null {
       continue
     }
 
+    if (page_name_unplain_pattern.test(ch)) return null
+
     if (count + (space ? 2 : 1) > page_name_length_max) break
 
     if (space) {
@@ -48,6 +54,7 @@ export function page_name_clean(text: string): string | null {
 
   assert(count <= page_name_length_max, 'a kept name is bounded')
   assert(clean === clean.trim(), 'a kept name has no outer spaces')
+  assert(!page_name_unplain_pattern.test(clean), 'a kept name is plain text')
   return clean
 }
 
