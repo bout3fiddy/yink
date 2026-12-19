@@ -32,6 +32,7 @@ import {
   router_port,
   upnp_address_read,
   upnp_control,
+  upnp_error_code,
   upnp_found,
   upnp_mapping_read,
   upnp_order,
@@ -695,7 +696,7 @@ export class PortMap {
       // A fault may come with 200: only "no such way" or another's name lets the debt go (#154).
       const said = held.status === 200
       const whose = said ? upnp_mapping_read(held.text, via.route.local, internal) : null
-      if (/<errorCode>\s*714\s*</.test(held.text) || whose === false) {
+      if (upnp_error_code(held.text) === 714 || whose === false) {
         return { port: 0, lifetime_s: 0, address: null }
       }
       if (whose !== true) return 'refused'
@@ -703,7 +704,7 @@ export class PortMap {
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)
       if (gone === null) return null
-      const none = gone.status === 200 || /<errorCode>\s*714\s*</.test(gone.text)
+      const none = gone.status === 200 || upnp_error_code(gone.text) === 714
       return none ? { port: 0, lifetime_s: 0, address: null } : 'refused'
     }
     const made = await this.order(via, 'AddPortMapping', {

@@ -229,11 +229,33 @@ export function upnp_order(
   return { headers, body }
 }
 
+const upnp_error_pattern = /<([A-Za-z_][\w.-]*:)?errorCode>\s*(\d+)\s*<\/\1errorCode>/i
+
+// XML comments are not part of an answer's meaning: strip them before reading UPnP fields
+// or faults, including an unclosed comment at the tail of a cut answer (#162).
+function upnp_plain(answer: string): string {
+  assert(typeof answer === 'string', 'an answer is text')
+  const plain = answer.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+  assert(!plain.includes('<!--'), 'stripped XML has no comments left')
+  return plain
+}
+
+// The numeric UPnP error code in a SOAP fault, or null when the answer names none.
+export function upnp_error_code(answer: string): number | null {
+  assert(typeof answer === 'string', 'an answer is text')
+  if (answer.length > 512 * 1024) return null
+  const found = upnp_error_pattern.exec(upnp_plain(answer))?.[2]
+  const code = found === undefined ? null : Number(found)
+  assert(code === null || Number.isInteger(code), 'an error code is a whole number')
+  return code
+}
+
 // The router's address outside, from its answer to GetExternalIPAddress.
 export function upnp_address_read(answer: string): string | null {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 64 * 1024) return null
-  const said = /<NewExternalIPAddress>\s*([0-9.]{7,15})\s*<\/NewExternalIPAddress>/i.exec(answer)
+  const plain = upnp_plain(answer)
+  const said = /<NewExternalIPAddress>\s*([0-9.]{7,15})\s*<\/NewExternalIPAddress>/i.exec(plain)
   const parts = said?.[1]?.split('.').map(Number) ?? []
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part > 255)) return null
   // Said again plainly: a router may write its numbers in ways another reader takes otherwise.
@@ -245,8 +267,9 @@ export function upnp_address_read(answer: string): string | null {
 export function upnp_mapping_read(answer: string, local: string, internal: number): boolean | null {
   assert(typeof answer === 'string' && local.length > 0, 'an answer and an address')
   if (answer.length > 64 * 1024) return null
-  const client = /<NewInternalClient>\s*([^<\s]+)\s*<\/NewInternalClient>/i.exec(answer)?.[1]
-  const port = /<NewInternalPort>\s*(\d{1,5})\s*<\/NewInternalPort>/i.exec(answer)?.[1]
+  const plain = upnp_plain(answer)
+  const client = /<NewInternalClient>\s*([^<\s]+)\s*<\/NewInternalClient>/i.exec(plain)?.[1]
+  const port = /<NewInternalPort>\s*(\d{1,5})\s*<\/NewInternalPort>/i.exec(plain)?.[1]
   if (client === undefined || port === undefined) return null
   return client === local && Number(port) === internal
 }

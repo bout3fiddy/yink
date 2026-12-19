@@ -456,6 +456,27 @@ for (const untold of [0, 500, 200]) {
   })
 }
 
+test('a UPnP fault said only inside an XML comment does not clear an owed way', async () => {
+  const router = new Router(['upnp'])
+  const fallen = new PortMap(router.deps())
+  await fallen.look()
+  expect(await fallen.open(50_000, seen)).not.toBeNull()
+
+  const deps = router.deps()
+  const fetch: typeof deps.fetch = async (url, init) => {
+    const answer = await deps.fetch(url, init)
+    if (!String(init.body).includes('GetSpecificPortMappingEntry')) return answer
+    const text = await answer.text()
+    return new Response(`${text}<!-- <errorCode>714</errorCode> -->`, {
+      status: answer.status,
+      headers: answer.headers,
+    })
+  }
+  await new PortMap({ ...deps, fetch }).recover()
+  expect(router.ways.has(50_000)).toBe(false)
+  expect(JSON.parse(router.kept!)).toEqual([])
+})
+
 test('what is owed back does not stand in the way of new ways, nor wait for ever', async () => {
   const router = new Router(['upnp'])
   const day_ms = 24 * 60 * 60_000
