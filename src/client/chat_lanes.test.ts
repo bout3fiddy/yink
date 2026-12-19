@@ -494,6 +494,48 @@ test('a chat read stays read when its agent leaves, and when another carries it 
     .toBe(0)
 })
 
+// Agents named after Object.prototype properties keep their read marks as ordinary own keys.
+test('read marks for __proto__ and toString agents survive lane mapping and unread checks', () => {
+  const proto_id = id_of('Gone')
+  const str_id = id_of('Fern')
+  const special: Joined = [
+    { id: proto_id, label: '__proto__' },
+    { id: str_id, label: 'toString' },
+  ]
+  const items = [
+    item(1, {
+      state: 'updated',
+      reply: 'reply 1',
+      answer_seq: 1,
+      answered_at_ms: 1001,
+      claim: { id: proto_id, label: '__proto__' },
+    }),
+    item(2, {
+      state: 'updated',
+      reply: 'reply 2',
+      answer_seq: 2,
+      answered_at_ms: 2001,
+      claim: { id: str_id, label: 'toString' },
+    }),
+  ]
+  const entries = thread_entries(items, [], 0, [], special)
+  expect(unread_total(entries, reads_by_lane(seen(0), special))).toBe(2)
+
+  const advanced = reads_advanced(reads_advanced(seen(0), 2, true, proto_id), 2, true, str_id)
+  const by_lane = reads_by_lane(advanced, special)
+  expect(Object.hasOwn(by_lane.lanes, '__proto__')).toBe(true)
+  expect(by_lane.lanes['__proto__']).toBe(2)
+  expect(by_lane.lanes['toString']).toBe(2)
+  expect(unread_total(entries, by_lane)).toBe(0)
+
+  const legacy: Record<string, number> = Object.create(null)
+  legacy['__proto__'] = 3
+  legacy['toString'] = 4
+  const migrated = reads_by_chat({ all: 0, lanes: legacy }, special)
+  expect(migrated.lanes[proto_id]).toBe(3)
+  expect(migrated.lanes[str_id]).toBe(4)
+})
+
 test('only the latest answers are sent, and news that is not news is refused', () => {
   const many = Array.from({ length: 25 }, (_, n) => answered((n % 9) + 1, 'Builder', n + 1))
   const news = board_news(many.map(event), [], joined)

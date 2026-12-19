@@ -150,6 +150,9 @@ export type Reads = {
 
 export const reads_none: Reads = { all: null, lanes: {} }
 
+const lane_mark = (lanes: Readonly<Record<string, number>>, key: string): number =>
+  Object.hasOwn(lanes, key) ? lanes[key]! : 0
+
 // What a board's first reading, or the chat being on screen, leaves seen. The first time,
 // what is there is history. After that only the chat on screen is seen as answers arrive.
 export function reads_advanced(
@@ -168,9 +171,11 @@ export function reads_advanced(
 
   if (chat === null) return { ...reads, all: answers_count }
 
-  if ((reads.lanes[chat] ?? 0) >= answers_count) return reads
+  if (lane_mark(reads.lanes, chat) >= answers_count) return reads
 
-  return { ...reads, lanes: { ...reads.lanes, [chat]: answers_count } }
+  const lanes: Record<string, number> = Object.assign(Object.create(null), reads.lanes)
+  lanes[chat] = answers_count
+  return { ...reads, lanes }
 }
 
 // Raise the board's overall read mark to just before the oldest answer still unread (or to
@@ -199,32 +204,35 @@ export function reads_compact(
   const next_all = Math.max(reads.all, floor)
   const kept = Object.entries(reads.lanes).filter(([, mark]) => mark > next_all)
   const unchanged = next_all === reads.all && kept.length === Object.keys(reads.lanes).length
-  return unchanged ? reads : { all: next_all, lanes: Object.fromEntries(kept) }
+  if (unchanged) return reads
+  const lanes: Record<string, number> = Object.create(null)
+  for (const [key, mark] of kept) lanes[key] = mark
+  return { all: next_all, lanes }
 }
 
 // The marks of a device as it keeps them, by chat. Until 2026-12-09 they were kept by lane,
 // which for a chat with its agent here is the agent's name: each mark under the name of an agent
 // here moves to that agent's chat, so it outlasts the agent. Unchanged when none does.
 export function reads_by_chat(reads: Reads, joined: Joined): Reads {
-  const lanes: Record<string, number> = {}
+  const lanes: Record<string, number> = Object.create(null)
 
   for (const [key, mark] of Object.entries(reads.lanes)) {
     const chat = lane_chat(joined, key)
-    lanes[chat] = Math.max(lanes[chat] ?? 0, mark)
+    lanes[chat] = Math.max(lane_mark(lanes, chat), mark)
   }
 
-  const moved = Object.keys(reads.lanes).some((key) => !(key in lanes))
+  const moved = Object.keys(reads.lanes).some((key) => !Object.hasOwn(lanes, key))
   assert(Object.keys(lanes).length <= Object.keys(reads.lanes).length, 'marks only merge')
   return moved ? { ...reads, lanes } : reads
 }
 
 // The marks kept by chat as the chat reads them, by lane: a chat's under its agent here.
 export function reads_by_lane(reads: Reads, joined: Joined): Reads {
-  const lanes: Record<string, number> = {}
+  const lanes: Record<string, number> = Object.create(null)
 
   for (const [chat, mark] of Object.entries(reads.lanes)) {
     const lane = lane_named(joined, chat)
-    lanes[lane] = Math.max(lanes[lane] ?? 0, mark)
+    lanes[lane] = Math.max(lane_mark(lanes, lane), mark)
   }
 
   return { ...reads, lanes }
@@ -233,7 +241,7 @@ export function reads_by_lane(reads: Reads, joined: Joined): Reads {
 // Up to which answer a lane has been seen. What belongs to no lane is shown in each, so it
 // has been seen once any of them has.
 function read_mark(reads: Reads, lane: string | null): number {
-  const marks = lane === null ? Object.values(reads.lanes) : [reads.lanes[lane] ?? 0]
+  const marks = lane === null ? Object.values(reads.lanes) : [lane_mark(reads.lanes, lane)]
   return Math.max(reads.all ?? 0, ...marks)
 }
 
