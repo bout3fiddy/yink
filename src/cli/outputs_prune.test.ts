@@ -164,3 +164,56 @@ test.each(['native', 'board', 'swapped'])('cleanup beside a scene removes nothin
     fs.rmSync(root, { recursive: true })
   }
 })
+
+// Nor is the sessions folder above them, whether already a link or swapped before or after it is
+// opened (#213).
+test.each(['sessions', 'before-open', 'after-open'])(
+  'cleanup never follows a linked or swapped sessions folder: %s',
+  (way) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-sessions-'))
+    const sessions = path.join(root, 'sessions')
+    const board = path.join(sessions, 'acc4ecca1f00000c')
+    const native = path.join(board, 'native')
+    const outside = path.join(root, 'outside')
+    const victim_dir = path.join(outside, 'acc4ecca1f00000c', 'native')
+    const now = Date.now()
+    const old = (now - render_kept_ms - 60_000) / 1000
+    fs.mkdirSync(victim_dir, { recursive: true })
+    const victim = path.join(victim_dir, 'render-1-1.png')
+    fs.writeFileSync(victim, 'theirs')
+    fs.utimesSync(victim, old, old)
+    if (way === 'sessions') {
+      fs.symlinkSync(outside, sessions)
+    } else {
+      fs.mkdirSync(native, { recursive: true })
+      fs.writeFileSync(path.join(native, 'scene-3-3.json'), '{}')
+    }
+
+    const open = fs.openSync
+    let swapped = false
+    const swap = spyOn(fs, 'openSync').mockImplementation(((...args) => {
+      const target = String(args[0])
+      const hit =
+        way === 'before-open'
+          ? path.basename(target) === 'sessions' || target === board
+          : way === 'after-open' && path.basename(target) === 'acc4ecca1f00000c'
+      if (!swapped && hit) {
+        swapped = true
+        fs.renameSync(sessions, path.join(root, 'sessions-away'))
+        fs.symlinkSync(outside, sessions)
+      }
+      return open(...args)
+    }) as typeof fs.openSync)
+
+    try {
+      outputs_prune(path.join(native, 'scene-3-3.json'), now, null)
+      swap.mockRestore()
+      expect(fs.lstatSync(sessions).isSymbolicLink()).toBe(true)
+      expect(fs.readFileSync(victim, 'utf8')).toBe('theirs')
+      expect(fs.existsSync(path.join(outside, '.pruned'))).toBe(false)
+    } finally {
+      swap.mockRestore()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  },
+)

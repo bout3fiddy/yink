@@ -26,7 +26,7 @@ import { record_hash_pattern } from '../server/native_room_view'
 import { api_request, type ApiAnswer } from './board_client'
 import { data_directory } from './board_process'
 import { output_directory, type Options } from './commands'
-import { folder_use } from './context_files'
+import { folder_use, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stream_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
@@ -285,50 +285,69 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   if (!native_prune(directory, now_ms, path.basename(written))) return
 
   const sessions = path.dirname(path.dirname(directory))
-  const marker = path.join(sessions, '.pruned')
+  if (path.basename(sessions) !== 'sessions') return
 
-  if (path.basename(sessions) !== 'sessions' || now_ms - mtime_ms(marker) < 3_600_000) return
+  const current = path.basename(path.dirname(directory))
+  let swept = false
+  try {
+    folder_use([path.dirname(sessions), 'sessions'], (held_sessions) => {
+      const marker = path.join(held_sessions, '.pruned')
+      if (now_ms - mtime_ms(marker) < 3_600_000) return
 
-  fs.writeFileSync(marker, '')
+      swept = true
+      text_write(marker, '')
+      for (const name of fs.readdirSync(held_sessions).slice(0, 20_000)) {
+        if (name === current || !/^[0-9a-f]{16}$/u.test(name)) continue
+        const board = path.join(held_sessions, name)
+        if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) continue
 
-  for (const name of fs.readdirSync(sessions).slice(0, 20_000)) {
-    const board = path.join(sessions, name)
-
-    if (board === path.dirname(directory) || !/^[0-9a-f]{16}$/u.test(name)) continue
-
-    // A link leads to files that are not ours to remove.
-    if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) continue
-
-    const idle = now_ms - newest_ms(board) > outputs_kept_ms
-
-    if (idle) fs.rmSync(board, { recursive: true, force: true })
-    else native_prune(path.join(board, 'native'), now_ms)
+        if (now_ms - newest_ms(board) > outputs_kept_ms) {
+          fs.rmSync(board, { recursive: true, force: true })
+        } else {
+          try {
+            folder_use([board, 'native'], (held) => prune_held(held, now_ms))
+          } catch {
+            // Link or missing native folder: leave it alone.
+          }
+        }
+      }
+    })
+  } catch {
+    return
   }
 
-  if (agents !== null) agent_logs_prune(agents, now_ms)
+  if (swept && agents !== null) agent_logs_prune(agents, now_ms)
 }
 
 // The pictures a render left in a board's folder of outputs, a day after each was made, and, in the
 // folder just written to, its older scenes. False when there is no such folder, or a link is in its
-// place or the board's: that leads to files that are not ours to remove.
+// place, the board's, or sessions: that leads to files that are not ours to remove.
 function native_prune(directory: string, now_ms: number, written?: string): boolean {
   assert(path.isAbsolute(directory), 'outputs are pruned by their full path')
+  const board = path.dirname(directory)
+  const parent = path.dirname(board)
+  const folders =
+    path.basename(parent) === 'sessions'
+      ? [path.dirname(parent), 'sessions', path.basename(board), path.basename(directory)]
+      : [board, path.basename(directory)]
 
   try {
-    folder_use([path.dirname(directory), path.basename(directory)], (held) => {
-      for (const name of names_read(held)) {
-        const scene = written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)
-
-        if (name === written || !(scene || /^render-\d+-\d+\.png$/u.test(name))) continue
-
-        const file = path.join(held, name)
-        const kept_ms = scene ? scene_kept_ms : render_kept_ms
-        if (now_ms - mtime_ms(file) > kept_ms) fs.rmSync(file, { force: true })
-      }
-    })
+    folder_use(folders, (held) => prune_held(held, now_ms, written))
     return true
   } catch {
     return false
+  }
+}
+
+function prune_held(held: string, now_ms: number, written?: string): void {
+  for (const name of names_read(held)) {
+    const scene = written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)
+
+    if (name === written || !(scene || /^render-\d+-\d+\.png$/u.test(name))) continue
+
+    const file = path.join(held, name)
+    const kept_ms = scene ? scene_kept_ms : render_kept_ms
+    if (now_ms - mtime_ms(file) > kept_ms) fs.rmSync(file, { force: true })
   }
 }
 
