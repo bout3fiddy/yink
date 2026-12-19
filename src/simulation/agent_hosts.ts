@@ -309,12 +309,16 @@ class Hosts {
   private ask(agent: Agent, turn: Turn): void {
     const others = this.agents.filter((one) => one !== agent)
     const to = others[this.prng.below(others.length)]!
+    const progress = { type: 'text', text: `Asking ${to.member.label} for help.` }
     const step = {
       type: 'tool_use',
       name: 'Bash',
       input: { description: `Asking ${to.member.label}` },
     }
-    this.apply(agent, agent.core.claude({ type: 'assistant', message: { content: [step] } }))
+    this.apply(
+      agent,
+      agent.core.claude({ type: 'assistant', message: { content: [progress, step] } }),
+    )
     const asker = { board, member: agent.member.id }
     const asked = { board, member: to.member.id }
     const holding: Holding = (place) => this.events.answering(place.member)
@@ -373,6 +377,13 @@ class Hosts {
     }
     this.note(`end ${agent.member.label} ${words}`)
     this.apply(agent, agent.core.claude(result))
+    const state = agent.core as unknown as {
+      said: Map<string, string>
+      spoken: Map<string, string>
+    }
+    if (state.said.size > 0 || state.spoken.size > 0) {
+      this.violate(`${agent.member.label} retained step or progress text after turn end`)
+    }
   }
 
   // What the host says to do: write to its engine, or tell the board.

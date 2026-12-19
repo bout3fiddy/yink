@@ -552,4 +552,10 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
   expect(core.heartbeat('Waiting on gate, 4 min')).toEqual([
     { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 4 min' },
   ])
+
+  // Ending the turn drops both step and progress deduplication state so maps stay bounded.
+  expect(core.claude(result('CI passed.'))).toMatchObject([{ kind: 'ack', id: id(1) }])
+  const state = core as unknown as { said: Map<string, string>; spoken: Map<string, string> }
+  expect(state.said.size).toBe(0)
+  expect(state.spoken.size).toBe(0)
 })

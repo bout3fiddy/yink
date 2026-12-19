@@ -674,8 +674,11 @@ export class HostCore {
 
     for (const id of turn) {
       this.said.delete(id)
+      this.spoken.delete(id)
       if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
+
+    assert(this.said.size === 0 && this.spoken.size === 0, 'an ended turn leaves no progress state')
 
     const answered = this.answered(open, interrupted, message, words, first)
     this.keep(turn, answered.flatMap(answer =>
