@@ -250,3 +250,30 @@ test('an unreadable chat cannot be replaced by a remote draft', () => {
   draft_remote_apply(session, null, 'replacement')
   expect(local.get(name)).toBe('{')
 })
+
+test('a storage-full device keeps volatile drafts and still opens another chat', () => {
+  const set = storage.setItem
+  const created: ReturnType<typeof slot_get>[] = []
+  storage.setItem = () => {
+    throw new DOMException('Storage is full', 'QuotaExceededError')
+  }
+  try {
+    for (let index = 0; index < 64; index += 1) {
+      const slot = slot_get(session, `m-0000000000000000-${index}`)
+      created.push(slot)
+      slot_keep(slot, { ...draft_empty, text: `unsaved ${index}` })
+      expect(slot.view.stored).toBe(false)
+    }
+    const extra = slot_get(session, 'm-0000000000000000-64')
+    created.push(extra)
+    expect(extra.view.readable).toBe(true)
+    expect(extra.view.draft.text).toBe('')
+    expect(slot_get(session, 'm-0000000000000000-0').view.draft.text).toBe('unsaved 0')
+  } finally {
+    storage.setItem = set
+    for (const slot of created) {
+      slot_set(slot, { stored: true })
+      slot_release(slot)
+    }
+  }
+})

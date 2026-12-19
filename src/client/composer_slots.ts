@@ -73,7 +73,8 @@ export const stores: DraftStores = {
 }
 
 // The chats a page holds: those on screen, and those with a request on its way. More than any
-// page shows at once; the rest are read again from the device when next shown.
+// page shows at once is let go, except one the device could not save: its draft is kept for
+// the visit rather than lost, and another chat still opens.
 const slots = new Map<string, Slot>()
 const slots_max = 64
 
@@ -96,7 +97,6 @@ export function slot_get(session: string, chat: string | undefined): Slot {
 
   if (slots.size >= slots_max) slots_idle_drop()
 
-  assert(slots.size < slots_max, 'a page holds a few chats at once')
   const { draft, readable } = draft_initial(session, chat)
   const view = { ...view_initial, draft, readable }
   const slot: Slot = { session, chat, view, watchers: new Set() }
