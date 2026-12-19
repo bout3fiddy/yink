@@ -673,6 +673,18 @@ test('view control edits refuse bidi, tag, and control characters in labels', as
   const cases = [
     [{ kind: 'toggle', id: 'extra', label: 'Safe\u202edangerous\u202c' }],
     [{ kind: 'toggle', id: 'extra', label: 'Safe\u061cchoice' }],
+    [{ kind: 'toggle', id: 'extra', label: '\u200b' }],
+    [
+      {
+        kind: 'choice',
+        id: 'mode',
+        label: 'Mode',
+        options: [
+          { value: 'a', label: '\u2060' },
+          { value: 'b', label: 'Second' },
+        ],
+      },
+    ],
     [
       {
         kind: 'choice',

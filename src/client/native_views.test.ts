@@ -148,3 +148,31 @@ test('view control and option labels reject bidi, tag, control, and line-break m
   const emoji = { ...controls_json[1], label: 'Mode 👩‍💻' }
   expect(views_controls_read({ view_controls: [emoji] })?.[0]?.label).toBe('Mode 👩‍💻')
 })
+
+test('view control and option labels reject invisible-only format characters', () => {
+  const invisible = ['\u200b', ' \ufeff ', '\u200c', '\u200d', '\u2060', '\u00ad', '\u3164']
+
+  for (const blank of invisible) {
+    const toggle = { ...controls_json[1], label: blank }
+    expect(views_controls_read({ view_controls: [toggle] })).toBeNull()
+
+    const reader = new JsonReader()
+    expect(scene_controls_read(reader, [toggle])).toEqual([])
+    expect(reader.problem).toEqual({
+      path: 'controls[0].label',
+      message: 'Expected a label of words on one line.',
+    })
+
+    const choice = {
+      ...controls_json[0],
+      options: [
+        { value: 'summer', label: blank },
+        { value: 'winter', label: 'Winter' },
+      ],
+    }
+    expect(views_controls_read({ view_controls: [choice] })).toBeNull()
+  }
+
+  const icon = { ...controls_json[1], label: '👩‍💻' }
+  expect(views_controls_read({ view_controls: [icon] })?.[0]?.label).toBe('👩‍💻')
+})

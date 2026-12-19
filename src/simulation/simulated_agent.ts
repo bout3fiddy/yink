@@ -150,33 +150,54 @@ const unplain_marks = [
   '\u0007',
 ] as const
 
+const invisible_labels = ['\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u3164'] as const
+
 function unplain_controls_refused(base_hash: string, prng: Prng): void {
-  const mark = unplain_marks[prng.below(unplain_marks.length)]!
+  const index = prng.below(unplain_marks.length)
+  const mark = unplain_marks[index]!
+  const blank = invisible_labels[index % invisible_labels.length]!
   const on_option = prng.below(2) === 0
-  const controls = on_option
-    ? [
-        {
-          id: 'view',
-          kind: 'choice',
-          label: 'View',
-          options: [
-            { value: 'a', label: `Alpha${mark}one` },
-            { value: 'b', label: 'Beta' },
-          ],
-        },
-      ]
-    : [{ id: 'view', kind: 'toggle', label: `Safe${mark}choice` }]
-  const parsed = scene_request_parse({
-    adds: [],
-    updates: [],
-    deletes: [],
-    view_controls: { base_hash, controls },
-  })
-  assert(!parsed.ok, 'unplain view control labels are refused on edit')
-  assert(
-    views_controls_read({ [view_controls_key]: controls }) === null,
-    'unplain view control labels are refused on read',
-  )
+  const variants = [
+    on_option
+      ? [
+          {
+            id: 'view',
+            kind: 'choice',
+            label: 'View',
+            options: [
+              { value: 'a', label: `Alpha${mark}one` },
+              { value: 'b', label: 'Beta' },
+            ],
+          },
+        ]
+      : [{ id: 'view', kind: 'toggle', label: `Safe${mark}choice` }],
+    on_option
+      ? [
+          {
+            id: 'view',
+            kind: 'choice',
+            label: 'View',
+            options: [
+              { value: 'a', label: blank },
+              { value: 'b', label: 'Beta' },
+            ],
+          },
+        ]
+      : [{ id: 'view', kind: 'toggle', label: blank }],
+  ]
+  for (const controls of variants) {
+    const parsed = scene_request_parse({
+      adds: [],
+      updates: [],
+      deletes: [],
+      view_controls: { base_hash, controls },
+    })
+    assert(!parsed.ok, 'unplain or invisible view control labels are refused on edit')
+    assert(
+      views_controls_read({ [view_controls_key]: controls }) === null,
+      'unplain or invisible view control labels are refused on read',
+    )
+  }
 }
 
 function shape_new(id: string, token: number, prng: Prng) {
