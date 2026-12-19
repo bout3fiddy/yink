@@ -21,6 +21,19 @@ export type CanvasVideo = VideoKept & { width: number; height: number }
 
 export const canvas_video_asset_id = (hash: string) => `asset:${hash}`
 
+type VideoNamed = { typeName?: unknown; type?: unknown; props?: unknown }
+
+// The video a video shape names, by hash; null when it names none.
+export function canvas_video_hash(record: VideoNamed): string | null {
+  assert(typeof record === 'object' && record !== null, 'a shape is a record')
+  if (record.type !== 'video') return null
+  const id = (record.props as { assetId?: unknown } | null)?.assetId
+  const hash = typeof id === 'string' && id.startsWith('asset:') ? id.slice('asset:'.length) : ''
+  const valid = video_hash_pattern.test(hash) ? hash : null
+  assert(valid === null || id === canvas_video_asset_id(valid), 'a video shape names its asset')
+  return valid
+}
+
 export function canvas_video_src(session: string, hash: string): string {
   assert(board_id_pattern.test(session), 'a video belongs to one board')
   assert(video_hash_pattern.test(hash), 'a video is named by its hash')

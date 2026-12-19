@@ -4,8 +4,11 @@
 
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { canvas_video_asset_id, mp4_picture_size } from '../shared/canvas_video'
+import {
+  canvas_video_asset_id, mp4_picture_size, path_canvas_video,
+} from '../shared/canvas_video'
 import { video_unsent_ms_max } from '../shared/chat_video'
+import { guest_route_allowed } from '../shared/multiplayer'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -172,6 +175,7 @@ test('an agent shows a video; a page plays it in parts while a shape shows it', 
   const shown = await run('video/show', { video: kept.body.video })
   expect(shown).toMatchObject({ status: 200, body: { width: 1920, height: 1080, asset_id } })
   expect(board().video_shown(hash)).toMatchObject({ sha256: hash, bytes: bytes.length })
+  expect((await fetched(hash)).status).toBe(404)
 
   // A shape names it, and never a link besides.
   const linked_props = { ...video_shape(asset_id).props, url: 'https://x.test/v.mp4' }
@@ -279,6 +283,43 @@ test('only a placed PDF is downloadable and it survives cleanup and restart', as
   expect(file.headers.get('content-type')).toBe('application/pdf')
   expect(file.headers.get('content-disposition')).toBe('attachment')
   expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes)
+  expect((await fetched(hash)).status).toBe(404)
+  close()
+})
+
+test('an unshown, guest-stamped, or removed canvas video is not served', async () => {
+  const { run, send, board, fetched, session, close } = await linked()
+  const bytes = mp4(640, 360, false, 9)
+  const hash = sha(bytes)
+  const asset_id = canvas_video_asset_id(hash)
+  const kept = (await send(bytes)).body.video
+  expect((await run('video/show', { video: kept })).status).toBe(200)
+
+  const url = new URL(`http://127.0.0.1${path_canvas_video}?session=${session}&hash=${hash}`)
+  expect(guest_route_allowed('GET', url, session)).toBe(true)
+  expect(board().shapes()).toHaveLength(0)
+  expect((await fetched(hash)).status).toBe(404)
+
+  // A guest-stamped video shape never authorizes downloading an unshown video.
+  const guest = { id: '0123456789abcdef', name: 'Visitor' }
+  const guest_video = { ...video_shape(asset_id, 'shape:new-guest-vid'), meta: { guest } }
+  expect((await run('native/edit', edit([guest_video], 'place_guest_vid'))).status).toBe(200)
+  expect((await fetched(hash)).status).toBe(404)
+
+  // Once a non-guest shape shows it, it is served; deleting that shape stops serving it at once.
+  const placed = await run('native/edit', edit([video_shape(asset_id)], 'place_owner_vid', 2))
+  expect(placed.status).toBe(200)
+  expect((await fetched(hash)).status).toBe(200)
+
+  const placed_id = String(placed.body.minted[0].id)
+  const scene = await run('native/scene')
+  const base_hash = String(scene.body.hashes[placed_id])
+  const gone = await run(
+    'native/edit',
+    edit([], 'remove_owner_vid', 3, [{ id: placed_id, base_hash }]),
+  )
+  expect(gone.status).toBe(200)
+  expect(board().video_shown(hash)).not.toBeNull()
   expect((await fetched(hash)).status).toBe(404)
   close()
 })

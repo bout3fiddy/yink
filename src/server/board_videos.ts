@@ -7,6 +7,7 @@
 
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
+import { canvas_video_hash } from '../shared/canvas_video'
 import {
   video_container,
   video_hash_pattern,
@@ -134,14 +135,8 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
 
   for (const record of records) {
     if (record === null || record.typeName !== 'shape') continue
-    const pdf = pdf_hash(record)
-    if (pdf) named.add(pdf)
-    if (record.type !== 'video') continue
-
-    const id = (record.props as { assetId?: unknown } | undefined)?.assetId
-    const hash = typeof id === 'string' && id.startsWith('asset:') ? id.slice(6) : ''
-
-    if (video_hash_pattern.test(hash)) named.add(hash)
+    const hash = pdf_hash(record) ?? canvas_video_hash(record)
+    if (hash !== null) named.add(hash)
   }
 
   assert([...named].every((hash) => video_hash_pattern.test(hash)), 'names are hashes')

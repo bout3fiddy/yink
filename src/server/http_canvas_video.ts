@@ -7,7 +7,7 @@ import { path_pdf, pdf_hash } from '../shared/artifact'
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
-  canvas_video_asset_id, canvas_video_playable, mp4_picture_size,
+  canvas_video_asset_id, canvas_video_hash, canvas_video_playable, mp4_picture_size,
 } from '../shared/canvas_video'
 import { video_hash_pattern, video_kept_valid } from '../shared/chat_video'
 import { shape_is_guest } from '../shared/multiplayer'
@@ -91,9 +91,11 @@ export async function canvas_video_get_route(
   }
 
   const pdf = url.pathname === path_pdf
-  const shown =
-    pdf && board.shapes().some((shape) => !shape_is_guest(shape) && pdf_hash(shape) === hash)
-  const video = pdf ? (shown ? board.videos.pdf(hash) : null) : board.video_shown(hash)
+  const shown = board.shapes().some((shape) => {
+    if (shape_is_guest(shape)) return false
+    return (pdf ? pdf_hash(shape) : canvas_video_hash(shape)) === hash
+  })
+  const video = shown ? (pdf ? board.videos.pdf(hash) : board.video_shown(hash)) : null
   const blob = video === null ? null : await board.videos.blob(video)
 
   if (video === null || blob === null) {
