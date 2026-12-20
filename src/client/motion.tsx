@@ -523,6 +523,28 @@ export function open_into_view(node: HTMLElement): void {
   requestAnimationFrame(follow)
 }
 
+type FoldHold = {
+  restore: string
+  natural: number
+  entries: { top: number; short: number }[]
+  on_scroll: () => void
+}
+
+// Active fold holds per scroller so overlapping folds share one baseline and one listener.
+const fold_holds = new WeakMap<HTMLElement, FoldHold>()
+
+function fold_padding_set(scroller: HTMLElement, held: FoldHold): void {
+  let pending = 0
+  for (const entry of held.entries) pending += entry.short
+  if (pending > 0) {
+    scroller.style.paddingBottom = `${held.natural + pending}px`
+    return
+  }
+  scroller.style.paddingBottom = held.restore
+  scroller.removeEventListener('scroll', held.on_scroll)
+  fold_holds.delete(scroller)
+}
+
 // Keeps what folds where it is. Scrolled near its foot, a box that loses this much would run
 // out below, and pull all that is above the fold down as it did; it keeps the room at its foot
 // instead, until the person scrolls back up past it.
@@ -534,19 +556,28 @@ export function fold_in_place(node: HTMLElement, losing: number): void {
   const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   const short = Math.ceil(losing - below)
 
-  if (short <= 0) return
+  if (!Number.isFinite(short) || short <= 0) return
 
-  const kept = scroller.style.paddingBottom
-  const base = parseFloat(getComputedStyle(scroller).paddingBottom) || 0
-  const top = scroller.scrollTop
-  scroller.style.paddingBottom = `${base + short}px`
-  const give_back = () => {
-    if (top - scroller.scrollTop < short) return
-
-    scroller.style.paddingBottom = kept
-    scroller.removeEventListener('scroll', give_back)
+  let held = fold_holds.get(scroller)
+  if (held === undefined) {
+    const created: FoldHold = {
+      restore: scroller.style.paddingBottom,
+      natural: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+      entries: [],
+      on_scroll: () => {
+        const before = created.entries.length
+        created.entries = created.entries.filter(
+          (entry) => entry.top - scroller.scrollTop < entry.short,
+        )
+        if (created.entries.length !== before) fold_padding_set(scroller, created)
+      },
+    }
+    held = created
+    fold_holds.set(scroller, held)
+    scroller.addEventListener('scroll', held.on_scroll, { passive: true })
   }
-  scroller.addEventListener('scroll', give_back, { passive: true })
+  held.entries.push({ top: scroller.scrollTop, short })
+  fold_padding_set(scroller, held)
 }
 
 // The nearest box that scrolls `node`, or null for the page itself.
