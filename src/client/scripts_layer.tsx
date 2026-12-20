@@ -113,7 +113,7 @@ const tappable = (editor: Editor) =>
   editor.getInstanceState().isPenMode ||
   finger_uses_board(editor)
 
-function layer_read(editor: Editor, store: BoardScripts): Layer {
+export function layer_read(editor: Editor, store: BoardScripts): Layer {
   const states = store.states.get()
   const said = store.labels.get()
 
@@ -146,7 +146,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     const at = placed[index]
     return at == null ? [] : [{ id, state: states.get(id)!, at }]
   })
-  const stood = [...standing].flatMap(([id, held]) => {
+  const stood = [...standing].flatMap<Marker>(([id, held]) => {
     const place = stood_of(editor, store, id, held)
 
     if (place === null) return []
@@ -154,7 +154,13 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     const x = place.at.x + place.stood.w / 2
     const y = place.at.y + place.stood.h / 2
     const inside = x > 0 && y > 0 && x < pane.w && y < pane.h
-    return inside ? [{ id, state: 'running' as const, ...place }] : []
+    if (inside) return [{ id, state: 'running' as const, ...place }]
+
+    if (held.phase === 'going' || states.get(id) !== 'running') return []
+
+    const at_x = Math.max(0, Math.min(x, pane.w - marker_px))
+    const at_y = Math.max(0, Math.min(y, pane.h - marker_px))
+    return [{ id, state: 'running' as const, at: { x: at_x, y: at_y }, unseen: true }]
   })
   const markers = [...under, ...unseen, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
