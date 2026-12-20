@@ -7,13 +7,19 @@ export function in_front(editor: Editor, shape: TLShape): boolean {
   return editor.getAncestorPageId(shape) === editor.getCurrentPageId()
 }
 
-// The one page all these shapes lie on, or null when they lie on none or on several.
+// The one page all these shown shapes lie on, or null when they lie on none or on several. A
+// hidden shape lies on no page one can be taken to.
 export function shapes_page(editor: Editor, ids: readonly string[]): TLPageId | null {
   let page: TLPageId | null = null
 
   for (const id of ids) {
     const shape = editor.getShape(id as TLShapeId)
-    const own = shape === undefined ? undefined : editor.getAncestorPageId(shape)
+
+    if (shape === undefined) return null
+
+    if (editor.isShapeHidden(shape)) continue
+
+    const own = editor.getAncestorPageId(shape)
 
     if (own === undefined || (page !== null && own !== page)) return null
 
