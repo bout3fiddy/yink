@@ -237,3 +237,85 @@ test('wakes the root scroll and layout on visibility return and pageshow', async
     }
   })
 })
+
+function browser_click(page: EventTarget, target: MockControl, detail?: number): boolean {
+  const event = new Event('click', { cancelable: true })
+  Object.defineProperty(event, 'target', { value: target, configurable: true })
+  if (detail !== undefined) Object.defineProperty(event, 'detail', { value: detail })
+  let reached = false
+  const observe = () => { reached = true }
+  page.addEventListener('click', observe, { capture: true })
+  try {
+    page.dispatchEvent(event)
+  } finally {
+    page.removeEventListener('click', observe, { capture: true })
+  }
+  if (!event.defaultPrevented && reached) target.clicks += 1
+  return !event.defaultPrevented && reached
+}
+
+test('suppresses one late native click after recovery without blocking others', async () => {
+  await with_env(async (env) => {
+    const button = new MockControl(env.doc)
+    const other = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 15, 45)
+
+    try {
+      // 1. Late native click on the recovered control is suppressed once.
+      env.pointer('pointerdown', {
+        pointerId: 10, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 10, clientX: 40, clientY: 60, timeStamp: 120, target: button,
+      })
+      await wait(30)
+      expect(button.clicks).toBe(1)
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(1)
+
+      // 2. Click on another control or keyboard click (detail 0) is never suppressed.
+      env.pointer('pointerdown', {
+        pointerId: 11, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 200, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 11, clientX: 40, clientY: 60, timeStamp: 220, target: button,
+      })
+      await wait(30)
+      expect(button.clicks).toBe(2)
+      expect(browser_click(env.doc, other, 1)).toBe(true)
+      expect(other.clicks).toBe(1)
+      expect(browser_click(env.doc, button, 0)).toBe(true)
+      expect(button.clicks).toBe(3)
+
+      // 3. After the ghost window expires, a dropped tap never swallows a later click.
+      await wait(60)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(4)
+
+      // 4. Starting a new contact clears prior suppression so a quick follow-up click passes.
+      env.pointer('pointerdown', {
+        pointerId: 12, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 400, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 12, clientX: 40, clientY: 60, timeStamp: 420, target: button,
+      })
+      await wait(30)
+      expect(button.clicks).toBe(5)
+      env.pointer('pointerdown', {
+        pointerId: 13, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 460, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 13, clientX: 40, clientY: 60, timeStamp: 480, target: button,
+      })
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(6)
+    } finally {
+      stop()
+    }
+  })
+})

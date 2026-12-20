@@ -447,6 +447,12 @@ mutate Contacts InkOnPinch NoGhostInk
 mutate Contacts Sticky Released
 mutate Contacts ForgetPen PenWins
 
+check TouchWake TouchWake pass
+mutate TouchWake NoLateSuppress NoDoubleClick
+mutate TouchWake SuppressKeyboard NoSwallowedKeyboard
+mutate TouchWake SuppressOther NoSwallowedOther
+mutate TouchWake KeepSuppressForever NoSwallowedAfterExpiry
+
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
