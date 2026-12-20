@@ -10,7 +10,7 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, CancelPendingOnKey, DoubleSchedule, DropSecondFallback,
           DropRapidSameSource, IgnoreHomeReplay, CancelPendingOnMouse, SwallowMouse,
-          EvictSuppressed
+          EvictSuppressed, RecoverBesidePointer
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -159,6 +159,14 @@ FreshClick(c) ==
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
                    swallowed_key, swallowed_mouse, swallowed_other>>
 
+\* A touch lifted while another pointer (e.g. mouse or Pencil) is held is not a lone tap.
+TapBesidePointer(c) ==
+    /\ ~hidden
+    /\ PendingTotal < Cap
+    /\ pending' = IF RecoverBesidePointer THEN [pending EXCEPT ![c] = @ + 1] ELSE pending
+    /\ UNCHANGED <<taps, clicks, suppressed, late_due, expired, hidden,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
 Drag(c) ==
     /\ ~hidden
@@ -197,6 +205,7 @@ Next ==
         \/ GhostExpire(c)
         \/ FreshClick(c)
         \/ Drag(c)
+        \/ TapBesidePointer(c)
     \/ BlankTouch
     \/ Hide
 

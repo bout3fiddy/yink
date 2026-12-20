@@ -249,6 +249,13 @@ export function contact_still(serial: number): boolean {
   return state.live.some((one) => one.serial === serial && one.alone && !one.moved)
 }
 
+// Whether a single touch contact is alone across every tracked pointer type (regardless of
+// whether the browser assigns matching touch.identifier and pointerId values).
+export function contact_touch_alone(): boolean {
+  if (state.live.length === 0) return true
+  return state.live.length === 1 && state.live[0]!.type === 'touch' && state.live[0]!.alone
+}
+
 // Chromium can deliver both pointer events to a button after drawing or
 // cropping, then omit the compatibility click. Complete a single touch on
 // its original button at lift and suppress the duplicate browser action.

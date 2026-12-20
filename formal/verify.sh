@@ -485,6 +485,7 @@ mutate TouchWake IgnoreHomeReplay NoDoubleClick
 mutate TouchWake CancelPendingOnMouse NoLostTap
 mutate TouchWake SwallowMouse NoSwallowedMouse
 mutate TouchWake EvictSuppressed NoDoubleClick
+mutate TouchWake RecoverBesidePointer NoDoubleClick
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published
