@@ -372,6 +372,13 @@ mutate Resume KeepWorker Owned
 mutate Resume RestartAfterStop Owned
 mutate Resume OldProgress Current
 
+check Asleep Asleep pass
+mutate Asleep OverCap Bounded
+mutate Asleep SkipDiskScan RemovedClean
+mutate Asleep SkipCloseSweep RemovedClean
+mutate Asleep SkipRetireSweep RemovedClean
+mutate Asleep RetireWaking KeepWaking
+
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
 mutate Schedule CatchUp MissedOnce

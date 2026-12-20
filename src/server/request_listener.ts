@@ -143,6 +143,7 @@ export class RequestListener {
     const prior = this.subscription
     this.subscription = { phase: 'closed' }
     if ('unsubscribe' in prior) prior.unsubscribe()
+    else if (prior.phase === 'closed') this.registry.removed_sweep(this.session, this.member.id)
     this.seen.clear()
   }
 }

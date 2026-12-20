@@ -19,13 +19,16 @@ import {
   sleep_read,
   sleep_write,
   sleepers,
+  work_kept_file,
   type SleepRecord,
 } from './agent_sleep'
 import { retire_idle_ms_default } from '../shared/agent_idle'
+import { whiteboard_protocol } from '../shared/whiteboard'
 import { AgentsAsleep, wake_wait_ms } from './agents_asleep'
 import { BoardRegistry } from './board_registry'
 import { listener_names } from './http_sessions'
 import { whiteboard_route } from './http_whiteboard'
+import { RequestListener } from './request_listener'
 
 const key = '2'.repeat(64)
 let directory: string
@@ -309,4 +312,101 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   )
   expect(fs.existsSync(second_binding)).toBe(false)
   expect(fs.existsSync(sleep_file(second_binding))).toBe(false)
+})
+
+function listener_admitted(registry: BoardRegistry, session: string, member: string) {
+  const token = registry.credential(key, session, member)
+  const request = new Request(
+    `http://127.0.0.1/api/whiteboard/stream?session=${session}&protocol=${whiteboard_protocol}`,
+    { headers: { authorization: `Bearer ${token}`, 'x-board-owner': member } },
+  )
+  const listener = RequestListener.admit(request, registry, key, true)
+  if (listener === null) throw Error('expected an admitted request listener')
+  return listener
+}
+
+test('late sleep record after member removal drops on unsubscribe, close, and retire', () => {
+  const { registry, session, join, asleep } = board()
+  asleep.open()
+
+  // 1. Direct detached unsubscribe after a late sleep write drops sleep, binding, and work files.
+  const quill = join('Quill')
+  const stop_quill = registry.subscribe(session, () => {}, quill)!
+  const quill_binding = binding_for(session)
+  fs.writeFileSync(work_kept_file(quill_binding), '{}', { mode: 0o600 })
+  const rev_one = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, quill, rev_one)).toBe('object')
+  sleep_write(quill_binding, record(session, quill, 10))
+  stop_quill()
+  expect(fs.existsSync(sleep_file(quill_binding))).toBe(false)
+  expect(fs.existsSync(quill_binding)).toBe(false)
+  expect(fs.existsSync(work_kept_file(quill_binding))).toBe(false)
+
+  // 2. Real RequestListener: detach closes the subscription before the host writes .sleep; the
+  // subsequent WebSocket close still sweeps the late sleep record and binding.
+  const fern = join('Fern')
+  const fern_listener = listener_admitted(registry, session, fern)
+  const closed: (number | undefined)[] = []
+  fern_listener.open({ send: () => 1, close: (code) => closed.push(code) })
+  const fern_binding = binding_for(session)
+  fs.writeFileSync(work_kept_file(fern_binding), '{}', { mode: 0o600 })
+  const rev_two = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, fern, rev_two)).toBe('object')
+  expect(closed).toEqual([4403])
+  sleep_write(fern_binding, record(session, fern, 20))
+  fern_listener.close()
+  expect(fs.existsSync(sleep_file(fern_binding))).toBe(false)
+  expect(fs.existsSync(fern_binding)).toBe(false)
+  expect(fs.existsSync(work_kept_file(fern_binding))).toBe(false)
+
+  // 3. A sleep record written even after the socket already closed (or offline) is swept on retire,
+  // while live members' sleep records and duplicate busy-listener closes keep live files intact.
+  const moss = join('Moss')
+  const wren = join('Wren')
+  const moss_binding = binding_for(session)
+  const wren_binding = binding_for(session)
+  const wren_primary = listener_admitted(registry, session, wren)
+  const wren_busy = listener_admitted(registry, session, wren)
+  wren_primary.open({ send: () => 1, close: () => {} })
+  wren_busy.open({ send: () => 1, close: () => {} })
+  const rev_three = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, moss, rev_three)).toBe('object')
+  sleep_write(moss_binding, record(session, moss, 30))
+  sleep_write(wren_binding, record(session, wren, 40))
+  wren_busy.close()
+  asleep.retire()
+  expect(fs.existsSync(sleep_file(moss_binding))).toBe(false)
+  expect(fs.existsSync(moss_binding)).toBe(false)
+  expect(fs.existsSync(sleep_file(wren_binding))).toBe(true)
+  expect(fs.existsSync(wren_binding)).toBe(true)
+  wren_primary.close()
+  expect(registry.sleeping(session, wren)).toBe(true)
+})
+
+test('a deleted board sweeps late sleep records while server close keeps live sleepers', () => {
+  const { registry, session, join, asleep } = board()
+  asleep.open()
+
+  const quill = join('Quill')
+  const stop_quill = registry.subscribe(session, () => {}, quill)!
+  const quill_binding = binding_for(session)
+  expect(registry.remove(session)).toBe('removed')
+  sleep_write(quill_binding, record(session, quill, 10))
+  stop_quill()
+  expect(fs.existsSync(sleep_file(quill_binding))).toBe(false)
+  expect(fs.existsSync(quill_binding)).toBe(false)
+
+  // Graceful registry shutdown detaches listeners without deleting live members' sleep records.
+  const second = registry.create('Keep')
+  if (second.kind !== 'created') throw Error('expected second board')
+  const joined = registry.change_members(key, second.session.id, 'Fern')
+  if (typeof joined === 'string' || !joined.member) throw Error('expected Fern')
+  const fern = joined.member.id
+  const stop_fern = registry.subscribe(second.session.id, () => {}, fern)!
+  const fern_binding = binding_for(second.session.id)
+  registry.close()
+  sleep_write(fern_binding, record(second.session.id, fern, 20))
+  stop_fern()
+  expect(fs.existsSync(sleep_file(fern_binding))).toBe(true)
+  expect(fs.existsSync(fern_binding)).toBe(true)
 })

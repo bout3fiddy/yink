@@ -1,0 +1,133 @@
+----------------------------- MODULE Asleep -----------------------------
+EXTENDS Naturals, FiniteSets
+\* Service-wide sleeping-agent tracking, budget cap, wake protection, and
+\* removal cleanup across member removal, listener close, and retire sweeps
+\* (src/server/agents_asleep.ts, src/server/board_registry.ts,
+\* src/server/request_listener.ts).
+CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, RetireWaking
+VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking
+vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking>>
+
+Members == {1, 2}
+Cap == 1
+
+TrackedCount == Cardinality({ m \in Members : tracked[m] # "none" })
+
+Init ==
+    /\ member = [m \in Members |-> "present"]
+    /\ socket = [m \in Members |-> "none"]
+    /\ host = [m \in Members |-> "none"]
+    /\ disk = [m \in Members |-> FALSE]
+    /\ tracked = [m \in Members |-> "none"]
+    /\ expired = [m \in Members |-> FALSE]
+    /\ pending_sweep = [m \in Members |-> FALSE]
+    /\ retired_waking = FALSE
+
+\* An awake or woken host opens a listener, claiming any sleep record on disk.
+HostConnect(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "none"
+    /\ host[m] \in {"none", "asleep"}
+    /\ socket' = [socket EXCEPT ![m] = "open"]
+    /\ host' = [host EXCEPT ![m] = "awake"]
+    /\ disk' = [disk EXCEPT ![m] = FALSE]
+    /\ tracked' = [tracked EXCEPT ![m] = "none"]
+    /\ expired' = [expired EXCEPT ![m] = FALSE]
+    /\ UNCHANGED <<member, pending_sweep, retired_waking>>
+
+\* Host passes its idle check and begins writing a sleep record.
+HostBeginSleep(m) ==
+    /\ host[m] = "awake"
+    /\ host' = [host EXCEPT ![m] = "sleeping"]
+    /\ UNCHANGED <<member, socket, disk, tracked, expired, pending_sweep, retired_waking>>
+
+\* Host writes .sleep beside .binding and exits. May happen after removal or close.
+HostWriteSleep(m) ==
+    /\ host[m] = "sleeping"
+    /\ host' = [host EXCEPT ![m] = "asleep"]
+    /\ disk' = [disk EXCEPT ![m] = TRUE]
+    /\ pending_sweep' = [pending_sweep EXCEPT ![m] =
+        IF member[m] = "removed" /\ socket[m] = "none" THEN TRUE ELSE @]
+    /\ UNCHANGED <<member, socket, tracked, expired, retired_waking>>
+
+\* Server closes the listener: normal left() tracks sleepers up to Cap;
+\* late close of a detached listener sweeps any sleep record of a removed member.
+SocketClose(m) ==
+    /\ socket[m] \in {"open", "detached"}
+    /\ socket' = [socket EXCEPT ![m] = "none"]
+    /\ IF socket[m] = "open" THEN
+         /\ IF member[m] = "present" /\ disk[m] /\ (OverCap \/ TrackedCount < Cap) THEN
+              tracked' = [tracked EXCEPT ![m] = "sleeping"]
+            ELSE UNCHANGED tracked
+         /\ UNCHANGED disk
+       ELSE
+         /\ UNCHANGED tracked
+         /\ IF ~SkipCloseSweep /\ member[m] = "removed" THEN
+              disk' = [disk EXCEPT ![m] = FALSE]
+            ELSE UNCHANGED disk
+    /\ UNCHANGED <<member, host, expired, pending_sweep, retired_waking>>
+
+\* Removing a member detaches its socket, drops tracking, and scans disk for its records.
+RemoveMember(m) ==
+    /\ member[m] = "present"
+    /\ member' = [member EXCEPT ![m] = "removed"]
+    /\ socket' = [socket EXCEPT ![m] = IF @ = "open" THEN "detached" ELSE @]
+    /\ tracked' = [tracked EXCEPT ![m] = "none"]
+    /\ expired' = [expired EXCEPT ![m] = FALSE]
+    /\ disk' = [disk EXCEPT ![m] =
+        IF tracked[m] # "none" \/ ~SkipDiskScan THEN FALSE ELSE @]
+    /\ UNCHANGED <<host, pending_sweep, retired_waking>>
+
+\* A request schedules a wake for a tracked sleeper.
+Wake(m) ==
+    /\ member[m] = "present"
+    /\ tracked[m] = "sleeping"
+    /\ tracked' = [tracked EXCEPT ![m] = "waking"]
+    /\ expired' = [expired EXCEPT ![m] = FALSE]
+    /\ UNCHANGED <<member, socket, host, disk, pending_sweep, retired_waking>>
+
+\* The wake_wait_ms window elapses without the host connecting.
+WakeExpire(m) ==
+    /\ tracked[m] = "waking"
+    /\ ~expired[m]
+    /\ expired' = [expired EXCEPT ![m] = TRUE]
+    /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking>>
+
+\* Periodic retire tick: sweeps stale on-disk records of removed members and retires
+\* idle sleepers whose wake window is not active.
+RetireTick ==
+    LET Retirable(m) ==
+            \/ tracked[m] = "sleeping"
+            \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking))
+        BadRetire == \E m \in Members : tracked[m] = "waking" /\ ~expired[m] /\ Retirable(m)
+    IN /\ member' = [m \in Members |-> IF Retirable(m) THEN "removed" ELSE member[m]]
+       /\ socket' = [m \in Members |->
+            IF Retirable(m) /\ socket[m] = "open" THEN "detached" ELSE socket[m]]
+       /\ tracked' = [m \in Members |-> IF Retirable(m) THEN "none" ELSE tracked[m]]
+       /\ expired' = [m \in Members |-> IF Retirable(m) THEN FALSE ELSE expired[m]]
+       /\ disk' = [m \in Members |->
+            IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed") THEN FALSE
+            ELSE disk[m]]
+       /\ pending_sweep' = [m \in Members |-> FALSE]
+       /\ retired_waking' = (retired_waking \/ BadRetire)
+       /\ UNCHANGED host
+
+Next ==
+    \/ \E m \in Members :
+        \/ HostConnect(m)
+        \/ HostBeginSleep(m)
+        \/ HostWriteSleep(m)
+        \/ SocketClose(m)
+        \/ RemoveMember(m)
+        \/ Wake(m)
+        \/ WakeExpire(m)
+    \/ RetireTick
+
+Spec == Init /\ [][Next]_vars
+
+Bounded == TrackedCount <= Cap
+TrackedPresent == \A m \in Members : tracked[m] # "none" => member[m] = "present"
+RemovedClean ==
+    \A m \in Members : (member[m] = "removed" /\ socket[m] = "none" /\ ~pending_sweep[m]) => ~disk[m]
+KeepWaking == ~retired_waking
+=============================================================================

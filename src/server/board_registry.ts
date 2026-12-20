@@ -18,6 +18,7 @@ import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events
 import {
   initial_member,
   member_chat,
+  member_id_valid,
   member_label_valid,
   member_valid,
   type BoardMember,
@@ -284,7 +285,10 @@ export class BoardRegistry {
     assert(this.listening(session, member), 'a subscriber is listening')
     this.listeners_told(session)
     return () => {
-      if (this.listeners.get(id) !== listener) return
+      if (this.listeners.get(id) !== listener) {
+        this.removed_sweep(session, member)
+        return
+      }
 
       release?.()
       this.listeners.delete(id)
@@ -293,6 +297,14 @@ export class BoardRegistry {
       // A host that went to sleep left its record before it closed.
       this.agents.left?.(session, member)
     }
+  }
+
+  // Drop any sleep record a detached host wrote after its member's removal scan.
+  removed_sweep(session: string, member: string): void {
+    assert(board_id_pattern.test(session), 'a sweep names one board')
+    assert(member_id_valid(member), 'a sweep names one member')
+
+    if (this.member_owner(session, member) === null) this.agents.removed?.(session, member)
   }
 
   // Readers see both the roster and who is listening. Only an open board has readers.

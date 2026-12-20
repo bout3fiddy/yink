@@ -187,6 +187,11 @@ export class AgentsAsleep {
     const now = this.time.now_ms()
     const elapsed = this.time.elapsed_ms()
 
+    // Drop any sleep record whose member left before or after its removal scan.
+    for (const [file, record] of sleepers(this.directory)) {
+      if (this.member(record.session, record.member) === null) sleep_drop(file)
+    }
+
     for (const { file, record, last_active_elapsed_ms, wake } of [...this.asleep.values()]) {
       const { session, member } = record
       assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')

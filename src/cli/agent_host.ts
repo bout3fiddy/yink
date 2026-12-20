@@ -1955,7 +1955,8 @@ class AgentHost {
   private sleep_now(board: 'connected' | 'offline' = 'connected') {
     const id = this.claude?.resume_id() ?? this.thinker.resume
     const binding = this.binding
-    if (id === null || binding === null || this.local_busy()) return
+    if (this.ending || id === null || binding === null || this.local_busy()) return
+    if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
 
     const { agent, model, session, about } = this.place
     this.listener?.sleeping(true)
