@@ -337,6 +337,9 @@ export class FollowHub {
 
   private ingest(next: FollowState): void {
     if (next.epoch !== undefined && this.retired_epochs.has(next.epoch)) return
+    // Once this client has seen an epoched state, a delayed pre-epoch snapshot (no epoch)
+    // cannot roll it back or retire the live epoch.
+    if (this.state?.epoch !== undefined && next.epoch === undefined) return
     const initial = this.state === null
     if (this.state !== null && this.state.epoch !== next.epoch) {
       this.epoch_advance(this.state.epoch)

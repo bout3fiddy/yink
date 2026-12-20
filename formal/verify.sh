@@ -137,6 +137,7 @@ mutate FollowEpoch IgnoreEpochReset NoMissedRecovery
 mutate FollowEpoch IgnoreEpochOnPoll NoMissedRecovery
 mutate FollowEpoch KeepOldSeq NoStaleSameEpoch
 mutate FollowEpoch AcceptRetiredEpoch NoRollback
+mutate FollowEpoch AcceptLegacyAfterEpoch NoRollback
 
 check Tasks Tasks pass
 mutate Tasks CrossBoard Independent

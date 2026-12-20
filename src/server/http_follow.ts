@@ -52,9 +52,10 @@ async function follow_get(
 
   const wanted = since === null ? null : Number(since)
   const current = registry.follow.read()
+  const empty_recovery = epoch !== null && current.version === 0 && current.epoch === undefined
   const same_epoch = epoch === null || epoch === current.epoch
 
-  if (wanted !== null && wanted === current.version && same_epoch) {
+  if (wanted !== null && ((wanted === current.version && same_epoch) || empty_recovery)) {
     await wait_for_change(request, registry.follow, wait_ms)
   }
 
@@ -63,13 +64,13 @@ async function follow_get(
 
   if (
     wanted !== null &&
-    wanted === latest.version &&
-    same_epoch &&
-    latest.epoch === current.epoch
+    ((wanted === latest.version && same_epoch && latest.epoch === current.epoch) ||
+      (empty_recovery && latest.version === 0 && latest.epoch === undefined))
   ) {
+    const kept_epoch = epoch ?? latest.epoch
     return json_no_store({
-      version: latest.version,
-      ...(latest.epoch !== undefined ? { epoch: latest.epoch } : {}),
+      version: wanted,
+      ...(kept_epoch !== undefined ? { epoch: kept_epoch } : {}),
       unchanged: true,
     })
   }

@@ -207,11 +207,19 @@ test('an open FollowHub receives updates after oversized follow.state recovery',
     fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
     active = BoardRegistry.open(env)
 
-    // 1. Lower version (1 < 2) and lower place.seq (1 < 2) must reach the open tab.
+    // 1. Before any post-recovery write, an epoched poll waits cleanly instead of busy-looping.
+    const prior_epoch = hub.latest()!.epoch!
+    const waiting_url = new URL(
+      `https://board.example${path_follow}?since=2&epoch=${prior_epoch}`,
+    )
+    const waited = await follow_route(new Request(waiting_url), waiting_url, active, 30)
+    expect(await waited.json()).toEqual({ version: 2, epoch: prior_epoch, unchanged: true })
+
+    // 2. Lower version (1 < 2) and lower place.seq (1 < 2) must reach the open tab.
     active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
     expect(await wait_until(() => hub.latest_place()?.place === 'settings', 600)).toBe(true)
 
-    // 2. A second recovery that reaches the exact same version (1 === 1) must still sync.
+    // 3. A second recovery that reaches the exact same version (1 === 1) must still sync.
     active.destroy()
     fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
     active = BoardRegistry.open(env)

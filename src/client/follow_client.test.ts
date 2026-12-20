@@ -332,3 +332,47 @@ test('epoch change resets sequences and rejects delayed replies from retired epo
     restore()
   }
 })
+
+test('a delayed pre-epoch legacy reply cannot roll back or retire a recovered epoch', async () => {
+  const hub = new FollowHub()
+  const seen: string[] = []
+  hub.on_place((place) => seen.push(place.place ?? 'null'))
+  const e2 = '2'.repeat(16)
+  const replies: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const restore = install(async () => {
+    const next = Promise.withResolvers<Response>()
+    replies.push(next)
+    return next.promise
+  })
+
+  try {
+    hub.enable(true)
+    // Start on a legacy pre-epoch state, then advance to recovered epoch 2.
+    replies.shift()!.resolve(Response.json(snapshot(2, 'phone_tab_1234', 'home')))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBeUndefined()
+
+    await new Promise((done) => setTimeout(done, 60))
+    const recovered = { ...snapshot(1, 'phone_tab_1234', 'settings'), epoch: e2 }
+    replies.shift()!.resolve(Response.json(recovered))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(e2)
+
+    // Delayed legacy reply (no epoch, higher version) is dropped and never retires epoch 2.
+    await new Promise((done) => setTimeout(done, 60))
+    replies.shift()!.resolve(Response.json(snapshot(9, 'phone_tab_1234', 'home')))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(e2)
+    expect(hub.latest()?.version).toBe(1)
+
+    // Subsequent epoch 2 updates still apply normally.
+    await new Promise((done) => setTimeout(done, 60))
+    replies.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: e2 }))
+    await microtasks_drain()
+    expect(hub.latest()?.version).toBe(2)
+    expect(seen).toEqual(['home', 'settings', 'home'])
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})
