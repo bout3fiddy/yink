@@ -337,10 +337,17 @@ test.describe('on the iPad, the cast', () => {
 // once, where a search field would only clear its words. On a phone the pages are a drawer the
 // height of the screen: it once stopped where its list did, the page showing under it.
 test.describe('the docs', () => {
-  const built = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-site-'))
-  fs.cpSync(site, built, { recursive: true })
-  docs_build(built)
-  test.afterAll(() => fs.rmSync(built, { recursive: true, force: true }))
+  // Built when the docs journeys run, not on file load, and rebuilt if a worker runs both scopes.
+  let built = ''
+  test.beforeAll(() => {
+    built = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-site-'))
+    fs.cpSync(site, built, { recursive: true })
+    docs_build(built)
+  })
+  test.afterAll(() => {
+    if (built !== '') fs.rmSync(built, { recursive: true, force: true })
+    built = ''
+  })
 
   function index_reads(page: Page) {
     let count = 0

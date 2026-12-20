@@ -1,9 +1,8 @@
 // Assign whole files to machines. Within one, a few long files with independent
 // tests can use both Chromium workers. The heaviest files take a hundred times
-// as long as the shortest. These are rounded worker seconds on 49815314396, from
-// its second attempt where a machine ran twice: one Linux machine there took three
-// times as long as it did again. They are weights, never timeouts. A file without a
-// measurement is still always assigned.
+// as long as the shortest. These are rounded worker seconds from runs 50695784606
+// (Chromium) and 50691846621 (WebKit). They are weights, never timeouts. A file
+// without a measurement is still always assigned.
 import { readdirSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
