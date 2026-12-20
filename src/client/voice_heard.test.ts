@@ -197,6 +197,47 @@ test('recorder_samples returns null and stops cloned tracks if onstop stalls', a
   }
 })
 
+test('recorder_samples returns null and stops cloned tracks if Blob read stalls', async () => {
+  const names = ['MediaRecorder', 'Blob', 'OfflineAudioContext'] as const
+  const saved = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const)
+  let stopped_tracks = 0
+  const copy = {
+    getTracks: () => [{ stop: () => { stopped_tracks += 1 } }],
+  } as unknown as MediaStream
+  const fake_stream = { clone: () => copy } as unknown as MediaStream
+  class FastRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    onerror: (() => void) | null = null
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  class StalledBlob {
+    size = 0
+    arrayBuffer(): Promise<ArrayBuffer> { return new Promise(() => {}) }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    configurable: true, writable: true, value: FastRecorder,
+  })
+  Object.defineProperty(globalThis, 'Blob', {
+    configurable: true, writable: true, value: StalledBlob,
+  })
+  Object.defineProperty(globalThis, 'OfflineAudioContext', {
+    configurable: true, writable: true, value: class {},
+  })
+  try {
+    expect(await recorder_samples(fake_stream, 1, 40)).toBeNull()
+    expect(stopped_tracks).toBe(1)
+  } finally {
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
+
 test('levels_beside resumes clips after WebRTC failure and stays closed after stop', async () => {
   const saved = new Map<string, PropertyDescriptor | undefined>()
   const set = (name: string, value: unknown) => {

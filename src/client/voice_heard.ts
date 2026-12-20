@@ -99,7 +99,7 @@ export async function recorder_samples(
     const file = new Blob(parts, { type: format })
     const reader = new OfflineAudioContext(1, 1, 44_100)
     const sound = await within(
-      reader.decodeAudioData(await file.arrayBuffer()),
+      file.arrayBuffer().then((bytes) => reader.decodeAudioData(bytes)),
       read_limit_ms,
       null,
     )
