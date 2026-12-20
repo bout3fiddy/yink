@@ -108,23 +108,52 @@ function within<T>(
   })
 }
 
-// Uncancellable clip reads (Blob.arrayBuffer / decodeAudioData) still settling after their
-// fallback stopped or timed out. Shared across restarts so stalled decoders cannot accumulate.
+export type ClipSlot = {
+  readonly orphan: () => () => void
+  readonly finish: (on_orphan_settle?: () => void) => boolean
+}
+
+// Active and orphaned clip reads (Blob.arrayBuffer / decodeAudioData) shared across fallback
+// restarts and recordings so in-flight and stalled decoders stay within the five-clip budget.
 export function decode_orphans() {
-  let count = 0
+  let used = 0
   const waiters = new Set<() => void>()
+  const notify = () => { for (const wake of [...waiters]) wake() }
   return {
-    count: () => count,
-    add: () => {
-      assert(count < unread_max, 'orphaned decoders stay within the clip budget')
-      count += 1
-      let released = false
-      return () => {
-        if (released) return
-        released = true
-        assert(count > 0, 'a settling orphan was counted')
-        count -= 1
-        for (const wake of [...waiters]) wake()
+    count: () => used,
+    claim: (): ClipSlot => {
+      assert(used < unread_max, 'in-flight and orphaned decoders stay within the clip budget')
+      used += 1
+      let [running, orphaned] = [true, false]
+      let on_settle: (() => void) | null = null
+      const release = () => {
+        if (running || orphaned) return
+        assert(used > 0, 'a settling clip was counted')
+        used -= 1
+        notify()
+      }
+      return {
+        orphan: () => {
+          assert(running && !orphaned, 'only a live clip can orphan its decoder once')
+          orphaned = true
+          let done = false
+          return () => {
+            if (done) return
+            done = true
+            orphaned = false
+            const settled = on_settle
+            on_settle = null
+            settled?.()
+            release()
+          }
+        },
+        finish: (settled?: () => void) => {
+          if (!running) return false
+          running = false
+          if (orphaned) { on_settle = settled ?? null; return true }
+          release()
+          return false
+        },
       }
     },
     watch: (wake: () => void) => {
@@ -136,40 +165,11 @@ export function decode_orphans() {
 
 export type DecodeOrphans = ReturnType<typeof decode_orphans>
 
-// Separates orphans already counted in this fallback's unread streak from prior-instance or
-// post-recovery orphans so a timed-out clip is not counted twice against the five-clip budget.
-function orphan_scope(orphans: DecodeOrphans) {
-  let [streak, own] = [0, 0]
-  return {
-    other: () => {
-      assert(own <= orphans.count(), 'own orphans are counted in total')
-      return orphans.count() - own
-    },
-    reset: () => { streak += 1; own = 0 },
-    track: {
-      count: orphans.count,
-      watch: orphans.watch,
-      add: () => {
-        const release = orphans.add()
-        const at = streak
-        own += 1
-        let done = false
-        return () => {
-          if (done) return
-          done = true
-          if (at === streak) own -= 1
-          release()
-        }
-      },
-    },
-  }
-}
-
 function decode_clip(
   file: Blob,
   read_limit_ms: number,
   signal?: AbortSignal,
-  orphans?: DecodeOrphans,
+  on_orphan?: () => () => void,
 ): Promise<AudioBuffer | null> {
   let [abandoned, settled] = [false, false]
   let release = () => {}
@@ -192,7 +192,7 @@ function decode_clip(
   return within(decoded, read_limit_ms, null, signal, () => {
     if (settled || abandoned) return
     abandoned = true
-    if (orphans !== undefined) release = orphans.add()
+    if (on_orphan !== undefined) release = on_orphan()
   })
 }
 
@@ -203,7 +203,7 @@ export async function recorder_samples(
   ms: number,
   read_limit_ms = read_ms_max,
   signal?: AbortSignal,
-  orphans?: DecodeOrphans,
+  on_orphan?: () => () => void,
 ) {
   if (signal?.aborted) return null
   const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
@@ -244,7 +244,7 @@ export async function recorder_samples(
     if (active.state !== 'inactive') active.stop()
     if (!(await within(stopped, read_limit_ms, false, signal)) || signal?.aborted) return null
     const file = new Blob(parts, { type: format })
-    const sound = await decode_clip(file, read_limit_ms, signal, orphans)
+    const sound = await decode_clip(file, read_limit_ms, signal, on_orphan)
     if (sound === null || signal?.aborted) return null
     return { samples: sound.getChannelData(0), seconds: sound.duration, bytes: file.size }
   } catch {
@@ -287,10 +287,10 @@ const sample_clip = (
   sample: typeof recorder_samples,
   stream: MediaStream,
   signal: AbortSignal,
-  orphans: DecodeOrphans,
+  on_orphan: () => () => void,
 ) =>
   Promise.resolve()
-    .then(() => (signal.aborted ? null : sample(stream, clip_ms, read_ms_max, signal, orphans)))
+    .then(() => (signal.aborted ? null : sample(stream, clip_ms, read_ms_max, signal, on_orphan)))
     .catch(() => null)
 
 // Levels heard by the recorder alone while `live`, a clip late, given out one a tick. Between two
@@ -303,16 +303,25 @@ export function recorder_levels(
 ) {
   const waiting: number[] = []
   const stopping = new AbortController()
-  const scoped = orphan_scope(orphans)
-  let [heard, unread, running, last, stood, age] = [false, 0, 0, 0, 0, 0]
+  let [heard, unread, running, own, streak, last, stood, age] = [false, 0, 0, 0, 0, 0, 0, 0]
   let wake = () => {}
   const unwatch = orphans.watch(() => wake())
-  const take = (clip: Awaited<ReturnType<typeof recorder_samples>>, made: number) => {
+  const take = (
+    clip: Awaited<ReturnType<typeof recorder_samples>>,
+    made: number,
+    slot: ClipSlot,
+  ) => {
     assert(running > 0, 'a finished clip was running')
     running -= 1
     unread = clip === null ? unread + 1 : 0
-    if (clip !== null) scoped.reset()
+    if (clip !== null || stopping.signal.aborted) {
+      streak += 1; own = 0; slot.finish()
+    } else {
+      const at = streak
+      if (slot.finish(() => { if (at === streak) own -= 1 })) own += 1
+    }
     assert(unread <= unread_max, 'unread clips stay within the budget')
+    assert(own <= unread && own <= orphans.count(), 'own orphans are counted in unread and total')
     if (clip !== null && made === age) {
       heard ||= samples_peak(clip.samples) > heard_floor
       waiting.push(...samples_levels(clip.samples, clip.seconds))
@@ -325,15 +334,16 @@ export function recorder_levels(
     let taken = Promise.resolve()
     try {
       while (!stopping.signal.aborted && unread < unread_max) {
-        if (unread + running + scoped.other() >= unread_max) {
+        if (unread + orphans.count() - own >= unread_max) {
           await new Promise<void>((resolve) => { wake = () => { wake = () => {}; resolve() } })
           continue
         }
         if (live()) {
           running += 1
           const made = age
-          const clip = sample_clip(sample, stream, stopping.signal, scoped.track)
-          taken = taken.then(async () => take(await clip, made))
+          const slot = orphans.claim()
+          const clip = sample_clip(sample, stream, stopping.signal, slot.orphan)
+          taken = taken.then(async () => take(await clip, made, slot))
         }
         await wait(clip_ms, stopping.signal)
       }
@@ -350,7 +360,7 @@ export function recorder_levels(
     pause: () => { age += 1; waiting.length = 0; heard = false; last = stood = 0 },
     // Whether anything was heard since this was last asked.
     heard: () => { const was = heard; heard = false; return was },
-    stop: () => { unwatch(); stopping.abort(); scoped.reset(); wake() },
+    stop: () => { unwatch(); stopping.abort(); streak += 1; own = 0; wake() },
   }
 }
 

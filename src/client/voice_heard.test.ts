@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   deaf_ticks_max,
+  decode_orphans,
   hearing_deaf,
   hearing_none,
   hearing_paused,
@@ -862,6 +863,57 @@ test('recorder_levels bounds decoders orphaned by read timeouts', async () => {
     expect(most_active).toBeLessThanOrEqual(5)
   } finally {
     levels.stop()
+    while (stalled.length > 0) stalled.pop()?.resolve(loud)
+    restore()
+  }
+})
+
+test('concurrent recorder_levels sharing a budget stay within five across stop', async () => {
+  let [stall, active, most_active] = [true, 0, 0]
+  const stalled: AudioSlot[] = []
+  const loud = loud_clip()
+  class SharedAudio {
+    async decodeAudioData() {
+      active += 1
+      most_active = Math.max(most_active, active)
+      try {
+        if (!stall) return loud
+        const slot = Promise.withResolvers<AudioBuffer>()
+        stalled.push(slot)
+        return await slot.promise
+      } finally { active -= 1 }
+    }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const copy = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const stream = { ...copy, clone: () => copy } as unknown as MediaStream
+  const restore = globals_stub({ MediaRecorder: ClipRecorder, OfflineAudioContext: SharedAudio })
+  const budget = decode_orphans()
+  const a = recorder_levels(stream, () => true, recorder_samples, budget)
+  const b = recorder_levels(stream, () => true, recorder_samples, budget)
+  let c: ReturnType<typeof recorder_levels> | null = null
+  try {
+    await wait(1100)
+    expect(stalled.length).toBe(5)
+    expect(most_active).toBeLessThanOrEqual(5)
+    a.stop()
+    b.stop()
+    expect(budget.count()).toBe(5)
+    c = recorder_levels(stream, () => true, recorder_samples, budget)
+    await wait(300)
+    expect(stalled.length).toBe(5)
+    stall = false
+    stalled.shift()!.resolve(loud)
+    let heard = false
+    for (let i = 0; i < 40 && !heard; i += 1) {
+      heard ||= c.heard()
+      await wait(25)
+    }
+    expect(heard).toBe(true)
+  } finally {
+    a.stop()
+    b.stop()
+    c?.stop()
     while (stalled.length > 0) stalled.pop()?.resolve(loud)
     restore()
   }

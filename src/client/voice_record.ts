@@ -261,6 +261,9 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
 // Whether the last recording's context was deaf. It stays so for recordings on end, an hour on
 // 2026-12-16, so the next listens beside it from the first, without waiting to find out.
 let deaf_last = false
+// Active and orphaned recorder clip decoders shared across recordings so stalled decoders
+// cannot accumulate across consecutive or overlapping recordings.
+const meter_orphans = decode_orphans()
 
 function meter_sampler(
   stream: MediaStream,
@@ -269,9 +272,8 @@ function meter_sampler(
   context: AudioContext,
   peak: () => number | null,
 ) {
-  const orphans = decode_orphans()
   let hearing = deaf_last ? hearing_deafened : hearing_none
-  let beside = deaf_last ? levels_beside(stream, live, orphans) : null
+  let beside = deaf_last ? levels_beside(stream, live, meter_orphans) : null
   let ever = false
   const tick = () => {
     if (!live()) return
@@ -289,7 +291,7 @@ function meter_sampler(
     ever ||= hearing.unheard === 0 && !document.hidden
 
     if (deaf_last) {
-      beside ??= levels_beside(stream, live, orphans)
+      beside ??= levels_beside(stream, live, meter_orphans)
       levels.push(beside.level())
     } else {
       beside?.stop()

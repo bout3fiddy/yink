@@ -473,6 +473,7 @@ mutate VoiceMeter KeepCallLatch FallbackReady
 mutate VoiceMeter LeakOnStop Bounded
 mutate VoiceMeter IgnoreOrphan Bounded
 mutate VoiceMeter KeepSilence FreshSilence
+mutate VoiceMeter FreshBudget Bounded
 
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic

@@ -1,17 +1,18 @@
 -------------------------- MODULE VoiceMeter --------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 \* Bounded in-flight recorder clip sampling, silence streak reset, and WebRTC
-\* fallback latch across pauses and fallback restarts (src/client/voice_heard.ts,
-\* src/client/voice_record.ts). At most Cap clips may be unreadable or in flight
-\* at once across live and retired fallback instances (including uncancellable
-\* decoders left behind by fallback stops or read timeouts), audio from before a
-\* pause is never shown after it, every finished clip updates the consecutive
-\* unreadable streak, and pausing clears both the silence streak and WebRTC's
-\* prior-hearing latch so a resumed speaker starts with a fresh silence window
-\* and a deaf resumed call path cannot suppress recorder clips.
+\* fallback latch across pauses, fallback restarts, and consecutive recordings
+\* (src/client/voice_heard.ts, src/client/voice_record.ts). At most Cap clips
+\* may be unreadable or in flight at once across live and retired recordings
+\* (including uncancellable decoders left behind by recording stops, fallback
+\* stops, or read timeouts), audio from before a pause is never shown after it,
+\* every finished clip updates the consecutive unreadable streak, and pausing
+\* clears both the silence streak and WebRTC's prior-hearing latch so a resumed
+\* speaker starts with a fresh silence window and a deaf resumed call path
+\* cannot suppress recorder clips.
 CONSTANTS
     Unbounded, KillAtCap, LeakPaused, IgnoreDiscarded, KeepCallLatch,
-    LeakOnStop, IgnoreOrphan, KeepSilence
+    LeakOnStop, IgnoreOrphan, KeepSilence, FreshBudget
 VARIABLES
     live, age, q, unread, streak, dead, shown, call_hears, call_deaf,
     orphan, own_orphan, leaked, silent
@@ -150,6 +151,25 @@ Resume ==
     /\ UNCHANGED <<age, q, unread, streak, dead, shown, call_hears, call_deaf,
                    orphan, own_orphan, leaked, silent>>
 
+NewRecording ==
+    /\ LET decs == Cardinality({ i \in 1..Len(q) : q[i][2] })
+           recs == Len(q) - decs
+           carried == orphan + own_orphan + decs
+       IN /\ live' = TRUE
+          /\ age' = 0
+          /\ q' = <<>>
+          /\ unread' = 0
+          /\ streak' = 0
+          /\ dead' = FALSE
+          /\ shown' = {}
+          /\ call_hears' = FALSE
+          /\ call_deaf' = FALSE
+          /\ silent' = 0
+          /\ orphan' = IF FreshBudget THEN 0 ELSE carried
+          /\ own_orphan' = 0
+          /\ leaked' = leaked + (IF FreshBudget THEN carried ELSE 0)
+                              + (IF LeakOnStop THEN recs ELSE 0)
+
 Idle == UNCHANGED vars
 
 Next ==
@@ -166,6 +186,7 @@ Next ==
     \/ SilentTick
     \/ Pause
     \/ Resume
+    \/ NewRecording
     \/ Idle
 
 Spec == Init /\ [][Next]_vars

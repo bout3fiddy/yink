@@ -476,3 +476,105 @@ test('pausing resets the silence streak so resumed speech is not cut off', async
     env.restore()
   }
 })
+
+function stalled_meter_env() {
+  type Slot = ReturnType<typeof Promise.withResolvers<AudioBuffer>>
+  const samples = new Float32Array(800).fill(0.5)
+  const loud = { duration: 0.2, getChannelData: () => samples } as unknown as AudioBuffer
+  let [stall, active, most_active] = [true, 0, 0]
+  const pending: Slot[] = []
+  const env = deaf_meter_env(async () => new Map([['audio', { type: 'media-source' }]]))
+  const prev_recorder = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder')
+  const prev_offline = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext')
+  class ClipRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable?: (e: { data: Blob }) => void
+    onstop?: () => void
+    start() { this.state = 'recording' }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable?.({ data: new Blob(['clip']) })
+      this.onstop?.()
+    }
+  }
+  class ControllableDecoder {
+    async decodeAudioData() {
+      active += 1
+      most_active = Math.max(most_active, active)
+      try {
+        if (!stall) return loud
+        const slot = Promise.withResolvers<AudioBuffer>()
+        pending.push(slot)
+        return await slot.promise
+      } finally { active -= 1 }
+    }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    value: ClipRecorder, configurable: true, writable: true,
+  })
+  Object.defineProperty(globalThis, 'OfflineAudioContext', {
+    value: ControllableDecoder, configurable: true, writable: true,
+  })
+  return {
+    ...env,
+    loud,
+    pending,
+    most_active: () => most_active,
+    unstall: () => { stall = false },
+    restall: () => { stall = true },
+    restore: () => {
+      if (prev_recorder) Object.defineProperty(globalThis, 'MediaRecorder', prev_recorder)
+      else Reflect.deleteProperty(globalThis, 'MediaRecorder')
+      if (prev_offline) Object.defineProperty(globalThis, 'OfflineAudioContext', prev_offline)
+      else Reflect.deleteProperty(globalThis, 'OfflineAudioContext')
+      env.restore()
+    },
+  }
+}
+
+test('stalled decoders stay within five across consecutive and overlapping meters', async () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const env = stalled_meter_env()
+  const open: Array<ReturnType<typeof meter>> = []
+  try {
+    const first = meter(env.stream, () => true, () => {}, [], env.timers, () => () => {})
+    open.push(first)
+    await wait(1400)
+    first.stop()
+    const levels_second: number[] = []
+    const second = meter(
+      env.stream, () => true, () => {}, levels_second, env.timers, () => () => {},
+    )
+    open.push(second)
+    await wait(1400)
+    expect(env.pending.length).toBe(5)
+    expect(env.most_active()).toBeLessThanOrEqual(5)
+
+    // Once one stalled decoder from the first recording settles, the second wakes and hears.
+    env.unstall()
+    env.pending.shift()!.resolve(env.loud)
+    for (let i = 0; i < 40 && !second.hearing().ever; i += 1) await wait(25)
+    expect(second.hearing().ever).toBe(true)
+    expect(Math.max(0, ...levels_second)).toBeGreaterThan(0)
+    second.stop()
+
+    // Release remaining orphans, then start two overlapping meters at once: total stays <= 5.
+    while (env.pending.length > 0) env.pending.pop()!.resolve(env.loud)
+    await wait(30)
+    env.restall()
+    const a = meter(env.stream, () => true, () => {}, [], env.timers, () => () => {})
+    const b = meter(env.stream, () => true, () => {}, [], env.timers, () => () => {})
+    open.push(a, b)
+    await wait(1100)
+    expect(env.most_active()).toBeLessThanOrEqual(5)
+    expect(env.pending.length).toBe(5)
+    a.stop()
+    b.stop()
+  } finally {
+    for (const current of open) current.stop()
+    while (env.pending.length > 0) env.pending.pop()!.resolve(env.loud)
+    await wait(30)
+    env.restore()
+  }
+}, 15_000)
