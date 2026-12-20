@@ -1,0 +1,274 @@
+// Deterministic simulation of `/api/todos` (`todos_route`) and `TodoStore`.
+// Drives real `BoardRegistry`, `todos_route`, `grant_open`, and `body_admit` from one seed,
+// injecting malformed JSON fields, revoked agent grants, wall-clock steps, disk write faults,
+// and restarts while checking strict input refusal and post-fault durability.
+
+import { BoardRegistry } from '../server/board_registry'
+import { grant_open, type Grant } from '../server/grant'
+import { body_admit } from '../server/http_body'
+import { todos_route } from '../server/http_todos'
+import { StorageError } from '../server/storage'
+import { assert } from '../shared/assert'
+import { path_todos, todo_event_pattern, todos_count_max } from '../shared/todos'
+import type { Prng } from './prng'
+import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
+import {
+  registry_environment_simulated,
+  type SimulatedRegistryEnvironment,
+} from './simulated_registry'
+import { VirtualTime } from './virtual_time'
+
+const machine_key = 'b'.repeat(64)
+const todos_url = new URL(`http://127.0.0.1${path_todos}`)
+const bad_values: readonly unknown[] = [123, true, {}, ['x']]
+
+type TodoActor = {
+  readonly board: string
+  readonly member_id: string
+  readonly human_event_id: string
+}
+
+function todo_request(body: unknown, actor?: { member_id: string; grant: Grant }): Request {
+  const payload = JSON.stringify(body)
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    'content-length': String(Buffer.byteLength(payload)),
+  }
+  if (actor !== undefined) headers['x-board-owner'] = actor.member_id
+  const request = new Request(todos_url, {
+    method: 'POST',
+    headers,
+    body: payload,
+  })
+  if (actor !== undefined) body_admit(request, actor.grant)
+  return request
+}
+
+async function post_json(
+  registry: BoardRegistry,
+  body: unknown,
+  actor?: { member_id: string; grant: Grant },
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await todos_route(todo_request(body, actor), todos_url, {
+    registry,
+    wait_ms: 50,
+  })
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+}
+
+function setup_board(registry: BoardRegistry, time: VirtualTime, prng: Prng): TodoActor {
+  const project = registry.project_create('Sim')
+  assert(project.kind === 'project', 'simulated todo project creates')
+  const created = registry.create('SimBoard', undefined, project.project.id)
+  assert(created.kind === 'created', 'simulated todo board creates')
+  const board = created.session.id
+  const joined = registry.change_members(machine_key, board, 'Flint')
+  assert(
+    typeof joined === 'object' && joined.member !== null && joined.member !== undefined,
+    'simulated agent joins',
+  )
+  const member_id = joined.member.id
+
+  const room = registry.board(board)
+  assert(room.kind === 'board', 'simulated board opens')
+  const now_ms = time.now_ms()
+  const stamp = now_ms.toString(16).padStart(12, '0')
+  const suffix = prng.between(1, 0xffff_fffe).toString(16).padStart(12, '0')
+  const request_id = `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${suffix}`
+  const idem = `00000000-0000-7000-8000-${suffix}`
+  const event = room.board.events.queue('sketch_notify', '1'.repeat(16), now_ms, idem, {
+    request_id,
+    text: 'Please add this reminder',
+    include_sketch: false,
+  })
+  assert(typeof event !== 'string' && todo_event_pattern.test(event.id), 'human event queued')
+  return { board, member_id, human_event_id: event.id }
+}
+
+type MalformedCase = {
+  readonly payload: Record<string, unknown>
+  readonly as_agent: boolean
+  readonly code: string
+}
+
+function malformed_cases(prng: Prng, human_event_id: string): readonly MalformedCase[] {
+  const bad = () => bad_values[prng.below(bad_values.length)]
+  return [
+    {
+      payload: { action: 'add', title: 'Bad key', key: bad() },
+      as_agent: false,
+      code: 'invalid_key',
+    },
+    {
+      payload: { action: 'add', title: 'Bad note', note: bad() },
+      as_agent: false,
+      code: 'invalid_note',
+    },
+    {
+      payload: { action: 'suggest', title: 'Bad event', event: bad() },
+      as_agent: true,
+      code: 'invalid_event',
+    },
+    {
+      payload: { action: 'suggest', title: 'Bad replace', replace: bad() },
+      as_agent: true,
+      code: 'invalid_replace',
+    },
+    {
+      payload: { action: 'add', title: 'Bad req', requested_by: bad(), event: human_event_id },
+      as_agent: true,
+      code: 'invalid_requested_by',
+    },
+    {
+      payload: { action: 'add', title: 'Bad evt', requested_by: human_event_id, event: bad() },
+      as_agent: true,
+      code: 'invalid_event',
+    },
+  ]
+}
+
+async function malformed_fields_check(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  prng: Prng,
+  actor: TodoActor,
+): Promise<void> {
+  const before = registry.todos.read(time.now_ms())
+  const grant = grant_open({ kind: 'agent', id: actor.member_id, time, board: actor.board })
+  const agent = { member_id: actor.member_id, grant }
+
+  for (const check of malformed_cases(prng, actor.human_event_id)) {
+    const out = await post_json(registry, check.payload, check.as_agent ? agent : undefined)
+    assert(out.status === 400, `malformed ${check.code} returns 400`)
+    assert(out.body.code === check.code, `malformed payload reports ${check.code}`)
+  }
+
+  grant.end()
+  const revoked = await post_json(
+    registry,
+    { action: 'add', title: 'Revoked', requested_by: actor.human_event_id },
+    agent,
+  )
+  assert(revoked.status === 403, 'revoked agent grant is refused')
+
+  const after = registry.todos.read(time.now_ms())
+  assert(after.version === before.version, 'refused requests never advance todo version')
+  assert(after.items.length === before.items.length, 'refused requests create no items')
+}
+
+async function todos_step(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  prng: Prng,
+  actor: TodoActor,
+  step: number,
+): Promise<void> {
+  const grant = grant_open({ kind: 'agent', id: actor.member_id, time, board: actor.board })
+  const agent = { member_id: actor.member_id, grant }
+  const roll = prng.below(6)
+  try {
+    if (roll === 0) {
+      await post_json(registry, { action: 'add', title: `Task ${step}`, key: `sim:${step}` })
+    } else if (roll === 1) {
+      await post_json(
+        registry,
+        {
+          action: 'suggest',
+          title: `Idea ${step}`,
+          key: `idea:${step}`,
+          event: actor.human_event_id,
+        },
+        agent,
+      )
+    } else if (roll === 2) {
+      await post_json(
+        registry,
+        { action: 'add', title: `Asked ${step}`, requested_by: actor.human_event_id },
+        agent,
+      )
+    } else if (roll === 3) {
+      const items = registry.todos.read(time.now_ms()).items
+      const pick = items[prng.below(Math.max(1, items.length))]
+      if (pick !== undefined) {
+        const action = pick.status === 'suggested' ? (prng.chance(0.5) ? 'keep' : 'skip') : 'update'
+        const body =
+          action === 'update'
+            ? { action, id: pick.id, status: pick.status === 'open' ? 'done' : 'open' }
+            : { action, id: pick.id }
+        await post_json(registry, body)
+      }
+    } else if (roll === 4) {
+      await post_json(registry, {
+        action: 'mute_board',
+        board: actor.board,
+        muted: prng.chance(0.4),
+      })
+    } else {
+      const delta_ms = (prng.chance(0.5) ? -1 : 1) * prng.between(1000, 3_600_000)
+      time.wall_step(delta_ms)
+    }
+  } finally {
+    grant.end()
+  }
+}
+
+async function state_matches_get(registry: BoardRegistry, time: VirtualTime): Promise<void> {
+  const expected = registry.todos.read(time.now_ms())
+  assert(expected.items.length <= todos_count_max, 'todo item list stays bounded')
+  const response = await todos_route(new Request(todos_url), todos_url, { registry, wait_ms: 50 })
+  assert(response.status === 200, 'GET /api/todos succeeds')
+  const shown = (await response.json()) as { version: number; items: unknown[] }
+  assert(shown.version === expected.version, 'GET /api/todos matches store version')
+  assert(shown.items.length === expected.items.length, 'GET /api/todos matches item count')
+}
+
+export async function todos_simulate(prng: Prng, trace: (event: string) => void): Promise<void> {
+  const time = new VirtualTime()
+  const disk = new SimulatedDisk()
+  const env: SimulatedRegistryEnvironment = registry_environment_simulated(time, disk)
+  let registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', new TextEncoder().encode(machine_key))
+  const reopen = () => {
+    registry.destroy()
+    disk.revive()
+    registry = BoardRegistry.open(env)
+  }
+
+  try {
+    const actor = setup_board(registry, time, prng)
+    await malformed_fields_check(registry, time, prng, actor)
+
+    for (let step = 0; step < 6; step += 1) {
+      trace(`todos step ${step}`)
+      const fault = prng.chance(0.35)
+      if (fault) {
+        disk.dies_on_fault = prng.chance(0.5)
+        disk.write_fault_armed = true
+      }
+      try {
+        await todos_step(registry, time, prng, actor, step)
+      } catch (error) {
+        if (error instanceof SimulatedCrash) reopen()
+        else if (!(fault && error instanceof StorageError)) throw error
+      }
+      if (disk.dead) reopen()
+      disk.write_fault_armed = false
+      await state_matches_get(registry, time)
+    }
+
+    // Once faults stop, a committed personal add survives a restart intact.
+    await post_json(registry, { action: 'add', title: 'Final durable task', key: 'sim:final' })
+    const before_restart = registry.todos.read(time.now_ms())
+    reopen()
+    await malformed_fields_check(registry, time, prng, actor)
+    const after_restart = registry.todos.read(time.now_ms())
+    assert(after_restart.version === before_restart.version, 'todo version survives restart')
+    assert(
+      after_restart.items.length === before_restart.items.length,
+      'todo items survive restart',
+    )
+    await state_matches_get(registry, time)
+  } finally {
+    registry.destroy()
+  }
+}
