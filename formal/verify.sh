@@ -469,6 +469,7 @@ mutate VoiceMeter Unbounded Bounded
 mutate VoiceMeter KillAtCap AliveWhileReadable
 mutate VoiceMeter LeakPaused NoStaleAudio
 mutate VoiceMeter IgnoreDiscarded StreakExact
+mutate VoiceMeter KeepCallLatch FallbackReady
 
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic

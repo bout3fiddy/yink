@@ -259,6 +259,7 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
       // Sound heard during or across a pause has no place in the recording's bars.
       if (!was_live || !live() || made !== age) {
         loudest = 0
+        hears = false
         missing = 0
       } else {
         const level = stats_level(stats)
@@ -294,8 +295,8 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
     },
     pause: () => {
       age += 1
-      loudest = 0
-      missing = 0
+      loudest = missing = 0
+      hears = false
     },
     stop,
   }
