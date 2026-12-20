@@ -120,10 +120,6 @@ class ClickRecovery {
     private readonly ghost_ms: number,
   ) {}
 
-  has_pending(control: HTMLElement): boolean {
-    return this.pending.some((one) => one.control === control)
-  }
-
   clear_pending(): void {
     for (const one of this.pending) window.clearTimeout(one.timer)
     this.pending = []
@@ -290,9 +286,7 @@ function touch_fallback_install(
     const dist = Math.hypot(touch.clientX - press.x, touch.clientY - press.y)
     if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
     const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
-    if (check.ok && !recovery.has_pending(check.control)) {
-      recovery.schedule(check.control, 'recovered:touch', press.at_ms)
-    }
+    if (check.ok) recovery.schedule(check.control, 'recovered:touch', press.at_ms)
   }
 
   const cancel = () => {
