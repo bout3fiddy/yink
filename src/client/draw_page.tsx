@@ -52,7 +52,7 @@ import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
 import { page_turned_by_hand } from './agent_open'
 import { BoardHome } from './board_home'
-import { board_home_set, use_board_home } from './board_home_open'
+import { board_home_close, board_home_set, use_board_home } from './board_home_open'
 import { use_media } from './use_media'
 import { use_follow_page } from './follow_page'
 import { use_features } from './features_data'
@@ -290,6 +290,16 @@ function use_talk_take(
   return take
 }
 
+type DrawChatProps = {
+  chat: Parameters<typeof use_board_chat>[0]
+  marks: AgentMarks
+  title: string
+  setOpen: (open: boolean) => void
+  extra?: (agents: readonly string[]) => import('react').ReactNode
+  people?: PeopleRoom
+  onOpenCanvas: (page?: string) => void
+}
+
 function DrawChat({
   chat,
   marks,
@@ -298,15 +308,7 @@ function DrawChat({
   extra,
   people,
   onOpenCanvas,
-}: {
-  chat: Parameters<typeof use_board_chat>[0]
-  marks: AgentMarks
-  title: string
-  setOpen: (open: boolean) => void
-  extra?: (agents: readonly string[]) => import('react').ReactNode
-  people?: PeopleRoom
-  onOpenCanvas: (page?: string) => void
-}) {
+}: DrawChatProps) {
   const talk = use_board_chat(chat, 'board')
   const auto = useContext(TalkBoard)?.auto ?? null
   use_auto_chat(auto, { ...talk, linked: chat.linked, online: chat.online })
@@ -324,7 +326,9 @@ function DrawChat({
     return pencil_chat_boundary(chat.editor, drawer, board)
   }, [chat.editor, chat.viewing])
   const close = useCallback(() => setOpen(false), [setOpen])
-  const go = use_place_go(chat.editor, chat.viewing, close)
+  // The chat can sit beside Board Home. Reveal the drawing for both kinds of canvas link.
+  const reveal = useCallback(() => board_home_close(chat.session), [chat.session])
+  const go = use_place_go(chat.editor, chat.viewing, close, reveal)
   const narrow = use_media('(max-width: 720px)')
   const home = use_board_home(chat.session)
   // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
@@ -353,7 +357,10 @@ function DrawChat({
           {...talk}
           extra={extra?.(talk.chat.crew)}
           people={people}
-          onOpenCanvas={onOpenCanvas}
+          onOpenCanvas={(page) => {
+            reveal()
+            onOpenCanvas(page)
+          }}
         />
       </ChatDrawer>
     </PlaceGo.Provider>

@@ -4,6 +4,7 @@
 // a narrow screen the chat gives way to the canvas; on the Mac the frame stops following.
 
 import { expect, test, type Page } from './journey'
+import { board_home_open } from './top_strip'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'
@@ -232,7 +233,9 @@ test('words an answer links to shapes are pressed where they are said, and walke
     await editor.evaluate((editor) => {
       editor.setCamera({ x: 0, y: 0, z: 1 }, { immediate: true })
     })
-    await first.click()
+    await board_home_open(ipad)
+    await first.tap()
+    await expect(ipad.locator('.board-home')).toHaveCount(0)
     await expect(first).toHaveAttribute('data-place', 'here')
     await expect(second).toHaveAttribute('data-place', 'waiting')
 
