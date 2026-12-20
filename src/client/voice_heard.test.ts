@@ -386,6 +386,60 @@ test('recorder_levels pause discards queued and in-flight clips and resets heard
   }
 })
 
+test('recorder_levels updates unread streak for clips discarded across a pause', async () => {
+  const stream = {} as MediaStream
+  const clip = { samples: new Float32Array(800).fill(1), seconds: 0.2, bytes: 1 }
+  const until = async (done: () => boolean) => {
+    const end = Date.now() + 3000
+    while (!done()) {
+      if (Date.now() > end) throw new Error('condition was not reached')
+      await wait(10)
+    }
+  }
+  let [live, opened] = [true, 0]
+  const fifth = Promise.withResolvers<typeof clip | null>()
+  const levels = recorder_levels(stream, () => live, async () => {
+    const n = ++opened
+    return n === 5 ? fifth.promise : null
+  })
+  try {
+    await until(() => opened === 5)
+    levels.pause()
+    live = false
+    fifth.resolve(clip)
+    await wait(50)
+    expect(levels.heard()).toBe(false)
+    expect(levels.next()).toBe(0)
+    live = true
+    await until(() => opened === 10)
+    await wait(300)
+    expect(opened).toBe(10)
+  } finally {
+    fifth.resolve(null)
+    levels.stop()
+  }
+
+  let [live_fail, opened_fail] = [true, 0]
+  const fifth_fail = Promise.withResolvers<typeof clip | null>()
+  const failing = recorder_levels(stream, () => live_fail, async () => {
+    const n = ++opened_fail
+    return n === 5 ? fifth_fail.promise : null
+  })
+  try {
+    await until(() => opened_fail === 5)
+    failing.pause()
+    live_fail = false
+    fifth_fail.resolve(null)
+    await wait(50)
+    live_fail = true
+    await wait(450)
+    expect(opened_fail).toBe(5)
+  } finally {
+    fifth_fail.resolve(null)
+    failing.stop()
+  }
+})
+
 test('levels_beside resumes clips when WebRTC stats stop carrying audioLevel', async () => {
   const saved = new Map<string, PropertyDescriptor | undefined>()
   const set = (name: string, value: unknown) => {

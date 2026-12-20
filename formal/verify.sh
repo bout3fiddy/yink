@@ -464,6 +464,12 @@ mutate Marks Unbounded Bounded
 mutate Marks NoFreshLive Retained
 mutate Marks StaleWins Retained
 
+check VoiceMeter VoiceMeter pass
+mutate VoiceMeter Unbounded Bounded
+mutate VoiceMeter KillAtCap AliveWhileReadable
+mutate VoiceMeter LeakPaused NoStaleAudio
+mutate VoiceMeter IgnoreDiscarded StreakExact
+
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic
 mutate Approvals MintAgain Once

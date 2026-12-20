@@ -153,10 +153,9 @@ export function recorder_levels(
   const take = (clip: Awaited<ReturnType<typeof recorder_samples>>, made: number) => {
     assert(running > 0, 'a finished clip was running')
     running -= 1
-    if (made !== age) return wake()
-    if (clip === null) unread += 1
-    else {
-      unread = 0
+    unread = clip === null ? unread + 1 : 0
+    assert(unread <= unread_max, 'unread clips stay within the budget')
+    if (clip !== null && made === age) {
       heard ||= samples_peak(clip.samples) > heard_floor
       waiting.push(...samples_levels(clip.samples, clip.seconds))
       waiting.splice(0, Math.max(0, waiting.length - waiting_max))
