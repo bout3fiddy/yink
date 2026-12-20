@@ -1046,3 +1046,44 @@ test('a control with data-touch-wake=off never receives synthetic recovery click
     }
   })
 })
+
+test('a touch interrupted by hiding the page or pagehide never recovers after return', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. Visibility change to hidden clears the fallback's active touch.
+      touch('touchstart', 7, 100)
+      env.doc.visibilityState = 'hidden'
+      env.doc.dispatchEvent(new Event('visibilitychange'))
+      env.doc.visibilityState = 'visible'
+      env.doc.dispatchEvent(new Event('visibilitychange'))
+      touch('touchend', 7, 140)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      // 2. pagehide also clears the fallback's active touch.
+      touch('touchstart', 8, 500)
+      env.win.dispatchEvent(new Event('pagehide'))
+      touch('touchend', 8, 540)
+      advance(300)
+      expect(button.clicks).toBe(0)
+    } finally {
+      stop()
+    }
+  })
+})

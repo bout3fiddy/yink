@@ -284,7 +284,7 @@ function touch_fallback_install(
   page: Document,
   recovery: ClickRecovery,
   signal: AbortSignal,
-): (contact: Contact) => void {
+): { readonly disturb: (contact: Contact) => void; readonly clear: () => void } {
   let active: TouchStart | null = null
 
   const start = (event: TouchEvent) => {
@@ -339,8 +339,13 @@ function touch_fallback_install(
   page.addEventListener('touchmove', move, { capture: true, passive: true, signal })
   page.addEventListener('touchend', end, { capture: true, passive: true, signal })
   page.addEventListener('touchcancel', cancel, { capture: true, passive: true, signal })
-  return (contact) => {
-    if (active !== null && (contact.type !== 'touch' || !contact.alone)) active.alone = false
+  return {
+    disturb: (contact) => {
+      if (active !== null && (contact.type !== 'touch' || !contact.alone)) active.alone = false
+    },
+    clear: () => {
+      active = null
+    },
   }
 }
 
@@ -356,12 +361,12 @@ export function touch_wake_install(
   let last_target_miss_ms = 0
   const events = new AbortController()
   const { signal } = events
-  const touch_disturb = touch_fallback_install(page, recovery, signal)
+  const touch = touch_fallback_install(page, recovery, signal)
 
   const stop_contacts = contacts_listen({
     began: (contact) => {
       recovery.clear_native_click()
-      touch_disturb(contact)
+      touch.disturb(contact)
     },
     ended: ({ contact, reason, tap, x, y, target }) => {
       if (contact.type !== 'touch') {
@@ -369,47 +374,45 @@ export function touch_wake_install(
         return
       }
       if (!contact.primary || contact.button !== 0) return
-
       if (reason === 'cancel') {
         const control = target_control(contact.target)
         if (control !== null) telemetry_tap_miss('miss:cancel', control)
         return
       }
-
       if (!tap) return
-
       const check = check_tap_control(page, contact.target, x, y)
-
       if (check.ok) {
         recovery.schedule(check.control, 'recovered', contact.at_ms)
         return
       }
-
       if (check.reason === 'miss:target') {
         const now_ms = Date.now()
         if (in_chrome_edge(y) && now_ms - last_target_miss_ms >= miss_rate_ms) {
           last_target_miss_ms = now_ms
           telemetry_tap_miss(check.reason, check.hit)
         }
-        return
+      } else if (!['gone', 'skip'].includes(check.reason)) {
+        telemetry_tap_miss(check.reason, check.hit)
       }
-
-      if (!['gone', 'skip'].includes(check.reason)) telemetry_tap_miss(check.reason, check.hit)
     },
   })
 
+  const hide = () => {
+    touch.clear()
+    recovery.cancel_all()
+  }
   const on_visibility = () => {
-    if (page.visibilityState === 'hidden') recovery.cancel_all()
+    if (page.visibilityState === 'hidden') hide()
     else wake_root(page)
   }
-  const on_pageshow = () => wake_root(page)
 
   page.addEventListener('click', (event) => recovery.on_click(event), { capture: true, signal })
   page.addEventListener('visibilitychange', on_visibility, { passive: true, signal })
-  window.addEventListener('pageshow', on_pageshow, { passive: true, signal })
+  window.addEventListener('pagehide', hide, { passive: true, signal })
+  window.addEventListener('pageshow', () => wake_root(page), { passive: true, signal })
 
   return () => {
-    recovery.cancel_all()
+    hide()
     events.abort()
     stop_contacts()
   }
