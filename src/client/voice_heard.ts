@@ -148,12 +148,12 @@ export function recorder_levels(
   sample = recorder_samples,
 ) {
   const waiting: number[] = []
-  let [over, heard, unread, running] = [false, false, 0, 0]
-  let [last, stood] = [0, 0]
+  let [over, heard, unread, running, last, stood, age] = [false, false, 0, 0, 0, 0, 0]
   let wake = () => {}
-  const take = (clip: Awaited<ReturnType<typeof recorder_samples>>) => {
+  const take = (clip: Awaited<ReturnType<typeof recorder_samples>>, made: number) => {
     assert(running > 0, 'a finished clip was running')
     running -= 1
+    if (made !== age) return wake()
     if (clip === null) unread += 1
     else {
       unread = 0
@@ -166,7 +166,6 @@ export function recorder_levels(
   const listen = async () => {
     // Clips are read beside one another, and taken in the order they were recorded.
     let taken = Promise.resolve()
-
     while (!over && unread < unread_max) {
       if (unread + running >= unread_max) {
         await new Promise<void>((resolve) => {
@@ -179,8 +178,9 @@ export function recorder_levels(
       }
       if (live()) {
         running += 1
+        const made = age
         const clip = Promise.resolve().then(() => sample(stream, clip_ms)).catch(() => null)
-        taken = taken.then(async () => take(await clip))
+        taken = taken.then(async () => take(await clip, made))
       }
 
       await wait(clip_ms)
@@ -193,6 +193,12 @@ export function recorder_levels(
       stood = level === undefined ? stood + 1 : 0
       last = level ?? (stood > waiting_max / 2 ? 0 : last)
       return last
+    },
+    pause: () => {
+      age += 1
+      waiting.length = 0
+      heard = false
+      last = stood = 0
     },
     // Whether anything was heard since this was last asked.
     heard: () => {
@@ -308,6 +314,7 @@ export function levels_beside(stream: MediaStream, live: () => boolean) {
     },
     pause: () => {
       call.pause()
+      clips?.pause()
       level = 0
       heard = false
     },

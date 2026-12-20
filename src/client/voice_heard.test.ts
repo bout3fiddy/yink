@@ -364,3 +364,24 @@ test('levels_beside resumes recorder clips when WebRTC getStats stalls', async (
     }
   }
 })
+
+test('recorder_levels pause discards queued and in-flight clips and resets heard', async () => {
+  const stream = {} as MediaStream
+  let live = true
+  const levels = recorder_levels(stream, () => live, async (_, ms) => {
+    await wait(ms)
+    return { samples: new Float32Array(800).fill(1), seconds: 0.2, bytes: 1 }
+  })
+  try {
+    await wait(250)
+    expect(levels.heard()).toBe(true)
+    await wait(50)
+    levels.pause()
+    live = false
+    await wait(260)
+    expect(levels.next()).toBe(0)
+    expect(levels.heard()).toBe(false)
+  } finally {
+    levels.stop()
+  }
+})
