@@ -214,7 +214,7 @@ const reading_ms = 25
 // hear a voice where the page's sound context is deaf, in about a tenth of a second. The call is
 // between two ends in this page that are never told where to find each other, so it never
 // connects, and no sound leaves the page. Null until it has heard something.
-export function call_levels(stream: MediaStream) {
+export function call_levels(stream: MediaStream, live: () => boolean = () => true) {
   const [track] = stream.getAudioTracks()
   let [over, loudest, hears] = [false, 0, false]
   let ends: RTCPeerConnection[] = []
@@ -230,11 +230,16 @@ export function call_levels(stream: MediaStream) {
     await here.setRemoteDescription(unfound(there.localDescription))
 
     while (!over) {
-      for (const stat of (await sender.getStats()).values()) {
-        if (stat.type === 'media-source') loudest = Math.max(loudest, stat.audioLevel ?? 0)
+      const stats = await sender.getStats()
+      // Sound heard while paused has no place in the recording's bars.
+      if (!live()) {
+        loudest = 0
+      } else {
+        for (const stat of stats.values()) {
+          if (stat.type === 'media-source') loudest = Math.max(loudest, stat.audioLevel ?? 0)
+        }
+        hears ||= loudest > heard_floor
       }
-
-      hears ||= loudest > heard_floor
       await wait(reading_ms)
     }
   }
@@ -269,7 +274,7 @@ function unfound(description: RTCSessionDescription | null): RTCSessionDescripti
 // What the meter hears without its sound context: the browser's own reading once that hears, and
 // until then the recorder's clips, which are slower but heard where nothing else did.
 export function levels_beside(stream: MediaStream, live: () => boolean) {
-  const call = call_levels(stream)
+  const call = call_levels(stream, live)
   let clips: ReturnType<typeof recorder_levels> | null = recorder_levels(stream, live)
   let [over, level, heard] = [false, 0, false]
   return {
@@ -291,6 +296,11 @@ export function levels_beside(stream: MediaStream, live: () => boolean) {
       }
       level = said
       heard = said * said > heard_floor
+    },
+    pause: () => {
+      void call.next()
+      level = 0
+      heard = false
     },
     level: () => level,
     heard: () => heard,

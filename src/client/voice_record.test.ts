@@ -4,7 +4,7 @@ import { chat_scope } from './chat_scope'
 import { TalkTake } from './talk_take'
 import { piece_valid, take_phrases_max } from '../shared/take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
-import { late_text, microphone_taken, opening_ms_max } from './voice_record'
+import { late_text, meter, microphone_taken, opening_ms_max } from './voice_record'
 
 // The page owns an audio session until every requested stream is released.
 // An expired or abandoned promise can return while the next press is live.
@@ -232,3 +232,71 @@ test('a take stops at its phrase limit without sending a 601st phrase', async ()
     restore()
   }
 }, 30_000)
+
+test('paused WebRTC audio levels are discarded and do not enter resumed meter bars', async () => {
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  let stats_level = 0.9
+  let live = true
+  class Call {
+    localDescription: { type: string; sdp: string } | null = null
+    addTrack() {
+      return {
+        getStats: async () =>
+          new Map([['audio', { type: 'media-source', audioLevel: stats_level }]]),
+      }
+    }
+    async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  class Context {
+    state = 'running' as const
+    createAnalyser() {
+      return { fftSize: 1024, connect() {}, getFloatTimeDomainData: (o: Float32Array) => o.fill(0) }
+    }
+    createMediaStreamSource() { return { connect() {} } }
+    createMediaStreamDestination() { return {} }
+    async resume() {}
+    async close() {}
+  }
+  const track = { readyState: 'live', stop() {}, addEventListener() {}, removeEventListener() {} }
+  const stream = {
+    getAudioTracks: () => [track], getTracks: () => [track], clone: () => stream,
+  } as unknown as MediaStream
+  set('RTCPeerConnection', Call)
+  set('MediaRecorder', class { static isTypeSupported = () => false })
+  set('document', { hidden: false })
+  set('window', { AudioContext: Context })
+  const levels: number[] = []
+  const timers = {
+    elapsed_ms: () => 0,
+    after: () => () => {},
+    every: (_ms: number, run: () => void) => {
+      const h = setInterval(run, 50)
+      return () => clearInterval(h)
+    },
+  }
+  const heard = meter(stream, () => live, () => {}, levels, timers, () => () => {})
+  try {
+    await wait(300)
+    heard.pause(); live = false; stats_level = 0.9
+    await wait(150)
+    stats_level = 0
+    const from = levels.length
+    live = true; heard.resume()
+    await wait(250)
+    expect(levels.length).toBeGreaterThan(from)
+    expect(Math.max(...levels.slice(from))).toBe(0)
+  } finally {
+    heard.stop()
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})

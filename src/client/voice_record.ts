@@ -299,6 +299,7 @@ function meter_sampler(
     if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context)
   }
   return {
+    pause: () => beside?.pause(),
     tick,
     stop: () => beside?.stop(),
     dead: () => hearing_silent(hearing),
@@ -336,6 +337,7 @@ export function meter(
   let stopped = false
   let stop_timer = timers.every(1000 / levels_per_second, sampled.tick)
   const pause = () => {
+    sampled.pause()
     stop_timer()
     stop_timer = noop
   }
