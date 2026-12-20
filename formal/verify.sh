@@ -468,6 +468,7 @@ mutate TouchWake CancelAllOnClick NoLostTap
 mutate TouchWake CancelOnSynthetic NoLostTap
 mutate TouchWake ClearOnBlank NoDoubleClick
 mutate TouchWake CancelPendingOnKey NoLostTap
+mutate TouchWake DoubleSchedule NoDoubleClick
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published

@@ -553,3 +553,55 @@ test('keyboard click keeps pending touch recovery while button_taps cancels it',
     }
   })
 })
+
+test('touchend and pointerup for the same tap recover at most once in either order', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. iOS order (touchend before pointerup) with dropped click recovers once.
+      env.pointer('pointerdown', {
+        pointerId: 60, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      touch('touchstart', 60, 102)
+      touch('touchend', 60, 140)
+      env.pointer('pointerup', {
+        pointerId: 60, clientX: 40, clientY: 60, timeStamp: 141, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(1)
+
+      // 2. Native click arriving between touchend and pointerup is not doubled by pointerup.
+      advance(600)
+      env.pointer('pointerdown', {
+        pointerId: 61, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 1000, target: button,
+      })
+      touch('touchstart', 61, 1001)
+      touch('touchend', 61, 1040)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      env.pointer('pointerup', {
+        pointerId: 61, clientX: 40, clientY: 60, timeStamp: 1041, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})

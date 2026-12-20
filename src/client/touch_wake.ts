@@ -103,11 +103,15 @@ function wake_root(page: Document): void {
 }
 
 type Timed = { timer: number; control: HTMLElement; from?: string }
+type SeenTap = { timer: number; control: HTMLElement; at_ms: number }
 const pending_max = 8
+// Both the touchend fallback and the pointer contacts listener can observe one physical tap.
+const same_tap_ms = 25
 
 class ClickRecovery {
   private pending: Timed[] = []
   private suppressed: Timed[] = []
+  private seen_taps: SeenTap[] = []
   private recovering = false
 
   constructor(
@@ -137,6 +141,8 @@ class ClickRecovery {
   cancel_all(): void {
     this.clear_pending()
     this.clear_suppressed()
+    for (const one of this.seen_taps) window.clearTimeout(one.timer)
+    this.seen_taps = []
   }
 
   began(target: unknown): void {
@@ -146,7 +152,13 @@ class ClickRecovery {
     this.clear_suppressed(hit)
   }
 
-  schedule(control: HTMLElement, from = 'recovered'): void {
+  schedule(control: HTMLElement, from: string, at_ms: number): void {
+    const duplicate = this.seen_taps.some(
+      (one) => one.control === control && Math.abs(one.at_ms - at_ms) <= same_tap_ms,
+    )
+    if (duplicate) return
+
+    this.remember_tap(control, at_ms)
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
@@ -155,6 +167,20 @@ class ClickRecovery {
     entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
     this.pending.push(entry)
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
+  }
+
+  private remember_tap(control: HTMLElement, at_ms: number): void {
+    if (this.seen_taps.length >= pending_max) {
+      const oldest = this.seen_taps.shift()
+      if (oldest !== undefined) window.clearTimeout(oldest.timer)
+    }
+    const entry: SeenTap = { timer: 0, control, at_ms }
+    const ttl_ms = Math.max(this.wait_ms, same_tap_ms)
+    entry.timer = window.setTimeout(() => {
+      this.seen_taps = this.seen_taps.filter((one) => one !== entry)
+    }, ttl_ms)
+    this.seen_taps.push(entry)
+    assert(this.seen_taps.length <= pending_max, 'recent tap guards are bounded')
   }
 
   private fire(entry: Timed): void {
@@ -265,7 +291,7 @@ function touch_fallback_install(
     if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
     const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
     if (check.ok && !recovery.has_pending(check.control)) {
-      recovery.schedule(check.control, 'recovered:touch')
+      recovery.schedule(check.control, 'recovered:touch', press.at_ms)
     }
   }
 
@@ -310,7 +336,7 @@ export function touch_wake_install(
       const check = check_tap_control(page, contact.target, x, y)
 
       if (check.ok) {
-        recovery.schedule(check.control, 'recovered')
+        recovery.schedule(check.control, 'recovered', contact.at_ms)
         return
       }
 

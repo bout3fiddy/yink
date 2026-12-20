@@ -8,7 +8,7 @@ EXTENDS Naturals
 \* not cancel a prior tap's pending recovery.
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
-          CancelPendingOnKey
+          CancelPendingOnKey, DoubleSchedule
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -39,6 +39,7 @@ TapEnd(c) ==
     /\ taps' = [taps EXCEPT ![c] = @ + 1]
     /\ pending' =
         IF CancelOnBegan THEN [k \in Controls |-> IF k = c THEN 1 ELSE 0]
+        ELSE IF DoubleSchedule /\ PendingTotal + 2 <= Cap THEN [pending EXCEPT ![c] = @ + 2]
         ELSE [pending EXCEPT ![c] = @ + 1]
     \* A new touch on c supersedes any already-recovered tap's undelivered late click on c.
     /\ late_due' = [late_due EXCEPT ![c] = pending[c] + 1]
