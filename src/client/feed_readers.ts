@@ -28,7 +28,7 @@ export function feed_readers({ wake, rest, hidden }: FeedWays): FeedReaders {
 
       if (readers === 1) {
         document.addEventListener('visibilitychange', on_visible)
-        wake()
+        if (document.visibilityState === 'visible') wake()
       }
 
       return () => {
