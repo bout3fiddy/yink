@@ -120,7 +120,17 @@ function malformed_cases(prng: Prng, human_event_id: string): readonly Malformed
       code: 'invalid_requested_by',
     },
     {
+      payload: { action: 'add', title: 'Null req', requested_by: null, event: human_event_id },
+      as_agent: true,
+      code: 'invalid_requested_by',
+    },
+    {
       payload: { action: 'add', title: 'Bad evt', requested_by: human_event_id, event: bad() },
+      as_agent: true,
+      code: 'invalid_event',
+    },
+    {
+      payload: { action: 'add', title: 'Null evt', requested_by: human_event_id, event: null },
       as_agent: true,
       code: 'invalid_event',
     },

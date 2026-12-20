@@ -188,6 +188,15 @@ test('agent add refuses non-string requested_by or event instead of falling thro
   expect(bad_req.status).toBe(400)
   expect(await bad_req.json()).toMatchObject({ code: 'invalid_requested_by' })
 
+  const null_req = await post(
+    origin,
+    { action: 'add', title: 'Remember', requested_by: null, event: event.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(null_req.status).toBe(400)
+  expect(await null_req.json()).toMatchObject({ code: 'invalid_requested_by' })
+
   const bad_event = await post(
     origin,
     { action: 'add', title: 'Remember', requested_by: event.id, event: 123 },
@@ -196,6 +205,15 @@ test('agent add refuses non-string requested_by or event instead of falling thro
   )
   expect(bad_event.status).toBe(400)
   expect(await bad_event.json()).toMatchObject({ code: 'invalid_event' })
+
+  const null_event = await post(
+    origin,
+    { action: 'add', title: 'Remember', requested_by: event.id, event: null },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(null_event.status).toBe(400)
+  expect(await null_event.json()).toMatchObject({ code: 'invalid_event' })
   expect(registry!.todos.read(now_ms).items).toHaveLength(0)
 
   const ok = await post(

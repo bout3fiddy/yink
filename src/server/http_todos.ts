@@ -258,11 +258,13 @@ function post_add(
 
   if (agent !== null) {
     const requested_by = parse_opt_string(input.requested_by)
-    if (!requested_by.ok) {
+    if (!requested_by.ok || input.requested_by === null) {
       return json_error(400, 'invalid_requested_by', 'Requested-by must be an event id.')
     }
     const event_raw = parse_opt_string(input.event)
-    if (!event_raw.ok) return json_error(400, 'invalid_event', 'Event id is malformed.')
+    if (!event_raw.ok || input.event === null) {
+      return json_error(400, 'invalid_event', 'Event id is malformed.')
+    }
     const event = requested_by.value ?? event_raw.value ?? null
     if (event === null || !todo_event_pattern.test(event)) {
       return json_error(
