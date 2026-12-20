@@ -667,6 +667,8 @@ test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one
 
     await two.send('anyone home?')
     expect(two.registry.sleeping(two.session, moss)).toBe(false)
+    expect(two.registry.members(two.session).some((m) => m.id === moss)).toBe(false)
+    expect(fs.existsSync(moss_binding)).toBe(false)
     expect(two.woken).toEqual([`Claude ${path.basename(sleep_file(fern_binding))}`])
   } finally {
     process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
@@ -675,6 +677,47 @@ test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one
     if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
     if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
   }
+})
+
+test('a lost sleeper on an open board is retired on requests and retire ticks', async () => {
+  const { registry, session, join, woken, asleep, send, later } = board()
+  const quill = join('Quill')
+  const fern = join('Fern')
+  const moss = join('Moss')
+  const quill_binding = binding_for(session)
+  const fern_binding = binding_for(session)
+  const moss_binding = binding_for(session)
+  sleep_write(quill_binding, record(session, quill, 0))
+  sleep_write(fern_binding, record(session, fern, 0))
+  sleep_write(moss_binding, record(session, moss, 0))
+  asleep.open()
+
+  // Wake Quill and Fern; both hosts claim their sleep records and die before subscribing.
+  await send('@Quill draw it')
+  await send('@Fern sketch it')
+  expect(woken).toHaveLength(2)
+  expect(sleep_claim(sleep_file(quill_binding))).not.toBeNull()
+  expect(sleep_claim(sleep_file(fern_binding))).not.toBeNull()
+  later(wake_wait_ms + 1)
+
+  // A viewer keeps the board open, so idle policy returns keep for healthy sleepers.
+  const lookup = registry.board(session)
+  if (lookup.kind !== 'board') throw Error('expected an open board')
+  const socket = { send() {}, close() {}, readyState: 1 }
+  expect(lookup.board.session_open('viewer', 'draw', socket)).toBe(true)
+
+  // A follow-up request retires lost Quill instead of leaving it stranded on the roster.
+  await send('@Quill still there?')
+  expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+  expect(fs.existsSync(quill_binding)).toBe(false)
+
+  // A periodic retire tick retires lost Fern while keeping healthy idle sleeper Moss.
+  asleep.retire()
+  expect(registry.members(session).some((m) => m.id === fern)).toBe(false)
+  expect(fs.existsSync(fern_binding)).toBe(false)
+  expect(registry.members(session).some((m) => m.id === moss)).toBe(true)
+  expect(fs.existsSync(sleep_file(moss_binding))).toBe(true)
+  registry.close()
 })
 
 test('a host starting across a restart gets wake_wait_ms on requests and retire', async () => {

@@ -391,6 +391,7 @@ mutate Asleep WipeNewOwner ReplacementKept
 mutate Asleep RetireWaking KeepWaking
 mutate Asleep RetireClaimedEarly KeepWaking
 mutate Asleep DropLostOnRequest NoStrandedLost
+mutate Asleep KeepLostWhenKept NoStrandedLost
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead

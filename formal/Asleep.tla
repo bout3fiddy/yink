@@ -6,7 +6,7 @@ EXTENDS Naturals, FiniteSets
 \* src/server/board_registry.ts, src/server/request_listener.ts).
 CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
-          RetireWaking, RetireClaimedEarly, DropLostOnRequest
+          RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
@@ -172,15 +172,19 @@ WakeExpire(m) ==
                    displaced_vars>>
 
 \* A request arrives past wake_wait_ms after a woken host claimed .sleep and died.
+\* Even when idle policy would keep the agent (open board, kept floor, unread, recent),
+\* a lost host is retired rather than forgotten and left stranded on the roster.
 RequestAfterLost(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
     /\ tracked[m] = "waking"
     /\ expired[m]
     /\ ~disk[m]
-    /\ tracked' = [tracked EXCEPT ![m] = "none"]
-    /\ expired' = [expired EXCEPT ![m] = FALSE]
-    /\ member' = [member EXCEPT ![m] = IF DropLostOnRequest THEN @ ELSE "removed"]
+    /\ \E kept \in BOOLEAN :
+         /\ tracked' = [tracked EXCEPT ![m] = "none"]
+         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ member' = [member EXCEPT ![m] =
+              IF DropLostOnRequest \/ (KeepLostWhenKept /\ kept) THEN @ ELSE "removed"]
     /\ UNCHANGED <<socket, host, disk, pending_sweep, retired_waking, displaced_vars>>
 
 \* A request arrives after a host claimed a record that the restarted server still tracks
@@ -202,38 +206,44 @@ RequestClaimed(m) ==
     /\ UNCHANGED <<socket, host, disk, pending_sweep, displaced_vars>>
 
 \* Periodic retire tick: sweeps stale on-disk records of removed or displaced owners (even
-\* when Cap active records fill the budget) and retires idle sleepers not actively waking.
+\* when Cap active records fill the budget), retires lost hosts even when idle policy keeps
+\* healthy sleepers, and retires idle sleepers not actively waking when idle policy allows.
 RetireTick ==
-    LET ClaimedSleeping(m) == tracked[m] = "sleeping" /\ ~disk[m]
-        Retirable(m) ==
-            \/ (tracked[m] = "sleeping" /\ (disk[m] \/ RetireClaimedEarly))
-            \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking))
-        BadRetire == \E m \in Members :
-            Retirable(m) /\ ((tracked[m] = "waking" /\ ~expired[m]) \/ ClaimedSleeping(m))
-        HiddenByCap(m) ==
-            CapRetireSweep /\ Cardinality({ k \in Members \ {m} : disk[k] }) >= Cap
-        HiddenDisplaced ==
-            CapRetireSweep /\ Cardinality({ k \in Members : disk[k] }) >= Cap
-    IN /\ member' = [m \in Members |-> IF Retirable(m) THEN "removed" ELSE member[m]]
-       /\ socket' = [m \in Members |->
-            IF Retirable(m) /\ socket[m] = "open" THEN "detached" ELSE socket[m]]
-       /\ tracked' = [m \in Members |->
-            IF Retirable(m) THEN "none"
-            ELSE IF ClaimedSleeping(m) THEN "waking"
-            ELSE tracked[m]]
-       /\ expired' = [m \in Members |->
-            IF Retirable(m) \/ ClaimedSleeping(m) THEN FALSE ELSE expired[m]]
-       /\ disk' = [m \in Members |->
-            IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed" /\ ~HiddenByCap(m))
-            THEN FALSE
-            ELSE disk[m]]
-       /\ pending_sweep' = [m \in Members |-> FALSE]
-       /\ retired_waking' = (retired_waking \/ BadRetire)
-       /\ displaced_disk' =
-            IF ~SkipRetireSweep /\ ~IgnoreOwnerOnSweep /\ ~HiddenDisplaced THEN FALSE
-            ELSE displaced_disk
-       /\ displaced_pending' = FALSE
-       /\ UNCHANGED <<host, handoff, displaced_sock, displaced_host, wiped_live>>
+    \E kept \in BOOLEAN :
+      LET ClaimedSleeping(m) == tracked[m] = "sleeping" /\ ~disk[m]
+          Lost(m) == tracked[m] = "waking" /\ expired[m] /\ ~disk[m]
+          Retirable(m) ==
+              \/ (Lost(m) /\ ~(KeepLostWhenKept /\ kept))
+              \/ (~kept /\ (
+                   \/ (tracked[m] = "sleeping" /\ (disk[m] \/ RetireClaimedEarly))
+                   \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking))))
+          ForgetLost(m) == Lost(m) /\ ~Retirable(m)
+          BadRetire == \E m \in Members :
+              Retirable(m) /\ ((tracked[m] = "waking" /\ ~expired[m]) \/ ClaimedSleeping(m))
+          HiddenByCap(m) ==
+              CapRetireSweep /\ Cardinality({ k \in Members \ {m} : disk[k] }) >= Cap
+          HiddenDisplaced ==
+              CapRetireSweep /\ Cardinality({ k \in Members : disk[k] }) >= Cap
+      IN /\ member' = [m \in Members |-> IF Retirable(m) THEN "removed" ELSE member[m]]
+         /\ socket' = [m \in Members |->
+              IF Retirable(m) /\ socket[m] = "open" THEN "detached" ELSE socket[m]]
+         /\ tracked' = [m \in Members |->
+              IF Retirable(m) \/ ForgetLost(m) THEN "none"
+              ELSE IF ClaimedSleeping(m) THEN "waking"
+              ELSE tracked[m]]
+         /\ expired' = [m \in Members |->
+              IF Retirable(m) \/ ForgetLost(m) \/ ClaimedSleeping(m) THEN FALSE ELSE expired[m]]
+         /\ disk' = [m \in Members |->
+              IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed" /\ ~HiddenByCap(m))
+              THEN FALSE
+              ELSE disk[m]]
+         /\ pending_sweep' = [m \in Members |-> FALSE]
+         /\ retired_waking' = (retired_waking \/ BadRetire)
+         /\ displaced_disk' =
+              IF ~SkipRetireSweep /\ ~IgnoreOwnerOnSweep /\ ~HiddenDisplaced THEN FALSE
+              ELSE displaced_disk
+         /\ displaced_pending' = FALSE
+         /\ UNCHANGED <<host, handoff, displaced_sock, displaced_host, wiped_live>>
 
 Next ==
     \/ \E m \in Members :

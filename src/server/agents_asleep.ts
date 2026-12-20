@@ -242,22 +242,28 @@ export class AgentsAsleep {
       return false
     }
 
-    const verdict = idle_verdict(this.registry, session, member)
-    assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
-    const decision = idle_decide(
-      {
-        now_ms: now,
-        idle_ms: elapsed - last_active_elapsed_ms,
-        local_busy: false,
-        live_jobs: false,
-        has_thinker: false,
-        can_resume: true,
-        verdict,
-      },
-      idle_policy_from_env(),
-    )
+    // A claimed record with no listener past wake_wait_ms is a lost host, not an idle agent to
+    // keep: retire it regardless of board_open, unread, kept-floor, or idle-time policy.
+    const lost =
+      wake.phase === 'scheduled' && elapsed - wake.at_ms > wake_wait_ms && !record_exists(file)
+    if (!lost) {
+      const verdict = idle_verdict(this.registry, session, member)
+      assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
+      const decision = idle_decide(
+        {
+          now_ms: now,
+          idle_ms: elapsed - last_active_elapsed_ms,
+          local_busy: false,
+          live_jobs: false,
+          has_thinker: false,
+          can_resume: true,
+          verdict,
+        },
+        idle_policy_from_env(),
+      )
 
-    if (decision !== 'retire') return false
+      if (decision !== 'retire') return false
+    }
 
     // Its record and binding go with the member (removed, above).
     const revision = this.registry.membership_revision(this.key, session)
