@@ -120,12 +120,21 @@ async function handshake(env: Env, name: string, secret: string): Promise<Respon
     return answer(200, { door: `${kept}.${env.ZONE_NAME}` })
   }
 
+  const secret_sha256 = await sha256_hex(secret)
+  // Derive the label from the identity and secret so concurrent or retried lookups without a
+  // cached door_of entry converge on the same handshake server.
   for (let tries = 0; tries < 4; tries++) {
-    const handshake_label = random_label(handshake_length)
-    if ((await env.NAMES.get(`door:${handshake_label}`)) !== null) continue
-
-    const entry = { secret_sha256: await sha256_hex(secret), name }
-    await env.NAMES.put(`door:${handshake_label}`, JSON.stringify(entry))
+    const handshake_label = await stable_label(
+      `door:${tries}\n${name}\n${secret}`,
+      handshake_length,
+    )
+    const existing = await env.NAMES.get(`door:${handshake_label}`)
+    if (existing !== null) {
+      if (!door_matches(existing, secret_sha256, name)) continue
+    } else {
+      const entry = { secret_sha256, name }
+      await env.NAMES.put(`door:${handshake_label}`, JSON.stringify(entry))
+    }
     await env.NAMES.put(`door_of:${label}`, handshake_label)
     assert(handshake_pattern.test(handshake_label), 'a handshake label is long and plain')
     return answer(200, { door: `${handshake_label}.${env.ZONE_NAME}` })
@@ -134,9 +143,28 @@ async function handshake(env: Env, name: string, secret: string): Promise<Respon
   return answer(503, { error: 'no_free_door' })
 }
 
+function door_matches(stored: string, secret_sha256: string, name: string): boolean {
+  try {
+    const entry = JSON.parse(stored) as { secret_sha256?: unknown; name?: unknown }
+    return entry.secret_sha256 === secret_sha256 && entry.name === name
+  } catch {
+    return false
+  }
+}
+
 function random_label(length: number): string {
+  return label_from(crypto.getRandomValues(new Uint8Array(length)), length)
+}
+
+async function stable_label(text: string, length: number): Promise<string> {
+  assert(length <= 32, 'a label fits within a SHA-256 digest')
+  const encoded = new TextEncoder().encode(text)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoded))
+  return label_from(digest.subarray(0, length), length)
+}
+
+function label_from(bytes: Uint8Array, length: number): string {
   assert(256 % label_alphabet.length === 0, 'each character is as likely as any other')
-  const bytes = crypto.getRandomValues(new Uint8Array(length))
   const label = [...bytes].map((byte) => label_alphabet[byte % label_alphabet.length]).join('')
   assert(label.length === length, 'a label is as long as asked')
   return label

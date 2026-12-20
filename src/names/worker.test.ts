@@ -85,3 +85,62 @@ test('a computer gets one handshake server with its secret; no one else finds it
   const theirs = (await book.post('/door', other)).body.door
   expect(theirs).not.toBe(handshake)
 })
+
+test('concurrent or interrupted /door lookups converge on one handshake server', async () => {
+  const kv = new Map<string, string>()
+  const waiting: Array<() => void> = []
+  const both_read = Promise.withResolvers<void>()
+  const env: Env = {
+    ZONE_NAME: 'tldraw-sync.com',
+    NAMES: {
+      async get(key) {
+        const value = kv.get(key) ?? null
+        if (key.startsWith('door_of:') && value === null && waiting.length < 2) {
+          await new Promise<void>((resolve) => {
+            waiting.push(resolve)
+            if (waiting.length === 2) both_read.resolve()
+          })
+        }
+        return kv.get(key) ?? null
+      },
+      async put(key, value) {
+        kv.set(key, value)
+      },
+    },
+  }
+  const post = async (path: string, body: object) => {
+    const text = JSON.stringify(body)
+    const request = new Request(`https://names.tldraw-sync.com${path}`, {
+      method: 'POST',
+      headers: { 'content-length': String(text.length), 'cf-connecting-ip': '192.0.2.1' },
+      body: text,
+    })
+    const response = await names_handle(request, env, Date.parse('2026-12-20T00:00:00Z'))
+    return { status: response.status, body: (await response.json()) as any }
+  }
+
+  const identity = (await post('/claim', {})).body
+  const first = post('/door', identity)
+  const second = post('/door', identity)
+  await both_read.promise
+  for (const resume of waiting) resume()
+  const [one, two] = await Promise.all([first, second])
+  expect([one.status, two.status]).toEqual([200, 200])
+  expect(one.body.door).toBe(two.body.door)
+
+  // A partial write (door: stored before door_of:) still recovers the same door without 503.
+  const id_label = (identity.name as string).split('.')[0]!
+  const door_label = (one.body.door as string).split('.')[0]!
+  kv.delete(`door_of:${id_label}`)
+  const recovered = await post('/door', identity)
+  expect(recovered.status).toBe(200)
+  expect(recovered.body.door).toBe(one.body.door)
+  expect(kv.get(`door_of:${id_label}`)).toBe(door_label)
+
+  // If another identity already holds that door slot, it steps to the next deterministic slot.
+  kv.delete(`door_of:${id_label}`)
+  kv.set(`door:${door_label}`, JSON.stringify({ secret_sha256: '0'.repeat(64), name: 'other' }))
+  const moved = await post('/door', identity)
+  expect(moved.status).toBe(200)
+  expect(moved.body.door).not.toBe(one.body.door)
+})
