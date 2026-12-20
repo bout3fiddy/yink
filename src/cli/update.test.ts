@@ -9,6 +9,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import package_json from '../../package.json'
 import {
+  process_started,
   update_in_flight,
   update_main,
   update_record_or_lock,
@@ -282,7 +283,14 @@ test('a live updater keeps its lock past updating_ms_max until the process exits
         const holder = Bun.spawn(['sleep', '60'])
         try {
           const aged = Date.now() - updating_ms_max - 1000
-          const lock = { pid: holder.pid, token: '0123456789abcdef', to: '99.0.0', at_ms: aged }
+          const lock = {
+            pid: holder.pid,
+            started: process_started(holder.pid)!,
+            token: '0123456789abcdef',
+            to: '99.0.0',
+            at_ms: aged,
+          }
+          expect(lock.started).toBeTruthy()
           fs.writeFileSync(path.join(data, 'update.lock'), JSON.stringify(lock))
           update_record_write(
             { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: aged },
@@ -300,6 +308,49 @@ test('a live updater keeps its lock past updating_ms_max until the process exits
         // Once the holder exits, the stale lock is reclaimed and a retry proceeds.
         expect(await update_main([])).toBe(0)
         expect(starts()).toBe(1)
+      },
+    ),
+  ))
+
+test('a stale lock whose PID was reused by another process is reclaimed', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        const holder = Bun.spawn(['sleep', '60'])
+        try {
+          // 1. Mismatched process start identity is reclaimed right away, even while fresh.
+          const fresh = Date.now()
+          fs.writeFileSync(
+            path.join(data, 'update.lock'),
+            JSON.stringify({
+              pid: holder.pid,
+              started: 'Thu Jan 1 00:00:00 1970',
+              token: '0123456789abcdef',
+              to: '99.0.0',
+              at_ms: fresh,
+            }),
+          )
+          expect(await update_main(['99.0.0'])).toBe(0)
+          expect(starts()).toBe(1)
+
+          // 2. Legacy locks without a start identity expire once past updating_ms_max.
+          const aged = Date.now() - updating_ms_max - 1000
+          const legacy = {
+            pid: holder.pid, token: 'fedcba9876543210', to: '99.0.0', at_ms: aged,
+          }
+          fs.writeFileSync(path.join(data, 'update.lock'), JSON.stringify(legacy))
+          update_record_write(
+            { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: aged },
+            data,
+          )
+          expect(await update_main(['99.0.0'])).toBe(0)
+          expect(starts()).toBe(2)
+        } finally {
+          holder.kill()
+          await holder.exited
+        }
       },
     ),
   ))

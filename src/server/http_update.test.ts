@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { expect, test } from 'bun:test'
 import { body_admit } from './http_body'
 import {
+  process_started,
   version_here,
   update_record_read,
   update_record_write,
@@ -253,10 +254,14 @@ test('GET and POST /api/update report updating while a live lock ages past max',
   const saved_env = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
   try {
     const aged = Date.now() - updating_ms_max - 1000
-    fs.writeFileSync(
-      path.join(data, 'update.lock'),
-      JSON.stringify({ pid: holder.pid, token: '0123456789abcdef', to: '99.0.0', at_ms: aged }),
-    )
+    const lock = {
+      pid: holder.pid,
+      started: process_started(holder.pid)!,
+      token: '0123456789abcdef',
+      to: '99.0.0',
+      at_ms: aged,
+    }
+    fs.writeFileSync(path.join(data, 'update.lock'), JSON.stringify(lock))
     update_record_write({ state: 'updating', from: version_here, to: '99.0.0', at_ms: aged }, data)
     process.execPath = launcher
     process.env.HOME = root
@@ -264,7 +269,6 @@ test('GET and POST /api/update report updating while a live lock ages past max',
     process.env.BOARD_DATA_DIR = data
     process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
     process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
-
     const got = await update_route(new Request('http://local/api/update?fresh=1'), true, 'test')
     expect(await got.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
     const post = await update_route(

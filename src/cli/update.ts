@@ -4,7 +4,7 @@
 // one update brings the command and the board together. A board pressed to update starts this
 // same command on its own, outside the board, as the board stops under it.
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -156,6 +156,7 @@ export function update_record_write(record: UpdateRecord, directory = data_direc
 
 type UpdateLock = {
   readonly pid: number
+  readonly started?: string
   readonly token: string
   readonly to: string
   readonly at_ms: number
@@ -179,6 +180,8 @@ function lock_read(file: string): UpdateLock | null {
     const valid =
       Number.isInteger(value.pid) &&
       (value.pid as number) > 0 &&
+      (value.started === undefined ||
+        (typeof value.started === 'string' && value.started.length > 0)) &&
       typeof value.token === 'string' &&
       value.token.length > 0 &&
       typeof value.to === 'string' &&
@@ -190,24 +193,49 @@ function lock_read(file: string): UpdateLock | null {
   }
 }
 
-function lock_live(file: string, lock: UpdateLock): boolean {
-  if (lock.pid === process.pid) return held_locks.get(file) === lock.token
-  // A live updater holds its lock for as long as it runs: an install has no overall timeout,
-  // so the lock's age is not evidence that its owner died.
-  return process_alive(lock.pid)
+// A PID alone can be reused after a crash or reboot. Normalize locale, timezone, and PATH so
+// CLI and daemon checks match on both Linux and macOS, and treat zombie processes as exited.
+export function process_started(pid: number): string | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  try {
+    const ps_path = process.env.PATH ? `${process.env.PATH}:/usr/bin:/bin` : '/usr/bin:/bin'
+    const first = execFileSync('ps', ['-p', `${pid}`, '-o', 'state=,lstart='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC', PATH: ps_path },
+    })
+      .split('\n')[0]!
+      .trim()
+    const space = first.search(/\s/u)
+    if (space <= 0 || first.startsWith('Z')) return null
+    return first.slice(space).trim().replace(/\s+/gu, ' ') || null
+  } catch {
+    return null
+  }
 }
 
-export function update_lock_active(directory = data_directory()): UpdateLock | null {
+function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
+  if (lock.pid === process.pid) return held_locks.get(file) === lock.token
+  if (lock.started !== undefined) return process_started(lock.pid) === lock.started
+  // Legacy locks without a process start identity get one handoff window to finish; beyond it,
+  // an unrelated process that reused the PID must not block updates indefinitely.
+  return process_alive(lock.pid) && now_ms - lock.at_ms < updating_ms_max
+}
+
+export function update_lock_active(
+  directory = data_directory(),
+  now_ms = Date.now(),
+): UpdateLock | null {
   const file = lock_path(directory)
   const lock = lock_read(file)
-  return lock !== null && lock_live(file, lock) ? lock : null
+  return lock !== null && lock_live(file, lock, now_ms) ? lock : null
 }
 
 export function update_record_or_lock(
   directory = data_directory(),
   now_ms = Date.now(),
 ): UpdateRecord | null {
-  const active = update_lock_active(directory)
+  const active = update_lock_active(directory, now_ms)
   if (active !== null) {
     return { state: 'updating', from: version_here, to: active.to, at_ms: now_ms }
   }
@@ -239,7 +267,7 @@ function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): b
   }
   try {
     const again = lock_read(file)
-    if (again !== null && lock_live(file, again)) return false
+    if (again !== null && lock_live(file, again, now_ms)) return false
     if (prior !== null && again !== null && again.token !== prior.token) return false
     fs.rmSync(file, { force: true })
     return true
@@ -253,7 +281,14 @@ function update_lock_claim(directory: string, to: string, now_ms = Date.now()): 
   fs.mkdirSync(directory, { recursive: true })
   const file = lock_path(directory)
   const token = crypto.randomBytes(8).toString('hex')
-  const mine: UpdateLock = { pid: process.pid, token, to, at_ms: now_ms }
+  const started = process_started(process.pid)
+  const mine: UpdateLock = {
+    pid: process.pid,
+    ...(started !== null ? { started } : {}),
+    token,
+    to,
+    at_ms: now_ms,
+  }
 
   for (let attempt = 0; attempt < lock_claim_attempts_max; attempt += 1) {
     try {
@@ -266,7 +301,7 @@ function update_lock_claim(directory: string, to: string, now_ms = Date.now()): 
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (stat === undefined) continue
     const holder = lock_read(file)
-    if (holder !== null && lock_live(file, holder)) {
+    if (holder !== null && lock_live(file, holder, now_ms)) {
       return { claimed: false, to: holder.to }
     }
     if (holder === null && stat.size === 0 && now_ms - stat.mtimeMs < lock_write_grace_ms) {
@@ -292,7 +327,7 @@ function busy_words(to: string | null): string {
 }
 
 function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): string | null {
-  const active = update_lock_active(directory)
+  const active = update_lock_active(directory, now_ms)
   if (active !== null) return busy_words(active.to)
   // --from-board is launched right after POST /api/update writes state: updating, so it checks
   // the live lock above and does not refuse its own handoff record.

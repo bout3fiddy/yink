@@ -564,6 +564,7 @@ mutate Release UncheckedCli OneUpdater
 mutate Release BlockFromBoard UpdatingRuns
 mutate Release LeaveUpdating UpdatingRuns
 mutate Release ExpireLiveLock OneUpdater
+mutate Release TrustReusedPid UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

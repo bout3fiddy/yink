@@ -4,7 +4,7 @@ EXTENDS Naturals
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
-CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock
+CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
 VARIABLES active, boardWait, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
@@ -108,8 +108,18 @@ Complete ==
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,boardWait,original,settings,process,live,board>>
 
+\* A crashed updater's stale lock with a reused PID is reclaimed via process-start identity,
+\* never keeping install updating with no live updater.
+CrashReuse ==
+    /\ install = "updating" /\ active > 0
+    /\ active' = active - 1
+    /\ aged' = IF active = 1 THEN FALSE ELSE aged
+    /\ install' = IF active = 1 /\ ~TrustReusedPid THEN "failed" ELSE install
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
+
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart
+        \/ BoardClaim \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete \/ CrashReuse \/ Restart
         \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
