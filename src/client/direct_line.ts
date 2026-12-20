@@ -23,9 +23,10 @@ import {
   headers_crossing,
   live_message_bytes_max,
   piece_bytes_max,
+  streams_max,
   type Header,
 } from '../shared/relay_frames'
-import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
+import { VisitorCore, type Opened, type VisitorAction } from '../shared/relay_visitor'
 import { SavedOpenings } from './sync_resume'
 import { join_take } from './sync_join'
 import { SyncInbox } from './sync_inbox'
@@ -84,7 +85,9 @@ export class PageLine {
   private over = false
   private readonly pinger: ReturnType<typeof setInterval>
   // Requests waiting for a stream on a full line, first come first.
-  private readonly waiting = new Set<() => void>()
+  private readonly waiting = new Set<(reserved: boolean) => void>()
+  // Freed stream slots held for woken waiters whose continuation has not resumed yet.
+  private reserved = 0
 
   constructor(private readonly deps: PageLineDeps) {
     assert(typeof deps.send === 'function', 'a line has a channel to send on')
@@ -99,6 +102,11 @@ export class PageLine {
 
   get streams_open(): number {
     return this.core.streams_open
+  }
+
+  private get full(): boolean {
+    assert(this.reserved >= 0, 'reserved stream count never goes negative')
+    return this.core.streams_open + this.reserved >= streams_max
   }
 
   // How many live connections are on the line's second channel: it cannot close under them.
@@ -159,7 +167,7 @@ export class PageLine {
     this.saved.clear()
     clearInterval(this.pinger)
     this.act(this.core.line_closed())
-    for (const wake of this.waiting) wake()
+    for (const wake of this.waiting) wake(false)
     // An answer that had ended whole stays the page's to read out.
     const whole = [...this.asked.values()].every((asked) => asked.response === 'ended')
     assert(whole, 'only whole answers outlast the line')
@@ -183,35 +191,57 @@ export class PageLine {
     const body = sends ? (given ?? (await request.blob())) : null
     const headers = this.headers(request.headers, body)
 
-    // A full line is waited on, as a browser waits for a connection of its few to a server.
-    let woken = false
-    while (this.core.full && !this.over && !request.signal.aborted) {
+    // A full line (or one with earlier waiters still resuming) is waited on, first come first.
+    let held = false
+    while (
+      (this.full || this.waiting.size > 0 || this.reserved > 0) &&
+      !this.over &&
+      !request.signal.aborted
+    ) {
       if (this.waiting.size >= waiting_max) throw new TypeError('The line is too busy.')
-      woken = await this.wait_once(request.signal)
+      const wait = this.wait_once(request.signal)
+      this.wake_next()
+      held = await wait
+      if (held) break
+    }
+
+    if (held) {
+      assert(this.reserved > 0, 'a woken waiter holds a reserved stream')
+      this.reserved -= 1
     }
 
     if (this.over || request.signal.aborted) {
       // A waiter woken for a vacancy and then cancelled passes that vacancy on.
-      if (woken) this.wake_next()
+      if (held) this.wake_next()
       throw failure(request.signal)
     }
 
     const opened = this.core.request(method, url.pathname + url.search, headers, sends)
 
     if (opened === null) {
-      if (woken) this.wake_next()
+      if (held) this.wake_next()
       throw new TypeError('The line cannot carry this request.')
     }
 
+    return this.ask_open(opened, method, body, request.signal, sent_told)
+  }
+
+  private ask_open(
+    opened: Opened,
+    method: string,
+    body: Blob | null,
+    signal: AbortSignal,
+    sent_told: ((bytes: number) => void) | null,
+  ): Promise<Response> {
     return new Promise<Response>((resolve, reject) => {
       const abort = () => {
         const one = this.asked.get(opened.id)
         if (one === undefined) return
         this.asked.delete(opened.id)
         this.act(this.core.gone(opened.id))
-        this.fail(one, failure(request.signal))
+        this.fail(one, failure(signal))
       }
-      request.signal.addEventListener('abort', abort, { once: true })
+      signal.addEventListener('abort', abort, { once: true })
       this.asked.set(opened.id, {
         resolve,
         reject,
@@ -225,7 +255,7 @@ export class PageLine {
         wanted: 0,
         response: 'headers',
         consumer: 'unread',
-        abort: () => request.signal.removeEventListener('abort', abort),
+        abort: () => signal.removeEventListener('abort', abort),
         sent_told,
       })
       this.act(opened.actions)
@@ -261,7 +291,10 @@ export class PageLine {
       const offer = join_take(url, this.saved)
       if (offer) headers.push(offer)
     }
-    const opened = this.over ? null : this.core.live(url.pathname + url.search, headers)
+    const opened =
+      this.over || this.full || this.waiting.size > 0
+        ? null
+        : this.core.live(url.pathname + url.search, headers)
     const socket = new DirectSocket(href, {
       packed,
       say: (data) => opened !== null && this.act(this.core.say(opened.id, data)),
@@ -285,24 +318,28 @@ export class PageLine {
 
   private wait_once(signal: AbortSignal): Promise<boolean> {
     return new Promise<boolean>((free) => {
-      const drop = () => {
-        // Cancellation must vacate the queue before the next stream ends.
+      const wake = (reserved: boolean) => {
         this.waiting.delete(wake)
         signal.removeEventListener('abort', drop)
-        free(false)
+        free(reserved)
       }
-      const wake = () => {
-        this.waiting.delete(wake)
-        signal.removeEventListener('abort', drop)
-        free(true)
-      }
+      const drop = () => wake(false)
       this.waiting.add(wake)
       signal.addEventListener('abort', drop, { once: true })
     })
   }
 
   private wake_next(): void {
-    if (!this.over && !this.core.full) this.waiting.values().next().value?.()
+    while (!this.over && !this.full && this.waiting.size > 0) {
+      const wake = this.waiting.values().next().value
+      if (wake === undefined) break
+      this.reserved += 1
+      assert(
+        this.core.streams_open + this.reserved <= streams_max,
+        'reserved vacancies fit the stream bound',
+      )
+      wake(true)
+    }
   }
 
   private act(actions: VisitorAction[]): void {

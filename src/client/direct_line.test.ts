@@ -409,6 +409,94 @@ test('a waiter woken for a vacancy and then cancelled hands it to the next waite
   await Promise.all(pending)
 })
 
+test('freed stream vacancies stay reserved for queued waiters across handoff', async () => {
+  const { line, board, seen, respond, hold, release } = line_fixture()
+  board.answer = () => undefined
+  const busy = Array.from({ length: streams_max }, (_, i) =>
+    line.fetch(new Request(`${at}/api/busy-${i}`)),
+  )
+  await tick()
+  expect(line.streams_open).toBe(streams_max)
+
+  const first = line.fetch(new Request(`${at}/api/waited-1`))
+  const second = line.fetch(new Request(`${at}/api/waited-2`))
+  const third = line.fetch(new Request(`${at}/api/waited-3`))
+  await tick()
+  expect(seen).toHaveLength(streams_max)
+
+  // Two streams finish back-to-back while a late arrival tries to jump between their wakes.
+  board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
+  hold()
+  respond(seen[0]!.id, 204, [], new Uint8Array(0))
+  respond(seen[1]!.id, 204, [], new Uint8Array(0))
+  const late = new Promise<Response>((resolve) => {
+    queueMicrotask(() => {
+      queueMicrotask(() => resolve(line.fetch(new Request(`${at}/api/late`))))
+    })
+  })
+  release()
+  await tick()
+
+  for (const one of [first, second, third, late]) expect((await one).status).toBe(204)
+  expect(seen.map((one) => one.path).slice(streams_max)).toEqual([
+    '/api/waited-1',
+    '/api/waited-2',
+    '/api/waited-3',
+    '/api/late',
+  ])
+
+  const pending = busy.slice(2).map((one) => one.then(() => null, () => null))
+  line.end()
+  await Promise.all(pending)
+})
+
+test('extra freed slots and line end preserve FIFO order and clean waiter failure', async () => {
+  const { line, board, seen, respond, hold, release } = line_fixture()
+  board.answer = () => undefined
+  const busy = Array.from({ length: streams_max }, (_, i) =>
+    line.fetch(new Request(`${at}/api/busy-${i}`)),
+  )
+  await tick()
+  const solo = line.fetch(new Request(`${at}/api/solo-waited`))
+  await tick()
+
+  // Two streams finish for one waiter: a newcomer waits behind the resuming waiter in FIFO order.
+  board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
+  hold()
+  respond(seen[0]!.id, 204, [], new Uint8Array(0))
+  respond(seen[1]!.id, 204, [], new Uint8Array(0))
+  const after_two = new Promise<Response>((resolve) => {
+    queueMicrotask(() => {
+      queueMicrotask(() => resolve(line.fetch(new Request(`${at}/api/after-two`))))
+    })
+  })
+  release()
+  await tick()
+  expect((await solo).status).toBe(204)
+  expect((await after_two).status).toBe(204)
+  expect(seen.map((one) => one.path).slice(streams_max)).toEqual([
+    '/api/solo-waited',
+    '/api/after-two',
+  ])
+
+  // Ending the line while one waiter is woken and another is queued fails every waiter cleanly.
+  board.answer = () => undefined
+  const fill = Array.from({ length: 2 }, (_, i) => line.fetch(new Request(`${at}/api/fill-${i}`)))
+  await tick()
+  const w1 = line.fetch(new Request(`${at}/api/end-1`)).then(() => null, (e) => e)
+  const w2 = line.fetch(new Request(`${at}/api/end-2`)).then(() => null, (e) => e)
+  await tick()
+  const pending = [...busy.slice(2), ...fill].map((one) => one.then(() => null, () => null))
+  hold()
+  respond(seen[2]!.id, 204, [], new Uint8Array(0))
+  queueMicrotask(() => queueMicrotask(() => line.end()))
+  release()
+  await tick()
+  expect(await w1).toBeInstanceOf(TypeError)
+  expect(await w2).toBeInstanceOf(TypeError)
+  await Promise.all(pending)
+})
+
 // Found in review: an answer whose caller looked only at its status held its stream, and what
 // had arrived of it, for as long as the line lasted.
 test('an answer never read is let go in time, with its stream; one being read is not', async () => {

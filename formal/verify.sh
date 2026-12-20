@@ -324,6 +324,11 @@ mutate Held ForgetCancel Owned
 mutate Held DrainEarly Complete
 bun "$source_dir/held.ts"
 
+check LineQueue LineQueue pass
+mutate LineQueue DropHandoff NoIdleVacancy
+mutate LineQueue AllowJump Bounded
+mutate LineQueue BoolReserve Bounded
+
 check AutoSend AutoSend pass
 mutate AutoSend ForgetBegun NothingLost
 mutate AutoSend SendSpeaking Rested
