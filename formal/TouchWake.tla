@@ -7,7 +7,8 @@ EXTENDS Naturals
 \* clicks, other controls, or post-expiry clicks, and a quick second tap does
 \* not cancel a prior tap's pending recovery.
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
-          CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank
+          CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
+          CancelPendingOnKey
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -85,13 +86,17 @@ DropBeforeRecover(c) ==
     /\ UNCHANGED <<taps, clicks, pending, suppressed, expired, hidden,
                    swallowed_key, swallowed_other, swallowed_fresh>>
 
-\* Keyboard click (detail = 0) on control c must never be suppressed.
+\* Keyboard click (detail = 0) on control c must never be suppressed or cancel pending recovery.
 KeyboardClick(c) ==
     /\ IF SuppressKeyboard /\ suppressed[c] > 0 THEN
          /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
          /\ swallowed_key' = TRUE
-       ELSE UNCHANGED <<suppressed, swallowed_key>>
-    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
+         /\ UNCHANGED pending
+       ELSE IF CancelPendingOnKey /\ pending[c] > 0 THEN
+         /\ pending' = [pending EXCEPT ![c] = @ - 1]
+         /\ UNCHANGED <<suppressed, swallowed_key>>
+       ELSE UNCHANGED <<suppressed, swallowed_key, pending>>
+    /\ UNCHANGED <<taps, clicks, late_due, expired, hidden,
                    swallowed_other, swallowed_fresh>>
 
 \* Bounded ghost-click window for c expires when no pending recovery remains on c.

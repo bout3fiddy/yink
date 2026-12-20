@@ -8,7 +8,12 @@
 //      `click_wait_ms`, the control is clicked and the tap is tagged `recovered` in telemetry.
 
 import { assert } from '../shared/assert'
-import { contacts_listen, tap_duration_ms_max, tap_slop_px } from './contacts'
+import {
+  button_tap_clicking,
+  contacts_listen,
+  tap_duration_ms_max,
+  tap_slop_px,
+} from './contacts'
 import { telemetry_tap_mark, telemetry_tap_miss } from './telemetry'
 
 export const click_wait_ms = 250
@@ -193,9 +198,8 @@ class ClickRecovery {
       event.stopImmediatePropagation()
       return
     }
-    const pending_at = this.pending.findIndex((one) =>
-      pending_matches(this.page, event, one.control),
-    )
+    const match_pending = button_tap_clicking() ? pending_matches : click_matches
+    const pending_at = this.pending.findIndex((one) => match_pending(this.page, event, one.control))
     if (pending_at >= 0) {
       const [hit] = this.pending.splice(pending_at, 1)
       if (hit !== undefined) window.clearTimeout(hit.timer)

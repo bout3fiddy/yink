@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { button_taps } from './contacts'
 import { touch_wake_install } from './touch_wake'
 
 class MockControl {
@@ -494,6 +495,61 @@ test('a touch outside controls keeps a recovered control’s ghost-click guard',
       expect(button.clicks).toBe(2)
     } finally {
       stop()
+    }
+  })
+})
+
+test('keyboard click keeps pending touch recovery while button_taps cancels it', () => {
+  return with_env((env) => {
+    const prev_node = globalThis.Node
+    globalThis.Node = MockControl as unknown as typeof Node
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const root = Object.assign(new EventTarget(), { contains: (n: unknown) => n === button })
+    const stop_taps = button_taps(root as unknown as HTMLElement)
+    const detail_zero_click = () => {
+      button.clicks += 1
+      const event = new Event('click')
+      Object.defineProperties(event, { target: { value: button }, detail: { value: 0 } })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. Keyboard click (detail 0) leaves the pending touch recovery intact.
+      env.pointer('pointerdown', {
+        pointerId: 50, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 50, clientX: 40, clientY: 60, timeStamp: 120, target: button,
+      })
+      expect(browser_click(env.doc, button, 0)).toBe(true)
+      expect(button.clicks).toBe(1)
+      advance(260)
+      expect(button.clicks).toBe(2)
+
+      // 2. button_taps synthetic button.click() (detail 0) cancels pending recovery once.
+      advance(600)
+      Object.assign(button, { contains: (n: unknown) => n === button, click: detail_zero_click })
+      env.pointer('pointerdown', {
+        pointerId: 51, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 1000, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 51, clientX: 40, clientY: 60, timeStamp: 1020, target: button,
+      })
+      const lift = new Event('touchend', { cancelable: true })
+      Object.defineProperties(lift, { target: { value: button }, touches: { value: [] } })
+      root.dispatchEvent(lift)
+      expect(button.clicks).toBe(3)
+      advance(260)
+      expect(button.clicks).toBe(3)
+    } finally {
+      stop_taps()
+      stop()
+      globalThis.Node = prev_node
     }
   })
 })

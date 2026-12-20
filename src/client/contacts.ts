@@ -253,6 +253,9 @@ export function contact_still(serial: number): boolean {
 // cropping, then omit the compatibility click. Complete a single touch on
 // its original button at lift and suppress the duplicate browser action.
 // Keep native mouse, keyboard and Pencil clicks.
+let tap_clicking = false
+export const button_tap_clicking = () => tap_clicking
+
 export function button_taps(root: HTMLElement) {
   type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement }
   const idle: Tap = { phase: 'idle' }
@@ -278,7 +281,12 @@ export function button_taps(root: HTMLElement) {
     if (!event.cancelable || event.touches.length) return
     if (!(event.target instanceof Node) || !button.contains(event.target)) return
     event.preventDefault()
-    button.click()
+    tap_clicking = true
+    try {
+      button.click()
+    } finally {
+      tap_clicking = false
+    }
   }
   root.addEventListener('touchend', lift, { passive: false })
   return () => {
