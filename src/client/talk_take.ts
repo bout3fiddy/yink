@@ -533,6 +533,9 @@ export class TalkTake implements TakeShown {
 
   private segment_start(run: Run): void {
     assert(run.segment === null, 'one recorder runs at a time')
+    if (run.n > take_phrases_max) return this.stop()
+
+    assert(run.n <= take_phrases_max, 'a phrase stays within the take limit')
     const options = { mimeType: run.format, audioBitsPerSecond: voice_bits_per_second }
     const segment: Segment = {
       recorder: new MediaRecorder(run.stream, options),
@@ -888,9 +891,12 @@ export class TalkTake implements TakeShown {
     run.live_since_ms = null
     const start_ms = run.window_start_ms
     const drawn = drawn_of(run.shapes, run.gather.lasso)
-    const tail = drawn.ids.length || drawn.lasso
-      ? { n: run.n, start_ms, end_ms: length_ms, ...drawn }
-      : null
+    // A take that has said its last allowed phrase ends with what it holds: drawings begun
+    // after the limit have no phrase slot left.
+    const tail =
+      run.n <= take_phrases_max && (drawn.ids.length || drawn.lasso)
+        ? { n: run.n, start_ms, end_ms: length_ms, ...drawn }
+        : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]

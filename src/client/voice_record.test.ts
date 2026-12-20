@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import type { Editor } from 'tldraw'
 import { chat_scope } from './chat_scope'
 import { TalkTake } from './talk_take'
+import { piece_valid, take_phrases_max } from '../shared/take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { late_text, microphone_taken, opening_ms_max } from './voice_record'
 
@@ -21,6 +22,14 @@ class Recorder {
   onstop?: () => void
 
   start() {
+    this.state = 'recording'
+  }
+
+  pause() {
+    this.state = 'paused'
+  }
+
+  resume() {
     this.state = 'recording'
   }
 
@@ -161,3 +170,65 @@ for (const order of [[0, 1], [1, 0]]) {
     }
   })
 }
+
+test('a take stops at its phrase limit without sending a 601st phrase', async () => {
+  const time = new VirtualTime()
+  const scope = chat_scope('default', time)
+  const grants = [Promise.resolve(source().stream)]
+  const { restore } = page(grants)
+  const editor = {
+    getCurrentPageId: () => 'page:test',
+    isIn: () => false,
+  } as unknown as Editor
+  const take = new TalkTake('default', scope)
+  const fetch_before = globalThis.fetch
+  const posted: Record<string, unknown>[] = []
+  globalThis.fetch = Object.assign(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return new Response(null, { status: 200 })
+    },
+    { preconnect: fetch_before.preconnect },
+  ) as typeof fetch
+  const advance = async (ms: number) => {
+    const end = time.elapsed_ms() + ms
+    while (time.run_next_elapsed(end)) await microtasks_drain()
+    await microtasks_drain()
+  }
+  try {
+    take.start(editor, 'lasso')
+    await microtasks_drain()
+    for (let phrase = 1; phrase <= take_phrases_max; phrase += 1) {
+      await advance(2100)
+      take.pause()
+      await microtasks_drain()
+      if (phrase < take_phrases_max) {
+        take.resume()
+        await microtasks_drain()
+      }
+    }
+    take.resume()
+    await microtasks_drain()
+    expect(
+      take.lasso({
+        ids: ['shape:one'],
+        crossed: 1,
+        points: [{ x: 0, y: 0 }, { x: 10, y: 10 }],
+      }),
+    ).toBe(true)
+    await advance(100)
+
+    expect(take.held.get()).toHaveLength(1)
+    const phrase_posts = posted.filter((body) => 'phrase' in body)
+    expect(phrase_posts.length).toBe(take_phrases_max)
+    expect(phrase_posts.every((body) => piece_valid(body))).toBe(true)
+    expect(posted.some((body) => 'length_ms' in body)).toBe(true)
+  } finally {
+    take.dispose()
+    scope.close()
+    grants.length = 0
+    await microphone_taken(time).catch(() => undefined)
+    globalThis.fetch = fetch_before
+    restore()
+  }
+}, 30_000)
