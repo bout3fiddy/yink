@@ -66,7 +66,7 @@ export function pull_listen(
 class Finger {
   private state:
     | { phase: 'idle' | 'consumed' }
-    | { phase: 'testing'; id: number; x: number; y: number }
+    | { phase: 'testing'; id: number; x: number; y: number; at_ms: number }
     | { phase: 'pulling'; id: number; x: number; pull: Pull } = { phase: 'idle' }
 
   constructor(
@@ -83,7 +83,13 @@ class Finger {
   down(event: PointerEvent) {
     if ('id' in this.state || !event.isPrimary || event.pointerType === 'mouse') return
 
-    this.state = { phase: 'testing', id: event.pointerId, x: event.clientX, y: event.clientY }
+    this.state = {
+      phase: 'testing',
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      at_ms: event.timeStamp,
+    }
   }
 
   move(event: PointerEvent) {
@@ -98,7 +104,7 @@ class Finger {
         return
       }
       if (side < pull_slop_px || side < up * 1.2) return
-      const pull = pull_start(this.way * event.clientX, event.timeStamp)
+      const pull = pull_start(this.way * press.x, press.at_ms)
       press = { phase: 'pulling', id: press.id, x: press.x, pull }
       this.state = press
       this.hold(event.pointerId)

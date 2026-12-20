@@ -138,7 +138,7 @@ function use_escape(open: boolean, close: () => void) {
   }, [open])
 }
 
-type Press = { id: number; y: number; pull: Pull | null }
+type Press = { id: number; y: number; at_ms: number; pull: Pull | null }
 
 const sheet_of = (head: HTMLElement) => {
   const sheet = head.parentElement
@@ -167,7 +167,12 @@ function use_pull_down(close: () => void) {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (press.current !== null || !event.isPrimary || event.button !== 0) return
 
-      press.current = { id: event.pointerId, y: event.clientY, pull: null }
+      press.current = {
+        id: event.pointerId,
+        y: event.clientY,
+        at_ms: event.timeStamp,
+        pull: null,
+      }
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const at = press.current
@@ -177,7 +182,7 @@ function use_pull_down(close: () => void) {
       if (at.pull === null) {
         if (event.clientY - at.y < press_slop_px) return
 
-        at.pull = pull_start(event.clientY, event.timeStamp)
+        at.pull = pull_start(at.y, at.at_ms)
         hold(event.currentTarget, event.pointerId)
       }
 
