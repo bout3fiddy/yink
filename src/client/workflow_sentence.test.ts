@@ -78,11 +78,17 @@ test('a day runs where it is one of the days, from today or the first day, to th
 test('week stepping and fortnights stay distinct and valid at supported year bounds', () => {
   const end_monday = monday_of('9999-12-31')
   expect(end_monday).toBe('9999-12-27')
+  expect(last_monday).toBe(end_monday)
   expect(date_add(end_monday, 7)).toBe('9999-12-27')
   expect(date_add(end_monday, 4)).toBe('9999-12-31')
   expect(month_said(end_monday, 2026)).toBe('December 9999')
 
-  const final_two = fortnight(last_monday)
+  const prior_monday = date_add(last_monday, -7)
+  expect(prior_monday).toBe('9999-12-20')
+  expect(prior_monday < last_monday).toBe(true)
+  expect(date_add(prior_monday, 7)).toBe(last_monday)
+
+  const final_two = fortnight(prior_monday)
   expect(final_two).toEqual([
     [
       '9999-12-20',

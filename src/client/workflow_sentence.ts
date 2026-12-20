@@ -101,8 +101,8 @@ const first_date_ms = Date.parse('0100-01-01T12:00:00Z')
 const last_date_ms = Date.parse('9999-12-31T12:00:00Z')
 // Earliest Monday in the supported four-digit schedule years (0100-01-01..9999-12-31).
 const first_monday = '0100-01-04'
-// Last Monday whose fortnight reaches the final supported schedule day (9999-12-31).
-export const last_monday = '9999-12-20'
+// Final supported Monday, matching monday_of('9999-12-31') and the Week-after bound.
+export const last_monday = '9999-12-27'
 
 // A day in the schedule's own form, "2026-12-16", moved some days on, in the calendar's own
 // arithmetic so no change of the clocks moves it. Whole-week steps keep their weekday inside the
