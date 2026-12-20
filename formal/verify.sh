@@ -471,6 +471,7 @@ mutate VoiceMeter LeakPaused NoStaleAudio
 mutate VoiceMeter IgnoreDiscarded StreakExact
 mutate VoiceMeter KeepCallLatch FallbackReady
 mutate VoiceMeter LeakOnStop Bounded
+mutate VoiceMeter KeepSilence FreshSilence
 
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic

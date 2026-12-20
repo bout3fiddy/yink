@@ -33,6 +33,12 @@ export const hearing_deafened: Hearing = { deaf: deaf_ticks_max, unheard: 0 }
 export const hearing_deaf = ({ deaf }: Hearing) => deaf >= deaf_ticks_max
 export const hearing_silent = ({ unheard }: Hearing) => unheard >= silent_ticks_max
 
+// A pause hears nothing: the context's deafness stands, and silence starts anew on resume.
+export function hearing_paused(was: Hearing): Hearing {
+  assert(was.unheard <= was.deaf, 'what the context hears is heard')
+  return { deaf: was.deaf, unheard: 0 }
+}
+
 // A tick of the meter, with the loudest sample its context heard, or null where the context does
 // not run, and whether the recorder alone has heard anything since the last tick. The bars were
 // flat for the first seconds of 28 recordings (2026-12-11 to 17) whose voice was there from

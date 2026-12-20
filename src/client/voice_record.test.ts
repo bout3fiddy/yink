@@ -5,6 +5,7 @@ import { TalkTake } from './talk_take'
 import { piece_valid, take_phrases_max } from '../shared/take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { late_text, meter, microphone_taken, opening_ms_max } from './voice_record'
+import { microphone_healing, type HealTimers } from './microphone_heal'
 
 // The page owns an audio session until every requested stream is released.
 // An expired or abandoned promise can return while the next press is live.
@@ -340,6 +341,138 @@ test('WebRTC stats reads begun while paused or spanning a pause are discarded', 
   } finally {
     heard.stop()
     for (const req of requests) req.resolve(sample(0))
+    env.restore()
+  }
+})
+
+function heal_timers(): HealTimers & { advance(ms: number): void } {
+  let [now, next_id] = [0, 1]
+  const tasks = new Map<number, { at: number; every: number; run: () => void }>()
+  const add = (ms: number, every: number, run: () => void) => {
+    const id = next_id++
+    tasks.set(id, { at: now + ms, every, run })
+    return () => void tasks.delete(id)
+  }
+  return {
+    elapsed_ms: () => now,
+    after: (ms, run) => add(ms, 0, run),
+    every: (ms, run) => add(ms, ms, run),
+    advance(ms) {
+      const end = now + ms
+      while (true) {
+        let pick: [number, { at: number; every: number; run: () => void }] | null = null
+        for (const entry of tasks) {
+          if (entry[1].at <= end && (pick === null || entry[1].at < pick[1].at)) pick = entry
+        }
+        if (pick === null) break
+        const [id, task] = pick
+        now = task.at
+        if (task.every === 0) tasks.delete(id)
+        else task.at += task.every
+        task.run()
+      }
+      now = end
+    },
+  }
+}
+
+function deaf_clip_env(loud: () => number) {
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  class Context {
+    state = 'running' as const
+    createAnalyser() {
+      return { fftSize: 1024, connect() {}, getFloatTimeDomainData: (o: Float32Array) => o.fill(0) }
+    }
+    createMediaStreamSource() { return { connect() {} } }
+    createMediaStreamDestination() { return {} }
+    async resume() {}
+    async close() {}
+  }
+  class ClipRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable: ((e: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    start() { this.state = 'recording' }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable?.({ data: new Blob(['clip']) })
+      this.onstop?.()
+    }
+  }
+  class ClipAudio {
+    async decodeAudioData() {
+      return { duration: 0.2, getChannelData: () => new Float32Array(800).fill(loud()) }
+    }
+  }
+  const track = {
+    readyState: 'live', muted: false, stop() {}, addEventListener() {}, removeEventListener() {},
+  }
+  const stream = {
+    getAudioTracks: () => [track], getTracks: () => [track], clone: () => stream,
+  } as unknown as MediaStream
+  set('window', { AudioContext: Context })
+  set('document', { hidden: false })
+  set('MediaRecorder', ClipRecorder)
+  set('OfflineAudioContext', ClipAudio)
+  set('RTCPeerConnection', undefined)
+  return {
+    stream,
+    restore: () => {
+      for (const [name, prior] of saved) {
+        if (prior) Object.defineProperty(globalThis, name, prior)
+        else Reflect.deleteProperty(globalThis, name)
+      }
+    },
+  }
+}
+
+test('pausing resets the silence streak so resumed speech is not cut off', async () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  let [clip_loud, live, paused] = [0.5, true, false]
+  const env = deaf_clip_env(() => clip_loud)
+  const timers = heal_timers()
+  const held = { stream: env.stream, session_back() {} }
+  let current: ReturnType<typeof meter> | undefined
+  const said: string[] = []
+  const input = microphone_healing(held, {
+    able: () => true,
+    away: (heard) => void said.push(`away ${heard}`),
+    back: () => void said.push('back'),
+    live: () => live,
+    paused: () => paused,
+    ended: () => void said.push('ended'),
+    healed: () => void said.push('healed'),
+    open: async () => held,
+    listen: (s, on, done, lvls) => (current = meter(s, on, done, lvls, timers, () => () => {})),
+  }, timers)
+  try {
+    timers.advance(100)
+    await wait(250)
+    timers.advance(50)
+    expect(current!.hearing().ever).toBe(true)
+
+    clip_loud = 0
+    for (let n = 0; n < 10 && current!.hearing().unheard_ms === 0; n++) {
+      await wait(250)
+      timers.advance(50)
+    }
+    timers.advance(2300)
+    expect(current!.hearing().unheard_ms).toBe(2350)
+
+    ;[live, paused] = [false, true]
+    input.pause()
+    expect(current!.hearing().unheard_ms).toBe(0)
+    ;[clip_loud, live, paused] = [0.5, true, false]
+    input.resume()
+    timers.advance(200)
+    expect(said).toEqual([])
+  } finally {
+    input.stop()
     env.restore()
   }
 })

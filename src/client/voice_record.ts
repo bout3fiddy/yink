@@ -28,6 +28,7 @@ import {
   hearing_deaf,
   hearing_deafened,
   hearing_none,
+  hearing_paused,
   hearing_silent,
   hearing_tick,
   levels_beside,
@@ -299,7 +300,10 @@ function meter_sampler(
     if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context)
   }
   return {
-    pause: () => beside?.pause(),
+    pause: () => {
+      beside?.pause()
+      hearing = hearing_paused(hearing)
+    },
     tick,
     stop: () => beside?.stop(),
     dead: () => hearing_silent(hearing),

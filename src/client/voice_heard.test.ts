@@ -3,6 +3,7 @@ import {
   deaf_ticks_max,
   hearing_deaf,
   hearing_none,
+  hearing_paused,
   hearing_silent,
   hearing_tick,
   levels_beside,
@@ -48,6 +49,14 @@ describe('a meter whose sound context hears nothing', () => {
 
   test('counts nothing while the page is hidden', () => {
     expect(ticks(hearing_none, 500, { loudest: 0, hidden: true })).toEqual(hearing_none)
+  })
+
+  test('pausing clears silence while keeping deafness', () => {
+    const silent = ticks(hearing_none, silent_ticks_max, { loudest: 0 })
+    const paused = hearing_paused(silent)
+    expect(hearing_deaf(paused)).toBe(true)
+    expect(hearing_silent(paused)).toBe(false)
+    expect(paused).toEqual({ deaf: silent.deaf, unheard: 0 })
   })
 
   test('goes back to its context as soon as that hears', () => {
