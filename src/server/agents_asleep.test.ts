@@ -207,6 +207,45 @@ test('one long asleep and not among the kept is retired, as its host would have 
   }
 })
 
+test('retirement keeps a waking sleeper during wake_wait_ms, then retires if lost', async () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+
+  try {
+    const { registry, session, join, woken, asleep, send, later } = board()
+    const quill = join('Quill')
+    const quill_binding = binding_for(session)
+    sleep_write(quill_binding, record(session, quill, 0))
+    asleep.open()
+    later(retire_idle_ms_default)
+
+    await send('@Quill draw it')
+    expect(woken).toHaveLength(1)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+    expect(fs.existsSync(sleep_file(quill_binding))).toBe(true)
+    expect(fs.existsSync(quill_binding)).toBe(true)
+
+    // Still kept at the wake_wait_ms boundary; once past it without a host connecting, retired.
+    later(wake_wait_ms)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+
+    later(1)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+    expect(fs.existsSync(sleep_file(quill_binding))).toBe(false)
+    expect(fs.existsSync(quill_binding)).toBe(false)
+  } finally {
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+  }
+})
+
 test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within budget', () => {
   const time = new VirtualTime()
   const registry = BoardRegistry.open(registry_environment_simulated(time))

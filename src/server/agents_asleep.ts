@@ -187,10 +187,13 @@ export class AgentsAsleep {
     const now = this.time.now_ms()
     const elapsed = this.time.elapsed_ms()
 
-    for (const { file, record, last_active_elapsed_ms } of [...this.asleep.values()]) {
+    for (const { file, record, last_active_elapsed_ms, wake } of [...this.asleep.values()]) {
       const { session, member } = record
+      assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
 
       if (this.registry.listening(session, member)) continue
+
+      if (wake.phase === 'scheduled' && elapsed - wake.at_ms <= wake_wait_ms) continue
 
       const verdict = idle_verdict(this.registry, session, member)
       assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
