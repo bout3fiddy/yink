@@ -107,6 +107,7 @@ function wake_root(page: Document): void {
 type Timed = { timer: number; control: HTMLElement; from?: string }
 type SeenTap = { timer: number; control: HTMLElement; from: string; at_ms: number }
 const pending_max = 8
+const suppressed_max = 64
 // Both the touchend fallback and the pointer contacts listener can observe one physical tap.
 const same_tap_ms = 25
 
@@ -219,7 +220,7 @@ class ClickRecovery {
 
   private suppress(control: HTMLElement): void {
     if (this.ghost_ms <= 0) return
-    if (this.suppressed.length >= pending_max) {
+    if (this.suppressed.length >= suppressed_max) {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
@@ -228,7 +229,7 @@ class ClickRecovery {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
     this.suppressed.push(entry)
-    assert(this.suppressed.length <= pending_max, 'suppressed clicks are bounded')
+    assert(this.suppressed.length <= suppressed_max, 'suppressed clicks are bounded')
   }
 
   on_click(event: Event): void {

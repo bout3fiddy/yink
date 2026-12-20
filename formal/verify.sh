@@ -484,6 +484,7 @@ mutate TouchWake DropRapidSameSource NoLostTap
 mutate TouchWake IgnoreHomeReplay NoDoubleClick
 mutate TouchWake CancelPendingOnMouse NoLostTap
 mutate TouchWake SwallowMouse NoSwallowedMouse
+mutate TouchWake EvictSuppressed NoDoubleClick
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published

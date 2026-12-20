@@ -915,3 +915,40 @@ test('a touch compatibility click with pointerType mouse still cancels pending r
     }
   })
 })
+
+test('a recovery burst on another control keeps an older control’s ghost-click guard', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const first = new MockControl(env.doc)
+    const burst = new MockControl(env.doc)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const tap = (id: number, target: MockControl, at_ms: number) => {
+      env.point_to(target)
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 10, target,
+      })
+    }
+
+    try {
+      tap(110, first, 0)
+      advance(250)
+      expect(first.clicks).toBe(1)
+
+      for (let i = 0; i < 8; i += 1) {
+        tap(111 + i, burst, 270 + i * 26)
+        advance(26)
+      }
+      advance(260)
+      expect(burst.clicks).toBe(8)
+
+      expect(browser_click(env.doc, first, 1)).toBe(false)
+      expect(first.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

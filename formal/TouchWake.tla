@@ -9,7 +9,8 @@ EXTENDS Naturals
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, CancelPendingOnKey, DoubleSchedule, DropSecondFallback,
-          DropRapidSameSource, IgnoreHomeReplay, CancelPendingOnMouse, SwallowMouse
+          DropRapidSameSource, IgnoreHomeReplay, CancelPendingOnMouse, SwallowMouse,
+          EvictSuppressed
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -59,7 +60,13 @@ Recover(c) ==
         IF CancelOnSynthetic THEN [k \in Controls |-> 0]
         ELSE [pending EXCEPT ![c] = @ - 1]
     /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
-    /\ suppressed' = [suppressed EXCEPT ![c] = IF NoLateSuppress THEN @ ELSE @ + 1]
+    /\ suppressed' =
+        IF NoLateSuppress THEN suppressed
+        ELSE IF EvictSuppressed /\ suppressed[1] + suppressed[2] >= Cap /\
+                \E k \in Controls : k # c /\ suppressed[k] > 0 THEN
+          LET k == CHOOSE x \in Controls : x # c /\ suppressed[x] > 0 IN
+          [suppressed EXCEPT ![k] = @ - 1, ![c] = @ + 1]
+        ELSE [suppressed EXCEPT ![c] = @ + 1]
     /\ expired' = [expired EXCEPT ![c] = FALSE]
     /\ UNCHANGED <<taps, late_due, hidden, swallowed_key, swallowed_mouse,
                    swallowed_other, swallowed_fresh>>
