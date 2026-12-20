@@ -376,3 +376,108 @@ test('a delayed pre-epoch legacy reply cannot roll back or retire a recovered ep
     restore()
   }
 })
+
+for (const start of ['stamped', 'initial', 'legacy'] as const) {
+  test('a delayed GET from a skipped recovery epoch cannot roll back POST, ' + start, async () => {
+    const hub = new FollowHub()
+    const ea = 'a'.repeat(16)
+    const eb = 'b'.repeat(16)
+    const ec = 'c'.repeat(16)
+    const gets: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+    const posts: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+    const restore = install(async (_input, init) => {
+      const next = Promise.withResolvers<Response>()
+      if (init?.method === 'POST') posts.push(next)
+      else gets.push(next)
+      return next.promise
+    })
+
+    try {
+      hub.enable(true)
+      if (start !== 'initial') {
+        const seed = start === 'stamped'
+          ? { ...snapshot(2, 'phone_tab_1234', 'home'), epoch: ea }
+          : snapshot(2, 'phone_tab_1234', 'home')
+        gets.shift()!.resolve(Response.json(seed))
+        await microtasks_drain()
+        await new Promise((done) => setTimeout(done, 60))
+      }
+      // Next GET is in flight under the prior epoch while a local POST delivers newer epoch C.
+      const delayed_get = gets.shift()!
+      hub.push_place({ board: null, place: 'settings' })
+      await microtasks_drain()
+      posts.shift()!.resolve(Response.json({
+        state: { ...snapshot(1, 'phone_tab_1234', 'settings'), epoch: ec },
+      }))
+      await microtasks_drain()
+      expect(hub.latest()?.epoch).toBe(ec)
+
+      // Delayed GET from skipped epoch B must neither roll back nor retire epoch C.
+      delayed_get.resolve(Response.json({ ...snapshot(1, 'phone_tab_1234', 'home'), epoch: eb }))
+      await microtasks_drain()
+      expect(hub.latest()?.epoch).toBe(ec)
+      expect(hub.latest_place()?.place).toBe('settings')
+
+      // Later updates in epoch C still reach the tab.
+      await new Promise((done) => setTimeout(done, 60))
+      gets.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: ec }))
+      await microtasks_drain()
+      expect(hub.latest()?.epoch).toBe(ec)
+      expect(hub.latest()?.version).toBe(2)
+      expect(hub.latest_place()?.place).toBe('home')
+    } finally {
+      hub.enable(false)
+      restore()
+    }
+  })
+}
+
+test('a delayed POST from a skipped recovery epoch cannot roll back a newer GET', async () => {
+  const hub = new FollowHub()
+  const ea = 'a'.repeat(16)
+  const eb = 'b'.repeat(16)
+  const ec = 'c'.repeat(16)
+  const gets: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const posts: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const restore = install(async (_input, init) => {
+    const next = Promise.withResolvers<Response>()
+    if (init?.method === 'POST') posts.push(next)
+    else gets.push(next)
+    return next.promise
+  })
+
+  try {
+    hub.enable(true)
+    gets.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: ea }))
+    await microtasks_drain()
+
+    // Start a local POST under epoch A, then let the next poll advance the tab to epoch C first.
+    hub.push_place({ board: null, place: 'settings' })
+    await microtasks_drain()
+    const delayed_post = posts.shift()!
+    await new Promise((done) => setTimeout(done, 60))
+    gets.shift()!.resolve(Response.json({ ...snapshot(1, 'phone_tab_1234', 'home'), epoch: ec }))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(ec)
+
+    // Delayed POST from skipped epoch B must not roll back or retire epoch C.
+    delayed_post.resolve(Response.json({
+      state: { ...snapshot(1, 'phone_tab_1234', 'settings'), epoch: eb },
+    }))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(ec)
+    expect(hub.latest_place()?.place).toBe('home')
+
+    // Subsequent epoch C updates still apply.
+    await new Promise((done) => setTimeout(done, 60))
+    gets.shift()!.resolve(
+      Response.json({ ...snapshot(2, 'phone_tab_1234', 'settings'), epoch: ec }),
+    )
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(ec)
+    expect(hub.latest()?.version).toBe(2)
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})

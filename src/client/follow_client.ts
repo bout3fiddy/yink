@@ -259,11 +259,12 @@ export class FollowHub {
         }
         if (start > 0) patch = { ...patch, lanes: Object.fromEntries(entries.slice(start)) }
       }
+      const since_epoch = this.state?.epoch
       const response = await follow_write(patch)
       if (!response.ok) return
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
-      if (watch === this.watch && follow_state_valid(state)) this.ingest(state)
+      if (watch === this.watch && follow_state_valid(state)) this.ingest(state, since_epoch)
     } catch {
       // Transient network errors settle on the next interaction or poll.
     }
@@ -310,7 +311,7 @@ export class FollowHub {
         (!('epoch' in payload) || (payload as { epoch?: unknown }).epoch === since_epoch)
       ) return true
       if (!follow_state_valid(payload)) return false
-      this.ingest(payload)
+      this.ingest(payload, since_epoch)
       return true
     } catch {
       return false
@@ -335,14 +336,18 @@ export class FollowHub {
     this.remote_shown = false
   }
 
-  private ingest(next: FollowState): void {
+  private ingest(next: FollowState, since_epoch: string | undefined): void {
     if (next.epoch !== undefined && this.retired_epochs.has(next.epoch)) return
     // Once this client has seen an epoched state, a delayed pre-epoch snapshot (no epoch)
     // cannot roll it back or retire the live epoch.
     if (this.state?.epoch !== undefined && next.epoch === undefined) return
+    const switching = this.state !== null && this.state.epoch !== next.epoch
+    // Only a request begun under the current epoch may switch away from it; an earlier
+    // in-flight GET or POST could carry an older skipped epoch from before a second recovery.
+    if (switching && this.state!.epoch !== since_epoch) return
     const initial = this.state === null
-    if (this.state !== null && this.state.epoch !== next.epoch) {
-      this.epoch_advance(this.state.epoch)
+    if (switching) {
+      this.epoch_advance(this.state!.epoch)
     } else if (this.state && next.version < this.state.version) {
       return
     }

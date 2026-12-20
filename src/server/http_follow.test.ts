@@ -231,3 +231,84 @@ test('an open FollowHub receives updates after oversized follow.state recovery',
     active.destroy()
   }
 })
+
+function recover_env(dir: string) {
+  let seq = 0
+  return {
+    time: time_real,
+    disk: disk_open(dir),
+    ...session_storage(dir),
+    id_create: () => (++seq).toString(16).padStart(16, 'a'),
+  }
+}
+
+function recover_restart(dir: string, active: BoardRegistry, env: ReturnType<typeof recover_env>) {
+  active.destroy()
+  fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
+  return BoardRegistry.open(env)
+}
+
+test('a delayed poll from a skipped recovery epoch cannot roll back live epoch', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'skipped-epoch-'))
+  const env = recover_env(dir)
+  let active = BoardRegistry.open(env)
+  const hub = new FollowHub()
+  let hold_reply = false
+  let held_response: Response | null = null
+  let held: ReturnType<typeof Promise.withResolvers<Response>> | null = null
+  const restore = browser_stub(async (input, init) => {
+    const raw = typeof input === 'string'
+      ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const url = new URL(raw, 'https://board.example')
+    const headers = new Headers(init?.headers)
+    if (typeof init?.body === 'string') {
+      headers.set('content-length', String(Buffer.byteLength(init.body)))
+    }
+    const response = await follow_route(new Request(url, { ...init, headers }), url, active, 100)
+    if (hold_reply && init?.method !== 'POST') {
+      hold_reply = false
+      held_response = response
+      held = Promise.withResolvers<Response>()
+      return held.promise
+    }
+    return response
+  })
+
+  try {
+    active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
+    active.follow.apply({ kind: 'place', board: null, place: 'home', writer: writer_b })
+    const epoch_a = active.follow.read().epoch!
+    hub.enable(true)
+    expect(await wait_until(() => hub.latest()?.version === 2)).toBe(true)
+
+    // First recovery starts epoch B; hold the poll response carrying epoch B.
+    active = recover_restart(dir, active, env)
+    active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
+    const epoch_b = active.follow.read().epoch!
+    hold_reply = true
+    expect(await wait_until(() => held !== null)).toBe(true)
+
+    // Second recovery starts epoch C; a local write moves the tab straight to epoch C.
+    active = recover_restart(dir, active, env)
+    active.follow.apply({ kind: 'place', board: null, place: 'home', writer: writer_b })
+    const epoch_c = active.follow.read().epoch!
+    expect(new Set([epoch_a, epoch_b, epoch_c]).size).toBe(3)
+    hub.push_place({ board: null, place: 'home' })
+    expect(await wait_until(() => hub.latest()?.epoch === epoch_c)).toBe(true)
+
+    // Delivering the delayed epoch B poll must neither roll back nor retire epoch C.
+    held!.resolve(held_response!)
+    await new Promise((done) => setTimeout(done, 20))
+    expect(hub.latest()?.epoch).toBe(epoch_c)
+    expect(hub.latest_place()?.place).toBe('home')
+
+    active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
+    const latest_c = active.follow.read()
+    expect(await wait_until(() => hub.latest()?.version === latest_c.version)).toBe(true)
+    expect(hub.latest()?.epoch).toBe(epoch_c)
+  } finally {
+    hub.enable(false)
+    restore()
+    active.destroy()
+  }
+})
