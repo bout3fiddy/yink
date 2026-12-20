@@ -6,8 +6,16 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import package_json from '../../package.json'
-import { update_record_read, version_latest, version_of_address } from './update'
+import {
+  update_main,
+  update_record_read,
+  update_record_write,
+  updating_ms_max,
+  version_latest,
+  version_of_address,
+} from './update'
 
 const main = path.resolve(import.meta.dir, 'main.ts')
 
@@ -143,3 +151,100 @@ test('asking for 1.12.0 selects that release even when already up to date', () =
     expect(failed.out).toContain('untouched')
     expect(failed.out).toContain(path.join(root, 'data'))
   }))
+
+async function with_update_env<T>(
+  root: string,
+  install_body: string,
+  body: (ctx: { data: string; log: string; starts: () => number }) => Promise<T>,
+): Promise<T> {
+  const data = path.join(root, 'data')
+  const home = path.join(root, 'home')
+  const release = path.join(root, 'latest')
+  const script = path.join(root, 'install.sh')
+  const log = path.join(root, 'installs')
+  fs.mkdirSync(data, { recursive: true })
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(release, '99.0.0\n')
+  fs.writeFileSync(script, install_body.replaceAll('__LOG__', log))
+  fs.chmodSync(script, 0o700)
+
+  const keys = [
+    'HOME', 'YINK_HOME', 'BOARD_DATA_DIR', 'YINK_SETTINGS',
+    'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  const starts = () =>
+    fs.existsSync(log)
+      ? fs.readFileSync(log, 'utf8').split('\n').filter((line) => line === 'start').length
+      : 0
+  try {
+    process.env.HOME = home
+    process.env.YINK_HOME = home
+    process.env.BOARD_DATA_DIR = data
+    delete process.env.YINK_SETTINGS
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+    process.env.TLDRAW_SYNC_INSTALL_URL = pathToFileURL(script).href
+    return await body({ data, log, starts })
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  }
+}
+
+test('concurrent yink update calls start only one installer', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nsleep 0.35\necho end >> '__LOG__'\nexit 0\n",
+      async ({ starts }) => {
+        const first = update_main([])
+        const racing = update_main([])
+        for (let waited = 0; waited < 3000 && starts() === 0; waited += 10) await Bun.sleep(10)
+        expect(starts()).toBe(1)
+        const late = await update_main([])
+        const board_dup = await update_main(['--from-board'])
+        const codes = await Promise.all([first, racing])
+        expect(codes.sort()).toEqual([0, 1])
+        expect(late).toBe(1)
+        expect(board_dup).toBe(1)
+        expect(starts()).toBe(1)
+      },
+    ),
+  ))
+
+test('board handoff runs --from-board while blocking CLI updates until it finishes', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        update_record_write(
+          { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: Date.now() },
+          data,
+        )
+        // A terminal run sees the board's in-flight record and refuses to overlap it.
+        expect(await update_main([])).toBe(1)
+        expect(starts()).toBe(0)
+
+        // The board's own --from-board process proceeds and finishes the update.
+        expect(await update_main(['--from-board'])).toBe(0)
+        expect(starts()).toBe(1)
+        expect(update_record_read(data)).toMatchObject({ state: 'done', to: '99.0.0' })
+
+        // A stale updating record past updating_ms_max does not block a fresh CLI update.
+        update_record_write(
+          {
+            state: 'updating',
+            from: package_json.version,
+            to: '99.0.0',
+            at_ms: Date.now() - updating_ms_max - 1000,
+          },
+          data,
+        )
+        expect(await update_main([])).toBe(0)
+        expect(starts()).toBe(2)
+      },
+    ),
+  ))

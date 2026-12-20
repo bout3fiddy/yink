@@ -6,7 +6,9 @@
 import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 import {
+  update_in_flight,
   update_launch,
+  update_record_or_lock,
   update_record_read,
   update_record_write,
   update_refused,
@@ -23,9 +25,6 @@ export const update_path = '/api/update'
 // Background checks (Home and the rail) reuse GitHub's answer for half an hour; Settings asks
 // with ?fresh=1 so a new release appears as soon as Settings opens.
 const latest_fresh_ms = 30 * 60 * 1000
-
-// An update the board was told of but never heard end of, ended in no new board.
-const updating_ms_max = 10 * 60 * 1000
 
 // "Updated" is said for a while after, then This computer shows the version alone.
 const done_shown_ms = 60 * 60 * 1000
@@ -73,7 +72,7 @@ export function update_answer(
   const age_ms = record === null ? Infinity : now_ms - record.at_ms
   assert(record === null || version_valid(record.to), 'an update goes to a release')
 
-  if (record?.state === 'updating' && age_ms < updating_ms_max) {
+  if (update_in_flight(record, now_ms)) {
     return { ...base, latest: record.to, state: 'updating' }
   }
 
@@ -129,7 +128,12 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (refused !== null) return json_error(409, 'update_refused', refused)
 
-  const now = update_answer(update_record_read(), lookup.latest?.version ?? null, null, now_ms)
+  const now = update_answer(
+    update_record_or_lock(undefined, now_ms),
+    lookup.latest?.version ?? null,
+    null,
+    now_ms,
+  )
 
   if (now.state === 'updating') return json_no_store(now)
 
@@ -143,7 +147,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
   }
 
   const after_ms = time.now_ms()
-  const again = update_answer(update_record_read(), to, null, after_ms)
+  const again = update_answer(update_record_or_lock(undefined, after_ms), to, null, after_ms)
 
   if (again.state === 'updating') return json_no_store(again)
 

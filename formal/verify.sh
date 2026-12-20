@@ -544,6 +544,8 @@ mutate Release DefaultFolder SameFolder
 mutate Release ResetState Preserved
 mutate Release SkipCheck Checked
 mutate Release SplitSwitch Whole
+mutate Release UncheckedCli OneUpdater
+mutate Release BlockFromBoard UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

@@ -4,10 +4,11 @@ EXTENDS Naturals
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
-VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
+CONSTANTS UncheckedCli, BlockFromBoard
+VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk, active, boardWait
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
 release == <<main,candidate,passed,tagged,published>>
-update == <<install,downloaded,exitOk>>
+update == <<install,downloaded,exitOk,active,boardWait>>
 board == <<running,folder,place,saved>>
 host == <<original,settings,process,staged,pending,live,board>>
 vars == <<release,update,host>>
@@ -18,6 +19,7 @@ History == {"chat","draft","lane draft","reads","version"}
 Values == [data |-> original, key |-> "private"]
 Init == /\ main = 1 /\ candidate = 0 /\ passed = 0 /\ tagged = 0
         /\ published = FALSE /\ install = "idle" /\ downloaded = FALSE /\ exitOk = FALSE
+        /\ active = 0 /\ boardWait = FALSE
         /\ original \in {"default","custom"} /\ folder = original
         /\ settings = [data |-> "", key |-> ""] /\ process = {}
         /\ staged = 0 /\ pending = 0 /\ live = Build(1) /\ running = 1
@@ -33,25 +35,41 @@ Tag == /\ passed # 0 /\ tagged = 0 /\ tagged' = IF StaleTag THEN main ELSE passe
 Publish == /\ (tagged # 0 \/ EarlyPublish) /\ published' = TRUE
            /\ UNCHANGED <<main,candidate,passed,tagged,update,host>>
 
-\* Capture the effective settings once. Both launch paths refer to the same private file.
-Start ==
-    /\ published /\ install \in {"idle","failed"} /\ live = Build(1)
-    /\ install' = "updating" /\ downloaded' = FALSE /\ exitOk' = FALSE
+\* Capture the effective settings once. Both launch paths refer to the same private file,
+\* and at most one updater runs at a time across CLI and board launches.
+StartCli ==
+    /\ published /\ live = Build(1) /\ active < 2
+    /\ (install \in {"idle","failed"} /\ active = 0 /\ ~boardWait) \/ UncheckedCli
+    /\ install' = "updating" /\ active' = active + 1
+    /\ IF active = 0 THEN
+         /\ downloaded' = FALSE /\ exitOk' = FALSE
+         /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
+         /\ staged' = 0 /\ pending' = 0
+       ELSE UNCHANGED <<downloaded,exitOk,settings,process,staged,pending>>
+    /\ UNCHANGED <<release,boardWait,original,live,board>>
+BoardLaunch ==
+    /\ published /\ install \in {"idle","failed"} /\ active = 0 /\ ~boardWait /\ live = Build(1)
+    /\ install' = "updating" /\ boardWait' = TRUE /\ downloaded' = FALSE /\ exitOk' = FALSE
     /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
     /\ staged' = 0 /\ pending' = 0
-    /\ UNCHANGED <<release,original,live,board>>
+    /\ UNCHANGED <<release,active,original,live,board>>
+BoardClaim ==
+    /\ boardWait /\ boardWait' = FALSE
+    /\ active' = IF BlockFromBoard /\ install = "updating" THEN active
+                 ELSE IF active < 2 THEN active + 1 ELSE active
+    /\ UNCHANGED <<release,install,downloaded,exitOk,original,settings,process,staged,pending,live,board>>
 \* A complete transfer can contain an old build or an incomplete package (4).
 Fetch ==
-    /\ install = "updating" /\ ~downloaded /\ downloaded' = TRUE
+    /\ install = "updating" /\ active > 0 /\ ~downloaded /\ downloaded' = TRUE
     /\ staged' \in {1,tagged,4}
-    /\ UNCHANGED <<release,install,exitOk,original,settings,process,pending,live,board>>
+    /\ UNCHANGED <<release,install,exitOk,active,boardWait,original,settings,process,pending,live,board>>
 Check ==
-    /\ install = "updating" /\ downloaded /\ pending = 0
+    /\ install = "updating" /\ active > 0 /\ downloaded /\ pending = 0
     /\ (staged = tagged \/ SkipCheck) /\ pending' = staged
     /\ UNCHANGED <<release,update,original,settings,process,staged,live,board>>
 \* One rename publishes the checked tree. No reader follows the pending link.
 Switch ==
-    /\ install = "updating" /\ pending # 0 /\ live = Build(1)
+    /\ install = "updating" /\ active > 0 /\ pending # 0 /\ live = Build(1)
     /\ live' = IF SplitSwitch THEN [live EXCEPT !.command = pending] ELSE Build(pending)
     /\ UNCHANGED <<release,update,original,settings,process,staged,pending,board>>
 \* The first open after a switch, or any later restart, reads from the stable home.
@@ -65,14 +83,15 @@ Restart ==
 \* Interruption at any step loses the pending link. The published tree survives even
 \* when the installer dies between rename and confirmation.
 Complete ==
-    /\ install = "updating" /\ exitOk' \in BOOLEAN
+    /\ install = "updating" /\ active > 0 /\ exitOk' \in BOOLEAN
     /\ install' = IF IgnoreFailure \/ (exitOk' /\ downloaded /\ running = tagged)
                   THEN "done" ELSE "failed"
+    /\ active' = active - 1
     /\ staged' = 0 /\ pending' = 0
-    /\ UNCHANGED <<release,downloaded,original,settings,process,live,board>>
+    /\ UNCHANGED <<release,downloaded,boardWait,original,settings,process,live,board>>
 
-Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ Start \/ Fetch \/ Check \/ Switch
-        \/ Complete \/ Restart \/ UNCHANGED vars
+Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ BoardClaim
+        \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0
@@ -82,6 +101,8 @@ SameFolder == folder = original
 Preserved == saved = History
 Checked == pending # 0 => downloaded /\ pending = staged /\ staged = tagged
 Whole == live = Build(1) \/ live = Build(tagged)
+OneUpdater == active <= 1
+UpdatingRuns == install = "updating" => active > 0 \/ boardWait
 Authorized == [][live' = live \/ (live = Build(1) /\ pending # 0 /\ pending = tagged)]_vars
 Reopens == (live # Build(1)) ~> (running = tagged /\ place # "retired")
 =============================================================================

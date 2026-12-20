@@ -5,6 +5,7 @@
 // same command on its own, outside the board, as the board stops under it.
 
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,7 @@ import {
   settings_write,
   yink_env,
 } from '../runtime/yink_env'
+import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
@@ -27,7 +29,13 @@ const install_fetch_timeout_ms = 30_000
 const install_script_bytes_max = 512 * 1024
 const version_pattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const record_file = 'update.json'
+const lock_file = 'update.lock'
 const record_bytes_max = 4096
+const lock_claim_attempts_max = 3
+const lock_write_grace_ms = 1000
+
+// An update the board was told of but never heard end of, ended in no new board.
+export const updating_ms_max = 10 * 60 * 1000
 
 // The words a failure keeps are a line or two of the installer's last output.
 const words_chars_max = 400
@@ -125,12 +133,207 @@ export function update_record_read(directory = data_directory()): UpdateRecord |
   }
 }
 
+export function update_in_flight(
+  record: UpdateRecord | null,
+  now_ms = Date.now(),
+): record is UpdateRecord & { readonly state: 'updating' } {
+  return record?.state === 'updating' && now_ms - record.at_ms < updating_ms_max
+}
+
 export function update_record_write(record: UpdateRecord, directory = data_directory()): void {
   assert(record.words === undefined || record.words.length <= words_chars_max, 'words are short')
   fs.mkdirSync(directory, { recursive: true })
   const file = path.join(directory, record_file)
-  fs.writeFileSync(`${file}.partial`, JSON.stringify(record))
-  fs.renameSync(`${file}.partial`, file)
+  const partial = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.partial`
+  fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
+  try {
+    fs.renameSync(partial, file)
+  } catch (error) {
+    fs.rmSync(partial, { force: true })
+    throw error
+  }
+}
+
+type UpdateLock = {
+  readonly pid: number
+  readonly token: string
+  readonly to: string
+  readonly at_ms: number
+}
+
+type LockClaim =
+  | { readonly claimed: true; readonly token: string }
+  | { readonly claimed: false; readonly to: string | null }
+
+const held_locks = new Map<string, string>()
+
+function lock_path(directory: string): string {
+  return path.resolve(directory, lock_file)
+}
+
+function lock_read(file: string): UpdateLock | null {
+  try {
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    if (stat === undefined || !stat.isFile() || stat.size > record_bytes_max) return null
+    const value = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<UpdateLock>
+    const valid =
+      Number.isInteger(value.pid) &&
+      (value.pid as number) > 0 &&
+      typeof value.token === 'string' &&
+      value.token.length > 0 &&
+      typeof value.to === 'string' &&
+      version_valid(value.to) &&
+      Number.isSafeInteger(value.at_ms)
+    return valid ? (value as UpdateLock) : null
+  } catch {
+    return null
+  }
+}
+
+function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
+  if (lock.pid === process.pid) return held_locks.get(file) === lock.token
+  return process_alive(lock.pid) && now_ms - lock.at_ms < updating_ms_max
+}
+
+export function update_lock_active(
+  directory = data_directory(),
+  now_ms = Date.now(),
+): UpdateLock | null {
+  const file = lock_path(directory)
+  const lock = lock_read(file)
+  return lock !== null && lock_live(file, lock, now_ms) ? lock : null
+}
+
+export function update_record_or_lock(
+  directory = data_directory(),
+  now_ms = Date.now(),
+): UpdateRecord | null {
+  const record = update_record_read(directory)
+  if (update_in_flight(record, now_ms)) return record
+  const active = update_lock_active(directory, now_ms)
+  return active === null
+    ? record
+    : { state: 'updating', from: version_here, to: active.to, at_ms: active.at_ms }
+}
+
+function reclaim_stale(reclaim: string, now_ms: number): boolean {
+  const stat = fs.statSync(reclaim, { throwIfNoEntry: false })
+  if (stat === undefined) return true
+  try {
+    const pid = Number(fs.readFileSync(reclaim, 'utf8').trim())
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !process_alive(pid)) {
+      return true
+    }
+  } catch {
+    return true
+  }
+  return now_ms - stat.mtimeMs >= updating_ms_max
+}
+
+function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): boolean {
+  const reclaim = `${file}.reclaim`
+  try {
+    fs.writeFileSync(reclaim, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    if (reclaim_stale(reclaim, now_ms)) fs.rmSync(reclaim, { force: true })
+    return false
+  }
+  try {
+    const again = lock_read(file)
+    if (again !== null && lock_live(file, again, now_ms)) return false
+    if (prior !== null && again !== null && again.token !== prior.token) return false
+    fs.rmSync(file, { force: true })
+    return true
+  } finally {
+    fs.rmSync(reclaim, { force: true })
+  }
+}
+
+function update_lock_claim(directory: string, to: string, now_ms = Date.now()): LockClaim {
+  assert(version_valid(to), 'a claimed update names a valid version')
+  fs.mkdirSync(directory, { recursive: true })
+  const file = lock_path(directory)
+  const token = crypto.randomBytes(8).toString('hex')
+  const mine: UpdateLock = { pid: process.pid, token, to, at_ms: now_ms }
+
+  for (let attempt = 0; attempt < lock_claim_attempts_max; attempt += 1) {
+    try {
+      fs.writeFileSync(file, JSON.stringify(mine), { flag: 'wx', mode: 0o600 })
+      held_locks.set(file, token)
+      return { claimed: true, token }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    if (stat === undefined) continue
+    const holder = lock_read(file)
+    if (holder !== null && lock_live(file, holder, now_ms)) {
+      return { claimed: false, to: holder.to }
+    }
+    if (holder === null && stat.size === 0 && now_ms - stat.mtimeMs < lock_write_grace_ms) {
+      return { claimed: false, to: null }
+    }
+    if (!lock_reclaim(file, holder, now_ms)) return { claimed: false, to: holder?.to ?? null }
+  }
+  const holder = lock_read(file)
+  return { claimed: false, to: holder?.to ?? null }
+}
+
+function update_lock_release(directory: string, token: string): void {
+  const file = lock_path(directory)
+  if (held_locks.get(file) === token) held_locks.delete(file)
+  const current = lock_read(file)
+  if (current !== null && current.pid === process.pid && current.token === token) {
+    fs.rmSync(file, { force: true })
+  }
+}
+
+function busy_words(to: string | null): string {
+  return to === null ? 'An update is already running.' : `An update to ${to} is already running.`
+}
+
+function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): string | null {
+  const active = update_lock_active(directory, now_ms)
+  if (active !== null) return busy_words(active.to)
+  // --from-board is launched right after POST /api/update writes state: updating, so it checks
+  // the live lock above and does not refuse its own handoff record.
+  if (!quiet) {
+    const record = update_record_read(directory)
+    if (update_in_flight(record, now_ms)) return busy_words(record.to)
+  }
+  return null
+}
+
+async function update_apply(
+  quiet: boolean,
+  home: string,
+  directory: string,
+  latest: string,
+  named: string | undefined,
+  kept: string,
+  say: (line: string) => void,
+): Promise<number> {
+  say(`Updating ${version_here} to ${latest}`)
+  const record = { from: version_here, to: latest }
+  update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
+  // Going back uses the running installation's settings. A shell override must not
+  // rewrite them before we have even checked the previous package.
+  const settings_file = named
+    ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+    : settings_prepare(home, directory)
+  const ran = await install_run(quiet, home, settings_file, named)
+
+  if (ran.code !== 0) {
+    const words = ran.tail.slice(-words_chars_max) || 'The install line did not finish.'
+    update_record_write({ ...record, state: 'failed', at_ms: Date.now(), words }, directory)
+    say(named ? `Could not update to ${latest}. ${kept}` : `Not updated: still on ${version_here}.`)
+    return 1
+  }
+
+  update_record_write({ ...record, state: 'done', at_ms: Date.now() }, directory)
+  say(`On ${latest}. Agents carry on.`)
+  return 0
 }
 
 // `yink update`: the install line again, its rows on this terminal, when a newer release
@@ -158,6 +361,13 @@ export async function update_main(rest: readonly string[]): Promise<number> {
     say(`Use yink update or name a release, like yink update 1.13.0. ${kept}`)
     return 1
   }
+
+  const busy = update_busy(directory, quiet)
+  if (busy !== null) {
+    say(busy)
+    return 1
+  }
+
   const latest = named ?? (await version_latest())
 
   if (latest === null) {
@@ -170,26 +380,23 @@ export async function update_main(rest: readonly string[]): Promise<number> {
     return 0
   }
 
-  say(`Updating ${version_here} to ${latest}`)
-  const record = { from: version_here, to: latest }
-  update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
-  // Going back uses the running installation's settings. A shell override must not
-  // rewrite them before we have even checked the previous package.
-  const settings_file = named
-    ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
-    : settings_prepare(home, directory)
-  const ran = await install_run(quiet, home, settings_file, named)
-
-  if (ran.code !== 0) {
-    const words = ran.tail.slice(-words_chars_max) || 'The install line did not finish.'
-    update_record_write({ ...record, state: 'failed', at_ms: Date.now(), words }, directory)
-    say(named ? `Could not update to ${latest}. ${kept}` : `Not updated: still on ${version_here}.`)
+  const again = update_busy(directory, quiet)
+  if (again !== null) {
+    say(again)
     return 1
   }
 
-  update_record_write({ ...record, state: 'done', at_ms: Date.now() }, directory)
-  say(`On ${latest}. Agents carry on.`)
-  return 0
+  const claim = update_lock_claim(directory, latest)
+  if (!claim.claimed) {
+    say(busy_words(claim.to))
+    return 1
+  }
+
+  try {
+    return await update_apply(quiet, home, directory, latest, named, kept, say)
+  } finally {
+    update_lock_release(directory, claim.token)
+  }
 }
 
 // A checkout keeps test settings beside its temporary board data, never inside the repository.
