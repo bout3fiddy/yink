@@ -5,6 +5,7 @@ import {
   hearing_none,
   hearing_silent,
   hearing_tick,
+  levels_beside,
   recorder_levels,
   recorder_samples,
   silent_ticks_max,
@@ -193,5 +194,67 @@ test('recorder_samples returns null and stops cloned tracks if onstop stalls', a
   } finally {
     if (prior) Object.defineProperty(globalThis, 'MediaRecorder', prior)
     else Reflect.deleteProperty(globalThis, 'MediaRecorder')
+  }
+})
+
+test('levels_beside resumes clips after WebRTC failure and stays closed after stop', async () => {
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  let [stats, recorders] = [0, 0]
+  class FakePeer {
+    localDescription: { type: string; sdp: string } | null = null
+    addTrack() {
+      return {
+        getStats: () =>
+          ++stats === 1
+            ? Promise.resolve(new Map([['audio', { type: 'media-source', audioLevel: 0.9 }]]))
+            : Promise.reject(new Error('stats lost')),
+      }
+    }
+    async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  class FakeRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable?: (event: { data: Blob }) => void
+    onstop?: () => void
+    constructor() { recorders += 1 }
+    start() {
+      this.state = 'recording'
+      setTimeout(() => this.ondataavailable?.({ data: new Blob(['x']) }), 2)
+    }
+    stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  class FakeAudio {
+    async decodeAudioData() {
+      return { duration: 0.2, getChannelData: () => new Float32Array(400).fill(0.5) }
+    }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const one = { getAudioTracks: () => [track], getTracks: () => [track] }
+  const source = { ...one, clone: () => one } as unknown as MediaStream
+  try {
+    set('RTCPeerConnection', FakePeer)
+    set('MediaRecorder', FakeRecorder)
+    set('OfflineAudioContext', FakeAudio)
+    const meter = levels_beside(source, () => true)
+    for (let i = 0; i < 25; i++) { meter.tick(); await wait(20) }
+    const levels = Array.from({ length: 12 }, () => { meter.tick(); return meter.level() })
+    expect(Math.max(...levels)).toBeGreaterThan(0)
+    meter.stop()
+    const after_stop = recorders
+    meter.tick()
+    await wait(250)
+    expect(recorders).toBe(after_stop)
+  } finally {
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
   }
 })

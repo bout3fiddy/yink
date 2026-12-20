@@ -270,27 +270,35 @@ function unfound(description: RTCSessionDescription | null): RTCSessionDescripti
 // until then the recorder's clips, which are slower but heard where nothing else did.
 export function levels_beside(stream: MediaStream, live: () => boolean) {
   const call = call_levels(stream)
-  const clips = recorder_levels(stream, live)
-  let [level, heard] = [0, false]
+  let clips: ReturnType<typeof recorder_levels> | null = recorder_levels(stream, live)
+  let [over, level, heard] = [false, 0, false]
   return {
     tick: () => {
+      if (over) return
+
       const said = call.next()
 
       if (said === null) {
+        clips ??= recorder_levels(stream, live)
         level = clips.next()
         heard = clips.heard()
         return
       }
 
-      clips.stop()
+      if (clips !== null) {
+        clips.stop()
+        clips = null
+      }
       level = said
       heard = said * said > heard_floor
     },
     level: () => level,
     heard: () => heard,
     stop: () => {
+      over = true
       call.stop()
-      clips.stop()
+      clips?.stop()
+      clips = null
     },
   }
 }
