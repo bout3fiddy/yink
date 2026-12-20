@@ -66,21 +66,37 @@ export function use_strip(
 // The row going back under its first stone the way it came out, at the board's time for a
 // change of place and gathering speed as it goes, taking no touch while it goes. Once it is
 // under the stone, it folds, and the stone is Menu again: focused, when the focus was in the row.
-function use_fold_back(folded: boolean, toggle: RefObject<HTMLButtonElement>, fold: () => void) {
-  const going = useRef<{ row: HTMLElement; motion: Animation; refocus: boolean } | null>(null)
+// Whatever interrupts the animation, the row never stays inert.
+const fold_back_ms_max = 1200
+const fold_back_grace_ms = 250
 
-  // Folded, the row is let go of its motion before it is seen: the stone stands as it is.
-  useLayoutEffect(() => {
+function use_fold_back(folded: boolean, toggle: RefObject<HTMLButtonElement>, fold: () => void) {
+  const going = useRef<{
+    row: HTMLElement
+    motion: Animation
+    timer: number
+    refocus: boolean
+  } | null>(null)
+
+  const clear = useCallback(() => {
     const was = going.current
 
-    if (!folded || was === null) return
+    if (was === null) return
 
     going.current = null
+    window.clearTimeout(was.timer)
     was.motion.cancel()
     was.row.inert = false
 
     if (was.refocus) toggle.current?.focus()
-  }, [folded, toggle])
+  }, [toggle])
+
+  // Folded, the row is let go of its motion before it is seen: the stone stands as it is.
+  useLayoutEffect(() => {
+    if (folded) clear()
+  }, [folded, clear])
+
+  useEffect(() => clear, [clear])
 
   return useCallback(
     (refocus: boolean) => {
@@ -102,8 +118,15 @@ function use_fold_back(folded: boolean, toggle: RefObject<HTMLButtonElement>, fo
       const timing = { duration: ms, easing: motion_ease(true), fill: 'forwards' as const }
       const motion = row.animate([{ clipPath: out }, { clipPath: under }], timing)
       row.inert = true
-      going.current = { row, motion, refocus }
-      motion.addEventListener('finish', fold)
+      const done = () => {
+        if (going.current?.motion !== motion) return
+
+        fold()
+      }
+      const timer = window.setTimeout(done, Math.min(fold_back_ms_max, ms + fold_back_grace_ms))
+      going.current = { row, motion, timer, refocus }
+      motion.addEventListener('finish', done)
+      motion.addEventListener('cancel', done)
     },
     [toggle, fold],
   )

@@ -1,0 +1,239 @@
+import { expect, test } from 'bun:test'
+import { touch_wake_install } from './touch_wake'
+
+class MockControl {
+  isConnected = true
+  disabled = false
+  inert = false
+  clicks = 0
+  private aria_disabled: string | null = null
+
+  constructor(private readonly page: EventTarget) {}
+
+  matches(selector: string): boolean {
+    if (selector === ':disabled') return this.disabled
+    return true
+  }
+
+  getAttribute(name: string): string | null {
+    return name === 'aria-disabled' ? this.aria_disabled : null
+  }
+
+  closest(selector: string): MockControl | null {
+    if (selector === '[inert]') return this.inert ? this : null
+    return this
+  }
+
+  click(): void {
+    this.clicks += 1
+    this.page.dispatchEvent(new Event('click'))
+  }
+}
+
+type Env = {
+  win: EventTarget & {
+    parent: unknown
+    scrollTo: (x: number, y: number) => void
+    setTimeout: typeof setTimeout
+    clearTimeout: typeof clearTimeout
+  }
+  doc: EventTarget & {
+    visibilityState: 'visible' | 'hidden'
+    documentElement: { offsetHeight: number }
+    elementFromPoint: (x: number, y: number) => unknown
+  }
+  scrolled: [number, number][]
+  flushed: () => number
+  point_to: (target: unknown) => void
+  pointer: (
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+    fields: Record<string, unknown>,
+  ) => void
+}
+
+async function with_env(run: (env: Env) => Promise<void> | void): Promise<void> {
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    Element: globalThis.Element,
+    HTMLVideoElement: globalThis.HTMLVideoElement,
+  }
+  let reads = 0
+  let pointed: unknown = null
+  const scrolled: [number, number][] = []
+  const win_target = new EventTarget()
+  const win = Object.assign(win_target, {
+    parent: null as unknown,
+    scrollTo: (x: number, y: number) => scrolled.push([x, y]),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  })
+  win.parent = win
+  const doc_target = new EventTarget()
+  const doc = Object.assign(doc_target, {
+    visibilityState: 'visible' as 'visible' | 'hidden',
+    documentElement: {
+      get offsetHeight() {
+        reads += 1
+        return 844
+      },
+    },
+    elementFromPoint: () => pointed,
+  })
+  const pointer = (
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+    fields: Record<string, unknown>,
+  ) => {
+    const event = new Event(type)
+    for (const [key, value] of Object.entries(fields)) {
+      Object.defineProperty(event, key, { value, configurable: true })
+    }
+    win.dispatchEvent(event)
+  }
+
+  globalThis.window = win as unknown as Window & typeof globalThis
+  globalThis.document = doc as unknown as Document
+  globalThis.Element = MockControl as unknown as typeof Element
+  globalThis.HTMLVideoElement = class MockVideo {} as unknown as typeof HTMLVideoElement
+
+  try {
+    await run({
+      win,
+      doc,
+      scrolled,
+      flushed: () => reads,
+      point_to: (target) => (pointed = target),
+      pointer,
+    })
+  } finally {
+    globalThis.window = prev.window
+    globalThis.document = prev.document
+    globalThis.Element = prev.Element
+    globalThis.HTMLVideoElement = prev.HTMLVideoElement
+  }
+}
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+test('recovers a primary touch tap whose browser click never arrives', async () => {
+  await with_env(async (env) => {
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 15)
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 1, clientX: 41, clientY: 61, timeStamp: 140, target: button,
+      })
+      await wait(40)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
+
+test('does not double-click when the browser delivers a native click', async () => {
+  await with_env(async (env) => {
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 15)
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 2, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 200, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 2, clientX: 40, clientY: 60, timeStamp: 230, target: button,
+      })
+      button.click()
+      await wait(40)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
+
+test('ignores mouse taps, drags, disabled or inert controls, and cancels on hide', async () => {
+  await with_env(async (env) => {
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 15)
+
+    try {
+      // Mouse tap: never recovered.
+      env.pointer('pointerdown', {
+        pointerId: 3, pointerType: 'mouse', isPrimary: true, button: 0,
+        clientX: 10, clientY: 10, timeStamp: 300, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 3, clientX: 10, clientY: 10, timeStamp: 320, target: button,
+      })
+      // Drag past tap slop: never recovered.
+      env.pointer('pointerdown', {
+        pointerId: 4, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 10, clientY: 10, timeStamp: 400, target: button,
+      })
+      env.pointer('pointermove', { pointerId: 4, clientX: 40, clientY: 10 })
+      env.pointer('pointerup', {
+        pointerId: 4, clientX: 40, clientY: 10, timeStamp: 430, target: button,
+      })
+      // Disabled or inert: never recovered.
+      button.disabled = true
+      env.pointer('pointerdown', {
+        pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 10, clientY: 10, timeStamp: 500, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 5, clientX: 10, clientY: 10, timeStamp: 520, target: button,
+      })
+      button.disabled = false
+      button.inert = true
+      env.pointer('pointerdown', {
+        pointerId: 6, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 10, clientY: 10, timeStamp: 600, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 6, clientX: 10, clientY: 10, timeStamp: 620, target: button,
+      })
+      button.inert = false
+      // Hidden before wait expires: cancelled.
+      env.pointer('pointerdown', {
+        pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 10, clientY: 10, timeStamp: 700, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 7, clientX: 10, clientY: 10, timeStamp: 720, target: button,
+      })
+      env.doc.visibilityState = 'hidden'
+      env.doc.dispatchEvent(new Event('visibilitychange'))
+
+      await wait(40)
+      expect(button.clicks).toBe(0)
+    } finally {
+      stop()
+    }
+  })
+})
+
+test('wakes the root scroll and layout on visibility return and pageshow', async () => {
+  await with_env(async (env) => {
+    const stop = touch_wake_install(env.doc as unknown as Document, 15)
+
+    try {
+      env.doc.visibilityState = 'visible'
+      env.doc.dispatchEvent(new Event('visibilitychange'))
+      env.win.dispatchEvent(new Event('pageshow'))
+      expect(env.scrolled).toEqual([[0, 0], [0, 0]])
+      expect(env.flushed()).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})

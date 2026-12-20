@@ -11,6 +11,7 @@ import { App } from './app'
 import { generation_valid } from '../shared/generation'
 import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
+import { touch_wake_install } from './touch_wake'
 import { telemetry_install } from './telemetry'
 import { Notice } from './notice'
 import { kept_page_install } from './kept_page'
@@ -82,6 +83,7 @@ function device_paired(): void {
 
 document.documentElement.dataset.role = page.role
 focus_press_install(document)
+touch_wake_install(document)
 
 // What is pressed, and where, told to the person's own Mac (telemetry.ts): on for everyone.
 if (native) telemetry_install(document)
