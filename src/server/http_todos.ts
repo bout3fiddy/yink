@@ -192,6 +192,12 @@ function parse_common(input: Record<string, unknown>): CommonFields | Response {
   return { title, note, due_date: due.value ?? null, key }
 }
 
+const is_owner_request = (one: BoardEvent): boolean =>
+  one.asked === undefined &&
+  one.held_for === undefined &&
+  one.workflow === undefined &&
+  one.guest_name === undefined
+
 function human_event_find(
   registry: BoardRegistry,
   board: string,
@@ -201,7 +207,7 @@ function human_event_find(
   assert(todo_event_pattern.test(event), 'human event lookup names a valid event')
   const lookup = registry.board(board)
   return lookup.kind === 'board'
-    ? lookup.board.events.chat().events.find((one) => one.id === event && one.asked === undefined)
+    ? lookup.board.events.chat().events.find((one) => one.id === event && is_owner_request(one))
     : undefined
 }
 
@@ -281,7 +287,7 @@ function post_add(
         'No human request on this board matches --requested-by. Use todo-suggest instead.',
       )
     }
-    assert(human_event.asked === undefined, 'verified event is from the person')
+    assert(is_owner_request(human_event), 'verified event is from the person')
     return mutation_response(
       registry.todos.add(
         {

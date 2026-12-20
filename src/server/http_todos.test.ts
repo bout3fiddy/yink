@@ -226,6 +226,51 @@ test('agent add refuses non-string requested_by or event instead of falling thro
   expect(registry!.todos.read(now_ms).items).toHaveLength(1)
 })
 
+test('agent add refuses workflow-run and guest events as requested_by', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const member = registry!.members(board)[0]!
+  const now_ms = registry!.now_ms()
+  const stamp = now_ms.toString(16).padStart(12, '0')
+  const make_id = (n: string) => `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${n}`
+
+  const workflow = room.board.queue_event(null, {
+    request_id: make_id('000000000002'),
+    text: 'Nightly workflow run',
+    include_sketch: false,
+    workflow: { id: '0123456789abcdef', name: 'Nightly' },
+    held_for: member,
+  })
+  if (typeof workflow === 'string') throw Error(workflow)
+
+  const guest = room.board.events.queue(
+    'sketch_notify',
+    '1'.repeat(16),
+    now_ms,
+    '00000000-0000-7000-8000-000000000003',
+    {
+      request_id: make_id('000000000003'),
+      text: 'Guest request',
+      include_sketch: false,
+      guest_name: 'Guest',
+    },
+  )
+  if (typeof guest === 'string') throw Error(guest)
+
+  for (const event of [workflow, guest]) {
+    const response = await post(
+      origin,
+      { action: 'add', title: 'Not from owner', requested_by: event.id },
+      `?session=${board}`,
+      agent_headers,
+    )
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ code: 'unknown_human_event' })
+  }
+  expect(registry!.todos.read(now_ms).items).toHaveLength(0)
+})
+
 test('persists keep, skip, and personal add and wakes long-pollers', async () => {
   const { origin, env, board, agent_headers } = await setup_agent_board()
   const s1 = await post(

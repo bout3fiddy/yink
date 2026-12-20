@@ -26,6 +26,8 @@ type TodoActor = {
   readonly board: string
   readonly member_id: string
   readonly human_event_id: string
+  readonly workflow_event_id: string
+  readonly guest_event_id: string
 }
 
 function todo_request(body: unknown, actor?: { member_id: string; grant: Grant }): Request {
@@ -82,7 +84,39 @@ function setup_board(registry: BoardRegistry, time: VirtualTime, prng: Prng): To
     include_sketch: false,
   })
   assert(typeof event !== 'string' && todo_event_pattern.test(event.id), 'human event queued')
-  return { board, member_id, human_event_id: event.id }
+  const wf_suffix = ((parseInt(suffix, 16) + 1) >>> 0).toString(16).padStart(12, '0')
+  const wf_event = room.board.queue_event(null, {
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${wf_suffix}`,
+    text: 'Scheduled workflow run',
+    include_sketch: false,
+    workflow: { id: '0123456789abcdef', name: 'Nightly' },
+    held_for: joined.member,
+  })
+  assert(typeof wf_event !== 'string' && todo_event_pattern.test(wf_event.id), 'workflow queued')
+  const guest_suffix = ((parseInt(suffix, 16) + 2) >>> 0).toString(16).padStart(12, '0')
+  const guest_event = room.board.events.queue(
+    'sketch_notify',
+    '1'.repeat(16),
+    now_ms,
+    `00000000-0000-7000-8000-${guest_suffix}`,
+    {
+      request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${guest_suffix}`,
+      text: 'Guest note',
+      include_sketch: false,
+      guest_name: 'Guest',
+    },
+  )
+  assert(
+    typeof guest_event !== 'string' && todo_event_pattern.test(guest_event.id),
+    'guest event queued',
+  )
+  return {
+    board,
+    member_id,
+    human_event_id: event.id,
+    workflow_event_id: wf_event.id,
+    guest_event_id: guest_event.id,
+  }
 }
 
 type MalformedCase = {
@@ -151,6 +185,16 @@ async function malformed_fields_check(
     const out = await post_json(registry, check.payload, check.as_agent ? agent : undefined)
     assert(out.status === 400, `malformed ${check.code} returns 400`)
     assert(out.body.code === check.code, `malformed payload reports ${check.code}`)
+  }
+
+  for (const non_owner of [actor.workflow_event_id, actor.guest_event_id]) {
+    const out = await post_json(
+      registry,
+      { action: 'add', title: 'Not owner', requested_by: non_owner },
+      agent,
+    )
+    assert(out.status === 403, 'non-owner event requested_by returns 403')
+    assert(out.body.code === 'unknown_human_event', 'non-owner event reports unknown_human_event')
   }
 
   grant.end()
