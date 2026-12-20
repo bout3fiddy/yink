@@ -127,3 +127,62 @@ describe('home_page_visits', () => {
     expect(board_home_open_on()).toBeNull()
   })
 })
+
+describe('home_page_visits order', () => {
+  // Clock's OrderScoped (formal/Clock.tla): cross-board visits keep their kept order across
+  // backward wall-clock steps, and sequenced visits always sort ahead of legacy unsequenced rows.
+  test('a backward clock change does not reorder Home cross-board visited pages', () => {
+    const store = memory_storage()
+    const storage = () => store
+    const first = '0000000000000001'
+    const last = '0000000000000002'
+    const legacy = '0000000000000003'
+
+    // Pre-upgrade visit with a high epoch timestamp and no sequence number.
+    store.setItem(
+      `yink-page-visits-${legacy}`,
+      JSON.stringify([{ id: 'page:legacy', at_ms: 1_800_000_000_000, name: 'Legacy page' }]),
+    )
+
+    page_visit_keep(first, 'page:earlier', 7_200_000, storage, 'Earlier board page')
+    page_visit_keep(last, 'page:last', 10_000, storage, 'Last board page')
+
+    const visits = home_page_visits_read(
+      [{ id: legacy }, { id: first }, { id: last }],
+      home_page_visits_shown,
+      storage,
+    )
+    expect(visits.map((visit) => visit.page)).toEqual([
+      'page:last',
+      'page:earlier',
+      'page:legacy',
+    ])
+
+    const chosen: string[] = []
+    page_visit_open(
+      visits[0]!.board,
+      visits[0]!.page,
+      (id) => {
+        chosen.push(id)
+        board_home_chosen(id)
+      },
+      storage,
+    )
+    expect(store.getItem(page_key(last))).toBe('page:last')
+    expect(chosen).toEqual([last])
+  })
+
+  test('damaged visit counter still orders a new visit ahead of prior sequenced visits', () => {
+    const store = memory_storage()
+    const storage = () => store
+    const board = '0000000000000004'
+
+    page_visit_keep(board, 'page:one', 9_000_000, storage, 'First')
+    page_visit_keep(board, 'page:two', 9_000_001, storage, 'Second')
+    store.setItem('yink-page-visit-order', '{corrupt')
+    page_visit_keep(board, 'page:three', 1000, storage, 'Third')
+
+    const visits = home_page_visits_read([{ id: board }], home_page_visits_shown, storage)
+    expect(visits.map((visit) => visit.page)).toEqual(['page:three', 'page:two', 'page:one'])
+  })
+})

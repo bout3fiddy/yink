@@ -13,6 +13,10 @@ export type PageVisit = {
   readonly name?: string
 }
 
+type StoredPageVisit = PageVisit & {
+  readonly seq?: number
+}
+
 export type HomePageVisit = {
   readonly board: string
   readonly page: string
@@ -26,6 +30,8 @@ export const page_visits_shown = 4
 export const home_page_visits_shown = 6
 
 const visit_key = (session: string) => `yink-page-visits-${session}`
+const visit_order_key = 'yink-page-visit-order'
+const visit_order_max = Number.MAX_SAFE_INTEGER - 1
 
 function storage_open(storage: () => Storage | null): Storage | null {
   try {
@@ -35,25 +41,75 @@ function storage_open(storage: () => Storage | null): Storage | null {
   }
 }
 
-function valid_visit(value: unknown): PageVisit | null {
+function valid_seq(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= visit_order_max
+    ? value
+    : undefined
+}
+
+function valid_visit(value: unknown): StoredPageVisit | null {
   if (typeof value !== 'object' || value === null) return null
 
-  const { id, at_ms, name } = value as { id?: unknown; at_ms?: unknown; name?: unknown }
+  const { id, at_ms, name, seq } = value as {
+    id?: unknown
+    at_ms?: unknown
+    name?: unknown
+    seq?: unknown
+  }
 
   if (typeof id !== 'string' || id === '') return null
   if (typeof at_ms !== 'number' || !Number.isFinite(at_ms) || at_ms < 0) return null
 
   const trimmed = typeof name === 'string' ? name.trim() : ''
-  return trimmed === '' ? { id, at_ms } : { id, at_ms, name: trimmed }
+  const order = valid_seq(seq)
+  const base: StoredPageVisit = trimmed === '' ? { id, at_ms } : { id, at_ms, name: trimmed }
+  return order === undefined ? base : { ...base, seq: order }
+}
+
+function visit_public(visit: StoredPageVisit): PageVisit {
+  return visit.name === undefined
+    ? { id: visit.id, at_ms: visit.at_ms }
+    : { id: visit.id, at_ms: visit.at_ms, name: visit.name }
+}
+
+// A device-wide monotonic counter for cross-board order so wall-clock steps reorder nothing.
+function visit_order_next(
+  store: Storage | null,
+  existing: readonly StoredPageVisit[],
+): number | undefined {
+  if (store === null) return undefined
+  let prior = 0
+  try {
+    const raw = store.getItem(visit_order_key)
+    if (raw !== null) {
+      const parsed = valid_seq(JSON.parse(raw))
+      if (parsed !== undefined && parsed < visit_order_max) prior = parsed
+    }
+  } catch {
+    // Damaged counter starts again past the board's own stored sequence numbers.
+  }
+  for (const one of existing) {
+    if (one.seq !== undefined && one.seq < visit_order_max && one.seq > prior) prior = one.seq
+  }
+  const next = prior + 1
+  assert(Number.isSafeInteger(next) && next > 0, 'visit order stays a positive integer')
+  try {
+    store.setItem(visit_order_key, JSON.stringify(next))
+  } catch {
+    return undefined
+  }
+  return next
 }
 
 // The pages this device visited on `session`, newest first, deduplicated and capped. The order is
 // the one they were kept in: the clock may have been put back between two visits.
-export function page_visits_read(
+function page_visits_stored_read(
   session: string,
-  storage: () => Storage | null = () => window.localStorage,
-): PageVisit[] {
-  assert(board_id_pattern.test(session), 'page visits belong to a board')
+  storage: () => Storage | null,
+): StoredPageVisit[] {
   const store = storage_open(storage)
 
   if (store === null) return []
@@ -72,10 +128,10 @@ export function page_visits_read(
   if (!Array.isArray(parsed)) return []
 
   const seen = new Set<string>()
-  const out: PageVisit[] = []
+  const out: StoredPageVisit[] = []
   const valid = parsed
     .map(valid_visit)
-    .filter((one): one is PageVisit => one !== null)
+    .filter((one): one is StoredPageVisit => one !== null)
 
   for (const visit of valid) {
     if (seen.has(visit.id)) continue
@@ -87,6 +143,14 @@ export function page_visits_read(
   }
 
   return out
+}
+
+export function page_visits_read(
+  session: string,
+  storage: () => Storage | null = () => window.localStorage,
+): PageVisit[] {
+  assert(board_id_pattern.test(session), 'page visits belong to a board')
+  return page_visits_stored_read(session, storage).map(visit_public)
 }
 
 // Record `page` as visited now on `session`, moving it to the front and keeping the history small.
@@ -101,16 +165,18 @@ export function page_visit_keep(
   assert(page.length > 0, 'a visited page has an id')
   assert(Number.isFinite(at_ms) && at_ms >= 0, 'a visit time is finite')
 
-  const existing = page_visits_read(session, storage)
+  const store = storage_open(storage)
+  const existing = page_visits_stored_read(session, () => store)
+  const seq = visit_order_next(store, existing)
   const kept_name =
     typeof name === 'string' && name.trim() !== ''
       ? name.trim()
       : existing.find((one) => one.id === page)?.name
-  const entry: PageVisit =
+  const base: StoredPageVisit =
     kept_name === undefined ? { id: page, at_ms } : { id: page, at_ms, name: kept_name }
+  const entry: StoredPageVisit = seq === undefined ? base : { ...base, seq }
   const prior = existing.filter((one) => one.id !== page)
   const next = [entry, ...prior].slice(0, page_visits_max)
-  const store = storage_open(storage)
 
   if (store !== null) {
     try {
@@ -121,7 +187,7 @@ export function page_visit_keep(
   }
 
   assert(next.length <= page_visits_max, 'page visits stay bounded')
-  return next
+  return next.map(visit_public)
 }
 
 // The visited pages that still exist on the board, newest first, up to `limit`.
@@ -135,6 +201,24 @@ export function page_visits_listed(
   return visits.filter((one) => existing.has(one.id)).slice(0, limit)
 }
 
+type RankedHomeVisit = {
+  readonly visit: HomePageVisit
+  readonly seq: number | undefined
+  readonly index: number
+}
+
+function home_visit_compare(a: RankedHomeVisit, b: RankedHomeVisit): number {
+  if (a.seq !== undefined && b.seq !== undefined) {
+    if (a.seq !== b.seq) return b.seq - a.seq
+  } else if (a.seq !== undefined) {
+    return -1
+  } else if (b.seq !== undefined) {
+    return 1
+  }
+  if (a.visit.board === b.visit.board) return a.index - b.index
+  return b.visit.at_ms - a.visit.at_ms
+}
+
 // Recently visited named pages across `boards`, newest first, capped at `limit`.
 export function home_page_visits_read(
   boards: readonly Pick<BoardSession, 'id'>[],
@@ -145,20 +229,26 @@ export function home_page_visits_read(
   if (limit === 0) return []
 
   const seen = new Set<string>()
-  const out: HomePageVisit[] = []
+  const ranked: RankedHomeVisit[] = []
 
   for (const board of boards) {
     if (!board_id_pattern.test(board.id) || seen.has(board.id)) continue
     seen.add(board.id)
 
-    for (const visit of page_visits_read(board.id, storage)) {
+    const visits = page_visits_stored_read(board.id, storage)
+    for (let index = 0; index < visits.length; index += 1) {
+      const visit = visits[index]!
       if (visit.name === undefined) continue
-      out.push({ board: board.id, page: visit.id, name: visit.name, at_ms: visit.at_ms })
+      ranked.push({
+        visit: { board: board.id, page: visit.id, name: visit.name, at_ms: visit.at_ms },
+        seq: visit.seq,
+        index,
+      })
     }
   }
 
-  out.sort((a, b) => b.at_ms - a.at_ms)
-  return out.slice(0, limit)
+  ranked.sort(home_visit_compare)
+  return ranked.slice(0, limit).map((one) => one.visit)
 }
 
 // Open a recently visited page directly from Home, skipping the board's home.
