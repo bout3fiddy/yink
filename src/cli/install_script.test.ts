@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { settings_file_name } from '../runtime/yink_env'
+import { settings_file_name, settings_read, yink_env } from '../runtime/yink_env'
 
 const script = path.resolve(import.meta.dir, '../../site/install')
 
@@ -514,6 +514,47 @@ test('1.13.0 starts at login on the chosen port and data folder without reading 
     expect(plist).toMatch(/<string>--port<\/string>\s*<string>49197<\/string>/)
     const escaped = `${root}/boards &amp; maps %n`
     expect(plist).toContain(`<key>BOARD_DATA_DIR</key><string>${escaped}</string>`)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('settings_write drops conflicting saved aliases and keeps YINK_* ahead of legacy', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-alias-'))
+  try {
+    const file = path.join(root, settings_file_name)
+    const write = (env: Record<string, string>, extra = '') =>
+      run_fixture(root, `
+        settings_file=$HOME/${settings_file_name}
+        data=$HOME/data
+        port=8444
+        voice_key=''
+        ${extra}
+        settings_write
+      `, env)
+
+    // Legacy override removes a conflicting saved YINK_* alias.
+    fs.writeFileSync(file, JSON.stringify({ YINK_WAY_IN: '1', TLDRAW_SYNC_PORT: '9000' }))
+    expect(write({ TLDRAW_SYNC_WAY_IN: '0' }).exitCode).toBe(0)
+    expect(settings_read(file)).not.toHaveProperty('YINK_WAY_IN')
+    expect(settings_read(file)).not.toHaveProperty('TLDRAW_SYNC_PORT')
+    const after_legacy: NodeJS.ProcessEnv = { YINK_SETTINGS: file }
+    yink_env(after_legacy, root)
+    expect(after_legacy.TLDRAW_SYNC_WAY_IN).toBe('0')
+    expect(after_legacy.YINK_PORT).toBe('8444')
+
+    // Canonical override removes a conflicting saved TLDRAW_SYNC_* alias.
+    expect(write({ YINK_WAY_IN: '1' }).exitCode).toBe(0)
+    expect(settings_read(file)).not.toHaveProperty('TLDRAW_SYNC_WAY_IN')
+    const after_canonical: NodeJS.ProcessEnv = { YINK_SETTINGS: file }
+    yink_env(after_canonical, root)
+    expect(after_canonical.TLDRAW_SYNC_WAY_IN).toBe('1')
+
+    // When both spellings are provided together, YINK_* wins.
+    expect(write({ YINK_WAY_IN: '0', TLDRAW_SYNC_WAY_IN: '1' }).exitCode).toBe(0)
+    const after_dual: NodeJS.ProcessEnv = { YINK_SETTINGS: file }
+    yink_env(after_dual, root)
+    expect(after_dual.TLDRAW_SYNC_WAY_IN).toBe('0')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

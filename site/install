@@ -165,11 +165,27 @@ json_awk() {
       }
       if (mode == "get") exit 0
       for (k in ENVIRON) {
-        if (key_ok(k)) vals[k] = ENVIRON[k]
+        if (!key_ok(k)) continue
+        alias = ""
+        if (k ~ /^YINK_/) alias = "TLDRAW_SYNC_" substr(k, 6)
+        else if (k ~ /^TLDRAW_SYNC_/) alias = "YINK_" substr(k, 13)
+        if (alias != "" && !(alias in ENVIRON)) delete vals[alias]
+        vals[k] = ENVIRON[k]
+      }
+      for (k in ENVIRON) {
+        if (!key_ok(k) || k !~ /^YINK_/) continue
+        legacy = "TLDRAW_SYNC_" substr(k, 6)
+        if (legacy in vals) vals[legacy] = ENVIRON[k]
       }
       if (ENVIRON["_yink_data"] != "") vals["BOARD_DATA_DIR"] = ENVIRON["_yink_data"]
-      if (ENVIRON["_yink_port"] != "") vals["YINK_PORT"] = ENVIRON["_yink_port"]
-      if (ENVIRON["_yink_voice_key"] != "") vals["YINK_VOICE_KEY"] = ENVIRON["_yink_voice_key"]
+      if (ENVIRON["_yink_port"] != "") {
+        vals["YINK_PORT"] = ENVIRON["_yink_port"]
+        delete vals["TLDRAW_SYNC_PORT"]
+      }
+      if (ENVIRON["_yink_voice_key"] != "") {
+        vals["YINK_VOICE_KEY"] = ENVIRON["_yink_voice_key"]
+        delete vals["TLDRAW_SYNC_VOICE_KEY"]
+      }
       count = 0
       for (k in vals) { count++; keys[count] = k }
       for (a = 2; a <= count; a++) {
