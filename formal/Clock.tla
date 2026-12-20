@@ -3,8 +3,8 @@ EXTENDS Naturals
 \* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
 \* dates only, and a strictly increasing counter for order. The wall clock may
 \* step forward or backward at any moment without moving elapsed time or timers.
-CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, LeaseByWall, SkipInboundCheck,
-          DeadlineByWall, SkipOutboundCheck, CodeByWall
+CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, SkipTopSeq,
+          LeaseByWall, SkipInboundCheck, DeadlineByWall, SkipOutboundCheck, CodeByWall
 VARIABLES subject, elapsed, wall, counter,
           pre, admit, post,
           lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
@@ -47,12 +47,22 @@ WallStep ==
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
 \* Order: entries across scopes share one strictly increasing counter, even if the
-\* persisted counter is damaged or cleared between operations.
+\* persisted counter is damaged or cleared between operations, or hits the top rank.
+OrderCap == 2
+
 OrderMax ==
   LET high == IF pre > admit THEN pre ELSE admit
   IN IF counter > high THEN counter ELSE high
 
-OrderBase == IF RepairLocalOnly THEN counter ELSE OrderMax
+OrderBase ==
+  IF RepairLocalOnly THEN counter
+  ELSE IF SkipTopSeq THEN
+    LET cap_pre == IF pre < OrderCap THEN pre ELSE 0
+        cap_admit == IF admit < OrderCap THEN admit ELSE 0
+        cap_ctr == IF counter < OrderCap THEN counter ELSE 0
+        high == IF cap_pre > cap_admit THEN cap_pre ELSE cap_admit
+    IN IF cap_ctr > high THEN cap_ctr ELSE high
+  ELSE OrderMax
 
 CorruptCounter ==
   /\ subject = "order" /\ counter > 0

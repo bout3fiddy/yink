@@ -268,3 +268,39 @@ test('a refused visit-order write keeps newest-first order on same and other boa
     'page:first',
   ])
 })
+
+test('stored visits at MAX_SAFE_INTEGER - 1 and MAX_SAFE_INTEGER stay behind newer visits', () => {
+  const store = memory_storage()
+  const storage = () => store
+  const older = '000000000000000b'
+  const newer = '000000000000000c'
+  const newest = '000000000000000d'
+
+  store.setItem(
+    `yink-page-visits-${older}`,
+    JSON.stringify([{
+      id: 'page:older',
+      at_ms: 7_200_000,
+      name: 'Older at limit',
+      seq: Number.MAX_SAFE_INTEGER - 1,
+    }]),
+  )
+
+  // First cross-board visit recovers past MAX_SAFE_INTEGER - 1 to MAX_SAFE_INTEGER.
+  page_visit_keep(newer, 'page:newer', 1_000, storage, 'Newer')
+  expect(
+    home_page_visits_read([{ id: older }, { id: newer }], home_page_visits_shown, storage)
+      .map((visit) => visit.page),
+  ).toEqual(['page:newer', 'page:older'])
+
+  // A further visit past MAX_SAFE_INTEGER compacts ranks without losing relative order.
+  page_visit_keep(newest, 'page:newest', 500, storage, 'Newest')
+  page_visit_keep(older, 'page:same-board', 400, storage, 'Same board')
+  expect(
+    home_page_visits_read(
+      [{ id: older }, { id: newer }, { id: newest }],
+      home_page_visits_shown,
+      storage,
+    ).map((visit) => visit.page),
+  ).toEqual(['page:same-board', 'page:newest', 'page:newer', 'page:older'])
+})

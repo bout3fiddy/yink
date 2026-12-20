@@ -32,7 +32,7 @@ export const home_page_visits_shown = 6
 const visit_key_prefix = 'yink-page-visits-'
 const visit_key = (session: string) => `${visit_key_prefix}${session}`
 const visit_order_key = 'yink-page-visit-order'
-const visit_order_max = Number.MAX_SAFE_INTEGER - 1
+const visit_order_max = Number.MAX_SAFE_INTEGER
 
 function storage_open(storage: () => Storage | null): Storage | null {
   try {
@@ -87,7 +87,7 @@ function visit_order_max_stored(store: Storage): number {
       const session = key.slice(visit_key_prefix.length)
       if (!board_id_pattern.test(session)) continue
       for (const one of page_visits_stored_read(session, () => store)) {
-        if (one.seq !== undefined && one.seq < visit_order_max && one.seq > max) max = one.seq
+        if (one.seq !== undefined && one.seq > max) max = one.seq
       }
     }
   } catch {
@@ -96,12 +96,58 @@ function visit_order_max_stored(store: Storage): number {
   return max
 }
 
+// Renumber every stored sequenced visit across all boards into 1..N when a stored visit reaches
+// Number.MAX_SAFE_INTEGER, preserving exact rank order so new visits always stay strictly higher.
+function visit_order_compact(
+  store: Storage,
+  session: string,
+  existing: readonly StoredPageVisit[],
+): { readonly prior: number; readonly existing: StoredPageVisit[] } {
+  const boards = new Map<string, StoredPageVisit[]>()
+  boards.set(session, [...existing])
+  try {
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i)
+      if (key === null || !key.startsWith(visit_key_prefix)) continue
+      const board = key.slice(visit_key_prefix.length)
+      if (!board_id_pattern.test(board) || boards.has(board)) continue
+      boards.set(board, page_visits_stored_read(board, () => store))
+    }
+  } catch {
+    // Fall back to compacting the current board alone when enumeration is unavailable.
+  }
+  const refs: { board: string; index: number; seq: number }[] = []
+  for (const [board, visits] of boards) {
+    for (let index = 0; index < visits.length; index += 1) {
+      const seq = visits[index]!.seq
+      if (seq !== undefined) refs.push({ board, index, seq })
+    }
+  }
+  refs.sort((a, b) => (a.seq !== b.seq ? (a.seq < b.seq ? -1 : 1) : b.index - a.index))
+  let rank = 0
+  for (const ref of refs) {
+    rank += 1
+    const list = boards.get(ref.board)!
+    list[ref.index] = { ...list[ref.index]!, seq: rank }
+  }
+  for (const [board, visits] of boards) {
+    if (board === session) continue
+    try {
+      store.setItem(visit_key(board), JSON.stringify(visits))
+    } catch {
+      // Keep going if another board's key cannot be rewritten.
+    }
+  }
+  return { prior: rank, existing: boards.get(session)! }
+}
+
 // A device-wide monotonic counter for cross-board order so wall-clock steps reorder nothing.
 function visit_order_next(
   store: Storage | null,
-  existing: readonly StoredPageVisit[],
-): number | undefined {
-  if (store === null) return undefined
+  session: string,
+  existing: StoredPageVisit[],
+): { readonly seq: number | undefined; readonly existing: StoredPageVisit[] } {
+  if (store === null) return { seq: undefined, existing }
   let prior = 0
   try {
     const raw = store.getItem(visit_order_key)
@@ -112,9 +158,17 @@ function visit_order_next(
   } catch {
     // Damaged counter recovers past every board's stored sequence numbers below.
   }
-  prior = Math.max(prior, visit_order_max_stored(store))
+  let stored = visit_order_max_stored(store)
   for (const one of existing) {
-    if (one.seq !== undefined && one.seq < visit_order_max && one.seq > prior) prior = one.seq
+    if (one.seq !== undefined && one.seq > stored) stored = one.seq
+  }
+  let kept = existing
+  if (stored >= visit_order_max) {
+    const compacted = visit_order_compact(store, session, existing)
+    prior = compacted.prior
+    kept = compacted.existing
+  } else if (stored > prior) {
+    prior = stored
   }
   const next = prior + 1
   assert(Number.isSafeInteger(next) && next > 0, 'visit order stays a positive integer')
@@ -124,7 +178,7 @@ function visit_order_next(
     // Keep the computed order even when persisting the counter fails: the stored visit
     // restores the device-wide maximum on the next keep across any board.
   }
-  return next
+  return { seq: next, existing: kept }
 }
 
 // The pages this device visited on `session`, newest first, deduplicated and capped. The order is
@@ -189,8 +243,8 @@ export function page_visit_keep(
   assert(Number.isFinite(at_ms) && at_ms >= 0, 'a visit time is finite')
 
   const store = storage_open(storage)
-  const existing = page_visits_stored_read(session, () => store)
-  const seq = visit_order_next(store, existing)
+  const loaded = page_visits_stored_read(session, () => store)
+  const { seq, existing } = visit_order_next(store, session, loaded)
   const kept_name =
     typeof name === 'string' && name.trim() !== ''
       ? name.trim()
@@ -232,7 +286,7 @@ type RankedHomeVisit = {
 
 function home_visit_compare(a: RankedHomeVisit, b: RankedHomeVisit): number {
   if (a.seq !== undefined && b.seq !== undefined) {
-    if (a.seq !== b.seq) return b.seq - a.seq
+    if (a.seq !== b.seq) return a.seq < b.seq ? 1 : -1
   } else if (a.seq !== undefined) {
     return -1
   } else if (b.seq !== undefined) {
