@@ -218,7 +218,7 @@ const stats_ms_max = 1000
 // connects, and no sound leaves the page. Null until it has heard something.
 export function call_levels(stream: MediaStream, live: () => boolean = () => true) {
   const [track] = stream.getAudioTracks()
-  let [over, loudest, hears] = [false, 0, false]
+  let [over, loudest, hears, age] = [false, 0, false, 0]
   let ends: RTCPeerConnection[] = []
   const listen = async (track: MediaStreamTrack) => {
     const [here, there] = (ends = [new RTCPeerConnection(), new RTCPeerConnection()]) as [
@@ -232,11 +232,12 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
     await here.setRemoteDescription(unfound(there.localDescription))
 
     while (!over) {
+      const [was_live, made] = [live(), age]
       const stats = await within(sender.getStats(), stats_ms_max, null)
       if (stats === null) throw new Error('the call stats never answered')
 
-      // Sound heard while paused has no place in the recording's bars.
-      if (!live()) {
+      // Sound heard during or across a pause has no place in the recording's bars.
+      if (!was_live || !live() || made !== age) {
         loudest = 0
       } else {
         for (const stat of stats.values()) {
@@ -263,6 +264,10 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
       const level = hears && !over ? Math.sqrt(Math.min(1, loudest)) : null
       loudest = 0
       return level
+    },
+    pause: () => {
+      age += 1
+      loudest = 0
     },
     stop,
   }
@@ -302,7 +307,7 @@ export function levels_beside(stream: MediaStream, live: () => boolean) {
       heard = said * said > heard_floor
     },
     pause: () => {
-      void call.next()
+      call.pause()
       level = 0
       heard = false
     },

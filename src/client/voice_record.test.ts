@@ -233,23 +233,15 @@ test('a take stops at its phrase limit without sending a 601st phrase', async ()
   }
 }, 30_000)
 
-test('paused WebRTC audio levels are discarded and do not enter resumed meter bars', async () => {
+function deaf_meter_env(get_stats: () => Promise<Map<string, unknown>>) {
   const saved = new Map<string, PropertyDescriptor | undefined>()
   const set = (name: string, value: unknown) => {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
   }
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-  let stats_level = 0.9
-  let live = true
   class Call {
     localDescription: { type: string; sdp: string } | null = null
-    addTrack() {
-      return {
-        getStats: async () =>
-          new Map([['audio', { type: 'media-source', audioLevel: stats_level }]]),
-      }
-    }
+    addTrack() { return { getStats: get_stats } }
     async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
     async setRemoteDescription() {}
     close() {}
@@ -272,16 +264,34 @@ test('paused WebRTC audio levels are discarded and do not enter resumed meter ba
   set('MediaRecorder', class { static isTypeSupported = () => false })
   set('document', { hidden: false })
   set('window', { AudioContext: Context })
-  const levels: number[] = []
   const timers = {
     elapsed_ms: () => 0,
     after: () => () => {},
-    every: (_ms: number, run: () => void) => {
-      const h = setInterval(run, 50)
+    every: (ms: number, run: () => void) => {
+      const h = setInterval(run, ms)
       return () => clearInterval(h)
     },
   }
-  const heard = meter(stream, () => live, () => {}, levels, timers, () => () => {})
+  return {
+    stream,
+    timers,
+    restore: () => {
+      for (const [name, prior] of saved) {
+        if (prior) Object.defineProperty(globalThis, name, prior)
+        else Reflect.deleteProperty(globalThis, name)
+      }
+    },
+  }
+}
+
+test('paused WebRTC audio levels are discarded and do not enter resumed meter bars', async () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  let [stats_level, live] = [0.9, true]
+  const env = deaf_meter_env(async () =>
+    new Map([['audio', { type: 'media-source', audioLevel: stats_level }]]),
+  )
+  const levels: number[] = []
+  const heard = meter(env.stream, () => live, () => {}, levels, env.timers, () => () => {})
   try {
     await wait(300)
     heard.pause(); live = false; stats_level = 0.9
@@ -294,9 +304,42 @@ test('paused WebRTC audio levels are discarded and do not enter resumed meter ba
     expect(Math.max(...levels.slice(from))).toBe(0)
   } finally {
     heard.stop()
-    for (const [name, prior] of saved) {
-      if (prior) Object.defineProperty(globalThis, name, prior)
-      else Reflect.deleteProperty(globalThis, name)
-    }
+    env.restore()
+  }
+})
+
+test('WebRTC stats reads begun while paused or spanning a pause are discarded', async () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  type Deferred = ReturnType<typeof Promise.withResolvers<Map<string, unknown>>>
+  const requests: Deferred[] = []
+  let live = true
+  const sample = (v: number) => new Map([['audio', { type: 'media-source', audioLevel: v }]])
+  const env = deaf_meter_env(() => {
+    const req = Promise.withResolvers<Map<string, unknown>>()
+    requests.push(req)
+    return req.promise
+  })
+  const levels: number[] = []
+  const heard = meter(env.stream, () => live, () => {}, levels, env.timers, () => () => {})
+  try {
+    for (let n = 0; n < 50 && requests.length === 0; n++) await wait(10)
+    live = false; heard.pause(); live = true; heard.resume()
+    const from_span = levels.length
+    requests[0]!.resolve(sample(0.9))
+    await wait(80)
+    expect(Math.max(0, ...levels.slice(from_span))).toBe(0)
+
+    live = false; heard.pause()
+    for (let n = 0; n < 50 && requests.length < 2; n++) await wait(10)
+    const from_paused = levels.length
+    live = true; heard.resume()
+    requests[1]!.resolve(sample(0.9))
+    await wait(120)
+    expect(levels.length).toBeGreaterThan(from_paused)
+    expect(Math.max(...levels.slice(from_paused))).toBe(0)
+  } finally {
+    heard.stop()
+    for (const req of requests) req.resolve(sample(0))
+    env.restore()
   }
 })
