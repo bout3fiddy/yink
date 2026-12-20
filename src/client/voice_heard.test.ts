@@ -6,6 +6,7 @@ import {
   hearing_silent,
   hearing_tick,
   recorder_levels,
+  recorder_samples,
   silent_ticks_max,
   type Hearing,
 } from './voice_heard'
@@ -106,4 +107,91 @@ describe('the levels of the recorder alone', () => {
     await wait(1800)
     expect(asked).toBe(5)
   })
+})
+
+describe('bounded recorder clip reads', () => {
+  const stream = {} as MediaStream
+  const clip = (loud: number) => ({
+    samples: new Float32Array(800).fill(loud),
+    seconds: 0.2,
+    bytes: 1,
+  })
+
+  test('do not open more than five clips while reads are stalled', async () => {
+    let opened = 0
+    const levels = recorder_levels(stream, () => true, async () => {
+      opened += 1
+      return new Promise<null>(() => {})
+    })
+    try {
+      await wait(1450)
+      expect(opened).toBe(5)
+    } finally {
+      levels.stop()
+    }
+  })
+
+  test('pause at the five-clip budget and resume when a slow fifth clip succeeds', async () => {
+    let opened = 0
+    const fifth = Promise.withResolvers<ReturnType<typeof clip> | null>()
+    const levels = recorder_levels(stream, () => true, async () => {
+      const n = ++opened
+      if (n <= 4) return null
+      if (n === 5) return fifth.promise
+      return clip(1)
+    })
+    try {
+      await wait(1300)
+      expect(opened).toBe(5)
+      fifth.resolve(clip(1))
+      await wait(300)
+      expect(opened).toBeGreaterThan(5)
+      expect(levels.heard()).toBe(true)
+    } finally {
+      fifth.resolve(null)
+      levels.stop()
+    }
+  })
+
+  test('count a rejecting clip read as unreadable instead of stalling', async () => {
+    let opened = 0
+    const levels = recorder_levels(stream, () => true, async () => {
+      opened += 1
+      throw new Error('decode failed')
+    })
+    try {
+      await wait(1450)
+      expect(opened).toBe(5)
+    } finally {
+      levels.stop()
+    }
+  })
+})
+
+test('recorder_samples returns null and stops cloned tracks if onstop stalls', async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder')
+  let stopped_tracks = 0
+  const copy = {
+    getTracks: () => [{ stop: () => { stopped_tracks += 1 } }],
+  } as unknown as MediaStream
+  const fake_stream = { clone: () => copy } as unknown as MediaStream
+  class StalledRecorder {
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    onerror: (() => void) | null = null
+    static isTypeSupported = () => true
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive' }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    configurable: true, writable: true, value: StalledRecorder,
+  })
+  try {
+    expect(await recorder_samples(fake_stream, 10, 40)).toBeNull()
+    expect(stopped_tracks).toBe(1)
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'MediaRecorder', prior)
+    else Reflect.deleteProperty(globalThis, 'MediaRecorder')
+  }
 })
