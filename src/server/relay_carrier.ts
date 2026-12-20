@@ -40,7 +40,7 @@ export type CarrierOptions = {
 
 // Bun's WebSocket and Node's take headers as well, which the browser's type does not know.
 type SocketOptions = { headers?: Record<string, string>; protocols?: string[] }
-const SocketWithHeaders = WebSocket as unknown as new (url: string, o: SocketOptions) => WebSocket
+type SocketCtor = new (url: string, o: SocketOptions) => WebSocket
 
 type Fetching = {
   readonly abort: AbortController
@@ -272,7 +272,8 @@ export class RelayCarrier {
 
     // A header or protocol the socket will not send ends this one connection, never the board.
     try {
-      live = new SocketWithHeaders(`${this.options.local.replace('http', 'ws')}${path}`, {
+      const Socket = WebSocket as unknown as SocketCtor
+      live = new Socket(`${this.options.local.replace('http', 'ws')}${path}`, {
         headers: rest,
         protocols,
       })
@@ -289,12 +290,14 @@ export class RelayCarrier {
       if (early && this.lives.get(id) === live) live.send(early)
     }
     live.onmessage = (event) => {
+      if (this.lives.get(id) !== live) return
       const data = event.data
       const sent = typeof data === 'string' ? sync_message(data, packed) : new Uint8Array(data)
       this.act(this.core.ws_message(id, sent))
     }
     live.onclose = (event) => {
-      if (this.lives.get(id) === live) this.lives.delete(id)
+      if (this.lives.get(id) !== live) return
+      this.lives.delete(id)
       this.act(this.core.ws_closed(id, event.code, event.reason))
     }
   }

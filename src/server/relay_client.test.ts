@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
-import { device_cookie, frame, frame_decode } from '../shared/relay_frames'
+import { device_cookie, frame, frame_decode, frame_encode } from '../shared/relay_frames'
 import { VirtualTime } from '../simulation/virtual_time'
 import { cookie_plain } from './http_gate'
+import { RelayCarrier } from './relay_carrier'
 import { closed_why, headers_local, RelayClient } from './relay_client'
 
 const token = 'ab'.repeat(32)
@@ -145,5 +146,57 @@ test('a Mac reconnects after a 1012 service restart and names its build again', 
     })
   } finally {
     client.stop()
+  }
+})
+
+test('queued message and close callbacks from a closed socket ignore a reused stream', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket')
+  const sockets: LocalSocket[] = []
+  class LocalSocket {
+    onopen: null | (() => void) = null
+    onmessage: null | ((event: { data: string }) => void) = null
+    onclose: null | ((event: { code: number; reason: string }) => void) = null
+    binaryType = 'blob'
+    protocol = ''
+    constructor() { sockets.push(this) }
+    send() {}
+    close() {}
+  }
+  Object.defineProperty(globalThis, 'WebSocket', {
+    configurable: true, writable: true, value: LocalSocket,
+  })
+  try {
+    const sent: Uint8Array[] = []
+    const carrier = new RelayCarrier({
+      local: 'http://127.0.0.1:1',
+      send: (bytes) => sent.push(bytes),
+      left: (reason) => { throw new Error(reason) },
+    })
+    const open = (board: string) => ({
+      type: frame.ws_open, id: 7, path: `/sync?session=${board}`, headers: [],
+    })
+    carrier.heard(frame_encode(open('board-a')))
+    const first = sockets[0]!
+    first.onopen!()
+    const [stale_message, stale_close] = [first.onmessage!, first.onclose!]
+
+    carrier.closed()
+    carrier.heard(frame_encode(open('board-b')))
+    const second = sockets[1]!
+    second.onopen!()
+    sent.length = 0
+
+    stale_message({ data: 'from disconnected board-a' })
+    stale_close({ code: 1006, reason: 'stale close' })
+    expect(sent).toEqual([])
+
+    second.onmessage!({ data: 'from live board-b' })
+    expect(
+      sent.map(frame_decode).filter((f) => 'type' in f && f.type === frame.ws_data),
+    ).toHaveLength(1)
+    carrier.closed()
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'WebSocket', original)
+    else Reflect.deleteProperty(globalThis, 'WebSocket')
   }
 })
