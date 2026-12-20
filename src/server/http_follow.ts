@@ -5,6 +5,7 @@ import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {
   follow_body_bytes_max,
+  follow_epoch_pattern,
   follow_patch_valid,
   path_follow,
   type FollowPatch,
@@ -38,24 +39,39 @@ async function follow_get(
   wait_ms: number,
 ): Promise<Response> {
   const since = url.searchParams.get('since')
+  const epoch = url.searchParams.get('epoch')
   assert(wait_ms > 0, 'follow wait has a positive timeout')
 
   if (since !== null && !/^\d{1,15}$/u.test(since)) {
     return json_error(400, 'invalid_since', 'Name a non-negative version number.')
   }
 
+  if (epoch !== null && !follow_epoch_pattern.test(epoch)) {
+    return json_error(400, 'invalid_epoch', 'Name a valid follow epoch.')
+  }
+
   const wanted = since === null ? null : Number(since)
   const current = registry.follow.read()
+  const same_epoch = epoch === null || epoch === current.epoch
 
-  if (wanted !== null && wanted === current.version) {
+  if (wanted !== null && wanted === current.version && same_epoch) {
     await wait_for_change(request, registry.follow, wait_ms)
   }
 
   const latest = registry.follow.read()
   assert(latest.version >= current.version, 'follow state version never decreases')
 
-  if (wanted !== null && wanted === latest.version) {
-    return json_no_store({ version: latest.version, unchanged: true })
+  if (
+    wanted !== null &&
+    wanted === latest.version &&
+    same_epoch &&
+    latest.epoch === current.epoch
+  ) {
+    return json_no_store({
+      version: latest.version,
+      ...(latest.epoch !== undefined ? { epoch: latest.epoch } : {}),
+      unchanged: true,
+    })
   }
 
   return json_no_store(latest)

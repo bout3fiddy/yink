@@ -6,13 +6,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { feature_switch } from '../cli/features_kept'
-import { path_follow } from '../shared/follow_state'
+import { FollowHub } from '../client/follow_client'
+import { follow_state_bytes_max, path_follow } from '../shared/follow_state'
 import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
+import { follow_route } from './http_follow'
 import { server_start, static_files_load } from './http'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
+import { disk_open, session_storage } from './storage'
 
 const writer_a = 'tab_11111111aaaaaaaa'
 const writer_b = 'tab_22222222bbbbbbbb'
@@ -145,4 +148,78 @@ test('a failed save returns an error without advancing the shared version', asyn
   expect(await refused.json()).toMatchObject({ code: 'storage_failure' })
   expect(registry!.follow.read().version).toBe(0)
   expect(await (await post(origin, draft)).json()).toMatchObject({ version: 1, changed: true })
+})
+
+async function wait_until(ready: () => boolean, timeout_ms = 1500): Promise<boolean> {
+  const deadline = Date.now() + timeout_ms
+  while (!ready() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 5))
+  return ready()
+}
+
+function browser_stub(send: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+  const previous = ['window', 'document'].map((key) => ({
+    key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
+  }))
+  const document = Object.assign(new EventTarget(), { hidden: false })
+  const window = Object.assign(new EventTarget(), {
+    document, location: { protocol: 'https:', host: 'board.example' }, setTimeout, clearTimeout,
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  const before = globalThis.fetch
+  globalThis.fetch = Object.assign(send, { preconnect: before.preconnect })
+  return () => {
+    globalThis.fetch = before
+    for (const { key, descriptor } of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+}
+
+test('an open FollowHub receives updates after oversized follow.state recovery', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'recover-'))
+  let seq = 0
+  const env = {
+    time: time_real,
+    disk: disk_open(dir),
+    ...session_storage(dir),
+    id_create: () => (++seq).toString(16).padStart(16, 'a'),
+  }
+  let active = BoardRegistry.open(env)
+  const hub = new FollowHub()
+  const restore = browser_stub(async (input, init) => {
+    const raw = typeof input === 'string'
+      ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const url = new URL(raw, 'https://board.example')
+    return follow_route(new Request(url, init), url, active, 100)
+  })
+
+  try {
+    active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
+    active.follow.apply({ kind: 'place', board: null, place: 'home', writer: writer_b })
+    hub.enable(true)
+    expect(await wait_until(() => hub.latest()?.version === 2)).toBe(true)
+    expect(hub.latest_place()?.place).toBe('home')
+
+    // Corrupt follow.state past its size limit and restart the host; recovered version is 0.
+    active.destroy()
+    fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
+    active = BoardRegistry.open(env)
+
+    // 1. Lower version (1 < 2) and lower place.seq (1 < 2) must reach the open tab.
+    active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
+    expect(await wait_until(() => hub.latest_place()?.place === 'settings', 600)).toBe(true)
+
+    // 2. A second recovery that reaches the exact same version (1 === 1) must still sync.
+    active.destroy()
+    fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
+    active = BoardRegistry.open(env)
+    active.follow.apply({ kind: 'place', board: null, place: 'home', writer: writer_b })
+    expect(await wait_until(() => hub.latest_place()?.place === 'home', 600)).toBe(true)
+  } finally {
+    hub.enable(false)
+    restore()
+    active.destroy()
+  }
 })

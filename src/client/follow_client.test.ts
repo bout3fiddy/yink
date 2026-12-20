@@ -263,3 +263,72 @@ for (const timing of ['before-failure', 'after-failure'] as const) {
     }
   })
 }
+
+test('epoch change resets sequences and rejects delayed replies from retired epochs', async () => {
+  const hub = new FollowHub()
+  const seen: { place: string | null; initial: boolean }[] = []
+  hub.on_place((place, initial) => seen.push({ place: place.place, initial }))
+  const e1 = '1'.repeat(16)
+  const e2 = '2'.repeat(16)
+  const replies: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const urls: string[] = []
+  const restore = install(async (input, init) => {
+    const raw = typeof input === 'string'
+      ? input : input instanceof URL ? input.pathname + input.search : input.url
+    if (init?.method !== 'POST') urls.push(raw)
+    const next = Promise.withResolvers<Response>()
+    replies.push(next)
+    return next.promise
+  })
+
+  try {
+    hub.enable(true)
+    // Initial read on unwritten empty store (version 0, no epoch), then first live write stamps e1.
+    replies.shift()!.resolve(Response.json(follow_empty()))
+    await microtasks_drain()
+    expect(seen).toEqual([])
+
+    await new Promise((done) => setTimeout(done, 60))
+    const s1 = { ...snapshot(4, 'phone_tab_1234', 'home'), epoch: e1 }
+    replies.shift()!.resolve(Response.json(s1))
+    await microtasks_drain()
+    expect(seen).toEqual([{ place: 'home', initial: false }])
+
+    // Next poll carries ?since=4&epoch=e1; server recovered to epoch 2 with lower place.seq (1)
+    // and higher version (5) from read marks. Must deliver 'settings' as a live update.
+    await new Promise((done) => setTimeout(done, 60))
+    expect(urls.at(-1)).toBe(`/api/follow?since=4&epoch=${e1}`)
+    const s2 = {
+      ...follow_empty(),
+      epoch: e2,
+      version: 5,
+      place: { ...follow_empty().place, seq: 1, writer: 'phone_tab_1234', place: 'settings' },
+    }
+    replies.shift()!.resolve(Response.json(s2))
+    await microtasks_drain()
+    expect(seen).toEqual([
+      { place: 'home', initial: false },
+      { place: 'settings', initial: false },
+    ])
+    expect(hub.latest()?.epoch).toBe(e2)
+
+    // A delayed reply from retired epoch 1 (higher version) must never roll back epoch 2.
+    await new Promise((done) => setTimeout(done, 60))
+    const stale_e1 = { ...snapshot(9, 'phone_tab_1234', 'home'), epoch: e1 }
+    replies.shift()!.resolve(Response.json(stale_e1))
+    await microtasks_drain()
+    expect(hub.latest()?.epoch).toBe(e2)
+    expect(hub.latest()?.version).toBe(5)
+    expect(seen).toHaveLength(2)
+
+    // A delayed lower-version reply within epoch 2 must also be ignored.
+    await new Promise((done) => setTimeout(done, 60))
+    const stale_e2 = { ...follow_empty(), epoch: e2, version: 0 }
+    replies.shift()!.resolve(Response.json(stale_e2))
+    await microtasks_drain()
+    expect(hub.latest()?.version).toBe(5)
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})

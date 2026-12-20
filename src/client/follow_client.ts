@@ -41,11 +41,13 @@ const poll_retry_ms = 1500
 const poll_pause_ms = 50
 const draft_debounce_ms = 200
 const queue_max = 32
+const retired_epochs_max = 16
 
 // Until the first version arrives this is a regular background read. Only
 // questions about a known version go on the shared held connection.
-export function follow_read(since: number | null, gone: AbortSignal) {
-  const query = since === null ? '' : `?since=${since}`
+export function follow_read(since: number | null, gone: AbortSignal, epoch?: string) {
+  const query =
+    since === null ? '' : epoch !== undefined ? `?since=${since}&epoch=${epoch}` : `?since=${since}`
   const timeout = since === null ? request_timeout_ms : poll_timeout_ms
   const signal = signal_within(timeout, gone)
   const ask = since === null ? poll_fetch : held_fetch
@@ -101,6 +103,7 @@ export class FollowHub {
   private deferred: { place: FollowPlace; initial: boolean } | null = null
   private remote_shown = false
   private readonly applied_draft_seq = new Map<string, number>()
+  private readonly retired_epochs = new Set<string>()
 
   private readonly place_listeners = new Set<PlaceListener>()
   private readonly reads_listeners = new Set<ReadsListener>()
@@ -291,18 +294,20 @@ export class FollowHub {
 
   private async fetch_once(gone: AbortSignal): Promise<boolean> {
     const since = this.state?.version ?? null
+    const since_epoch = this.state?.epoch
     if (window.document.hidden && since !== null) return false
     try {
-      const response = await follow_read(since, gone)
+      const response = await follow_read(since, gone, since_epoch)
       if (!response.ok || gone.aborted) return false
       const payload: unknown = await response.json()
       if (gone.aborted) return false
       // An unchanged answer belongs to its request. A concurrent POST
-      // may already have advanced the version beyond it.
+      // may already have advanced the version or epoch beyond it.
       if (
         since !== null && payload !== null && typeof payload === 'object' &&
         'unchanged' in payload && payload.unchanged === true &&
-        'version' in payload && payload.version === since
+        'version' in payload && payload.version === since &&
+        (!('epoch' in payload) || (payload as { epoch?: unknown }).epoch === since_epoch)
       ) return true
       if (!follow_state_valid(payload)) return false
       this.ingest(payload)
@@ -312,9 +317,32 @@ export class FollowHub {
     }
   }
 
+  // A recovered host starts follow versions from zero under a new epoch. Retire the prior epoch
+  // so delayed replies from before recovery cannot roll state back, then reset local sequences.
+  private epoch_advance(prior: string | undefined): void {
+    if (prior !== undefined) {
+      this.retired_epochs.add(prior)
+      if (this.retired_epochs.size > retired_epochs_max) {
+        const oldest = this.retired_epochs.values().next().value
+        if (oldest !== undefined) this.retired_epochs.delete(oldest)
+      }
+    }
+    assert(this.retired_epochs.size <= retired_epochs_max, 'retired follow epochs stay bounded')
+    this.state = null
+    this.applied_place_seq = 0
+    this.applied_draft_seq.clear()
+    this.deferred = null
+    this.remote_shown = false
+  }
+
   private ingest(next: FollowState): void {
-    if (this.state && next.version < this.state.version) return
+    if (next.epoch !== undefined && this.retired_epochs.has(next.epoch)) return
     const initial = this.state === null
+    if (this.state !== null && this.state.epoch !== next.epoch) {
+      this.epoch_advance(this.state.epoch)
+    } else if (this.state && next.version < this.state.version) {
+      return
+    }
     this.state = next
 
     for (const listener of this.reads_listeners) listener(next.reads)

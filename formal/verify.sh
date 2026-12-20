@@ -132,6 +132,12 @@ mutate Follow DropRead StaysRead
 mutate Follow ForgetAll Kept
 mutate Follow KeepEvictedSeen Bounded
 
+check FollowEpoch FollowEpoch pass
+mutate FollowEpoch IgnoreEpochReset NoMissedRecovery
+mutate FollowEpoch IgnoreEpochOnPoll NoMissedRecovery
+mutate FollowEpoch KeepOldSeq NoStaleSameEpoch
+mutate FollowEpoch AcceptRetiredEpoch NoRollback
+
 check Tasks Tasks pass
 mutate Tasks CrossBoard Independent
 mutate Tasks DropKept Preserved

@@ -20,6 +20,7 @@ export const follow_read_batch = 32
 export const follow_drafts_max = 8
 export const follow_text_length_max = 24576
 export const follow_writer_pattern = /^[a-zA-Z0-9_-]{8,48}$/u
+export const follow_epoch_pattern = /^[0-9a-f]{16}$/u
 
 export type FollowPlace = {
   readonly board: string | null
@@ -44,6 +45,7 @@ export type FollowDraft = {
 
 export type FollowState = {
   readonly version: number
+  readonly epoch?: string
   readonly place: FollowPlace
   readonly reads: Readonly<Record<string, FollowReads>>
   readonly drafts: Readonly<Record<string, FollowDraft>>
@@ -179,7 +181,10 @@ export function follow_state_valid(value: unknown): value is FollowState {
   assert(value !== undefined, 'state check receives a value')
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const state = value as Partial<FollowState>
-  if (!count_valid(state.version) || !place_valid(state.place)) return false
+  const epoch_ok =
+    state.epoch === undefined ||
+    (typeof state.epoch === 'string' && follow_epoch_pattern.test(state.epoch))
+  if (!count_valid(state.version) || !epoch_ok || !place_valid(state.place)) return false
   if (state.reads === null || typeof state.reads !== 'object' || Array.isArray(state.reads)) {
     return false
   }
@@ -422,7 +427,13 @@ export function follow_prune(state: FollowState, board: string): {
     else drafts[key] = entry
   }
   if (!changed) return { state, changed: false }
-  const next: FollowState = { version: state.version + 1, place, reads, drafts }
+  const next: FollowState = {
+    version: state.version + 1,
+    ...(state.epoch !== undefined ? { epoch: state.epoch } : {}),
+    place,
+    reads,
+    drafts,
+  }
   assert(follow_state_valid(next), 'pruned follow state remains valid')
   return { state: next, changed: true }
 }
