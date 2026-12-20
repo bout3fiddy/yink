@@ -546,6 +546,7 @@ mutate Release SkipCheck Checked
 mutate Release SplitSwitch Whole
 mutate Release UncheckedCli OneUpdater
 mutate Release BlockFromBoard UpdatingRuns
+mutate Release LeaveUpdating UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

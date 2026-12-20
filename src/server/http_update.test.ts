@@ -7,7 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from 'bun:test'
 import { body_admit } from './http_body'
-import { version_here, update_refused } from '../cli/update'
+import { version_here, update_record_read, update_refused } from '../cli/update'
 import { update_answer, update_route } from './http_update'
 
 const now_ms = 1_800_000_000_000
@@ -151,6 +151,64 @@ test('concurrent POST /api/update requests launch only one updater', async () =>
 
     for (let waited = 0; waited < 1000 && !fs.existsSync(marker); waited += 10) await Bun.sleep(10)
     await Bun.sleep(100)
+    const starts = fs.existsSync(marker)
+      ? fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length
+      : 0
+    expect(starts).toBe(1)
+  } finally {
+    process.execPath = saved_exec
+    for (const k of keys) {
+      if (saved_env[k] === undefined) delete process.env[k]
+      else process.env[k] = saved_env[k]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a failed updater launch records failure and allows an immediate retry', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-launch-'))
+  const [data, bin] = [path.join(root, 'data'), path.join(root, 'bin')]
+  const [marker, release, launcher] = [
+    path.join(root, 'launches'),
+    path.join(root, 'release'),
+    path.join(root, 'launcher'),
+  ]
+  const blocked = path.join(data, 'settings.json')
+  fs.mkdirSync(blocked, { recursive: true })
+  fs.mkdirSync(bin)
+  fs.writeFileSync(release, '99.0.0\n')
+  fs.writeFileSync(launcher, `#!/bin/sh\nprintf 'started\\n' >> '${marker}'\n`)
+  fs.chmodSync(launcher, 0o700)
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n')
+  fs.chmodSync(path.join(bin, 'systemd-run'), 0o700)
+
+  const keys = [
+    'HOME', 'PATH', 'BOARD_DATA_DIR', 'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved_exec = process.execPath
+  const saved_env = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  try {
+    process.execPath = launcher
+    process.env.HOME = root
+    process.env.PATH = bin
+    process.env.BOARD_DATA_DIR = data
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+    process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+
+    const press = () =>
+      update_route(new Request('http://local/api/update', { method: 'POST' }), true, 'test')
+    await expect(press()).rejects.toThrow()
+    expect(update_record_read(data)).toMatchObject({
+      state: 'failed',
+      to: '99.0.0',
+      words: 'The update did not start.',
+    })
+
+    fs.rmdirSync(blocked)
+    const retry = await press()
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+    for (let waited = 0; waited < 1000 && !fs.existsSync(marker); waited += 10) await Bun.sleep(10)
     const starts = fs.existsSync(marker)
       ? fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length
       : 0

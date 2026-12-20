@@ -317,12 +317,25 @@ async function update_apply(
   say(`Updating ${version_here} to ${latest}`)
   const record = { from: version_here, to: latest }
   update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
-  // Going back uses the running installation's settings. A shell override must not
-  // rewrite them before we have even checked the previous package.
-  const settings_file = named
-    ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
-    : settings_prepare(home, directory)
-  const ran = await install_run(quiet, home, settings_file, named)
+  let ran: { code: number; tail: string }
+  try {
+    // Going back uses the running installation's settings. A shell override must not
+    // rewrite them before we have even checked the previous package.
+    const settings_file = named
+      ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+      : settings_prepare(home, directory)
+    ran = await install_run(quiet, home, settings_file, named)
+  } catch (error) {
+    try {
+      update_record_write(
+        { ...record, state: 'failed', at_ms: Date.now(), words: 'The update did not start.' },
+        directory,
+      )
+    } catch {
+      // Keep the original launch failure if the record cannot be rewritten.
+    }
+    throw error
+  }
 
   if (ran.code !== 0) {
     const words = ran.tail.slice(-words_chars_max) || 'The install line did not finish.'

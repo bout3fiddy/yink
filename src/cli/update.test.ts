@@ -248,3 +248,25 @@ test('board handoff runs --from-board while blocking CLI updates until it finish
       },
     ),
   ))
+
+test('a failed settings write in yink update records failure and allows immediate retry', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        const blocked = path.join(data, 'settings.json')
+        fs.mkdirSync(blocked, { recursive: true })
+        await expect(update_main([])).rejects.toThrow()
+        expect(update_record_read(data)).toMatchObject({
+          state: 'failed',
+          to: '99.0.0',
+          words: 'The update did not start.',
+        })
+
+        fs.rmdirSync(blocked)
+        expect(await update_main([])).toBe(0)
+        expect(starts()).toBe(1)
+      },
+    ),
+  ))

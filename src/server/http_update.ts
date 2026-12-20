@@ -93,6 +93,25 @@ export function update_answer(
   return { ...base, state: 'idle' }
 }
 
+function update_start(to: string, after_ms: number, who: string): Response {
+  assert(version_valid(to) && to !== version_here, 'an update goes to another release')
+  assert(Number.isSafeInteger(after_ms), 'update start is stamped at a moment')
+  const record: UpdateRecord = { state: 'updating', from: version_here, to, at_ms: after_ms }
+  update_record_write(record)
+  console.error(`update: ${version_here} to ${to}, asked by ${who}`)
+  try {
+    update_launch()
+  } catch (error) {
+    try {
+      update_record_write({ ...record, state: 'failed', words: 'The update did not start.' })
+    } catch {
+      // Keep the original launch failure if the record cannot be rewritten.
+    }
+    throw error
+  }
+  return json_no_store(update_answer(update_record_read(), to, null, after_ms))
+}
+
 export async function update_route(request: Request, writer: boolean, who: string) {
   const time = body_grant(request)?.time ?? time_real
   const now_ms = time.now_ms()
@@ -155,9 +174,5 @@ export async function update_route(request: Request, writer: boolean, who: strin
     return json_error(409, 'up_to_date', `On ${version_here}, the latest.`)
   }
 
-  assert(version_valid(to) && to !== version_here, 'an update goes to another release')
-  update_record_write({ state: 'updating', from: version_here, to, at_ms: after_ms })
-  console.error(`update: ${version_here} to ${to}, asked by ${who}`)
-  update_launch()
-  return json_no_store(update_answer(update_record_read(), to, null, after_ms))
+  return update_start(to, after_ms, who)
 }

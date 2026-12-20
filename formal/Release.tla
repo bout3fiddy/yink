@@ -4,7 +4,7 @@ EXTENDS Naturals
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
-CONSTANTS UncheckedCli, BlockFromBoard
+CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk, active, boardWait
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
 release == <<main,candidate,passed,tagged,published>>
@@ -53,6 +53,13 @@ BoardLaunch ==
     /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,active,original,live,board>>
+LaunchFail ==
+    /\ published /\ install \in {"idle","failed"} /\ active = 0 /\ ~boardWait /\ live = Build(1)
+    /\ install' = IF LeaveUpdating THEN "updating" ELSE "failed"
+    /\ downloaded' = FALSE /\ exitOk' = FALSE
+    /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,active,boardWait,original,live,board>>
 BoardClaim ==
     /\ boardWait /\ boardWait' = FALSE
     /\ active' = IF BlockFromBoard /\ install = "updating" THEN active
@@ -90,8 +97,8 @@ Complete ==
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,boardWait,original,settings,process,live,board>>
 
-Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ BoardClaim
-        \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart \/ UNCHANGED vars
+Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
+        \/ BoardClaim \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0
