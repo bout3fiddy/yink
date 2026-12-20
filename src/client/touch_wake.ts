@@ -9,6 +9,8 @@
 
 import { assert } from '../shared/assert'
 import {
+  type Contact,
+  type EndReason,
   button_tap_clicking,
   contacts_listen,
   tap_duration_ms_max,
@@ -112,6 +114,7 @@ class ClickRecovery {
   private pending: Timed[] = []
   private suppressed: Timed[] = []
   private seen_taps: SeenTap[] = []
+  private native_click: Timed | null = null
   private recovering = false
 
   constructor(
@@ -134,18 +137,30 @@ class ClickRecovery {
     this.suppressed = keep
   }
 
+  clear_native_click(): void {
+    if (this.native_click === null) return
+    window.clearTimeout(this.native_click.timer)
+    this.native_click = null
+  }
+
   cancel_all(): void {
     this.clear_pending()
     this.clear_suppressed()
+    this.clear_native_click()
     for (const one of this.seen_taps) window.clearTimeout(one.timer)
     this.seen_taps = []
   }
 
-  tap_ended(target: unknown): void {
-    if (this.suppressed.length === 0) return
-    const hit = target_control(target)
-    if (hit === null) return
-    this.clear_suppressed(hit)
+  native_ended(contact: Contact, reason: EndReason, target: unknown): void {
+    if (reason !== 'up' || contact.type === 'touch' || contact.button !== 0) return
+    const down = target_control(contact.target)
+    const up = target_control(target ?? contact.target)
+    if (down === null || up !== down) return
+    this.clear_native_click()
+    this.native_click = {
+      timer: window.setTimeout(() => this.clear_native_click(), 0),
+      control: down,
+    }
   }
 
   schedule(control: HTMLElement, from: string, at_ms: number): void {
@@ -218,6 +233,19 @@ class ClickRecovery {
 
   on_click(event: Event): void {
     if (this.recovering) return
+    const pointer_type =
+      'pointerType' in event ? (event as { pointerType?: unknown }).pointerType : undefined
+    if (pointer_type === 'mouse' || pointer_type === 'pen') {
+      this.clear_native_click()
+      return
+    }
+    if (
+      this.native_click !== null &&
+      click_matches(this.page, event, this.native_click.control)
+    ) {
+      this.clear_native_click()
+      return
+    }
     const suppressed_at = this.suppressed.findIndex((one) =>
       click_matches(this.page, event, one.control),
     )
@@ -323,9 +351,10 @@ export function touch_wake_install(
   let last_target_miss_ms = 0
 
   const stop_contacts = contacts_listen({
-    ended: ({ contact, reason, tap, x, y }) => {
+    began: () => recovery.clear_native_click(),
+    ended: ({ contact, reason, tap, x, y, target }) => {
       if (contact.type !== 'touch') {
-        if (tap && contact.primary && contact.button === 0) recovery.tap_ended(contact.target)
+        recovery.native_ended(contact, reason, target)
         return
       }
       if (!contact.primary || contact.button !== 0) return

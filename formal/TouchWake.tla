@@ -9,11 +9,11 @@ EXTENDS Naturals
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, CancelPendingOnKey, DoubleSchedule, DropSecondFallback,
-          DropRapidSameSource, IgnoreHomeReplay
+          DropRapidSameSource, IgnoreHomeReplay, CancelPendingOnMouse, SwallowMouse
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
-          swallowed_key, swallowed_other, swallowed_fresh
+          swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
-          swallowed_key, swallowed_other, swallowed_fresh>>
+          swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
 Controls == {1, 2}
 Cap == 2
@@ -29,6 +29,7 @@ Init ==
     /\ expired = [c \in Controls |-> FALSE]
     /\ hidden = FALSE
     /\ swallowed_key = FALSE
+    /\ swallowed_mouse = FALSE
     /\ swallowed_other = FALSE
     /\ swallowed_fresh = FALSE
 
@@ -48,7 +49,8 @@ TapEnd(c) ==
     /\ late_due' = [late_due EXCEPT ![c] = pending[c] + 1]
     /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE 0]
     /\ expired' = [expired EXCEPT ![c] = FALSE]
-    /\ UNCHANGED <<clicks, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<clicks, hidden, swallowed_key, swallowed_mouse,
+                   swallowed_other, swallowed_fresh>>
 
 \* Recovery wait expires for one pending tap on c: fires synthetic click and arms suppression.
 Recover(c) ==
@@ -59,7 +61,8 @@ Recover(c) ==
     /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
     /\ suppressed' = [suppressed EXCEPT ![c] = IF NoLateSuppress THEN @ ELSE @ + 1]
     /\ expired' = [expired EXCEPT ![c] = FALSE]
-    /\ UNCHANGED <<taps, late_due, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<taps, late_due, hidden, swallowed_key, swallowed_mouse,
+                   swallowed_other, swallowed_fresh>>
 
 \* Browser delivers a compatibility click for an earlier tap on c within the window.
 NativeClick(c) ==
@@ -80,7 +83,7 @@ NativeClick(c) ==
               ELSE IF pending[c] > 0 THEN [pending EXCEPT ![c] = @ - 1]
               ELSE pending
          /\ UNCHANGED <<suppressed, swallowed_other>>
-    /\ UNCHANGED <<taps, expired, hidden, swallowed_key, swallowed_fresh>>
+    /\ UNCHANGED <<taps, expired, hidden, swallowed_key, swallowed_mouse, swallowed_fresh>>
 
 \* A cached-Home touch click replayed synthetically (detail = 0) delivers the tap's click and
 \* must cancel its pending recovery so the timer does not activate the control a second time.
@@ -91,7 +94,7 @@ HomeReplayClick(c) ==
     /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
     /\ pending' = IF IgnoreHomeReplay THEN pending ELSE [pending EXCEPT ![c] = @ - 1]
     /\ UNCHANGED <<taps, suppressed, expired, hidden,
-                   swallowed_key, swallowed_other, swallowed_fresh>>
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
 \* Browser drops one native click for a tap that still has a pending recovery on c.
 DropBeforeRecover(c) ==
@@ -99,7 +102,7 @@ DropBeforeRecover(c) ==
     /\ pending[c] > 0
     /\ late_due' = [late_due EXCEPT ![c] = @ - 1]
     /\ UNCHANGED <<taps, clicks, pending, suppressed, expired, hidden,
-                   swallowed_key, swallowed_other, swallowed_fresh>>
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
 \* Keyboard click (detail = 0) on control c must never be suppressed or cancel pending recovery.
 KeyboardClick(c) ==
@@ -112,7 +115,20 @@ KeyboardClick(c) ==
          /\ UNCHANGED <<suppressed, swallowed_key>>
        ELSE UNCHANGED <<suppressed, swallowed_key, pending>>
     /\ UNCHANGED <<taps, clicks, late_due, expired, hidden,
-                   swallowed_other, swallowed_fresh>>
+                   swallowed_mouse, swallowed_other, swallowed_fresh>>
+
+\* Native mouse or Pencil click on control c must never be suppressed or cancel pending recovery.
+MouseClick(c) ==
+    /\ IF SwallowMouse /\ suppressed[c] > 0 THEN
+         /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
+         /\ swallowed_mouse' = TRUE
+         /\ UNCHANGED pending
+       ELSE IF CancelPendingOnMouse /\ pending[c] > 0 THEN
+         /\ pending' = [pending EXCEPT ![c] = @ - 1]
+         /\ UNCHANGED <<suppressed, swallowed_mouse>>
+       ELSE UNCHANGED <<suppressed, swallowed_mouse, pending>>
+    /\ UNCHANGED <<taps, clicks, late_due, expired, hidden,
+                   swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Bounded ghost-click window for c expires when no pending recovery remains on c.
 GhostExpire(c) ==
@@ -121,7 +137,8 @@ GhostExpire(c) ==
     /\ late_due' = [late_due EXCEPT ![c] = 0]
     /\ expired' = [expired EXCEPT ![c] = TRUE]
     /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE 0]
-    /\ UNCHANGED <<taps, clicks, pending, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<taps, clicks, pending, hidden, swallowed_key, swallowed_mouse,
+                   swallowed_other, swallowed_fresh>>
 
 \* Fresh click on c after the ghost window expired must never be swallowed.
 FreshClick(c) ==
@@ -133,7 +150,7 @@ FreshClick(c) ==
          /\ swallowed_fresh' = TRUE
        ELSE UNCHANGED <<suppressed, swallowed_fresh>>
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
-                   swallowed_key, swallowed_other>>
+                   swallowed_key, swallowed_mouse, swallowed_other>>
 
 \* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
 Drag(c) ==
@@ -141,7 +158,7 @@ Drag(c) ==
     /\ suppressed[c] > 0
     /\ suppressed' = [suppressed EXCEPT ![c] = IF ClearOnDrag THEN 0 ELSE @]
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
-                   swallowed_key, swallowed_other, swallowed_fresh>>
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
 \* A touch beginning outside any control must not clear any control's ghost-click guard.
 BlankTouch ==
@@ -149,7 +166,7 @@ BlankTouch ==
     /\ \E c \in Controls : suppressed[c] > 0
     /\ suppressed' = IF ClearOnBlank THEN [c \in Controls |-> 0] ELSE suppressed
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
-                   swallowed_key, swallowed_other, swallowed_fresh>>
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
 Hide ==
     /\ ~hidden
@@ -158,7 +175,8 @@ Hide ==
     /\ late_due' = [c \in Controls |-> 0]
     /\ expired' = [c \in Controls |-> expired[c] \/ suppressed[c] > 0]
     /\ suppressed' = [c \in Controls |-> IF KeepSuppressForever THEN suppressed[c] ELSE 0]
-    /\ UNCHANGED <<taps, clicks, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<taps, clicks, swallowed_key, swallowed_mouse,
+                   swallowed_other, swallowed_fresh>>
 
 Next ==
     \/ \E c \in Controls :
@@ -168,6 +186,7 @@ Next ==
         \/ HomeReplayClick(c)
         \/ DropBeforeRecover(c)
         \/ KeyboardClick(c)
+        \/ MouseClick(c)
         \/ GhostExpire(c)
         \/ FreshClick(c)
         \/ Drag(c)
@@ -180,6 +199,7 @@ PendingBounded == PendingTotal <= Cap
 NoDoubleClick == \A c \in Controls : clicks[c] <= taps[c]
 NoLostTap == \A c \in Controls : (pending[c] = 0 /\ late_due[c] = 0 /\ ~hidden) => clicks[c] = taps[c]
 NoSwallowedKeyboard == ~swallowed_key
+NoSwallowedMouse == ~swallowed_mouse
 NoSwallowedOther == ~swallowed_other
 NoSwallowedAfterExpiry == ~swallowed_fresh
 =============================================================================

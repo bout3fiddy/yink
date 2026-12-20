@@ -826,3 +826,62 @@ test('cached Home pointer replay cancels pending recovery while keyboard replay 
     }
   })
 })
+
+test('mouse and Pencil clicks keep pending touch recovery and ghost guards intact', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const press = (id: number, type: 'touch' | 'mouse' | 'pen', at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: type, isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 10, target: button,
+      })
+    }
+
+    try {
+      // 1. Mouse and Pencil clicks leave a pending touch recovery scheduled.
+      press(95, 'touch', 100)
+      press(96, 'mouse', 140)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(1)
+      advance(260)
+      expect(button.clicks).toBe(2)
+
+      advance(600)
+      press(97, 'touch', 1000)
+      press(98, 'pen', 1040)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(3)
+      advance(260)
+      expect(button.clicks).toBe(4)
+
+      // 2. Mouse click after recovery passes while keeping the touch ghost-click guard.
+      advance(600)
+      press(99, 'touch', 2000)
+      advance(260)
+      expect(button.clicks).toBe(5)
+      press(100, 'mouse', 2300)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(6)
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(6)
+
+      // 3. Mouse lift without a click expires on the next turn so ghost suppression holds.
+      advance(600)
+      press(101, 'touch', 3000)
+      advance(260)
+      expect(button.clicks).toBe(7)
+      press(102, 'mouse', 3300)
+      advance(1)
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(7)
+    } finally {
+      stop()
+    }
+  })
+})
