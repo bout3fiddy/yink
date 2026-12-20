@@ -71,36 +71,50 @@ async function picture_of(
 
   if (page === null) return { error: 'nothing_there' }
 
-  const named =
-    'shapes' in request ? named_box(editor, page, request.shapes) : Box.From(request.area)
+  // Compute bounds, shape membership, and listed boxes in the view at rest so the answer
+  // matches the PNG drawn by toImage even when the stage is showing another native view.
+  const layout = views.at_rest(() => {
+    const named =
+      'shapes' in request ? named_box(editor, page, request.shapes) : Box.From(request.area)
 
-  if (!(named instanceof Box)) return named
+    if (!(named instanceof Box)) return named
 
-  const inside = shapes_inside(editor, page, named)
+    const inside = shapes_inside(editor, page, named)
 
-  if (inside.length === 0) return { error: 'nothing_there' }
+    if (inside.length === 0) return { error: 'nothing_there' as const }
 
-  const scale = render_scale(named)
-  const ids = inside.map((shape) => shape.id)
+    return {
+      named,
+      ids: inside.map((shape) => shape.id),
+      shapes: inside
+        .slice(0, render_shapes_listed_max)
+        .map((shape) => shape_listed(editor, shape)),
+      shapes_count: inside.length,
+    }
+  })
+
+  if (!('named' in layout)) return layout
+
+  const scale = render_scale(layout.named)
   const options = {
     format: 'png' as const,
     background: true,
     padding: 0,
     pixelRatio: scale,
-    bounds: named,
+    bounds: layout.named,
     atRest: <T>(run: () => T) => views.at_rest(run),
   }
-  const image = await views.at_rest(() => editor.toImage(ids, options))
+  const image = await views.at_rest(() => editor.toImage(layout.ids, options))
   const bytes = new Uint8Array(await image.blob.arrayBuffer())
 
   if (bytes.byteLength > render_png_bytes_max) return { error: 'render_failed' }
 
   return {
     document_hash: hash,
-    bounds: box_plain(named),
+    bounds: box_plain(layout.named),
     scale,
-    shapes: inside.slice(0, render_shapes_listed_max).map((shape) => shape_listed(editor, shape)),
-    shapes_count: inside.length,
+    shapes: layout.shapes,
+    shapes_count: layout.shapes_count,
     png: bytes_base64(bytes),
   }
 }
@@ -128,7 +142,14 @@ function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box 
 
   if (missing.length > 0) return { error: 'unknown_shapes', missing }
 
-  const boxes = shapes.map((shape) => drawn_box(editor, shape!)).filter((box) => box !== undefined)
+  // What the view at rest hides is never in an agent's picture, so it cannot set its bounds.
+  const shown = shapes.filter(
+    (shape) => !shape_is_guest(shape!) && !editor.isShapeHidden(shape!),
+  )
+  const boxes = shown.map((shape) => drawn_box(editor, shape!)).filter((box) => box !== undefined)
+
+  if (boxes.length === 0) return { error: 'nothing_there' }
+
   const box = Box.Common(boxes).expandBy(render_margin_units)
   assert(boxes.length > 0 && box.w > 0 && box.h > 0, 'named shapes have a box with room in it')
 
@@ -136,11 +157,12 @@ function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box 
   return area_valid(box_plain(box)) ? box : { error: 'too_large' }
 }
 
-// Every non-guest shape on the page whose drawn box meets `box`, in paint order.
-// Guest shapes stay invisible in agent PNG renders so untrusted pixels never reach an agent.
+// Every non-guest, shown shape on the page whose drawn box meets `box`, in paint order.
+// Guest and hidden shapes stay invisible in agent PNG renders so untrusted or undrawn
+// shapes never reach an agent.
 function shapes_inside(editor: Editor, page: TLPageId, box: Box): TLShape[] {
   return painted(editor, page).filter((shape) => {
-    if (shape_is_guest(shape)) return false
+    if (shape_is_guest(shape) || editor.isShapeHidden(shape)) return false
     const drawn = drawn_box(editor, shape)
     return (
       drawn !== undefined &&
