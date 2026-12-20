@@ -97,14 +97,14 @@ export class AgentsAsleep {
   // A listener gone: its host, going to sleep, left its record before it closed.
   private left(session: string, member: string): void {
     assert(!this.registry.listening(session, member), 'one that left is not listening')
-    const records = sleepers(this.directory, session)
+    const records = sleepers(this.directory, session, member)
     assert(
-      [...records.values()].every((r) => r.session === session),
-      'its board’s records',
+      [...records.values()].every((r) => r.session === session && r.member === member),
+      'its member’s records',
     )
 
     for (const [file, record] of records) {
-      if (record.member === member && this.member(session, member) !== null) this.keep(file, record)
+      if (this.member(session, member) !== null) this.keep(file, record)
     }
   }
 
@@ -114,6 +114,9 @@ export class AgentsAsleep {
     assert(asleep === undefined || asleep.record.member === member, 'a record is its member’s')
 
     if (asleep !== undefined) sleep_drop(asleep.file)
+
+    // Also clear any sleep record on disk not held in memory (such as one rejected at asleep_max).
+    for (const [file] of sleepers(this.directory, session, member)) sleep_drop(file)
 
     this.asleep.delete(id)
     assert(!this.asleep.has(id), 'one removed is not woken')

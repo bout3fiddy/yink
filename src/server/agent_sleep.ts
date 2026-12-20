@@ -124,9 +124,15 @@ export function sleep_claim(file: string): SleepRecord | null {
   return record
 }
 
-// Every record in the agents' folder, or a board's, by its file. A folder not made yet holds none.
-export function sleepers(directory: string, session?: string): Map<string, SleepRecord> {
+// Every record in the agents' folder, or a board's (or one member's), by its file. A folder not
+// made yet holds none.
+export function sleepers(
+  directory: string,
+  session?: string,
+  member?: string,
+): Map<string, SleepRecord> {
   assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  assert(member === undefined || member_id_valid(member), 'a filtered member has a valid id')
   const found = new Map<string, SleepRecord>()
   let names: string[]
 
@@ -146,7 +152,11 @@ export function sleepers(directory: string, session?: string): Map<string, Sleep
     const file = path.join(directory, name)
     const record = sleep_read(file)
 
-    if (record !== null && name.startsWith(`${record.session}-`)) found.set(file, record)
+    if (record === null || !name.startsWith(`${record.session}-`)) continue
+
+    if (member !== undefined && record.member !== member) continue
+
+    found.set(file, record)
   }
 
   assert(found.size <= asleep_max, 'the sleeping are bounded')

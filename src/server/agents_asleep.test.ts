@@ -251,4 +251,23 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   const stop_again = registry.subscribe(first.session, () => {}, extra)!
   stop_again()
   expect(registry.sleeping(first.session, extra)).toBe(true)
+
+  // A sleeper rejected at the cap still loses its sleep and binding files when removed.
+  const second_extra_joined = registry.change_members(key, first.session, 'Extra two')
+  if (typeof second_extra_joined === 'string' || !second_extra_joined.member) {
+    throw Error('expected second extra')
+  }
+  const second_extra = second_extra_joined.member.id
+  const second_binding = binding_for(first.session)
+  const stop_second = registry.subscribe(first.session, () => {}, second_extra)!
+  sleep_write(second_binding, record(first.session, second_extra, 30))
+  stop_second()
+  expect(registry.sleeping(first.session, second_extra)).toBe(false)
+
+  const rev_two = registry.membership_revision(key, first.session)
+  expect(typeof registry.change_members(key, first.session, null, second_extra, rev_two)).toBe(
+    'object',
+  )
+  expect(fs.existsSync(second_binding)).toBe(false)
+  expect(fs.existsSync(sleep_file(second_binding))).toBe(false)
 })
