@@ -526,6 +526,7 @@ export function open_into_view(node: HTMLElement): void {
 type FoldHold = {
   restore: string
   natural: number
+  extra: number
   entries: { top: number; short: number }[]
   on_scroll: () => void
 }
@@ -533,16 +534,25 @@ type FoldHold = {
 // Active fold holds per scroller so overlapping folds share one baseline and one listener.
 const fold_holds = new WeakMap<HTMLElement, FoldHold>()
 
-function fold_padding_set(scroller: HTMLElement, held: FoldHold): void {
-  let pending = 0
-  for (const entry of held.entries) pending += entry.short
-  if (pending > 0) {
-    scroller.style.paddingBottom = `${held.natural + pending}px`
+function fold_padding_set(scroller: HTMLElement, held: FoldHold, next: number): void {
+  if (next <= 0) {
+    held.extra = 0
+    scroller.style.paddingBottom = held.restore
+    scroller.removeEventListener('scroll', held.on_scroll)
+    fold_holds.delete(scroller)
     return
   }
-  scroller.style.paddingBottom = held.restore
-  scroller.removeEventListener('scroll', held.on_scroll)
-  fold_holds.delete(scroller)
+  if (next === held.extra) return
+  held.extra = next
+  scroller.style.paddingBottom = `${held.natural + next}px`
+}
+
+function fold_padding_needed(scroller: HTMLElement, held: FoldHold): number {
+  if (scroller.scrollTop <= 0) return 0
+  // Extra room beyond natural padding still required so the browser does not clamp scrollTop.
+  const natural_height = scroller.scrollHeight - held.extra
+  const needed = Math.ceil(scroller.scrollTop - (natural_height - scroller.clientHeight))
+  return Number.isFinite(needed) && needed > 0 ? needed : 0
 }
 
 // Keeps what folds where it is. Scrolled near its foot, a box that loses this much would run
@@ -551,7 +561,7 @@ function fold_padding_set(scroller: HTMLElement, held: FoldHold): void {
 export function fold_in_place(node: HTMLElement, losing: number): void {
   const scroller = scroller_of(node)
 
-  if (scroller === null) return
+  if (scroller === null || scroller.scrollTop <= 0) return
 
   const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   const short = Math.ceil(losing - below)
@@ -563,13 +573,21 @@ export function fold_in_place(node: HTMLElement, losing: number): void {
     const created: FoldHold = {
       restore: scroller.style.paddingBottom,
       natural: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+      extra: 0,
       entries: [],
       on_scroll: () => {
-        const before = created.entries.length
+        if (scroller.scrollTop <= 0) {
+          created.entries = []
+          fold_padding_set(scroller, created, 0)
+          return
+        }
         created.entries = created.entries.filter(
           (entry) => entry.top - scroller.scrollTop < entry.short,
         )
-        if (created.entries.length !== before) fold_padding_set(scroller, created)
+        let pending = 0
+        for (const entry of created.entries) pending += entry.short
+        const floor = Math.max(pending, fold_padding_needed(scroller, created))
+        fold_padding_set(scroller, created, Math.min(created.extra, floor))
       },
     }
     held = created
@@ -577,7 +595,7 @@ export function fold_in_place(node: HTMLElement, losing: number): void {
     scroller.addEventListener('scroll', held.on_scroll, { passive: true })
   }
   held.entries.push({ top: scroller.scrollTop, short })
-  fold_padding_set(scroller, held)
+  fold_padding_set(scroller, held, held.extra + short)
 }
 
 // The nearest box that scrolls `node`, or null for the page itself.
