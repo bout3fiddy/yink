@@ -298,3 +298,66 @@ test('GET and POST /api/update report updating while a live lock ages past max',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a detached updater exiting before lock settles failed and allows retry', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-child-'))
+  const data = path.join(root, 'data')
+  const install = path.join(root, 'install.sh')
+  fs.mkdirSync(data, { recursive: true })
+  fs.writeFileSync(install, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+
+  let requests = 0
+  let succeed = false
+  const release = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      requests += 1
+      return succeed || requests === 1
+        ? new Response(null, { status: 302, headers: { location: '/tag/v99.0.0' } })
+        : new Response(null, { status: 503 })
+    },
+  })
+
+  const keys = [
+    'HOME', 'YINK_HOME', 'BOARD_DATA_DIR', 'YINK_SETTINGS',
+    'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+  try {
+    process.env.HOME = root
+    process.env.YINK_HOME = root
+    process.env.BOARD_DATA_DIR = data
+    delete process.env.YINK_SETTINGS
+    process.env.TLDRAW_SYNC_RELEASES_URL = `${release.url}releases/latest`
+    process.env.TLDRAW_SYNC_INSTALL_URL = `file://${install}`
+
+    const press = () =>
+      update_route(new Request('http://local/api/update', { method: 'POST' }), true, 'test')
+    expect((await press()).status).toBe(200)
+    for (let waited = 0; waited < 4000 && requests < 2; waited += 10) await Bun.sleep(10)
+    expect(requests).toBeGreaterThanOrEqual(2)
+    for (let waited = 0; waited < 2000; waited += 10) {
+      if (update_record_read(data)?.state === 'failed') break
+      await Bun.sleep(10)
+    }
+    expect(update_record_read(data)).toMatchObject({ state: 'failed', to: '99.0.0' })
+
+    succeed = true
+    const retry = await press()
+    expect(retry.status).toBe(200)
+    expect(requests).toBeGreaterThan(2)
+    for (let waited = 0; waited < 4000; waited += 10) {
+      if (update_record_read(data)?.state === 'done') break
+      await Bun.sleep(10)
+    }
+    expect(update_record_read(data)).toMatchObject({ state: 'done', to: '99.0.0' })
+  } finally {
+    release.stop(true)
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

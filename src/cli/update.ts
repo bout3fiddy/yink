@@ -400,6 +400,7 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   if (refused !== null) {
     say(refused)
     if (named) say(kept)
+    if (quiet) update_handoff_fail(directory, refused)
     return 1
   }
 
@@ -418,11 +419,13 @@ export async function update_main(rest: readonly string[]): Promise<number> {
 
   if (latest === null) {
     say('The latest release did not answer. Check the internet connection, then run this again.')
+    if (quiet) update_handoff_fail(directory, 'The latest release did not answer. Try again.')
     return 1
   }
 
   if (latest === version_here) {
     say(named ? `Already on ${named}.` : `On ${version_here}, the latest. Nothing to do.`)
+    if (quiet) update_handoff_fail(directory, `On ${version_here}, the latest.`)
     return 0
   }
 
@@ -571,20 +574,38 @@ async function install_run(
   }
 }
 
+// Settle an unclaimed board handoff record to failed when the spawned updater never takes its
+// lock, without disturbing a live updater or a newer retry's handoff record.
+function update_handoff_fail(directory: string, words: string, handoff_at_ms?: number): void {
+  if (update_lock_active(directory) !== null) return
+  const record = update_record_read(directory)
+  if (record?.state !== 'updating' || record.from !== version_here) return
+  if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) return
+  try {
+    update_record_write(
+      { ...record, state: 'failed', at_ms: Date.now(), words: words.slice(0, words_chars_max) },
+      directory,
+    )
+  } catch {
+    // A record that cannot be rewritten leaves the old handoff to age out.
+  }
+}
+
 // Starts the update from the board, apart from it, so the board stopping under it does not stop
 // it: on Linux in a systemd scope of its own, as the board's service would take any child with
 // it; on a Mac in a session of its own, which launchd leaves when it stops the board. Settings
 // and secrets sit in one private file; the child carries only its address.
-export function update_launch(): void {
+export function update_launch(handoff_at_ms?: number): void {
   const home = install_home(repo_root)
   const directory = data_directory() ?? path.join(home, 'data')
   const settings_file = settings_prepare(home, directory)
   const env = launch_env(settings_file)
   const argv = [process.execPath, cli_entry, 'update', '--from-board']
   const scoped = process.platform === 'linux' && fs.existsSync('/run/systemd/system')
+  const failed = () => update_handoff_fail(directory, 'The update did not start.', handoff_at_ms)
 
   if (!scoped) {
-    apart(argv, env, home, () => {})
+    apart(argv, env, home, failed)
     return
   }
 
@@ -595,7 +616,7 @@ export function update_launch(): void {
     .filter((name) => env[name] !== undefined)
     .map((name) => `--setenv=${name}=${env[name]}`)
   const unit = ['systemd-run', '--user', '--quiet', '--collect', ...carried, '--', ...argv]
-  apart(unit, env, home, () => apart(argv, env, home, () => {}))
+  apart(unit, env, home, () => apart(argv, env, home, failed))
 }
 
 function apart(
@@ -611,9 +632,15 @@ function apart(
     stdio: 'ignore',
     env,
   })
-  child.on('error', failed)
+  let settled = false
+  const fail = () => {
+    if (settled) return
+    settled = true
+    failed()
+  }
+  child.on('error', fail)
   child.on('exit', (code) => {
-    if (code !== 0) failed()
+    if (code !== 0) fail()
   })
   child.unref()
 }

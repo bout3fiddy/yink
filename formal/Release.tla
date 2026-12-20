@@ -4,7 +4,8 @@ EXTENDS Naturals
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
-CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid
+CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid,
+          LeaveOnChildExit
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
 VARIABLES active, boardWait, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
@@ -71,6 +72,13 @@ BoardClaim ==
     /\ active' = IF BlockFromBoard /\ install = "updating" THEN active
                  ELSE IF active < 2 THEN active + 1 ELSE active
     /\ UNCHANGED <<release,install,downloaded,exitOk,aged,original,settings,process,staged,pending,live,board>>
+\* A detached board updater that exits before claiming its lock settles the handoff
+\* record to failed when no other updater is active.
+BoardExitEarly ==
+    /\ boardWait /\ boardWait' = FALSE
+    /\ install' = IF active > 0 THEN install
+                  ELSE IF LeaveOnChildExit THEN "updating" ELSE "failed"
+    /\ UNCHANGED <<release,downloaded,exitOk,active,aged,original,settings,process,staged,pending,live,board>>
 \* A slow install can run past updating_ms_max while its process remains alive.
 LongRun ==
     /\ active > 0 /\ ~aged /\ aged' = TRUE
@@ -119,8 +127,8 @@ CrashReuse ==
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete \/ CrashReuse \/ Restart
-        \/ UNCHANGED vars
+        \/ BoardClaim \/ BoardExitEarly \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete
+        \/ CrashReuse \/ Restart \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0

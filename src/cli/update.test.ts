@@ -354,3 +354,43 @@ test('a stale lock whose PID was reused by another process is reclaimed', () =>
       },
     ),
   ))
+
+test('--from-board settles pre-lock lookup failure without clobbering a live lock', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data }) => {
+        const missing = path.join(root, 'missing-release')
+        process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(missing).href
+        update_record_write(
+          { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: Date.now() },
+          data,
+        )
+        expect(await update_main(['--from-board'])).toBe(1)
+        expect(update_record_read(data)).toMatchObject({ state: 'failed', to: '99.0.0' })
+
+        // When another live updater holds the lock, a failing --from-board leaves updating intact.
+        const holder = Bun.spawn(['sleep', '60'])
+        try {
+          const lock = {
+            pid: holder.pid,
+            started: process_started(holder.pid)!,
+            token: '0123456789abcdef',
+            to: '99.0.0',
+            at_ms: Date.now(),
+          }
+          fs.writeFileSync(path.join(data, 'update.lock'), JSON.stringify(lock))
+          update_record_write(
+            { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: Date.now() },
+            data,
+          )
+          expect(await update_main(['--from-board'])).toBe(1)
+          expect(update_record_read(data)?.state).toBe('updating')
+        } finally {
+          holder.kill()
+          await holder.exited
+        }
+      },
+    ),
+  ))

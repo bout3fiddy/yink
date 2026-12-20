@@ -100,7 +100,7 @@ function update_start(to: string, after_ms: number, who: string): Response {
   update_record_write(record)
   console.error(`update: ${version_here} to ${to}, asked by ${who}`)
   try {
-    update_launch()
+    update_launch(record.at_ms)
   } catch (error) {
     try {
       update_record_write({ ...record, state: 'failed', words: 'The update did not start.' })
