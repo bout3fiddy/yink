@@ -477,6 +477,7 @@ mutate TouchWake CancelAllOnClick NoLostTap
 mutate TouchWake CancelOnSynthetic NoLostTap
 mutate TouchWake ClearOnBlank NoDoubleClick
 mutate TouchWake ClearOnDrag NoDoubleClick
+mutate TouchWake ClearOnFollowUpTap NoDoubleClick
 mutate TouchWake CancelPendingOnKey NoLostTap
 mutate TouchWake DoubleSchedule NoDoubleClick
 mutate TouchWake DropSecondFallback NoLostTap

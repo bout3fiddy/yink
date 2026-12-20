@@ -1087,3 +1087,60 @@ test('a touch interrupted by hiding the page or pagehide never recovers after re
     }
   })
 })
+
+test('a follow-up tap passes its own click while still blocking an earlier ghost click', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch_tap = (id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      for (const type of ['touchstart', 'touchend'] as const) {
+        const event = new Event(type)
+        Object.defineProperties(event, {
+          target: { value: button, configurable: true },
+          touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+          changedTouches: { value: [finger], configurable: true },
+          timeStamp: { value: type === 'touchstart' ? at_ms : at_ms + 20, configurable: true },
+        })
+        env.doc.dispatchEvent(event)
+      }
+    }
+    const pointer_tap = (id: number, at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 20, target: button,
+      })
+    }
+
+    try {
+      // 1. Tap 1 recovers; tap 2 passes its own click; tap 1's late ghost click is still blocked.
+      pointer_tap(130, 100)
+      advance(280)
+      expect(button.clicks).toBe(1)
+      pointer_tap(131, 400)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(2)
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      advance(600)
+      expect(button.clicks).toBe(2)
+
+      // 2. Touch-only follow-up tap also passes its own click while keeping tap 1's ghost guard.
+      touch_tap(132, 1100)
+      advance(280)
+      expect(button.clicks).toBe(3)
+      touch_tap(133, 1400)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(4)
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      advance(600)
+      expect(button.clicks).toBe(4)
+    } finally {
+      stop()
+    }
+  })
+})

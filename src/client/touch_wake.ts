@@ -109,7 +109,8 @@ function wake_root(page: Document): void {
   void page.documentElement.offsetHeight
 }
 
-type Timed = { timer: number; control: HTMLElement; from?: string }
+type Timed = { timer: number; control: HTMLElement; order: number; from?: string }
+type NativeClick = { timer: number; control: HTMLElement }
 type SeenTap = { timer: number; control: HTMLElement; from: string; at_ms: number }
 const pending_max = 8
 const suppressed_max = 64
@@ -120,7 +121,8 @@ class ClickRecovery {
   private pending: Timed[] = []
   private suppressed: Timed[] = []
   private seen_taps: SeenTap[] = []
-  private native_click: Timed | null = null
+  private native_click: NativeClick | null = null
+  private order_next = 1
   private recovering = false
 
   constructor(
@@ -182,13 +184,12 @@ class ClickRecovery {
       return
     }
 
-    this.clear_suppressed(control)
     this.remember_tap(control, from, at_ms)
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control, from }
+    const entry: Timed = { timer: 0, control, order: this.order_next++, from }
     entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
     this.pending.push(entry)
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
@@ -229,7 +230,7 @@ class ClickRecovery {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control }
+    const entry: Timed = { timer: 0, control, order: this.order_next++ }
     entry.timer = window.setTimeout(() => {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
@@ -249,15 +250,18 @@ class ClickRecovery {
     const suppressed_at = this.suppressed.findIndex((one) =>
       click_matches(this.page, event, one.control),
     )
-    if (suppressed_at >= 0) {
+    const match_pending = button_tap_clicking() ? pending_matches : click_matches
+    const pending_at = this.pending.findIndex((one) => match_pending(this.page, event, one.control))
+    if (
+      suppressed_at >= 0 &&
+      (pending_at < 0 || this.pending[pending_at]!.order < this.suppressed[suppressed_at]!.order)
+    ) {
       const [hit] = this.suppressed.splice(suppressed_at, 1)
       if (hit !== undefined) window.clearTimeout(hit.timer)
       event.preventDefault()
       event.stopImmediatePropagation()
       return
     }
-    const match_pending = button_tap_clicking() ? pending_matches : click_matches
-    const pending_at = this.pending.findIndex((one) => match_pending(this.page, event, one.control))
     if (pending_at >= 0) {
       const [hit] = this.pending.splice(pending_at, 1)
       if (hit !== undefined) window.clearTimeout(hit.timer)
