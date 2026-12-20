@@ -217,6 +217,21 @@ export function recorder_levels(
 const reading_ms = 25
 // How long a WebRTC stats read has to answer before falling back to recorder clips.
 const stats_ms_max = 1000
+// Consecutive reports without a finite audio level before treating the call path as dead.
+const missing_levels_max = 2
+
+// The loudest finite media-source level in a stats report, or null if none carried one.
+function stats_level(stats: RTCStatsReport): number | null {
+  let peak: number | null = null
+  for (const stat of stats.values()) {
+    if (stat.type !== 'media-source') continue
+    const level = stat.audioLevel
+    if (typeof level === 'number' && Number.isFinite(level) && level >= 0) {
+      peak = peak === null ? level : Math.max(peak, level)
+    }
+  }
+  return peak
+}
 
 // How loud the browser itself says the microphone is, which it works out for a call: the first to
 // hear a voice where the page's sound context is deaf, in about a tenth of a second. The call is
@@ -224,7 +239,7 @@ const stats_ms_max = 1000
 // connects, and no sound leaves the page. Null until it has heard something.
 export function call_levels(stream: MediaStream, live: () => boolean = () => true) {
   const [track] = stream.getAudioTracks()
-  let [over, loudest, hears, age] = [false, 0, false, 0]
+  let [over, loudest, hears, age, missing] = [false, 0, false, 0, 0]
   let ends: RTCPeerConnection[] = []
   const listen = async (track: MediaStreamTrack) => {
     const [here, there] = (ends = [new RTCPeerConnection(), new RTCPeerConnection()]) as [
@@ -245,11 +260,18 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
       // Sound heard during or across a pause has no place in the recording's bars.
       if (!was_live || !live() || made !== age) {
         loudest = 0
+        missing = 0
       } else {
-        for (const stat of stats.values()) {
-          if (stat.type === 'media-source') loudest = Math.max(loudest, stat.audioLevel ?? 0)
+        const level = stats_level(stats)
+        if (level !== null) {
+          missing = 0
+          loudest = Math.max(loudest, level)
+          hears ||= loudest > heard_floor
+        } else if (++missing >= missing_levels_max) {
+          missing = missing_levels_max
+          loudest = 0
+          hears = false
         }
-        hears ||= loudest > heard_floor
       }
       await wait(reading_ms)
     }
@@ -274,6 +296,7 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
     pause: () => {
       age += 1
       loudest = 0
+      missing = 0
     },
     stop,
   }

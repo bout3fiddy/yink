@@ -385,3 +385,72 @@ test('recorder_levels pause discards queued and in-flight clips and resets heard
     levels.stop()
   }
 })
+
+test('levels_beside resumes clips when WebRTC stats stop carrying audioLevel', async () => {
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  let [reads, clips_loud] = [0, false]
+  class LevelThenMissing {
+    localDescription: { type: string; sdp: string } | null = null
+    addTrack() {
+      return {
+        getStats: () =>
+          Promise.resolve(
+            ++reads === 1
+              ? new Map([['audio', { type: 'media-source', audioLevel: 0.9 }]])
+              : new Map([['audio', { type: 'media-source' }]]),
+          ),
+      }
+    }
+    async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  class FakeRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable?: (event: { data: Blob }) => void
+    onstop?: () => void
+    start() { this.state = 'recording' }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable?.({ data: new Blob(['x']) })
+      this.onstop?.()
+    }
+  }
+  class FakeAudio {
+    async decodeAudioData() {
+      const sample = clips_loud ? 0.5 : 0
+      return { duration: 0.2, getChannelData: () => new Float32Array(400).fill(sample) }
+    }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const one = { getAudioTracks: () => [track], getTracks: () => [track] }
+  const source = { ...one, clone: () => one } as unknown as MediaStream
+  set('RTCPeerConnection', LevelThenMissing)
+  set('MediaRecorder', FakeRecorder)
+  set('OfflineAudioContext', FakeAudio)
+  const meter = levels_beside(source, () => true)
+  try {
+    let [heard, after] = [0, 0]
+    for (let i = 0; i < 12; i++) {
+      meter.tick(); heard = Math.max(heard, meter.level()); await wait(20)
+    }
+    expect(heard).toBeGreaterThan(0)
+    expect(reads).toBeGreaterThan(1)
+    clips_loud = true
+    for (let i = 0; i < 30; i++) {
+      meter.tick(); after = Math.max(after, meter.level()); await wait(20)
+    }
+    expect(after).toBeGreaterThan(0)
+  } finally {
+    meter.stop()
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
