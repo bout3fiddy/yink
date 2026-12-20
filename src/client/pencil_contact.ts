@@ -48,15 +48,20 @@ export function pencil_contact_install(editor: Editor): () => void {
 // last exposed sample. Check SDK samples (including coalesced moves), not event.target.
 export function pencil_chat_boundary(editor: Editor, drawer: HTMLElement, board: HTMLElement) {
   let edge_x = 0
+  let edge_y = 0
   const measure = () => {
-    edge_x = board.getBoundingClientRect().right - drawer.offsetWidth
+    // Anchor from the board's bottom-right using layout size so opening translate animations
+    // do not skew the resting edge for either a right-hand column or a phone bottom sheet.
+    const box = board.getBoundingClientRect()
+    edge_x = box.right - drawer.offsetWidth
+    edge_y = box.bottom - drawer.offsetHeight
   }
   const before = (event: TLEventInfo) => {
     if (event.type !== 'pointer' || !event.isPen) return
 
     if (event.name !== 'pointer_move' && event.name !== 'pointer_up') return
 
-    if (event.point.x < edge_x) return
+    if (event.point.x < edge_x || event.point.y < edge_y) return
 
     if (stroke_phase(editor) !== 'idle') editor.complete()
   }
