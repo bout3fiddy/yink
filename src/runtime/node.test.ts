@@ -113,6 +113,8 @@ on_node_22('Node’s server outlasts a stranger’s resets, stalls and oversized
     big: { status: 'HTTP/1.1 403 Forbidden', empty: true },
     chunked: 'HTTP/1.1 413 Payload Too Large',
     stalled_closed: true,
+    upgrade_aborted: true,
+    live_aborted: false,
   })
   expect(found.stop_ms).toBeLessThan(1000)
   expect(found.secure.silent_closed).toBe(true)

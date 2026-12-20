@@ -143,13 +143,12 @@ class NodeServer<T> implements Server<T> {
 
     const host = incoming.headers.host ?? `${this.hostname}:${this.port}`
     const url = `${this.secure ? 'https' : 'http'}://${host}${incoming.url ?? '/'}`
-    const sent = body_stream(incoming, this.options.max_body_bytes, () => this.over.add(incoming))
-    const request = new Request(url, {
-      method: incoming.method,
-      headers,
-      signal,
-      ...(body ? { body: sent, duplex: 'half' } : {}),
-    } as RequestInit)
+    const init: RequestInit = { method: incoming.method, headers, signal }
+    if (body) {
+      const sent = body_stream(incoming, this.options.max_body_bytes, () => this.over.add(incoming))
+      Object.assign(init, { body: sent, duplex: 'half' })
+    }
+    const request = new Request(url, init)
     this.addresses.set(request, address_plain(incoming.socket.remoteAddress))
     return request
   }
@@ -208,17 +207,23 @@ class NodeServer<T> implements Server<T> {
     // Until it is a WebSocket it is closed when silent, as any connection is.
     const socket = stream as Socket
     socket.setTimeout(this.idle_ms, () => socket.destroy())
+    const gone = new AbortController()
+    const abort = () => gone.abort()
+    if (socket.destroyed) gone.abort()
+    else socket.once('close', abort)
     let request: Request
 
     try {
-      request = this.request_make(incoming, false)
+      request = this.request_make(incoming, false, gone.signal)
     } catch {
+      socket.off('close', abort)
       void refusal_send(socket, undefined)
       return
     }
 
     // Only a WebSocket is taken; any other upgrade is refused before a route sees it.
     if (incoming.headers.upgrade?.toLowerCase() !== 'websocket') {
+      socket.off('close', abort)
       void refusal_send(socket, undefined)
       return
     }
@@ -226,11 +231,12 @@ class NodeServer<T> implements Server<T> {
     this.upgrades.set(request, { phase: 'offered' })
     Promise.resolve()
       .then(() => this.options.fetch(request, this))
-      .then((response) => {
+      .then(async (response) => {
         const upgrade = this.upgrades.get(request)
         this.upgrades.delete(request)
+        socket.off('close', abort)
+        if (socket.destroyed) return void (await response?.body?.cancel())
         if (upgrade?.phase !== 'taken') return refusal_send(socket, response)
-
         const { data } = upgrade
         this.sockets.handleUpgrade(incoming, socket, head, (open) => this.socket_open(open, data))
       })
@@ -238,6 +244,7 @@ class NodeServer<T> implements Server<T> {
         this.upgrades.delete(request)
         socket.destroy()
       })
+      .finally(() => socket.off('close', abort))
   }
 
   private socket_open(socket: WebSocket, data: T) {

@@ -12,6 +12,8 @@ const body_bytes_max = 1024
 // A certificate the test made, for the https server; its WebSocket is let past its trust.
 const tls = JSON.parse(process.env.PROBE_TLS!) as { cert: string; key: string }
 
+let [upgrade_aborted, live_signal] = [false, null as AbortSignal | null]
+
 function probe_serve(secure: boolean) {
   return serve_node<null>(
     {
@@ -21,11 +23,17 @@ function probe_serve(secure: boolean) {
       max_body_bytes: body_bytes_max,
       async fetch(request, server) {
         const { pathname } = new URL(request.url)
-        if (pathname === '/slow') await sleep(100)
+        if (pathname === '/slow') {
+          await sleep(100)
+          upgrade_aborted ||= request.signal.aborted
+        }
         if (pathname === '/never') await new Promise(() => undefined)
         if (pathname === '/big') return new Response('x'.repeat(1 << 20), { status: 403 })
         if (pathname === '/echo') return new Response(await request.text())
-        if (pathname === '/live' && server.upgrade(request, { data: null })) return undefined
+        if (pathname === '/live') {
+          if (!secure) live_signal = request.signal
+          if (server.upgrade(request, { data: null })) return undefined
+        }
         return new Response('no', { status: 403 })
       },
       websocket: { max_message_bytes: 1024, open() {}, message() {}, close() {} },
@@ -162,6 +170,8 @@ console.log(
     big: { status: status(big.said), empty: /content-length: 0\r\n/i.test(big.said) },
     chunked: status(chunked.said),
     stalled_closed: stalled.closed,
+    upgrade_aborted,
+    live_aborted: live_signal?.aborted ?? true,
     stop_ms,
     port_after_stop: server.port,
     secure: { live: true, silent_closed: silent.closed, stop_ms: secure_stop_ms },
