@@ -160,14 +160,23 @@ export function ago_said(at_ms: number, now_ms: number): string {
 const date_format = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const weekday_format = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 
+function local_day_start(now_ms: number, back_days: number): number {
+  const day = new Date(now_ms)
+  day.setHours(0, 0, 0, 0)
+  day.setDate(day.getDate() - back_days)
+  return day.getTime()
+}
+
 // When a run started, under its title, its time as the chat gives its steps': "Today 14:20",
 // "Yesterday 18:00", "Friday 18:00", "11 Dec".
 export function run_when_said(at_ms: number, now_ms: number): string {
-  const midnight = new Date(now_ms).setHours(0, 0, 0, 0)
+  const today = local_day_start(now_ms, 0)
+  const yesterday = local_day_start(now_ms, 1)
+  const week = local_day_start(now_ms, 6)
 
-  if (at_ms >= midnight) return `Today ${time_of(at_ms)}`
-  if (at_ms >= midnight - day_ms) return `Yesterday ${time_of(at_ms)}`
-  if (at_ms >= midnight - 6 * day_ms) return `${weekday_format.format(at_ms)} ${time_of(at_ms)}`
+  if (at_ms >= today) return `Today ${time_of(at_ms)}`
+  if (at_ms >= yesterday) return `Yesterday ${time_of(at_ms)}`
+  if (at_ms >= week) return `${weekday_format.format(at_ms)} ${time_of(at_ms)}`
 
   return date_format.format(at_ms)
 }

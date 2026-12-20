@@ -255,3 +255,27 @@ test('a window says what is wrong with it before Done is pressed', () => {
   expect(window_trouble(null, null, '2026-12-16', now_ms)).toBeNull()
   expect(window_trouble(null, '2026-12-20', '2027-01-31', now_ms)).toBeNull()
 })
+
+test('run_when_said uses local calendar days across daylight saving transitions', () => {
+  const script = `
+    import { run_when_said } from './src/client/workflow_words'
+    const at = (y, m, d, h, min) => new Date(y, m, d, h, min).getTime()
+    const got = [
+      run_when_said(at(2026, 10, 1, 0, 30), at(2026, 10, 2, 0, 30)),
+      run_when_said(at(2026, 2, 7, 23, 30), at(2026, 2, 9, 0, 30)),
+      run_when_said(at(2026, 9, 31, 0, 30), at(2026, 10, 6, 0, 30)),
+      run_when_said(at(2026, 2, 7, 23, 30), at(2026, 2, 14, 0, 30)),
+    ]
+    console.log(JSON.stringify(got))
+  `
+  const out = Bun.spawnSync([process.execPath, '-e', script], {
+    env: { ...process.env, TZ: 'America/New_York' },
+  })
+  expect(out.exitCode).toBe(0)
+  expect(JSON.parse(out.stdout.toString())).toEqual([
+    'Yesterday 00:30',
+    'Saturday 23:30',
+    'Saturday 00:30',
+    '7 Mar',
+  ])
+})
