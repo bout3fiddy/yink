@@ -21,6 +21,8 @@ import { rail_hold, rail_slide } from './rail_slide'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // Each case owns its board and processes, so either Chromium worker can take it.
 test.describe.configure({ mode: 'parallel' })
 

@@ -13,7 +13,6 @@ import { microphone_fake, microphone_wake, say } from './microphone_fake'
 import {
   action_ms,
   board_host,
-  board_linked,
   board_pad,
   chat_open,
   chat_send,
@@ -141,7 +140,7 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
 
 // The first try of it on an iPad was here, and nothing went: only the board's own page listened.
 test('it goes by itself from the sheet on Home too, and the microphone closes with each message', async ({ browser }) => {
-  await board_linked(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     await chat_send(ipad, 'Draw the tide table.')
     const [event] = bound('poll').events
     for (const state of ['received', 'working']) {

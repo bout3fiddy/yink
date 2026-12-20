@@ -3,10 +3,12 @@
 // in below. At the newest message there is no such control.
 
 import { expect, test, type Page } from './journey'
-import { answers, board_linked, chat_send, field } from './whiteboard_board'
+import { answers, board_pad, chat_send, field } from './whiteboard_board'
 import { chat_reflow } from './chat_reflow'
 import { settled, shot_checked } from './layout_faults'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
@@ -43,7 +45,7 @@ const gap = (page: Page) =>
     .evaluate((thread) => thread.scrollHeight - thread.scrollTop - thread.clientHeight)
 
 test('a reader scrolled up is taken to the newest message by one press', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     const long = Array.from({ length: 40 }, (_, line) => `Line ${line} of a long answer.`)
     const answer = (reply: string) => {
       const [event] = bound('poll').events

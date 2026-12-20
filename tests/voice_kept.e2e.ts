@@ -9,7 +9,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from './journey'
 import {
-  board_linked,
   board_pad,
   chat_button,
   chat_choose,
@@ -114,7 +113,7 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
 })
 
 test('each agent’s chat keeps its own recording', async ({ browser }) => {
-  await board_linked(browser, async ({ root, cli, session, ipad }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad }) => {
     const second = path.join(root, 'second.json')
     cli('whiteboard-join', '--session', session, '--label', 'Second', '--out', second)
     await ipad.reload()

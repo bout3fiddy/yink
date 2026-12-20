@@ -7,6 +7,8 @@ import { finger_drift } from './finger'
 import { camera_rested, canvas_editor } from './canvas_editor'
 import { board_host, board_linked, board_pad, phone_after_play, phone_open, type Pad } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({ trace: 'off' })
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

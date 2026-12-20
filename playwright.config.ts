@@ -39,14 +39,14 @@ export default defineConfig({
   globalSetup: './tests/browser_queue.ts',
   timeout: 180_000,
   expect: { timeout: 15_000 },
-  fullyParallel: false,
+  fullyParallel: true,
   forbidOnly: !!process.env.CI,
   workers: 1,
   retries: 0,
   reporter: process.env.YINK_FIRST_FAILURE
     ? [['list'], ['./src/dev/gate_notice.ts']]
     : [['list']],
-  use: { trace: 'retain-on-failure' },
+  use: { trace: 'retain-on-failure', contextOptions: { reducedMotion: 'reduce' } },
   projects: [
     {
       name: 'chromium',

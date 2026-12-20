@@ -34,14 +34,16 @@ function lane(file: string) {
   if (file === 'src/cli/cli.test.ts') return 'cli'
   if (file.startsWith('tests/')) return 'listeners'
   if (file === 'src/server/direct_simulation.test.ts' ||
-    file === 'src/relay/relay_simulation.test.ts') return 'transport'
+    file === 'src/relay/relay_simulation.test.ts' ||
+    file.startsWith('src/simulation/')) return 'transport'
   if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) return 'server'
+  if (file.startsWith('src/client/')) return 'client'
   return 'rest'
 }
 
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
   const groups: Record<ReturnType<typeof lane>, string[]> = {
-    cli: [], listeners: [], transport: [], server: [], rest: [], timed: [],
+    cli: [], listeners: [], transport: [], server: [], client: [], rest: [], timed: [],
   }
   const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
   for (const file of files) {

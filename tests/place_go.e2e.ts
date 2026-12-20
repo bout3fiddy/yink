@@ -18,6 +18,8 @@ import {
   ipad_narrow,
 } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 

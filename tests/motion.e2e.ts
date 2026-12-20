@@ -15,6 +15,8 @@ import {
 } from './whiteboard_board'
 import { strip_open } from './top_strip'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 

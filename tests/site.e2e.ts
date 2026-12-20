@@ -12,6 +12,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { docs_build } from '../src/docs/build'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 const site = fileURLToPath(new URL('../site/', import.meta.url))
 
 async function serve(root = site): Promise<{ origin: string; close: () => Promise<void> }> {

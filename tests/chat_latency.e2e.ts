@@ -9,6 +9,8 @@ import {
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 

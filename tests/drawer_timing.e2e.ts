@@ -16,6 +16,8 @@ import {
   start_disposable,
 } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 for (const key of Object.keys(process.env)) {
   if (/^(CLAUDE|AI_AGENT|ANTHROPIC)/u.test(key)) delete process.env[key]
 }

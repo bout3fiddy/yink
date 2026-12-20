@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { expect, test } from './journey'
-import { answers, board_linked, chat_send, mine, protocol } from './whiteboard_board'
+import { answers, board_pad, chat_send, mine, protocol } from './whiteboard_board'
 
 // Private binding material must not enter a Playwright trace.
 test.use({ trace: 'off' })
@@ -8,7 +8,7 @@ test.use({ trace: 'off' })
 test('an open iPad stays in its tab and gets a reply from the replacement host', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, cli, bound, root, session }) => {
+  await board_pad(browser, async ({ ipad, cli, bound, root, session }) => {
     const page = ipad.url()
     await chat_send(ipad, 'Interrupted request')
     expect(bound('poll').events).toHaveLength(1)

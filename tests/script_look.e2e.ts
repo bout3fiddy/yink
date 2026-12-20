@@ -7,8 +7,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'
 import { by_text, seed, stop, tap_shape, type Json } from './script_board'
-import { board_linked } from './whiteboard_board'
+import { board_pad } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
@@ -62,7 +64,7 @@ test('a script glides the view to a place, and to a line of a block of code', as
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad, bound, root } = board
     const long = path.join(root, 'long.ts')
     fs.writeFileSync(long, source(200))

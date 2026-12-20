@@ -11,7 +11,7 @@ import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
-  board_linked,
+  board_pad,
   chat_send,
   field,
   field_holds,
@@ -51,7 +51,7 @@ async function shot(page: Page, name: string) {
 }
 
 test('an ask is answered from its sheet, with the chat’s own composer', async ({ browser }) => {
-  await board_linked(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     await ipad.setViewportSize(ipad_landscape)
     await chat_send(ipad, 'Draw the tide table for the coast.')
     const [event] = bound('poll').events

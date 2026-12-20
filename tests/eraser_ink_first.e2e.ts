@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { Editor } from 'tldraw'
 import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
-import { board_linked, stroke } from './whiteboard_board'
+import { board_pad, stroke } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -38,7 +38,7 @@ const down_shape = (editor: Editor, type: string): Down => {
 test('the eraser rubs out a scribble and leaves the block, picture and program under it', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root, session, origin }) => {
+  await board_pad(browser, async ({ ipad, bound, root, session, origin }) => {
     const file = path.join(root, 'tally.ts')
     fs.writeFileSync(file, 'export const one = 1\nexport const two = 2\n')
     expect(bound('show', '--file', file, '--lines', '1-2').code).toBe('block_shown')

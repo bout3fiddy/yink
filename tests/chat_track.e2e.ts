@@ -4,7 +4,7 @@
 // the last stop. Read at iPad and phone sizes, nothing touching or running past anything.
 
 import { expect, test } from './journey'
-import { board_linked, chat_send } from './whiteboard_board'
+import { board_pad, chat_send } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -13,7 +13,7 @@ test.use({ trace: 'off' })
 test('an answer in several messages reads as stops on a line, the work between', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Whisper keeps writing my board names wrong. Can you fix it?')
     const [event] = bound('poll').events
     const ack = (...args: string[]) => {

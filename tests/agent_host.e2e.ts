@@ -35,6 +35,8 @@ import {
   start_disposable,
 } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
 const joined_ms = 20_000

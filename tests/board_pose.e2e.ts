@@ -20,7 +20,7 @@ import {
   tap_shape,
   type Json,
 } from './script_board'
-import { board_linked, stroke, type Linked } from './whiteboard_board'
+import { board_linked, board_pad, stroke, type Pad } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -175,7 +175,7 @@ test('the Pencil writes on a shape a finger can drag, and two fingers move the c
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, slider)
     const scene = cli.read()
@@ -605,7 +605,7 @@ test('what a script moves is painted as it goes, and is put back however it ends
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, orbit('board.end()'))
     const scene = cli.read()
@@ -720,7 +720,7 @@ test('a group is moved with all that is in it, and taken hold of by any of it', 
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, carrier)
     const scene = cli.read()
@@ -767,7 +767,7 @@ test('a tap is on what is in front, moved there by a script or not', async ({
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const scene = seed(board, layers).read()
     await fit(ipad, scene)
@@ -801,7 +801,7 @@ board.on('drag', ({ phase, x, y }) => {
 })`
 
 // Target and Extra in one turned group that carries the script. Button and Script are beside it.
-function sleeper_seed(board: Linked) {
+function sleeper_seed(board: Pad) {
   const cli = seed(board, "board.on('scene', ([shape]) => board.label(shape.id, 'Alone'))")
   const scene = cli.read()
   const target = by_text(scene, 'Target')
@@ -1000,7 +1000,7 @@ test('a running drawing shows no button, and a tap on the paper stops all that r
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()

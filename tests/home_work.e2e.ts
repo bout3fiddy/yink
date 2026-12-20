@@ -25,6 +25,8 @@ import {
 } from './whiteboard_board'
 import { layout_faults, settled } from './layout_faults'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({ trace: 'off' })
 
 // An agent's staying listener, there until it is stopped: Home tells only of agents that are.

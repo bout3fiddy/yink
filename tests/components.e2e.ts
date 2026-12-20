@@ -82,9 +82,16 @@ test('Home keeps a line pulled halfway and held still before it lifts', async ({
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + 60, y)
-  await page.waitForTimeout(1000)
+  // Past flick_rest_ms (80 ms): the lift is a stopped hand, not a flick.
+  await page.waitForTimeout(200)
   await page.mouse.up()
-  await page.waitForTimeout(1500)
+  await expect
+    .poll(() =>
+      card(page)
+        .locator('..')
+        .evaluate((el) => getComputedStyle(el).transform),
+    )
+    .toBe('none')
   await expect(card(page)).toHaveCount(1)
 })
 

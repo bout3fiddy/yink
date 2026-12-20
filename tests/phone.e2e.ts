@@ -763,6 +763,7 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       expect(cut).toBeGreaterThan(0)
 
       // The agent at work swells and settles, with no ring and no glow: nothing blurred.
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
       const disc = room(page, 'Agent').locator('.chat__disc')
       await expect(room(page, 'Agent')).toHaveAttribute('data-working', 'true')
       await expect(disc).toHaveCSS('animation-name', 'swell')

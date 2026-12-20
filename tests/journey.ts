@@ -76,7 +76,7 @@ function observe(page: Page, report: Report) {
 type Fixtures = { except?: Exception; guards: void }
 export const test = base.extend<Fixtures>({
   except: [undefined, { option: true }],
-  guards: [async ({ browser, except }, use, info) => {
+  guards: [async ({ browser, except, contextOptions }, use, info) => {
     exception_check(except)
     if (except) info.annotations.push({ type: 'except ' + except.check, description: except.reason })
     const errors = new Map<Check, string>()
@@ -88,8 +88,12 @@ export const test = base.extend<Fixtures>({
     // whole journey without exposing the invite or adding a page listener.
     let pages = 0
     const original = browser.newContext
+    const reduced = contextOptions.reducedMotion
     browser.newContext = async function (options) {
-      const context = await original.call(this, options)
+      const context = await original.call(
+        this,
+        reduced ? { reducedMotion: reduced, ...options } : options,
+      )
       context.on('page', (page) => {
         const index = ++pages
         const sample = observe(page, (check, detail) => {

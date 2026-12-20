@@ -3,14 +3,14 @@
 
 import { expect, test } from './journey'
 import { canvas_editor } from './canvas_editor'
-import { board_linked } from './whiteboard_board'
+import { board_pad } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
 test('the pad opens a board on its drawing, then where the person last was', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, origin, session }) => {
+  await board_pad(browser, async ({ ipad, origin, session }) => {
     // A drawing made far from the corner the paper begins at.
     const far = { x: 5000, y: 9000, w: 400, h: 300 }
     await (

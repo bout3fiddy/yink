@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { marker_write } from './native_marker'
 import {
   answers,
-  board_linked,
+  board_pad,
   chat_open,
   chat_choose,
   chat_pill,
@@ -23,6 +23,8 @@ import {
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({ trace: 'off' })
 
 function listener(root: string, binding: string) {
@@ -45,7 +47,7 @@ function listener(root: string, binding: string) {
 test('for words that name no agent, live listeners compete and only the winner can answer', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad, file }) => {
     const target = ['--session', session]
     const files = [file, path.join(root, 'second.json')]
     const joined = cli('whiteboard-join', ...target, '--label', 'Second', '--out', files[1])
@@ -130,7 +132,7 @@ test('for words that name no agent, live listeners compete and only the winner c
 test('each agent has its own conversation: the lane on screen is read and written to', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad, file }) => {
     const files = [file, path.join(root, 'second.json')]
     const join = ['whiteboard-join', '--session', session, '--label', 'Second', '--out', files[1]!]
     expect(cli(...join).code).toBe('joined')
@@ -346,7 +348,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
 test('however many agents, the head stays one line, and the list of chats scrolls', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, session, ipad }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad }) => {
     const names = ['Second', 'Researcher', 'Designer', 'Reviewer', 'Claude main', 'Tester']
 
     for (const label of names) {

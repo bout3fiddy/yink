@@ -6,7 +6,7 @@ import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
-import { board_linked } from './whiteboard_board'
+import { board_pad } from './whiteboard_board'
 import { board_home_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -40,7 +40,7 @@ function held_picture(page: Page) {
 test('a shared PDF is a card with Download, listed in the board files, and gone when off', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, cli, bound, root }) => {
+  await board_pad(browser, async ({ ipad, cli, bound, root }) => {
     expect(cli('feature-on', '--name', 'files')).toMatchObject({
       code: 'feature_on',
     })

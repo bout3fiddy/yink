@@ -34,6 +34,8 @@ type Shape = {
   props: Record<string, unknown>
 }
 
+test.describe.configure({ mode: 'serial' })
+
 let port = 0
 let server: ChildProcess | null = null
 

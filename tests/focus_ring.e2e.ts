@@ -5,7 +5,7 @@
 import { expect, test, type Page } from './journey'
 import {
   attach_shapes,
-  board_linked,
+  board_pad,
   chat_open,
   draw,
   field,
@@ -30,7 +30,7 @@ function ringed(page: Page): Promise<string[]> {
 }
 
 test('touch never draws a focus ring; Tab does', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await draw(ipad)
     await select_stroke(ipad)
     await chat_open(ipad)

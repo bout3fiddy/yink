@@ -1,6 +1,6 @@
 import { expect, test } from './journey'
 import {
-  board_linked,
+  board_pad,
   chat_open,
   draw,
   field,
@@ -27,7 +27,7 @@ function write_once_attached() {
 test('a second tap at Remove cannot share the selection with the next note', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, cli, session }) => {
+  await board_pad(browser, async ({ ipad, bound, cli, session }) => {
     await draw(ipad)
     await select_stroke(ipad)
     await chat_open(ipad)

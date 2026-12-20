@@ -3,13 +3,13 @@
 // is announced, and the notice goes as soon as it is back.
 
 import { expect, test } from './journey'
-import { board_linked, chat_open } from './whiteboard_board'
+import { board_pad, chat_open } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 test('a momentary drop shows no notice; a lost Mac does, until it is back', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await chat_open(ipad)
     const notice = ipad.locator('.chat__notice')
     await ipad.evaluate(() => {

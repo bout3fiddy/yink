@@ -24,6 +24,8 @@ import {
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({
   trace: 'off',
   actionTimeout: action_ms,

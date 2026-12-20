@@ -222,6 +222,7 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
       await open()
       await expect(at_work).toHaveCount(1)
+      await ipad.emulateMedia({ reducedMotion: 'no-preference' })
       const moving = () =>
         strokes.evaluate((stroke) => stroke.getAnimations({ subtree: true }).length)
       expect(await moving()).toBeGreaterThan(0)

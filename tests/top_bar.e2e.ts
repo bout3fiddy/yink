@@ -19,6 +19,8 @@ import { layout_faults, shot_checked } from './layout_faults'
 import { strip_menu, strip_open } from './top_strip'
 import { chat_open } from './whiteboard_board'
 
+
+test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'

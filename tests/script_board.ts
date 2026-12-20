@@ -40,7 +40,7 @@ export function host(board: Pick<Linked, 'root' | 'bound'>) {
 }
 
 // A button, a target, an extra card and the shape that carries the script.
-export function seed(board: Linked, source: string) {
+export function seed(board: Pick<Linked, 'root' | 'bound'>, source: string) {
   const cli = host(board)
   marker_write(board.root, board.bound, 'Button', 0)
   const scene = cli.read()
