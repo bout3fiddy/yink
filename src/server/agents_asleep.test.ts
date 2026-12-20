@@ -410,3 +410,63 @@ test('a deleted board sweeps late sleep records while server close keeps live sl
   expect(fs.existsSync(sleep_file(fern_binding))).toBe(true)
   expect(fs.existsSync(fern_binding)).toBe(true)
 })
+
+test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one', async () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+
+  try {
+    // 1. Retirable sleeper claims its record, dies before listening, then a late request arrives.
+    const { registry, session, join, woken, asleep, send, later } = board()
+    const quill = join('Quill')
+    const quill_binding = binding_for(session)
+    sleep_write(quill_binding, record(session, quill, 0))
+    asleep.open()
+    later(retire_idle_ms_default)
+
+    await send('@Quill draw it')
+    expect(woken).toHaveLength(1)
+    expect(sleep_claim(sleep_file(quill_binding))).not.toBeNull()
+
+    // Still protected at the exact wake_wait_ms boundary.
+    later(wake_wait_ms)
+    await send('@Quill waiting?')
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+    expect(fs.existsSync(quill_binding)).toBe(true)
+
+    // Once past wake_wait_ms, the late request retires the lost sleeper and drops its binding.
+    later(1)
+    await send('@Quill still there?')
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+    expect(fs.existsSync(quill_binding)).toBe(false)
+
+    // 2. A kept sleeper that dies after claiming does not stay sleeping or hijack open asks.
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = '5'
+    const two = board()
+    const moss = two.join('Moss')
+    const fern = two.join('Fern')
+    const moss_binding = binding_for(two.session)
+    const fern_binding = binding_for(two.session)
+    sleep_write(moss_binding, record(two.session, moss, 200))
+    sleep_write(fern_binding, record(two.session, fern, 100))
+    two.asleep.open()
+
+    await two.send('@Moss start')
+    expect(two.woken).toEqual([`Claude ${path.basename(sleep_file(moss_binding))}`])
+    expect(sleep_claim(sleep_file(moss_binding))).not.toBeNull()
+    two.later(wake_wait_ms + 1)
+    two.woken.length = 0
+
+    await two.send('anyone home?')
+    expect(two.registry.sleeping(two.session, moss)).toBe(false)
+    expect(two.woken).toEqual([`Claude ${path.basename(sleep_file(fern_binding))}`])
+  } finally {
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+  }
+})

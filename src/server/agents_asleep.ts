@@ -138,7 +138,7 @@ export class AgentsAsleep {
     const free = members.some(
       (m) => this.registry.listening(session, m.id) && board.events.outstanding(m.id).length === 0,
     )
-    let anyone: Asleep | null = null
+    const open_pool: Asleep[] = []
 
     for (const asleep of here) {
       const { member } = asleep.record
@@ -149,16 +149,18 @@ export class AgentsAsleep {
       const named = waiting.some((e) => named_to(e, member, label, labels))
       const open = waiting.some((e) => !e.asked && addressed_to(e.text, labels) === null)
 
-      const later = (anyone?.record.last_active_ms ?? -1) < asleep.record.last_active_ms
-
       if (named) this.wake_one(asleep)
-      else if (open && !free && later) anyone = asleep
+      else if (open && !free) open_pool.push(asleep)
     }
 
-    if (anyone !== null) this.wake_one(anyone)
+    open_pool.sort((a, b) => b.record.last_active_ms - a.record.last_active_ms)
+    for (const candidate of open_pool) {
+      if (this.asleep.get(`${session}:${candidate.record.member}`) !== candidate) continue
+      if (this.wake_one(candidate)) break
+    }
   }
 
-  private wake_one(asleep: Asleep): void {
+  private wake_one(asleep: Asleep): boolean {
     const { file, record, wake } = asleep
     const id = `${record.session}:${record.member}`
     const now = this.time.elapsed_ms()
@@ -170,16 +172,64 @@ export class AgentsAsleep {
     // One taken by a host that did not stay has nothing left to wake it by.
     const awake = this.registry.listening(record.session, record.member)
 
-    if (!awake && at !== undefined && now - at < wake_wait_ms) return
+    if (!awake && at !== undefined && now - at < wake_wait_ms) return true
 
-    if (awake || !fs.existsSync(file)) {
-      this.asleep.delete(id)
-      this.registry.asleep_set(record.session, record.member, false)
-      return
+    if (awake) {
+      this.forget(id, record.session, record.member)
+      return true
+    }
+
+    if (!record_exists(file)) {
+      if (at !== undefined && now - at <= wake_wait_ms) return true
+      if (!this.retire_one(asleep, this.time.now_ms(), now)) {
+        this.forget(id, record.session, record.member)
+      }
+      return false
     }
 
     asleep.wake = { phase: 'scheduled', at_ms: now }
     this.wake(record.session, record.agent, file)
+    return true
+  }
+
+  private forget(id: string, session: string, member: string): void {
+    assert(id === `${session}:${member}`, 'a forgotten sleeper names its lane')
+    this.asleep.delete(id)
+    this.registry.asleep_set(session, member, false)
+    assert(!this.asleep.has(id), 'a forgotten sleeper leaves the map')
+  }
+
+  private retire_one(asleep: Asleep, now: number, elapsed: number): boolean {
+    const { file, record, last_active_elapsed_ms, wake } = asleep
+    const { session, member } = record
+    assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
+
+    if (this.registry.listening(session, member)) return false
+
+    if (wake.phase === 'scheduled' && elapsed - wake.at_ms <= wake_wait_ms) return false
+
+    const verdict = idle_verdict(this.registry, session, member)
+    assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
+    const decision = idle_decide(
+      {
+        now_ms: now,
+        idle_ms: elapsed - last_active_elapsed_ms,
+        local_busy: false,
+        live_jobs: false,
+        has_thinker: false,
+        can_resume: true,
+        verdict,
+      },
+      idle_policy_from_env(),
+    )
+
+    if (decision !== 'retire') return false
+
+    // Its record and binding go with the member (removed, above).
+    const revision = this.registry.membership_revision(this.key, session)
+    const result = this.registry.change_members(this.key, session, null, member, revision)
+    assert(typeof result === 'string' || !record_exists(file), 'one retired leaves no record')
+    return typeof result !== 'string'
   }
 
   // As a host awake retires itself when long idle and not among the kept: so for one asleep.
@@ -192,37 +242,21 @@ export class AgentsAsleep {
       if (this.member(record.session, record.member) === null) sleep_drop(file)
     }
 
-    for (const { file, record, last_active_elapsed_ms, wake } of [...this.asleep.values()]) {
+    for (const asleep of [...this.asleep.values()]) {
+      if (this.retire_one(asleep, now, elapsed)) continue
+      const { file, record, wake } = asleep
       const { session, member } = record
-      assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
-
-      if (this.registry.listening(session, member)) continue
-
-      if (wake.phase === 'scheduled' && elapsed - wake.at_ms <= wake_wait_ms) continue
-
-      const verdict = idle_verdict(this.registry, session, member)
-      assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
-      const decision = idle_decide(
-        {
-          now_ms: now,
-          idle_ms: elapsed - last_active_elapsed_ms,
-          local_busy: false,
-          live_jobs: false,
-          has_thinker: false,
-          can_resume: true,
-          verdict,
-        },
-        idle_policy_from_env(),
-      )
-
-      if (decision !== 'retire') continue
-
-      // Its record and binding go with the member (removed, above).
-      const revision = this.registry.membership_revision(this.key, session)
-      const result = this.registry.change_members(this.key, session, null, member, revision)
-      assert(typeof result === 'string' || !fs.existsSync(file), 'one retired leaves no record')
+      const lost = wake.phase === 'scheduled' && elapsed - wake.at_ms > wake_wait_ms
+      if (lost && !this.registry.listening(session, member) && !record_exists(file)) {
+        this.forget(`${session}:${member}`, session, member)
+      }
     }
   }
+}
+
+function record_exists(file: string): boolean {
+  assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a sleep record is checked by full path')
+  return fs.existsSync(file)
 }
 
 function named_to(event: BoardEvent, member: string, label: string, labels: string[]): boolean {

@@ -1,10 +1,11 @@
 ----------------------------- MODULE Asleep -----------------------------
 EXTENDS Naturals, FiniteSets
-\* Service-wide sleeping-agent tracking, budget cap, wake protection, and
-\* removal cleanup across member removal, listener close, and retire sweeps
-\* (src/server/agents_asleep.ts, src/server/board_registry.ts,
+\* Service-wide sleeping-agent tracking, budget cap, wake protection, lost-wake
+\* retirement, and removal cleanup across member removal, listener close, and
+\* retire sweeps (src/server/agents_asleep.ts, src/server/board_registry.ts,
 \* src/server/request_listener.ts).
-CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, RetireWaking
+CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, RetireWaking,
+          DropLostOnRequest
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking>>
 
@@ -50,6 +51,16 @@ HostWriteSleep(m) ==
         IF member[m] = "removed" /\ socket[m] = "none" THEN TRUE ELSE @]
     /\ UNCHANGED <<member, socket, tracked, expired, retired_waking>>
 
+\* Woken host claims .sleep on disk and dies before subscribing.
+HostClaimLost(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "none"
+    /\ tracked[m] = "waking"
+    /\ disk[m]
+    /\ disk' = [disk EXCEPT ![m] = FALSE]
+    /\ host' = [host EXCEPT ![m] = "lost"]
+    /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking>>
+
 \* Server closes the listener: normal left() tracks sleepers up to Cap;
 \* late close of a detached listener sweeps any sleep record of a removed member.
 SocketClose(m) ==
@@ -93,6 +104,18 @@ WakeExpire(m) ==
     /\ expired' = [expired EXCEPT ![m] = TRUE]
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking>>
 
+\* A request arrives past wake_wait_ms after a woken host claimed .sleep and died.
+RequestAfterLost(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "none"
+    /\ tracked[m] = "waking"
+    /\ expired[m]
+    /\ ~disk[m]
+    /\ tracked' = [tracked EXCEPT ![m] = "none"]
+    /\ expired' = [expired EXCEPT ![m] = FALSE]
+    /\ member' = [member EXCEPT ![m] = IF DropLostOnRequest THEN @ ELSE "removed"]
+    /\ UNCHANGED <<socket, host, disk, pending_sweep, retired_waking>>
+
 \* Periodic retire tick: sweeps stale on-disk records of removed members and retires
 \* idle sleepers whose wake window is not active.
 RetireTick ==
@@ -117,10 +140,12 @@ Next ==
         \/ HostConnect(m)
         \/ HostBeginSleep(m)
         \/ HostWriteSleep(m)
+        \/ HostClaimLost(m)
         \/ SocketClose(m)
         \/ RemoveMember(m)
         \/ Wake(m)
         \/ WakeExpire(m)
+        \/ RequestAfterLost(m)
     \/ RetireTick
 
 Spec == Init /\ [][Next]_vars
@@ -130,4 +155,5 @@ TrackedPresent == \A m \in Members : tracked[m] # "none" => member[m] = "present
 RemovedClean ==
     \A m \in Members : (member[m] = "removed" /\ socket[m] = "none" /\ ~pending_sweep[m]) => ~disk[m]
 KeepWaking == ~retired_waking
+NoStrandedLost == \A m \in Members : host[m] = "lost" => (member[m] = "removed" \/ tracked[m] = "waking")
 =============================================================================

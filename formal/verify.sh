@@ -378,6 +378,7 @@ mutate Asleep SkipDiskScan RemovedClean
 mutate Asleep SkipCloseSweep RemovedClean
 mutate Asleep SkipRetireSweep RemovedClean
 mutate Asleep RetireWaking KeepWaking
+mutate Asleep DropLostOnRequest NoStrandedLost
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
