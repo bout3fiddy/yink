@@ -328,7 +328,7 @@ function DrawChat({
   const close = useCallback(() => setOpen(false), [setOpen])
   // The chat can sit beside Board Home. Reveal the drawing for both kinds of canvas link.
   const reveal = useCallback(() => board_home_close(chat.session), [chat.session])
-  const go = use_place_go(chat.editor, chat.viewing, close, reveal)
+  const go = use_place_go(chat.session, chat.editor, chat.viewing, close, reveal)
   const narrow = use_media('(max-width: 720px)')
   const home = use_board_home(chat.session)
   // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button

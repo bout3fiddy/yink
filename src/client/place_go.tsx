@@ -16,6 +16,7 @@ import { block_card_box } from './block_reach'
 import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { after_arrival, board_loading } from './board_loading'
 import { sheet_lower_event } from './chat_sheet'
+import { follow_page_turned } from './follow_bindings'
 import { camera_fit } from './surface_fit'
 import { motion_ms } from './motion'
 import type { Go, Place } from './place_context'
@@ -173,24 +174,34 @@ function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
   look()
 }
 
+function place_go_turned(session: string, editor: Editor, place: Place): boolean {
+  const from = editor.getCurrentPageId()
+  const went = place_go(editor, place)
+
+  if (went && editor.getCurrentPageId() !== from) follow_page_turned(session, editor)
+
+  return went
+}
+
 // How a page goes to a place from its chat. A phone's chat lowers to halfway first; where the
 // chat still covers the canvas it closes, and the view moves once the canvas has its room
 // back. `before` runs ahead of every move: the stage uses it to stop following the board.
 export function use_place_go(
+  session: string,
   editor: Editor | null,
   chat_open: boolean,
   chat_close: () => void,
   before?: () => void,
 ): Go {
-  const [waiting, waiting_set] = useState<Place | null>(null)
+  const [waiting, waiting_set] = useState<{ place: Place; session: string } | null>(null)
   useLayoutEffect(() => {
-    if (waiting === null || chat_open || editor === null) return
+    if (waiting === null || waiting.session !== session || chat_open || editor === null) return
 
     return after_arrival(editor.store, () => {
       waiting_set(null)
-      place_go(editor, waiting)
+      place_go_turned(waiting.session, editor, waiting.place)
     })
-  }, [waiting, chat_open, editor])
+  }, [waiting, session, chat_open, editor])
   return useCallback(
     (place) => {
       if (editor === null) return false
@@ -199,21 +210,21 @@ export function use_place_go(
 
       before?.()
 
-      if (!canvas_covered(editor) && ready) return place_go(editor, place)
+      if (!canvas_covered(editor) && ready) return place_go_turned(session, editor, place)
 
       const sheet = ready ? sheet_full(editor) : null
 
       if (sheet !== null) {
         sheet.dispatchEvent(new Event(sheet_lower_event))
-        after_lowered(editor, sheet, () => place_go(editor, place))
+        after_lowered(editor, sheet, () => place_go_turned(session, editor, place))
         return true
       }
 
-      waiting_set(place)
+      waiting_set({ place, session })
       chat_close()
       return true
     },
-    [editor, chat_close, before],
+    [session, editor, chat_close, before],
   )
 }
 

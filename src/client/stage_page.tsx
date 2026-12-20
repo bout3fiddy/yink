@@ -78,7 +78,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
     [marks, talk.chat],
   )
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set, following)
-  const go = use_stage_go(editor, following, chat_open, chat_open_set)
+  const go = use_stage_go(session, editor, following, chat_open, chat_open_set)
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
   if (board.status === 'error') return <OpenFailure text={stage_unreachable} />
@@ -127,6 +127,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
 // A place gone to from the chat is where someone at the Mac chose to look: the frame is
 // theirs from then, as when they move it by hand.
 function use_stage_go(
+  session: string,
   editor: Editor | null,
   following: Atom<boolean>,
   chat_open: boolean,
@@ -134,7 +135,7 @@ function use_stage_go(
 ) {
   const chat_close = useCallback(() => chat_open_set(false), [chat_open_set])
   const let_go = useCallback(() => following.set(false), [following])
-  return use_place_go(editor, chat_open, chat_close, let_go)
+  return use_place_go(session, editor, chat_open, chat_close, let_go)
 }
 
 type PagesProps = {
