@@ -32,6 +32,7 @@ import {
   day_name,
   days_phrase,
   fortnight,
+  last_monday,
   minute_step,
   monday_of,
   month_said,
@@ -583,6 +584,7 @@ function Fortnight({ name, chosen, today, runs, pick, open_end }: FortnightProps
           <Button
             kind="icon"
             aria-label="Week after"
+            disabled={monday >= last_monday}
             onClick={() => monday_set(date_add(monday, 7))}
           >
             {icon_next}

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { schedule_date_valid } from '../shared/workflow_schedule'
 import {
   arc_minute,
   arc_point,
@@ -6,6 +7,7 @@ import {
   day_joins,
   days_phrase,
   fortnight,
+  last_monday,
   monday_of,
   month_said,
   runs_on,
@@ -71,4 +73,38 @@ test('a day runs where it is one of the days, from today or the first day, to th
   expect(runs_on('2026-12-22', asked, '2026-12-16')).toBe(true)
   expect(runs_on('2026-12-23', asked, '2026-12-16')).toBe(false)
   expect(runs_on('2026-12-17', { ...asked, from: '2026-12-21' }, '2026-12-16')).toBe(false)
+})
+
+test('week stepping and fortnights stay distinct and valid at supported year bounds', () => {
+  const end_monday = monday_of('9999-12-31')
+  expect(end_monday).toBe('9999-12-27')
+  expect(date_add(end_monday, 7)).toBe('9999-12-27')
+  expect(date_add(end_monday, 4)).toBe('9999-12-31')
+  expect(month_said(end_monday, 2026)).toBe('December 9999')
+
+  const final_two = fortnight(last_monday)
+  expect(final_two).toEqual([
+    [
+      '9999-12-20',
+      '9999-12-21',
+      '9999-12-22',
+      '9999-12-23',
+      '9999-12-24',
+      '9999-12-25',
+      '9999-12-26',
+    ],
+    ['9999-12-27', '9999-12-28', '9999-12-29', '9999-12-30', '9999-12-31'],
+  ])
+  expect(final_two.flat().every(schedule_date_valid)).toBe(true)
+
+  const last_week = fortnight(end_monday)
+  expect(last_week).toEqual([
+    ['9999-12-27', '9999-12-28', '9999-12-29', '9999-12-30', '9999-12-31'],
+  ])
+  expect(last_week.flat().every(schedule_date_valid)).toBe(true)
+
+  const first = monday_of('0100-01-01')
+  expect(first).toBe('0100-01-04')
+  expect(date_add(first, -7)).toBe('0100-01-04')
+  expect(fortnight(first).flat().every(schedule_date_valid)).toBe(true)
 })

@@ -96,11 +96,32 @@ export function arc_minute(x: number, y: number): number {
   return Math.min(last_minute, Math.max(0, Math.round(minute / minute_step) * minute_step))
 }
 
+const day_ms = 86_400_000
+const first_date_ms = Date.parse('0100-01-01T12:00:00Z')
+const last_date_ms = Date.parse('9999-12-31T12:00:00Z')
+// Earliest Monday in the supported four-digit schedule years (0100-01-01..9999-12-31).
+const first_monday = '0100-01-04'
+// Last Monday whose fortnight reaches the final supported schedule day (9999-12-31).
+export const last_monday = '9999-12-20'
+
 // A day in the schedule's own form, "2026-12-16", moved some days on, in the calendar's own
-// arithmetic so no change of the clocks moves it.
+// arithmetic so no change of the clocks moves it. Whole-week steps keep their weekday inside the
+// supported schedule range, and single-day steps hold at its ends.
 export function date_add(date: string, days: number): string {
   assert(/^\d{4}-\d{2}-\d{2}$/u.test(date) && Number.isInteger(days), 'a day and a count')
-  return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+  let moved_ms = Date.parse(`${date}T12:00:00Z`) + days * day_ms
+  if (moved_ms > last_date_ms) {
+    moved_ms =
+      days % 7 === 0
+        ? moved_ms - Math.ceil((moved_ms - last_date_ms) / (7 * day_ms)) * 7 * day_ms
+        : last_date_ms
+  } else if (moved_ms < first_date_ms) {
+    moved_ms =
+      days % 7 === 0
+        ? moved_ms + Math.ceil((first_date_ms - moved_ms) / (7 * day_ms)) * 7 * day_ms
+        : first_date_ms
+  }
+  return new Date(moved_ms).toISOString().slice(0, 10)
 }
 
 export function weekday_of(date: string): number {
@@ -109,13 +130,23 @@ export function weekday_of(date: string): number {
 
 // The Monday that begins the week a day is in.
 export function monday_of(date: string): string {
-  return date_add(date, -((weekday_of(date) + 6) % 7))
+  return date < first_monday ? first_monday : date_add(date, -((weekday_of(date) + 6) % 7))
 }
 
-// Two weeks from a Monday, a row of seven days each.
+// Two weeks from a Monday, a row of seven days each, ending at the last supported schedule day.
 export function fortnight(monday: string): string[][] {
   assert(weekday_of(monday) === 1, 'two weeks begin on a Monday')
-  return [0, 1].map((week) => [0, 1, 2, 3, 4, 5, 6].map((d) => date_add(monday, week * 7 + d)))
+  const start_ms = Date.parse(`${monday}T12:00:00Z`)
+  const weeks: string[][] = []
+  for (const week of [0, 1]) {
+    const row: string[] = []
+    for (let d = 0; d < 7; d++) {
+      const at_ms = start_ms + (week * 7 + d) * day_ms
+      if (at_ms <= last_date_ms) row.push(new Date(at_ms).toISOString().slice(0, 10))
+    }
+    if (row.length > 0) weeks.push(row)
+  }
+  return weeks
 }
 
 // Whether the schedule runs on a day: one of its days, not before today or its first day, and
