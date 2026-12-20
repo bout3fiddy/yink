@@ -403,3 +403,46 @@ test('recovers quick taps on same or distinct controls without dropping prior ta
     }
   })
 })
+
+test('recovers a tap from touchend alone when pointerup never arrives', async () => {
+  await with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    const touch = (
+      type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+      touches: { identifier: number; clientX: number; clientY: number }[],
+      changed: { identifier: number; clientX: number; clientY: number }[],
+      at_ms: number,
+    ) => {
+      const event = new Event(type)
+      Object.defineProperty(event, 'target', { value: button, configurable: true })
+      Object.defineProperty(event, 'touches', { value: touches, configurable: true })
+      Object.defineProperty(event, 'changedTouches', { value: changed, configurable: true })
+      Object.defineProperty(event, 'timeStamp', { value: at_ms, configurable: true })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      const finger = { identifier: 1, clientX: 40, clientY: 60 }
+      touch('touchstart', [finger], [finger], 100)
+      touch('touchend', [], [{ identifier: 1, clientX: 41, clientY: 61 }], 140)
+      advance(260)
+      expect(button.clicks).toBe(1)
+
+      // Dragging past slop on touchmove does not recover.
+      const drag = { identifier: 2, clientX: 40, clientY: 60 }
+      touch('touchstart', [drag], [drag], 500)
+      touch('touchmove', [{ identifier: 2, clientX: 80, clientY: 60 }], [
+        { identifier: 2, clientX: 80, clientY: 60 },
+      ], 520)
+      touch('touchend', [], [{ identifier: 2, clientX: 80, clientY: 60 }], 540)
+      advance(260)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

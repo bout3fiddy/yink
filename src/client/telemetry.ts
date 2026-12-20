@@ -308,10 +308,22 @@ async function send(told: Telling): Promise<void> {
 
 // A touch tap whose browser click never came, completed by touch_wake.ts: marked so the
 // telemetry record notes it without double-counting.
-const recovered_controls = new WeakSet<Element>()
+const recovered_controls = new WeakMap<Element, string>()
 
-export function telemetry_tap_mark(control: Element): void {
-  recovered_controls.add(control)
+export function telemetry_tap_mark(control: Element, from = 'recovered'): void {
+  recovered_controls.set(control, from)
+}
+
+// Records a touch tap that did not become a click (e.g. cancelled, inert, or hit-test drift).
+export function telemetry_tap_miss(from: string, element: Element | null): void {
+  if (telling === null || element === null) return
+
+  screen_look(telling)
+  record(telling, {
+    ev: 'tap',
+    ...control_named(facts_of(element)),
+    from: telemetry_word(from),
+  })
 }
 
 function tapped(told: Telling, event: Event): void {
@@ -320,12 +332,13 @@ function tapped(told: Telling, event: Event): void {
 
   if (control === null) return
 
-  const recovered = recovered_controls.delete(control)
+  const recovered = recovered_controls.get(control)
+  recovered_controls.delete(control)
   screen_look(told)
   record(told, {
     ev: 'tap',
     ...control_named(facts_of(control)),
-    ...(recovered ? { from: 'recovered' } : {}),
+    ...(recovered === undefined ? {} : { from: telemetry_word(recovered) }),
   })
   setTimeout(() => screen_look(told), screen_after_tap_ms)
 }

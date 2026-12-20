@@ -8,11 +8,13 @@
 //      `click_wait_ms`, the control is clicked and the tap is tagged `recovered` in telemetry.
 
 import { assert } from '../shared/assert'
-import { contacts_listen } from './contacts'
-import { telemetry_tap_mark } from './telemetry'
+import { contacts_listen, tap_duration_ms_max, tap_slop_px } from './contacts'
+import { telemetry_tap_mark, telemetry_tap_miss } from './telemetry'
 
 export const click_wait_ms = 250
 export const ghost_click_ms = 500
+const chrome_edge_px = 110
+const miss_rate_ms = 2000
 
 const tap_control_selector = [
   'button',
@@ -38,18 +40,39 @@ function target_control(target: unknown): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>(tap_control_selector) : null
 }
 
-function tap_control(
+type ControlCheck =
+  | { readonly ok: true; readonly control: HTMLElement }
+  | { readonly ok: false; readonly reason: string; readonly hit: Element | null }
+
+function check_tap_control(
   page: Document,
   target: unknown,
   x: number,
   y: number,
-): HTMLElement | null {
+): ControlCheck {
   const control = target_control(target)
 
-  if (control === null || !control_live(control)) return null
+  if (control === null) {
+    return { ok: false, reason: 'miss:target', hit: target instanceof Element ? target : null }
+  }
+
+  if (!control.isConnected) return { ok: false, reason: 'gone', hit: null }
+
+  if (control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true') {
+    return { ok: false, reason: 'miss:disabled', hit: control }
+  }
+
+  if (control.closest('[inert]') !== null) {
+    return { ok: false, reason: 'miss:inert', hit: control }
+  }
 
   const at = typeof page.elementFromPoint === 'function' ? page.elementFromPoint(x, y) : control
-  return at?.closest(tap_control_selector) === control ? control : null
+
+  if (at?.closest(tap_control_selector) !== control) {
+    return { ok: false, reason: 'miss:point', hit: at ?? control }
+  }
+
+  return { ok: true, control }
 }
 
 function click_matches(page: Document, event: Event, control: HTMLElement): boolean {
@@ -74,7 +97,7 @@ function wake_root(page: Document): void {
   void page.documentElement.offsetHeight
 }
 
-type Timed = { timer: number; control: HTMLElement }
+type Timed = { timer: number; control: HTMLElement; from?: string }
 const pending_max = 8
 
 class ClickRecovery {
@@ -87,6 +110,10 @@ class ClickRecovery {
     private readonly wait_ms: number,
     private readonly ghost_ms: number,
   ) {}
+
+  has_pending(control: HTMLElement): boolean {
+    return this.pending.some((one) => one.control === control)
+  }
 
   clear_pending(): void {
     for (const one of this.pending) window.clearTimeout(one.timer)
@@ -113,12 +140,12 @@ class ClickRecovery {
     this.clear_suppressed(hit ?? undefined)
   }
 
-  schedule(control: HTMLElement): void {
+  schedule(control: HTMLElement, from = 'recovered'): void {
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control }
+    const entry: Timed = { timer: 0, control, from }
     entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
     this.pending.push(entry)
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
@@ -132,7 +159,7 @@ class ClickRecovery {
     this.suppress(entry.control)
     this.recovering = true
     try {
-      telemetry_tap_mark(entry.control)
+      telemetry_tap_mark(entry.control, entry.from ?? 'recovered')
       entry.control.click()
     } finally {
       this.recovering = false
@@ -175,6 +202,82 @@ class ClickRecovery {
   }
 }
 
+type TouchStart = {
+  readonly id: number
+  readonly x: number
+  readonly y: number
+  readonly at_ms: number
+  readonly target: unknown
+  moved: boolean
+}
+
+function in_chrome_edge(y: number): boolean {
+  const height = typeof window.innerHeight === 'number' ? window.innerHeight : 0
+  return y <= chrome_edge_px || (height > 0 && y >= height - chrome_edge_px)
+}
+
+function touch_fallback_install(
+  page: Document,
+  recovery: ClickRecovery,
+  signal: AbortSignal,
+): void {
+  let active: TouchStart | null = null
+
+  const start = (event: TouchEvent) => {
+    if (event.touches.length !== 1) {
+      active = null
+      return
+    }
+    const touch = event.changedTouches[0] ?? event.touches[0]
+    if (touch === undefined) return
+    active = {
+      id: touch.identifier,
+      x: touch.clientX,
+      y: touch.clientY,
+      at_ms: event.timeStamp,
+      target: event.target,
+      moved: false,
+    }
+  }
+
+  const move = (event: TouchEvent) => {
+    if (active === null || active.moved) return
+    const touch = [...event.changedTouches].find((one) => one.identifier === active!.id)
+    if (touch === undefined) return
+    if (Math.hypot(touch.clientX - active.x, touch.clientY - active.y) > tap_slop_px) {
+      active.moved = true
+    }
+  }
+
+  const end = (event: TouchEvent) => {
+    const press = active
+    if (press === null) return
+    const touch = [...event.changedTouches].find((one) => one.identifier === press.id)
+    if (touch === undefined) return
+    active = null
+    if (press.moved || event.touches.length > 0) return
+    const dist = Math.hypot(touch.clientX - press.x, touch.clientY - press.y)
+    if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
+    const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
+    if (check.ok && !recovery.has_pending(check.control)) {
+      recovery.schedule(check.control, 'recovered:touch')
+    }
+  }
+
+  const cancel = () => {
+    if (active !== null) {
+      const control = target_control(active.target)
+      if (control !== null) telemetry_tap_miss('miss:touch-cancel', control)
+      active = null
+    }
+  }
+
+  page.addEventListener('touchstart', start, { capture: true, passive: true, signal })
+  page.addEventListener('touchmove', move, { capture: true, passive: true, signal })
+  page.addEventListener('touchend', end, { capture: true, passive: true, signal })
+  page.addEventListener('touchcancel', cancel, { capture: true, passive: true, signal })
+}
+
 // Installs the recovery and resume guards on `page`. Returns how to remove them.
 export function touch_wake_install(
   page: Document,
@@ -184,13 +287,38 @@ export function touch_wake_install(
   assert(wait_ms >= 0, 'the click wait is never negative')
   assert(ghost_ms >= 0, 'the ghost click window is never negative')
   const recovery = new ClickRecovery(page, wait_ms, ghost_ms)
+  let last_target_miss_ms = 0
 
   const stop_contacts = contacts_listen({
     began: (contact) => recovery.began(contact.target),
-    ended: ({ contact, tap, x, y }) => {
-      if (!tap || contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
-      const control = tap_control(page, contact.target, x, y)
-      if (control !== null) recovery.schedule(control)
+    ended: ({ contact, reason, tap, x, y }) => {
+      if (contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
+
+      if (reason === 'cancel') {
+        const control = target_control(contact.target)
+        if (control !== null) telemetry_tap_miss('miss:cancel', control)
+        return
+      }
+
+      if (!tap) return
+
+      const check = check_tap_control(page, contact.target, x, y)
+
+      if (check.ok) {
+        recovery.schedule(check.control, 'recovered')
+        return
+      }
+
+      if (check.reason === 'miss:target') {
+        const now_ms = Date.now()
+        if (in_chrome_edge(y) && now_ms - last_target_miss_ms >= miss_rate_ms) {
+          last_target_miss_ms = now_ms
+          telemetry_tap_miss(check.reason, check.hit)
+        }
+        return
+      }
+
+      if (check.reason !== 'gone') telemetry_tap_miss(check.reason, check.hit)
     },
   })
 
@@ -205,6 +333,7 @@ export function touch_wake_install(
   page.addEventListener('click', (event) => recovery.on_click(event), { capture: true, signal })
   page.addEventListener('visibilitychange', on_visibility, { passive: true, signal })
   window.addEventListener('pageshow', on_pageshow, { passive: true, signal })
+  touch_fallback_install(page, recovery, signal)
 
   return () => {
     recovery.cancel_all()
