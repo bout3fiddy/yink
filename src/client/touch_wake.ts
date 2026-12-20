@@ -137,7 +137,8 @@ class ClickRecovery {
   began(target: unknown): void {
     if (this.suppressed.length === 0) return
     const hit = target_control(target)
-    this.clear_suppressed(hit ?? undefined)
+    if (hit === null) return
+    this.clear_suppressed(hit)
   }
 
   schedule(control: HTMLElement, from = 'recovered'): void {

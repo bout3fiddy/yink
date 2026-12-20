@@ -7,7 +7,7 @@ EXTENDS Naturals
 \* clicks, other controls, or post-expiry clicks, and a quick second tap does
 \* not cancel a prior tap's pending recovery.
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
-          CancelOnBegan, CancelAllOnClick, CancelOnSynthetic
+          CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -115,6 +115,14 @@ FreshClick(c) ==
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
                    swallowed_key, swallowed_other>>
 
+\* A touch beginning outside any control must not clear any control's ghost-click guard.
+BlankTouch ==
+    /\ ~hidden
+    /\ \E c \in Controls : suppressed[c] > 0
+    /\ suppressed' = IF ClearOnBlank THEN [c \in Controls |-> 0] ELSE suppressed
+    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
+                   swallowed_key, swallowed_other, swallowed_fresh>>
+
 Hide ==
     /\ ~hidden
     /\ hidden' = TRUE
@@ -133,6 +141,7 @@ Next ==
         \/ KeyboardClick(c)
         \/ GhostExpire(c)
         \/ FreshClick(c)
+    \/ BlankTouch
     \/ Hide
 
 Spec == Init /\ [][Next]_vars

@@ -446,3 +446,54 @@ test('recovers a tap from touchend alone when pointerup never arrives', async ()
     }
   })
 })
+
+test('a touch outside controls keeps a recovered control’s ghost-click guard', async () => {
+  await with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    const other = new MockControl(env.doc)
+    const blank_element = Object.assign(new MockControl(env.doc), { closest: () => null })
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    const recover = (id: number, at_ms: number) => {
+      env.point_to(button)
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 20, target: button,
+      })
+      advance(260)
+    }
+
+    try {
+      // 1. Touch on a non-Element target (e.g. blank canvas) preserves button's ghost guard.
+      recover(40, 100)
+      expect(button.clicks).toBe(1)
+      env.pointer('pointerdown', {
+        pointerId: 41, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 200, clientY: 200, timeStamp: 400, target: new EventTarget(),
+      })
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(1)
+
+      // 2. Touch on a non-control Element or another control also preserves button's ghost guard.
+      advance(600)
+      recover(42, 1000)
+      expect(button.clicks).toBe(2)
+      env.pointer('pointerdown', {
+        pointerId: 43, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 200, clientY: 200, timeStamp: 1300, target: blank_element,
+      })
+      env.pointer('pointerdown', {
+        pointerId: 44, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 80, clientY: 60, timeStamp: 1320, target: other,
+      })
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})
