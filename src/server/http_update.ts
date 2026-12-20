@@ -142,13 +142,18 @@ export async function update_route(request: Request, writer: boolean, who: strin
     return json_error(503, 'latest_unknown', 'The latest release did not answer. Try again.')
   }
 
+  const after_ms = time.now_ms()
+  const again = update_answer(update_record_read(), to, null, after_ms)
+
+  if (again.state === 'updating') return json_no_store(again)
+
   if (to === version_here) {
     return json_error(409, 'up_to_date', `On ${version_here}, the latest.`)
   }
 
   assert(version_valid(to) && to !== version_here, 'an update goes to another release')
-  update_record_write({ state: 'updating', from: version_here, to, at_ms: now_ms })
+  update_record_write({ state: 'updating', from: version_here, to, at_ms: after_ms })
   console.error(`update: ${version_here} to ${to}, asked by ${who}`)
   update_launch()
-  return json_no_store(update_answer(update_record_read(), to, null, now_ms))
+  return json_no_store(update_answer(update_record_read(), to, null, after_ms))
 }

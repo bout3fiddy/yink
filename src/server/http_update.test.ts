@@ -108,3 +108,59 @@ test('a pending update ends when the initiating device is unpaired', async () =>
   current = false
   expect((await reply).status).toBe(403)
 })
+
+test('concurrent POST /api/update requests launch only one updater', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-race-'))
+  const [data, home, bin] = [
+    path.join(root, 'data'),
+    path.join(root, 'home'),
+    path.join(root, 'bin'),
+  ]
+  const [marker, release, launcher] = [
+    path.join(root, 'launches'),
+    path.join(root, 'release'),
+    path.join(root, 'launcher'),
+  ]
+  fs.mkdirSync(home)
+  fs.mkdirSync(bin)
+  fs.writeFileSync(release, '99.0.0\n')
+  fs.writeFileSync(launcher, `#!/bin/sh\nprintf 'started\\n' >> '${marker}'\n`)
+  fs.chmodSync(launcher, 0o700)
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n')
+  fs.chmodSync(path.join(bin, 'systemd-run'), 0o700)
+
+  const keys = [
+    'HOME', 'PATH', 'BOARD_DATA_DIR', 'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved_exec = process.execPath
+  const saved_env = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  try {
+    process.execPath = launcher
+    process.env.HOME = home
+    process.env.PATH = bin
+    process.env.BOARD_DATA_DIR = data
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+    process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+
+    const press = () =>
+      update_route(new Request('http://local/api/update', { method: 'POST' }), true, 'test')
+    const [first, second] = await Promise.all([press(), press()])
+    expect([first.status, second.status]).toEqual([200, 200])
+    expect(await first.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+    expect(await second.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+
+    for (let waited = 0; waited < 1000 && !fs.existsSync(marker); waited += 10) await Bun.sleep(10)
+    await Bun.sleep(100)
+    const starts = fs.existsSync(marker)
+      ? fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length
+      : 0
+    expect(starts).toBe(1)
+  } finally {
+    process.execPath = saved_exec
+    for (const k of keys) {
+      if (saved_env[k] === undefined) delete process.env[k]
+      else process.env[k] = saved_env[k]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
