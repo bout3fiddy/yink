@@ -103,7 +103,7 @@ function wake_root(page: Document): void {
 }
 
 type Timed = { timer: number; control: HTMLElement; from?: string }
-type SeenTap = { timer: number; control: HTMLElement; at_ms: number }
+type SeenTap = { timer: number; control: HTMLElement; from: string; at_ms: number }
 const pending_max = 8
 // Both the touchend fallback and the pointer contacts listener can observe one physical tap.
 const same_tap_ms = 25
@@ -149,13 +149,20 @@ class ClickRecovery {
   }
 
   schedule(control: HTMLElement, from: string, at_ms: number): void {
-    const duplicate = this.seen_taps.some(
-      (one) => one.control === control && Math.abs(one.at_ms - at_ms) <= same_tap_ms,
+    const seen_at = this.seen_taps.findIndex(
+      (one) =>
+        one.control === control &&
+        one.from !== from &&
+        Math.abs(one.at_ms - at_ms) <= same_tap_ms,
     )
-    if (duplicate) return
+    if (seen_at >= 0) {
+      const [hit] = this.seen_taps.splice(seen_at, 1)
+      if (hit !== undefined) window.clearTimeout(hit.timer)
+      return
+    }
 
     this.clear_suppressed(control)
-    this.remember_tap(control, at_ms)
+    this.remember_tap(control, from, at_ms)
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
@@ -166,12 +173,12 @@ class ClickRecovery {
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
   }
 
-  private remember_tap(control: HTMLElement, at_ms: number): void {
+  private remember_tap(control: HTMLElement, from: string, at_ms: number): void {
     if (this.seen_taps.length >= pending_max) {
       const oldest = this.seen_taps.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: SeenTap = { timer: 0, control, at_ms }
+    const entry: SeenTap = { timer: 0, control, from, at_ms }
     const ttl_ms = Math.max(this.wait_ms, same_tap_ms)
     entry.timer = window.setTimeout(() => {
       this.seen_taps = this.seen_taps.filter((one) => one !== entry)
