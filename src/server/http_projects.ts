@@ -160,9 +160,9 @@ function order(fields: Record<string, unknown>, registry: BoardRegistry): Respon
 
 // `{"project": id, "name": "..."}`. The boards stay, in no project.
 function remove(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
-  const name = 'name' in fields ? fields.name : null
+  const { name } = fields
 
-  if (name !== null && typeof name !== 'string') {
+  if (typeof name !== 'string') {
     return json_error(400, 'invalid_name', 'Send the name the project was listed with.')
   }
 

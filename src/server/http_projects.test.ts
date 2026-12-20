@@ -133,6 +133,8 @@ test('a malformed or unknown project request is refused and changes nothing', as
     ['/api/sessions/order', { project: unknown, boards: [] }, 404],
     ['/api/sessions/order', { boards: ['default'] }, 400],
     ['/api/projects/delete', { project: tempo, name: 7 }, 400],
+    ['/api/projects/delete', { project: tempo, name: null }, 400],
+    ['/api/projects/delete', { project: tempo }, 400],
     ['/api/sessions/move', { session: board, project: unknown, from: null }, 404],
     ['/api/sessions/move', { session: unknown, project: tempo, from: null }, 404],
     ['/api/sessions/move', { session: board, project: tempo, from: tempo }, 409],

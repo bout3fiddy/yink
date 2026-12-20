@@ -1154,12 +1154,14 @@ export class BoardRegistry {
   // Hands what the project holds, its boards and its projects, to the project it is in, or sets
   // them at the top and loose when it is at the top. No project operation deletes a board.
   // `name` is the name the caller saw: a project renamed since is not the one they meant.
-  project_remove(id: string, name: string | null): 'removed' | 'not_found' | 'stale' {
+  project_remove(id: string, name: string): 'removed' | 'not_found' | 'stale' {
+    assert(project_id_pattern.test(id), 'a removed project has a valid id')
+    assert(typeof name === 'string', 'deleting a project names it')
     const previous = this.project_find(id)
 
     if (previous === null) return 'not_found'
 
-    if (name !== null && previous.name !== name) return 'stale'
+    if (previous.name !== name) return 'stale'
 
     const boards_before = this.sessions.length
     this.commit_projects(projects_removed(this.filed, id))
