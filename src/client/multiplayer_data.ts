@@ -287,11 +287,12 @@ export function use_board_multiplayer(session: string, enabled: boolean) {
   const draft_actions = use_mp_draft_actions(session, refresh)
 
   const run_room = useCallback(
-    async (path: string, body: unknown) => {
+    async (path: string, body: unknown): Promise<boolean> => {
       set_invitation((prior) => ({ ...prior, error: null }))
       const out = await json_post(path, body)
       if (!out.ok) set_invitation((prior) => ({ ...prior, error: out.error }))
       void refresh()
+      return out.ok
     },
     [refresh],
   )
@@ -322,7 +323,8 @@ export function use_board_multiplayer(session: string, enabled: boolean) {
     [session, run_room],
   )
   const end_room = useCallback(async () => {
-    await run_room(`${path_multiplayer}/kick?session=${session}`, { all: true })
+    const ended = await run_room(`${path_multiplayer}/kick?session=${session}`, { all: true })
+    if (!ended) return
     set_invitation(({ error }) => ({ phase: 'empty', code: null, error }))
   }, [session, run_room])
 
