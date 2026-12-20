@@ -233,12 +233,6 @@ class ClickRecovery {
 
   on_click(event: Event): void {
     if (this.recovering) return
-    const pointer_type =
-      'pointerType' in event ? (event as { pointerType?: unknown }).pointerType : undefined
-    if (pointer_type === 'mouse' || pointer_type === 'pen') {
-      this.clear_native_click()
-      return
-    }
     if (
       this.native_click !== null &&
       click_matches(this.page, event, this.native_click.control)

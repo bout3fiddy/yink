@@ -885,3 +885,33 @@ test('mouse and Pencil clicks keep pending touch recovery and ghost guards intac
     }
   })
 })
+
+test('a touch compatibility click with pointerType mouse still cancels pending recovery', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 103, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 103, clientX: 40, clientY: 60, timeStamp: 120, target: button,
+      })
+      const compat = new Event('click', { cancelable: true })
+      Object.defineProperties(compat, {
+        target: { value: button }, detail: { value: 1 }, pointerType: { value: 'mouse' },
+      })
+      env.doc.dispatchEvent(compat)
+      expect(compat.defaultPrevented).toBe(false)
+      button.clicks += 1
+      advance(260)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
