@@ -401,6 +401,7 @@ check PlaceTurn PlaceTurn pass
 mutate PlaceTurn DeliverEarly Local
 mutate PlaceTurn LoseNewer Latest
 mutate PlaceTurn KeepDetail Selected
+mutate PlaceTurn SuppressEcho Latest
 
 check UpdateDot UpdateDot pass
 mutate UpdateDot KeepOld Owned

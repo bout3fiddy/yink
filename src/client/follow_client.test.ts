@@ -199,3 +199,67 @@ test('evicted drafts drop from client sequence tracking and deliver again if ret
     restore()
   }
 })
+
+for (const timing of ['before-failure', 'after-failure'] as const) {
+  test('a lost place reply recovers to the committed local turn, remote ' + timing, async () => {
+    const hub = new FollowHub()
+    const seen: (string | null)[] = []
+    hub.on_place((place) => seen.push(place.place))
+    let server = follow_empty()
+    let local: Parameters<typeof follow_apply>[1] | null = null
+    const ack = Promise.withResolvers<Response>()
+    let poll_reply = Promise.withResolvers<Response>()
+    const restore = install(async (_url, init) => {
+      if (init?.method !== 'POST') return poll_reply.promise
+      local = JSON.parse(String(init.body))
+      return ack.promise
+    })
+    const deliver_poll = async (state: typeof server) => {
+      const current = poll_reply
+      poll_reply = Promise.withResolvers<Response>()
+      current.resolve(Response.json(state))
+      await microtasks_drain()
+    }
+    try {
+      hub.enable(true)
+      await deliver_poll(server)
+      hub.push_place({ board: null, place: 'settings' })
+      await microtasks_drain()
+      expect(local).not.toBeNull()
+
+      const remote = follow_apply(server, {
+        kind: 'place',
+        board: null,
+        place: 'home',
+        writer: 'phone_tab_1234',
+      }).state
+      server = follow_apply(remote, local!).state
+
+      if (timing === 'before-failure') {
+        await new Promise((done) => setTimeout(done, 60))
+        await deliver_poll(remote)
+        expect(seen).toEqual([])
+      }
+      ack.reject(new TypeError('lost reply'))
+      await microtasks_drain()
+      if (timing === 'after-failure') {
+        // Trigger the next poll carrying the older remote turn before the committed echo.
+        await new Promise((done) => setTimeout(done, 60))
+        await deliver_poll(remote)
+      }
+      expect(seen).toEqual(['home'])
+
+      await new Promise((done) => setTimeout(done, 60))
+      await deliver_poll(server)
+      expect(seen).toEqual(['home', 'settings'])
+
+      // Repeat polls of the same turn stay deduplicated, and a later local echo stays suppressed.
+      await new Promise((done) => setTimeout(done, 60))
+      await deliver_poll(server)
+      expect(seen).toEqual(['home', 'settings'])
+    } finally {
+      hub.enable(false)
+      restore()
+    }
+  })
+}

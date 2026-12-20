@@ -99,6 +99,7 @@ export class FollowHub {
   private state: FollowState | null = null
   private applied_place_seq = 0
   private deferred: { place: FollowPlace; initial: boolean } | null = null
+  private remote_shown = false
   private readonly applied_draft_seq = new Map<string, number>()
 
   private readonly place_listeners = new Set<PlaceListener>()
@@ -162,6 +163,7 @@ export class FollowHub {
 
   push_place(patch: Omit<FollowPlacePatch, 'kind' | 'writer'>): void {
     if (!this.watch) return
+    this.remote_shown = false
     this.enqueue({ kind: 'place', ...patch, writer: this.writer })
   }
 
@@ -200,6 +202,7 @@ export class FollowHub {
     if (!watch) return
     this.watch = null
     this.deferred = null
+    this.remote_shown = false
     watch.leave()
     const poll = watch.poll
     if (poll.phase === 'waiting') window.clearTimeout(poll.timer)
@@ -336,7 +339,10 @@ export class FollowHub {
     if (kind === 'stale') return
 
     this.applied_place_seq = next.place.seq
-    this.deferred = kind === 'remote' ? { place: next.place, initial } : null
+    // Suppress own echoes only while this tab still shows that local place; once a remote turn
+    // has moved the UI (for example after a lost write reply), let our newer turn recover it.
+    this.deferred =
+      kind === 'remote' || this.remote_shown ? { place: next.place, initial } : null
     this.place_flush()
   }
 
@@ -347,6 +353,7 @@ export class FollowHub {
     if (!this.deferred || this.moving()) return
     const { place, initial } = this.deferred
     this.deferred = null
+    this.remote_shown = place.writer !== this.writer
     for (const listener of this.place_listeners) listener(place, initial)
   }
 }

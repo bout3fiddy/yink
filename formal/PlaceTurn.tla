@@ -1,8 +1,9 @@
 ----------------------------- MODULE PlaceTurn -----------------------------
 EXTENDS Naturals
 \* A phone's earlier Home, this iPad's choice of Settings and the phone's
-\* next turn can arrive in any order. The middle write may be refused.
-CONSTANTS DeliverEarly, LoseNewer, KeepDetail
+\* next turn can arrive in any order. The middle write may be refused, or
+\* accepted with its reply lost so its echo arrives on a later poll.
+CONSTANTS DeliverEarly, LoseNewer, KeepDetail, SuppressEcho
 VARIABLES phase, screen, seen, detail, chose, stopped
 vars == <<phase, screen, seen, detail, chose, stopped>>
 Init == /\ phase = "idle" /\ screen = 2 /\ seen = 0 /\ detail = TRUE
@@ -12,9 +13,12 @@ Select == /\ phase = "idle" /\ phase' = "queued" /\ chose' = TRUE
           /\ detail' = (KeepDetail /\ detail) /\ UNCHANGED <<screen, seen, stopped>>
 Post == /\ phase = "queued" /\ phase' = "posting"
         /\ UNCHANGED <<screen, seen, detail, chose, stopped>>
-Observe == /\ chose /\ ~stopped /\ \E id \in {1, 3} :
+Observe == /\ chose /\ ~stopped /\ \E id \in {1, 2, 3} :
+             /\ (id = 2 => phase = "settled" /\ seen = 1)
              /\ seen' = IF id > seen THEN id ELSE seen
-             /\ screen' = IF id > seen /\ (DeliverEarly \/ ~Pending) THEN id ELSE screen
+             /\ screen' =
+                  IF id > seen /\ (DeliverEarly \/ ~Pending) /\ ~(id = 2 /\ SuppressEcho)
+                  THEN id ELSE screen
            /\ UNCHANGED <<phase, detail, chose, stopped>>
 Resolve == /\ phase = "posting" /\ phase' = "settled"
            /\ \E ack \in {0, 2} : seen' = IF ack > seen THEN ack ELSE seen
