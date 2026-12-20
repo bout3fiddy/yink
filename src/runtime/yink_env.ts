@@ -79,8 +79,21 @@ export function settings_collect(
   existing_file?: string,
 ): Record<string, string> {
   const collected: Record<string, string> = existing_file ? settings_read(existing_file) : {}
+  const live: Record<string, string> = {}
   for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && setting_key_valid(key)) collected[key] = value
+    if (value !== undefined && setting_key_valid(key)) live[key] = value
+  }
+  // Explicit environment settings replace any saved value or alias, while YINK_* still wins
+  // over TLDRAW_SYNC_* when both spellings are present in env.
+  for (const [key, value] of Object.entries(live)) {
+    const alias = alias_of(key)
+    if (alias !== null && !Object.hasOwn(live, alias)) delete collected[alias]
+    collected[key] = value
+  }
+  for (const [key, value] of Object.entries(live)) {
+    if (!key.startsWith('YINK_')) continue
+    const legacy = alias_of(key)
+    if (legacy !== null && Object.hasOwn(collected, legacy)) collected[legacy] = value
   }
   collected.BOARD_DATA_DIR = path.resolve(data_dir)
   return collected
