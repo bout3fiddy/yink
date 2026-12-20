@@ -209,6 +209,8 @@ export function recorder_levels(
 
 // How often the browser's own reading is asked. It moves each tenth of a second.
 const reading_ms = 25
+// How long a WebRTC stats read has to answer before falling back to recorder clips.
+const stats_ms_max = 1000
 
 // How loud the browser itself says the microphone is, which it works out for a call: the first to
 // hear a voice where the page's sound context is deaf, in about a tenth of a second. The call is
@@ -230,7 +232,9 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
     await here.setRemoteDescription(unfound(there.localDescription))
 
     while (!over) {
-      const stats = await sender.getStats()
+      const stats = await within(sender.getStats(), stats_ms_max, null)
+      if (stats === null) throw new Error('the call stats never answered')
+
       // Sound heard while paused has no place in the recording's bars.
       if (!live()) {
         loudest = 0
