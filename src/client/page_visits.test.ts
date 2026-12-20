@@ -223,3 +223,48 @@ test('a damaged or missing counter recovers past stored sequences on other board
     'page:older-1',
   ])
 })
+
+test('a refused visit-order write keeps newest-first order on same and other boards', () => {
+  const kept = new Map<string, string>()
+  let order_writes = 0
+  const store: Storage = {
+    get length() {
+      return kept.size
+    },
+    clear: () => kept.clear(),
+    getItem: (key: string) => kept.get(key) ?? null,
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    removeItem: (key: string) => {
+      kept.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      if (key === 'yink-page-visit-order') {
+        order_writes += 1
+        if (order_writes === 3) throw new Error('The quota has been exceeded.')
+      }
+      kept.set(key, value)
+    },
+  }
+  const storage = () => store
+  const first = '0000000000000009'
+  const second = '000000000000000a'
+
+  page_visit_keep(first, 'page:first', 1000, storage, 'First')
+  page_visit_keep(first, 'page:second', 2000, storage, 'Second')
+  page_visit_keep(first, 'page:third', 3000, storage, 'Third')
+  page_visit_keep(second, 'page:fourth', 1500, storage, 'Fourth')
+  page_visit_keep(first, 'page:fifth', 1200, storage, 'Fifth')
+
+  const visits = home_page_visits_read(
+    [{ id: first }, { id: second }],
+    home_page_visits_shown,
+    storage,
+  )
+  expect(visits.map((visit) => visit.page)).toEqual([
+    'page:fifth',
+    'page:fourth',
+    'page:third',
+    'page:second',
+    'page:first',
+  ])
+})

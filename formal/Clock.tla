@@ -3,8 +3,8 @@ EXTENDS Naturals
 \* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
 \* dates only, and a strictly increasing counter for order. The wall clock may
 \* step forward or backward at any moment without moving elapsed time or timers.
-CONSTANTS OrderByWall, RepairLocalOnly, LeaseByWall, SkipInboundCheck, DeadlineByWall,
-          SkipOutboundCheck, CodeByWall
+CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, LeaseByWall, SkipInboundCheck,
+          DeadlineByWall, SkipOutboundCheck, CodeByWall
 VARIABLES subject, elapsed, wall, counter,
           pre, admit, post,
           lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
@@ -82,8 +82,12 @@ AdmitOrder ==
 
 PostPost ==
   /\ subject = "order" /\ admit # 0 /\ post = 0
-  /\ counter' = OrderBase + 1
-  /\ post' = IF OrderByWall THEN wall + 1 ELSE counter'
+  /\ \E persisted \in BOOLEAN :
+       LET next == OrderBase + 1
+       IN /\ counter' = IF persisted THEN next ELSE counter
+          /\ post' = IF OrderByWall THEN wall + 1
+                     ELSE IF ~persisted /\ DropSeqOnWriteFail THEN 1
+                     ELSE next
   /\ UNCHANGED <<subject, elapsed, wall, pre, admit,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,

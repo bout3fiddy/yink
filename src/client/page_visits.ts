@@ -121,7 +121,8 @@ function visit_order_next(
   try {
     store.setItem(visit_order_key, JSON.stringify(next))
   } catch {
-    return undefined
+    // Keep the computed order even when persisting the counter fails: the stored visit
+    // restores the device-wide maximum on the next keep across any board.
   }
   return next
 }
