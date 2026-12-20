@@ -9,7 +9,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import package_json from '../../package.json'
 import {
+  update_in_flight,
   update_main,
+  update_record_or_lock,
   update_record_read,
   update_record_write,
   updating_ms_max,
@@ -265,6 +267,37 @@ test('a failed settings write in yink update records failure and allows immediat
         })
 
         fs.rmdirSync(blocked)
+        expect(await update_main([])).toBe(0)
+        expect(starts()).toBe(1)
+      },
+    ),
+  ))
+
+test('a live updater keeps its lock past updating_ms_max until the process exits', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        const holder = Bun.spawn(['sleep', '60'])
+        try {
+          const aged = Date.now() - updating_ms_max - 1000
+          const lock = { pid: holder.pid, token: '0123456789abcdef', to: '99.0.0', at_ms: aged }
+          fs.writeFileSync(path.join(data, 'update.lock'), JSON.stringify(lock))
+          update_record_write(
+            { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: aged },
+            data,
+          )
+          const now = Date.now()
+          expect(update_in_flight(update_record_or_lock(data, now), now)).toBe(true)
+          expect(await update_main([])).toBe(1)
+          expect(await update_main(['--from-board'])).toBe(1)
+          expect(starts()).toBe(0)
+        } finally {
+          holder.kill()
+          await holder.exited
+        }
+        // Once the holder exits, the stale lock is reclaimed and a retry proceeds.
         expect(await update_main([])).toBe(0)
         expect(starts()).toBe(1)
       },

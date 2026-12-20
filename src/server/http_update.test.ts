@@ -7,7 +7,13 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from 'bun:test'
 import { body_admit } from './http_body'
-import { version_here, update_record_read, update_refused } from '../cli/update'
+import {
+  version_here,
+  update_record_read,
+  update_record_write,
+  update_refused,
+  updating_ms_max,
+} from '../cli/update'
 import { update_answer, update_route } from './http_update'
 
 const now_ms = 1_800_000_000_000
@@ -214,6 +220,72 @@ test('a failed updater launch records failure and allows an immediate retry', as
       : 0
     expect(starts).toBe(1)
   } finally {
+    process.execPath = saved_exec
+    for (const k of keys) {
+      if (saved_env[k] === undefined) delete process.env[k]
+      else process.env[k] = saved_env[k]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('GET and POST /api/update report updating while a live lock ages past max', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-live-'))
+  const [data, bin] = [path.join(root, 'data'), path.join(root, 'bin')]
+  const [marker, release, launcher] = [
+    path.join(root, 'launches'),
+    path.join(root, 'release'),
+    path.join(root, 'launcher'),
+  ]
+  fs.mkdirSync(data, { recursive: true })
+  fs.mkdirSync(bin)
+  fs.writeFileSync(release, '99.0.0\n')
+  fs.writeFileSync(launcher, `#!/bin/sh\nprintf 'started\\n' >> '${marker}'\n`)
+  fs.chmodSync(launcher, 0o700)
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n')
+  fs.chmodSync(path.join(bin, 'systemd-run'), 0o700)
+
+  const holder = Bun.spawn(['sleep', '60'])
+  const keys = [
+    'HOME', 'PATH', 'BOARD_DATA_DIR', 'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved_exec = process.execPath
+  const saved_env = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  try {
+    const aged = Date.now() - updating_ms_max - 1000
+    fs.writeFileSync(
+      path.join(data, 'update.lock'),
+      JSON.stringify({ pid: holder.pid, token: '0123456789abcdef', to: '99.0.0', at_ms: aged }),
+    )
+    update_record_write({ state: 'updating', from: version_here, to: '99.0.0', at_ms: aged }, data)
+    process.execPath = launcher
+    process.env.HOME = root
+    process.env.PATH = bin
+    process.env.BOARD_DATA_DIR = data
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+    process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+
+    const got = await update_route(new Request('http://local/api/update?fresh=1'), true, 'test')
+    expect(await got.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+    const post = await update_route(
+      new Request('http://local/api/update', { method: 'POST' }),
+      true,
+      'test',
+    )
+    expect(post.status).toBe(200)
+    expect(await post.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+    expect(fs.existsSync(marker)).toBe(false)
+
+    holder.kill()
+    await holder.exited
+    const after = await update_route(new Request('http://local/api/update'), true, 'test')
+    expect(await after.json()).toMatchObject({
+      state: 'failed',
+      words: 'The update did not finish.',
+    })
+  } finally {
+    holder.kill()
+    await holder.exited
     process.execPath = saved_exec
     for (const k of keys) {
       if (saved_env[k] === undefined) delete process.env[k]

@@ -4,11 +4,12 @@ EXTENDS Naturals
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
-CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating
-VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk, active, boardWait
+CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock
+VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
+VARIABLES active, boardWait, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
 release == <<main,candidate,passed,tagged,published>>
-update == <<install,downloaded,exitOk,active,boardWait>>
+update == <<install,downloaded,exitOk,active,boardWait,aged>>
 board == <<running,folder,place,saved>>
 host == <<original,settings,process,staged,pending,live,board>>
 vars == <<release,update,host>>
@@ -19,7 +20,7 @@ History == {"chat","draft","lane draft","reads","version"}
 Values == [data |-> original, key |-> "private"]
 Init == /\ main = 1 /\ candidate = 0 /\ passed = 0 /\ tagged = 0
         /\ published = FALSE /\ install = "idle" /\ downloaded = FALSE /\ exitOk = FALSE
-        /\ active = 0 /\ boardWait = FALSE
+        /\ active = 0 /\ boardWait = FALSE /\ aged = FALSE
         /\ original \in {"default","custom"} /\ folder = original
         /\ settings = [data |-> "", key |-> ""] /\ process = {}
         /\ staged = 0 /\ pending = 0 /\ live = Build(1) /\ running = 1
@@ -36,22 +37,27 @@ Publish == /\ (tagged # 0 \/ EarlyPublish) /\ published' = TRUE
            /\ UNCHANGED <<main,candidate,passed,tagged,update,host>>
 
 \* Capture the effective settings once. Both launch paths refer to the same private file,
-\* and at most one updater runs at a time across CLI and board launches.
+\* and at most one updater runs at a time across CLI and board launches, even past the handoff window.
 StartCli ==
     /\ published /\ live = Build(1) /\ active < 2
-    /\ (install \in {"idle","failed"} /\ active = 0 /\ ~boardWait) \/ UncheckedCli
+    /\ (install \in {"idle","failed"} /\ active = 0 /\ ~boardWait)
+       \/ UncheckedCli \/ (ExpireLiveLock /\ aged)
     /\ install' = "updating" /\ active' = active + 1
     /\ IF active = 0 THEN
-         /\ downloaded' = FALSE /\ exitOk' = FALSE
+         /\ downloaded' = FALSE /\ exitOk' = FALSE /\ aged' = FALSE
          /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
          /\ staged' = 0 /\ pending' = 0
-       ELSE UNCHANGED <<downloaded,exitOk,settings,process,staged,pending>>
+       ELSE UNCHANGED <<downloaded,exitOk,aged,settings,process,staged,pending>>
     /\ UNCHANGED <<release,boardWait,original,live,board>>
 BoardLaunch ==
-    /\ published /\ install \in {"idle","failed"} /\ active = 0 /\ ~boardWait /\ live = Build(1)
-    /\ install' = "updating" /\ boardWait' = TRUE /\ downloaded' = FALSE /\ exitOk' = FALSE
-    /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
-    /\ staged' = 0 /\ pending' = 0
+    /\ published /\ ~boardWait /\ live = Build(1)
+    /\ (install \in {"idle","failed"} /\ active = 0) \/ (ExpireLiveLock /\ aged)
+    /\ install' = "updating" /\ boardWait' = TRUE
+    /\ IF active = 0 THEN
+         /\ downloaded' = FALSE /\ exitOk' = FALSE /\ aged' = FALSE
+         /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
+         /\ staged' = 0 /\ pending' = 0
+       ELSE UNCHANGED <<downloaded,exitOk,aged,settings,process,staged,pending>>
     /\ UNCHANGED <<release,active,original,live,board>>
 LaunchFail ==
     /\ published /\ install \in {"idle","failed"} /\ active = 0 /\ ~boardWait /\ live = Build(1)
@@ -59,17 +65,21 @@ LaunchFail ==
     /\ downloaded' = FALSE /\ exitOk' = FALSE
     /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
     /\ staged' = 0 /\ pending' = 0
-    /\ UNCHANGED <<release,active,boardWait,original,live,board>>
+    /\ UNCHANGED <<release,active,boardWait,aged,original,live,board>>
 BoardClaim ==
     /\ boardWait /\ boardWait' = FALSE
     /\ active' = IF BlockFromBoard /\ install = "updating" THEN active
                  ELSE IF active < 2 THEN active + 1 ELSE active
-    /\ UNCHANGED <<release,install,downloaded,exitOk,original,settings,process,staged,pending,live,board>>
+    /\ UNCHANGED <<release,install,downloaded,exitOk,aged,original,settings,process,staged,pending,live,board>>
+\* A slow install can run past updating_ms_max while its process remains alive.
+LongRun ==
+    /\ active > 0 /\ ~aged /\ aged' = TRUE
+    /\ UNCHANGED <<release,install,downloaded,exitOk,active,boardWait,host>>
 \* A complete transfer can contain an old build or an incomplete package (4).
 Fetch ==
     /\ install = "updating" /\ active > 0 /\ ~downloaded /\ downloaded' = TRUE
     /\ staged' \in {1,tagged,4}
-    /\ UNCHANGED <<release,install,exitOk,active,boardWait,original,settings,process,pending,live,board>>
+    /\ UNCHANGED <<release,install,exitOk,active,boardWait,aged,original,settings,process,pending,live,board>>
 Check ==
     /\ install = "updating" /\ active > 0 /\ downloaded /\ pending = 0
     /\ (staged = tagged \/ SkipCheck) /\ pending' = staged
@@ -94,11 +104,13 @@ Complete ==
     /\ install' = IF IgnoreFailure \/ (exitOk' /\ downloaded /\ running = tagged)
                   THEN "done" ELSE "failed"
     /\ active' = active - 1
+    /\ aged' = IF active = 1 THEN FALSE ELSE aged
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,boardWait,original,settings,process,live,board>>
 
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart \/ UNCHANGED vars
+        \/ BoardClaim \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete \/ Restart
+        \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0

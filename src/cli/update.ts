@@ -190,30 +190,28 @@ function lock_read(file: string): UpdateLock | null {
   }
 }
 
-function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
+function lock_live(file: string, lock: UpdateLock): boolean {
   if (lock.pid === process.pid) return held_locks.get(file) === lock.token
-  return process_alive(lock.pid) && now_ms - lock.at_ms < updating_ms_max
+  // A live updater holds its lock for as long as it runs: an install has no overall timeout,
+  // so the lock's age is not evidence that its owner died.
+  return process_alive(lock.pid)
 }
 
-export function update_lock_active(
-  directory = data_directory(),
-  now_ms = Date.now(),
-): UpdateLock | null {
+export function update_lock_active(directory = data_directory()): UpdateLock | null {
   const file = lock_path(directory)
   const lock = lock_read(file)
-  return lock !== null && lock_live(file, lock, now_ms) ? lock : null
+  return lock !== null && lock_live(file, lock) ? lock : null
 }
 
 export function update_record_or_lock(
   directory = data_directory(),
   now_ms = Date.now(),
 ): UpdateRecord | null {
-  const record = update_record_read(directory)
-  if (update_in_flight(record, now_ms)) return record
-  const active = update_lock_active(directory, now_ms)
-  return active === null
-    ? record
-    : { state: 'updating', from: version_here, to: active.to, at_ms: active.at_ms }
+  const active = update_lock_active(directory)
+  if (active !== null) {
+    return { state: 'updating', from: version_here, to: active.to, at_ms: now_ms }
+  }
+  return update_record_read(directory)
 }
 
 function reclaim_stale(reclaim: string, now_ms: number): boolean {
@@ -241,7 +239,7 @@ function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): b
   }
   try {
     const again = lock_read(file)
-    if (again !== null && lock_live(file, again, now_ms)) return false
+    if (again !== null && lock_live(file, again)) return false
     if (prior !== null && again !== null && again.token !== prior.token) return false
     fs.rmSync(file, { force: true })
     return true
@@ -268,7 +266,7 @@ function update_lock_claim(directory: string, to: string, now_ms = Date.now()): 
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (stat === undefined) continue
     const holder = lock_read(file)
-    if (holder !== null && lock_live(file, holder, now_ms)) {
+    if (holder !== null && lock_live(file, holder)) {
       return { claimed: false, to: holder.to }
     }
     if (holder === null && stat.size === 0 && now_ms - stat.mtimeMs < lock_write_grace_ms) {
@@ -294,7 +292,7 @@ function busy_words(to: string | null): string {
 }
 
 function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): string | null {
-  const active = update_lock_active(directory, now_ms)
+  const active = update_lock_active(directory)
   if (active !== null) return busy_words(active.to)
   // --from-board is launched right after POST /api/update writes state: updating, so it checks
   // the live lock above and does not refuse its own handoff record.

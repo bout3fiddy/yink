@@ -125,7 +125,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
     else if (elapsed_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(elapsed_ms)
 
     const answer = update_answer(
-      update_record_read(),
+      update_record_or_lock(undefined, now_ms),
       lookup.latest?.version ?? null,
       update_refused(),
       now_ms,
