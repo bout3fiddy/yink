@@ -206,3 +206,49 @@ test('one long asleep and not among the kept is retired, as its host would have 
     if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
   }
 })
+
+test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within budget', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const boards: { session: string; members: string[] }[] = []
+
+  // 32 boards x 16 agents = 512 sleeping agents, plus one extra member on the first board.
+  for (let b = 0; b < 32; b++) {
+    const created = registry.create(`B${b}`)
+    if (created.kind !== 'created') throw Error('expected a board')
+    const session = created.session.id
+    const members: string[] = []
+    for (let a = 0; a < 16; a++) {
+      const joined = registry.change_members(key, session, `A${a}`)
+      if (typeof joined === 'string' || !joined.member) throw Error('expected a member')
+      members.push(joined.member.id)
+      sleep_write(binding_for(session), record(session, joined.member.id, 10))
+    }
+    boards.push({ session, members })
+  }
+
+  const first = boards[0]!
+  const extra_joined = registry.change_members(key, first.session, 'Extra')
+  if (typeof extra_joined === 'string' || !extra_joined.member) throw Error('expected extra')
+  const extra = extra_joined.member.id
+
+  const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+  asleep.open()
+  expect(registry.sleeping(first.session, first.members[0]!)).toBe(true)
+  expect(registry.sleeping(boards[31]!.session, boards[31]!.members[15]!)).toBe(true)
+
+  // At capacity (512), a 513th agent going to sleep at runtime must not crash the service.
+  const stop = registry.subscribe(first.session, () => {}, extra)!
+  const extra_binding = binding_for(first.session)
+  sleep_write(extra_binding, record(first.session, extra, 20))
+  expect(() => stop()).not.toThrow()
+  expect(registry.sleeping(first.session, extra)).toBe(false)
+
+  // Once a sleeping member is removed, the freed budget slot accepts the next sleeper.
+  const revision = registry.membership_revision(key, first.session)
+  const dropped = registry.change_members(key, first.session, null, first.members[0]!, revision)
+  expect(typeof dropped).toBe('object')
+  const stop_again = registry.subscribe(first.session, () => {}, extra)!
+  stop_again()
+  expect(registry.sleeping(first.session, extra)).toBe(true)
+})

@@ -9,9 +9,9 @@ import { idle_decide } from '../shared/agent_idle'
 import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
-import { board_sessions_count_max } from '../shared/constants'
 import type { BoardEvent } from '../shared/whiteboard'
 import {
+  asleep_max,
   idle_policy_from_env,
   idle_tick_from_env,
   sleep_drop,
@@ -37,7 +37,6 @@ export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
   private timer: TimerHandle | null = null
-  private readonly asleep_max = board_sessions_count_max
 
   constructor(
     private readonly directory: string,
@@ -63,7 +62,7 @@ export class AgentsAsleep {
       else this.keep(file, record)
     }
 
-    assert(this.asleep.size <= this.asleep_max, 'the sleeping fit the service budget')
+    assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     assert(this.timer === null, 'opened once')
     const delay = idle_tick_from_env()
     const tick = () => {
@@ -82,11 +81,16 @@ export class AgentsAsleep {
   private keep(file: string, record: SleepRecord): void {
     assert(path.dirname(file) === this.directory, 'a record is in the agents’ folder')
     assert(this.member(record.session, record.member) !== null, 'one asleep is on its board')
+    const id = `${record.session}:${record.member}`
+
+    if (!this.asleep.has(id) && this.asleep.size >= asleep_max) return
+
     const age_ms = Math.max(0, this.time.now_ms() - record.last_active_ms)
-    this.asleep.set(`${record.session}:${record.member}`, {
+    this.asleep.set(id, {
       last_active_elapsed_ms: this.time.elapsed_ms() - age_ms,
       file, record, wake: { phase: 'sleeping' },
     })
+    assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     this.registry.asleep_set(record.session, record.member, true)
   }
 

@@ -13,6 +13,7 @@
 // (board_summary.ts), so that Home never opens a board to show it.
 
 import { createHmac } from 'node:crypto'
+import { asleep_max } from './agent_sleep'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
 import {
   initial_member,
@@ -237,7 +238,7 @@ export class BoardRegistry {
     if (asleep) this.asleep.add(id)
     else this.asleep.delete(id)
 
-    assert(this.asleep.size <= board_sessions_count_max, 'the sleeping fit the service budget')
+    assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     this.listeners_told(session)
   }
 
@@ -245,7 +246,7 @@ export class BoardRegistry {
   present(session: string, member: string): boolean {
     const asleep = this.asleep.has(`${session}:${member}`)
     assert(!asleep || this.members(session).some((m) => m.id === member), 'the asleep are members')
-    assert(this.asleep.size <= board_sessions_count_max, 'the sleeping fit the service budget')
+    assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     return asleep || this.listening(session, member)
   }
 

@@ -16,7 +16,8 @@ import {
 } from '../shared/agent_idle'
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { member_id_valid } from '../shared/board_member'
-import { agent_name_pattern } from './agents_config'
+import { board_sessions_count_max } from '../shared/constants'
+import { agent_name_pattern, agents_max } from './agents_config'
 import { env_ms } from './env_wait'
 import { file_remove } from './storage'
 
@@ -36,7 +37,7 @@ export type SleepRecord = {
 // The session its program resumes, as the host's --resume takes it.
 export const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const record_bytes_max = 4096
-const asleep_max = 512
+export const asleep_max = board_sessions_count_max * agents_max
 
 export const sleep_file = (binding_file: string) => {
   assert(path.isAbsolute(binding_file), 'a binding is named whole')
