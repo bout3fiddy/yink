@@ -8,7 +8,7 @@ EXTENDS Naturals
 \* not cancel a prior tap's pending recovery.
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
-          CancelPendingOnKey, DoubleSchedule, DropSecondFallback
+          ClearOnDrag, CancelPendingOnKey, DoubleSchedule, DropSecondFallback
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -122,6 +122,14 @@ FreshClick(c) ==
     /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
                    swallowed_key, swallowed_other>>
 
+\* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
+Drag(c) ==
+    /\ ~hidden
+    /\ suppressed[c] > 0
+    /\ suppressed' = [suppressed EXCEPT ![c] = IF ClearOnDrag THEN 0 ELSE @]
+    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
+                   swallowed_key, swallowed_other, swallowed_fresh>>
+
 \* A touch beginning outside any control must not clear any control's ghost-click guard.
 BlankTouch ==
     /\ ~hidden
@@ -148,6 +156,7 @@ Next ==
         \/ KeyboardClick(c)
         \/ GhostExpire(c)
         \/ FreshClick(c)
+        \/ Drag(c)
     \/ BlankTouch
     \/ Hide
 

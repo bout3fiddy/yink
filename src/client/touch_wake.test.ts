@@ -499,6 +499,56 @@ test('a touch outside controls keeps a recovered control’s ghost-click guard',
   })
 })
 
+test('a drag or cancelled touch on a recovered control keeps its ghost-click guard', async () => {
+  await with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    const recover = (id: number, at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 20, target: button,
+      })
+      advance(260)
+    }
+
+    try {
+      // 1. A drag starting on the recovered control does not disarm its ghost-click guard.
+      recover(45, 100)
+      expect(button.clicks).toBe(1)
+      env.pointer('pointerdown', {
+        pointerId: 46, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 400, target: button,
+      })
+      env.pointer('pointermove', { pointerId: 46, clientX: 140, clientY: 60 })
+      env.pointer('pointerup', {
+        pointerId: 46, clientX: 140, clientY: 60, timeStamp: 440, target: button,
+      })
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(1)
+
+      // 2. A cancelled touch on the recovered control also keeps its ghost-click guard.
+      advance(600)
+      recover(47, 1100)
+      expect(button.clicks).toBe(2)
+      env.pointer('pointerdown', {
+        pointerId: 48, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 1400, target: button,
+      })
+      env.pointer('pointercancel', { pointerId: 48 })
+      expect(browser_click(env.doc, button, 1)).toBe(false)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})
+
 test('keyboard click keeps pending touch recovery while button_taps cancels it', () => {
   return with_env((env) => {
     const prev_node = globalThis.Node

@@ -141,7 +141,7 @@ class ClickRecovery {
     this.seen_taps = []
   }
 
-  began(target: unknown): void {
+  tap_ended(target: unknown): void {
     if (this.suppressed.length === 0) return
     const hit = target_control(target)
     if (hit === null) return
@@ -154,6 +154,7 @@ class ClickRecovery {
     )
     if (duplicate) return
 
+    this.clear_suppressed(control)
     this.remember_tap(control, at_ms)
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
@@ -315,9 +316,12 @@ export function touch_wake_install(
   let last_target_miss_ms = 0
 
   const stop_contacts = contacts_listen({
-    began: (contact) => recovery.began(contact.target),
     ended: ({ contact, reason, tap, x, y }) => {
-      if (contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
+      if (contact.type !== 'touch') {
+        if (tap && contact.primary && contact.button === 0) recovery.tap_ended(contact.target)
+        return
+      }
+      if (!contact.primary || contact.button !== 0) return
 
       if (reason === 'cancel') {
         const control = target_control(contact.target)
