@@ -20,6 +20,7 @@ import {
   type TodoMutation,
   type TodoRefusalCode,
 } from '../shared/todos'
+import type { BoardEvent } from '../shared/whiteboard'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -121,8 +122,16 @@ function mutation_response(result: TodoMutation): Response {
   })
 }
 
-const opt_string = (v: unknown): string | null | undefined =>
-  v === undefined ? undefined : v === null ? null : typeof v === 'string' ? v : undefined
+const parse_opt_string = (
+  raw: unknown,
+): { ok: true; value: string | null | undefined } | { ok: false } =>
+  raw === undefined
+    ? { ok: true, value: undefined }
+    : raw === null
+      ? { ok: true, value: null }
+      : typeof raw === 'string'
+        ? { ok: true, value: raw }
+        : { ok: false }
 
 function parse_due(raw: unknown): { ok: true; value: string | null | undefined } | { ok: false } {
   if (raw === undefined) return { ok: true, value: undefined }
@@ -153,26 +162,47 @@ function parse_common(input: Record<string, unknown>): CommonFields | Response {
   assert(typeof input === 'object' && input !== null, 'input is an object')
   const title = typeof input.title === 'string' ? todo_title_clean(input.title) : null
   if (title === null) return json_error(400, 'invalid_title', 'Give a short one-line title.')
-  const note_raw = opt_string(input.note)
-  if (input.note !== undefined && input.note !== null && typeof input.note !== 'string') {
-    return json_error(400, 'invalid_note', 'Note must be plain text.')
-  }
-  const note = todo_note_clean(note_raw)
-  if (note_raw !== undefined && note_raw !== null && note_raw.trim() !== '' && note === null) {
+  const note_raw = parse_opt_string(input.note)
+  if (!note_raw.ok) return json_error(400, 'invalid_note', 'Note must be plain text.')
+  const note = todo_note_clean(note_raw.value)
+  if (
+    note_raw.value !== undefined &&
+    note_raw.value !== null &&
+    note_raw.value.trim() !== '' &&
+    note === null
+  ) {
     return json_error(400, 'invalid_note', 'Keep notes under 400 characters.')
   }
   const due = parse_due(input.due_date)
   if (!due.ok) return json_error(400, 'invalid_due_date', 'Use YYYY-MM-DD for a due date.')
-  if (input.key !== undefined && input.key !== null && typeof input.key !== 'string') {
+  const key_raw = parse_opt_string(input.key)
+  if (!key_raw.ok) {
     return json_error(400, 'invalid_key', 'Use lowercase letters, digits, or : . - _ / for key.')
   }
-  const key_raw = opt_string(input.key)
-  const key = todo_key_clean(key_raw)
-  if (key_raw !== undefined && key_raw !== null && key_raw.trim() !== '' && key === null) {
+  const key = todo_key_clean(key_raw.value)
+  if (
+    key_raw.value !== undefined &&
+    key_raw.value !== null &&
+    key_raw.value.trim() !== '' &&
+    key === null
+  ) {
     return json_error(400, 'invalid_key', 'Use lowercase letters, digits, or : . - _ / for key.')
   }
   assert(title.length > 0, 'parsed title is non-empty')
   return { title, note, due_date: due.value ?? null, key }
+}
+
+function human_event_find(
+  registry: BoardRegistry,
+  board: string,
+  event: string,
+): BoardEvent | undefined {
+  assert(board_id_pattern.test(board), 'human event lookup names a valid board')
+  assert(todo_event_pattern.test(event), 'human event lookup names a valid event')
+  const lookup = registry.board(board)
+  return lookup.kind === 'board'
+    ? lookup.board.events.chat().events.find((one) => one.id === event && one.asked === undefined)
+    : undefined
 }
 
 function post_suggest(
@@ -187,17 +217,15 @@ function post_suggest(
   }
   const fields = parse_common(input)
   if (fields instanceof Response) return fields
-  if (input.event !== undefined && input.event !== null && typeof input.event !== 'string') {
-    return json_error(400, 'invalid_event', 'Event id is malformed.')
-  }
-  const event = opt_string(input.event) ?? null
+  const event_raw = parse_opt_string(input.event)
+  if (!event_raw.ok) return json_error(400, 'invalid_event', 'Event id is malformed.')
+  const event = event_raw.value ?? null
   if (event !== null && !todo_event_pattern.test(event)) {
     return json_error(400, 'invalid_event', 'Event id is malformed.')
   }
-  if (input.replace !== undefined && input.replace !== null && typeof input.replace !== 'string') {
-    return json_error(400, 'invalid_replace', 'Replace id is malformed.')
-  }
-  const replace = opt_string(input.replace) ?? null
+  const replace_raw = parse_opt_string(input.replace)
+  if (!replace_raw.ok) return json_error(400, 'invalid_replace', 'Replace id is malformed.')
+  const replace = replace_raw.value ?? null
   if (replace !== null && !todo_id_pattern.test(replace)) {
     return json_error(400, 'invalid_replace', 'Replace id is malformed.')
   }
@@ -229,7 +257,13 @@ function post_add(
   if (fields instanceof Response) return fields
 
   if (agent !== null) {
-    const event = opt_string(input.requested_by) ?? opt_string(input.event) ?? null
+    const requested_by = parse_opt_string(input.requested_by)
+    if (!requested_by.ok) {
+      return json_error(400, 'invalid_requested_by', 'Requested-by must be an event id.')
+    }
+    const event_raw = parse_opt_string(input.event)
+    if (!event_raw.ok) return json_error(400, 'invalid_event', 'Event id is malformed.')
+    const event = requested_by.value ?? event_raw.value ?? null
     if (event === null || !todo_event_pattern.test(event)) {
       return json_error(
         400,
@@ -237,11 +271,7 @@ function post_add(
         'Agents need --requested-by <event-id> to add directly; otherwise use todo-suggest.',
       )
     }
-    const lookup = registry.board(agent.board)
-    const human_event =
-      lookup.kind === 'board'
-        ? lookup.board.events.chat().events.find((e) => e.id === event && e.asked === undefined)
-        : undefined
+    const human_event = human_event_find(registry, agent.board, event)
     if (human_event === undefined) {
       return json_error(
         403,

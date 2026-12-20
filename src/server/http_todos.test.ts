@@ -163,6 +163,51 @@ test('refuses a non-string to-do key instead of dropping it', async () => {
   expect(await response.json()).toMatchObject({ code: 'invalid_key' })
 })
 
+test('agent add refuses non-string requested_by or event instead of falling through', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const now_ms = registry!.now_ms()
+  const stamp = now_ms.toString(16).padStart(12, '0')
+  const request_id = `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-000000000001`
+  const event = room.board.events.queue(
+    'sketch_notify',
+    '1'.repeat(16),
+    now_ms,
+    '00000000-0000-7000-8000-000000000001',
+    { request_id, text: 'Please add a reminder', include_sketch: false },
+  )
+  if (typeof event === 'string') throw Error(event)
+
+  const bad_req = await post(
+    origin,
+    { action: 'add', title: 'Remember', requested_by: 123, event: event.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_req.status).toBe(400)
+  expect(await bad_req.json()).toMatchObject({ code: 'invalid_requested_by' })
+
+  const bad_event = await post(
+    origin,
+    { action: 'add', title: 'Remember', requested_by: event.id, event: 123 },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_event.status).toBe(400)
+  expect(await bad_event.json()).toMatchObject({ code: 'invalid_event' })
+  expect(registry!.todos.read(now_ms).items).toHaveLength(0)
+
+  const ok = await post(
+    origin,
+    { action: 'add', title: 'Remember', requested_by: event.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(ok.status).toBe(200)
+  expect(registry!.todos.read(now_ms).items).toHaveLength(1)
+})
+
 test('persists keep, skip, and personal add and wakes long-pollers', async () => {
   const { origin, env, board, agent_headers } = await setup_agent_board()
   const s1 = await post(
