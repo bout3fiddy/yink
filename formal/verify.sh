@@ -383,6 +383,7 @@ mutate Asleep OverCap Bounded
 mutate Asleep SkipDiskScan RemovedClean
 mutate Asleep SkipCloseSweep RemovedClean
 mutate Asleep SkipRetireSweep RemovedClean
+mutate Asleep CapRetireSweep RemovedClean
 mutate Asleep RetireWaking KeepWaking
 mutate Asleep DropLostOnRequest NoStrandedLost
 

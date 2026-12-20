@@ -16,6 +16,7 @@ import {
   idle_tick_from_env,
   sleep_drop,
   sleepers,
+  sleepers_sweep,
   type SleepRecord,
 } from './agent_sleep'
 import type { BoardRegistry } from './board_registry'
@@ -57,10 +58,10 @@ export class AgentsAsleep {
       removed: (session, member) => this.removed(session, member),
     })
 
-    for (const [file, record] of sleepers(this.directory)) {
+    sleepers_sweep(this.directory, (file, record) => {
       if (this.member(record.session, record.member) === null) sleep_drop(file)
       else this.keep(file, record)
-    }
+    })
 
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     assert(this.timer === null, 'opened once')
@@ -116,7 +117,7 @@ export class AgentsAsleep {
     if (asleep !== undefined) sleep_drop(asleep.file)
 
     // Also clear any sleep record on disk not held in memory (such as one rejected at asleep_max).
-    for (const [file] of sleepers(this.directory, session, member)) sleep_drop(file)
+    sleepers_sweep(this.directory, (file) => sleep_drop(file), session, member)
 
     this.asleep.delete(id)
     assert(!this.asleep.has(id), 'one removed is not woken')
@@ -238,9 +239,9 @@ export class AgentsAsleep {
     const elapsed = this.time.elapsed_ms()
 
     // Drop any sleep record whose member left before or after its removal scan.
-    for (const [file, record] of sleepers(this.directory)) {
+    sleepers_sweep(this.directory, (file, record) => {
       if (this.member(record.session, record.member) === null) sleep_drop(file)
-    }
+    })
 
     for (const asleep of [...this.asleep.values()]) {
       if (this.retire_one(asleep, now, elapsed)) continue

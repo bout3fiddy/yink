@@ -124,28 +124,30 @@ export function sleep_claim(file: string): SleepRecord | null {
   return record
 }
 
-// Every record in the agents' folder, or a board's (or one member's), by its file. A folder not
-// made yet holds none.
-export function sleepers(
+// Every valid record in the agents' folder (or one board's/member's), visited one at a time
+// without a collection cap so cleanup sweeps see records beyond asleep_max. Return false from
+// visit to stop early. A folder not made yet holds none.
+export function sleepers_sweep(
   directory: string,
+  visit: (file: string, record: SleepRecord) => boolean | void,
   session?: string,
   member?: string,
-): Map<string, SleepRecord> {
+): void {
   assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  assert(session === undefined || /^[0-9a-f]{16}$/.test(session), 'a filtered board has a valid id')
   assert(member === undefined || member_id_valid(member), 'a filtered member has a valid id')
-  const found = new Map<string, SleepRecord>()
   let names: string[]
 
   try {
     names = fs.readdirSync(directory)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return found
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
 
     throw error
   }
 
   for (const name of names) {
-    if (!/^[0-9a-f]{16}-[0-9a-f-]{36}\.sleep$/.test(name) || found.size >= asleep_max) continue
+    if (!/^[0-9a-f]{16}-[0-9a-f-]{36}\.sleep$/.test(name)) continue
 
     if (session !== undefined && !name.startsWith(`${session}-`)) continue
 
@@ -156,8 +158,30 @@ export function sleepers(
 
     if (member !== undefined && record.member !== member) continue
 
-    found.set(file, record)
+    if (visit(file, record) === false) break
   }
+}
+
+// Every record the agent service will keep, or a board's (or one member's), by its file. A folder
+// not made yet holds none.
+export function sleepers(
+  directory: string,
+  session?: string,
+  member?: string,
+): Map<string, SleepRecord> {
+  assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  assert(member === undefined || member_id_valid(member), 'a filtered member has a valid id')
+  const found = new Map<string, SleepRecord>()
+
+  sleepers_sweep(
+    directory,
+    (file, record) => {
+      found.set(file, record)
+      return found.size < asleep_max
+    },
+    session,
+    member,
+  )
 
   assert(found.size <= asleep_max, 'the sleeping are bounded')
   return found

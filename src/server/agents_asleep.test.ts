@@ -314,6 +314,103 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   expect(fs.existsSync(sleep_file(second_binding))).toBe(false)
 })
 
+function sleepers_populated(count_extra: number) {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const entries = new Map<string, { session: string; member: string; binding: string }>()
+  const now_ms = time.now_ms()
+  let first_session = ''
+
+  for (let b = 0; b < 32; b++) {
+    const created = registry.create(`B${b}`)
+    if (created.kind !== 'created') throw Error('expected a board')
+    if (b === 0) first_session = created.session.id
+    for (let a = 0; a < 16; a++) {
+      const joined = registry.change_members(key, created.session.id, `A${a}`)
+      if (typeof joined === 'string' || !joined.member) throw Error('expected a member')
+      const file = binding_for(created.session.id)
+      sleep_write(file, record(created.session.id, joined.member.id, now_ms))
+      entries.set(path.basename(sleep_file(file)), {
+        session: created.session.id,
+        member: joined.member.id,
+        binding: file,
+      })
+    }
+  }
+
+  for (let e = 0; e < count_extra; e++) {
+    const joined = registry.change_members(key, first_session, `Extra ${e}`)
+    if (typeof joined === 'string' || !joined.member) throw Error('expected an extra member')
+    const file = binding_for(first_session)
+    sleep_write(file, record(first_session, joined.member.id, now_ms))
+    entries.set(path.basename(sleep_file(file)), {
+      session: first_session,
+      member: joined.member.id,
+      binding: file,
+    })
+  }
+
+  return { time, registry, entries }
+}
+
+test('retire sweeps a late removed-member sleep record beyond the 512-entry cap', () => {
+  const { time, registry, entries } = sleepers_populated(1)
+  const names = fs.readdirSync(directory).filter((name) => name.endsWith('.sleep'))
+  expect(names).toHaveLength(513)
+  const late = entries.get(names[512]!)!
+
+  const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+  asleep.open()
+
+  // Remove the member whose filename lands past 512, then simulate a late host sleep write.
+  const rev = registry.membership_revision(key, late.session)
+  expect(typeof registry.change_members(key, late.session, null, late.member, rev)).toBe('object')
+  fs.writeFileSync(late.binding, '{}', { mode: 0o600 })
+  sleep_write(late.binding, record(late.session, late.member, time.now_ms()))
+  fs.writeFileSync(work_kept_file(late.binding), '{}', { mode: 0o600 })
+  const after = fs.readdirSync(directory).filter((name) => name.endsWith('.sleep'))
+  expect(after.indexOf(path.basename(sleep_file(late.binding)))).toBe(512)
+  expect(sleepers(directory).size).toBe(512)
+  expect(sleepers(directory, late.session, late.member).size).toBe(1)
+
+  asleep.retire()
+  expect(fs.existsSync(sleep_file(late.binding))).toBe(false)
+  expect(fs.existsSync(late.binding)).toBe(false)
+  expect(fs.existsSync(work_kept_file(late.binding))).toBe(false)
+  expect(sleepers(directory).size).toBe(512)
+  registry.close()
+})
+
+test('open sweeps stale records on both sides of the cap and keeps all 512 live sleepers', () => {
+  const { time, registry, entries } = sleepers_populated(2)
+  const names = fs.readdirSync(directory).filter((name) => name.endsWith('.sleep'))
+  expect(names).toHaveLength(514)
+  const early = entries.get(names[0]!)!
+  const late = entries.get(names[513]!)!
+
+  for (const stale of [early, late]) {
+    const rev = registry.membership_revision(key, stale.session)
+    expect(typeof registry.change_members(key, stale.session, null, stale.member, rev)).toBe(
+      'object',
+    )
+    fs.writeFileSync(work_kept_file(stale.binding), '{}', { mode: 0o600 })
+  }
+
+  const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+  asleep.open()
+
+  for (const stale of [early, late]) {
+    expect(fs.existsSync(sleep_file(stale.binding))).toBe(false)
+    expect(fs.existsSync(stale.binding)).toBe(false)
+    expect(fs.existsSync(work_kept_file(stale.binding))).toBe(false)
+  }
+  for (let i = 1; i <= 512; i++) {
+    const live = entries.get(names[i]!)!
+    expect(registry.sleeping(live.session, live.member)).toBe(true)
+  }
+  registry.close()
+})
+
 function listener_admitted(registry: BoardRegistry, session: string, member: string) {
   const token = registry.credential(key, session, member)
   const request = new Request(

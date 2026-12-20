@@ -4,8 +4,8 @@ EXTENDS Naturals, FiniteSets
 \* retirement, and removal cleanup across member removal, listener close, and
 \* retire sweeps (src/server/agents_asleep.ts, src/server/board_registry.ts,
 \* src/server/request_listener.ts).
-CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, RetireWaking,
-          DropLostOnRequest
+CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
+          RetireWaking, DropLostOnRequest
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking>>
 
@@ -116,20 +116,23 @@ RequestAfterLost(m) ==
     /\ member' = [member EXCEPT ![m] = IF DropLostOnRequest THEN @ ELSE "removed"]
     /\ UNCHANGED <<socket, host, disk, pending_sweep, retired_waking>>
 
-\* Periodic retire tick: sweeps stale on-disk records of removed members and retires
-\* idle sleepers whose wake window is not active.
+\* Periodic retire tick: sweeps stale on-disk records of removed members (even when Cap
+\* active records fill the budget) and retires idle sleepers whose wake window is not active.
 RetireTick ==
     LET Retirable(m) ==
             \/ tracked[m] = "sleeping"
             \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking))
         BadRetire == \E m \in Members : tracked[m] = "waking" /\ ~expired[m] /\ Retirable(m)
+        HiddenByCap(m) ==
+            CapRetireSweep /\ Cardinality({ k \in Members \ {m} : disk[k] }) >= Cap
     IN /\ member' = [m \in Members |-> IF Retirable(m) THEN "removed" ELSE member[m]]
        /\ socket' = [m \in Members |->
             IF Retirable(m) /\ socket[m] = "open" THEN "detached" ELSE socket[m]]
        /\ tracked' = [m \in Members |-> IF Retirable(m) THEN "none" ELSE tracked[m]]
        /\ expired' = [m \in Members |-> IF Retirable(m) THEN FALSE ELSE expired[m]]
        /\ disk' = [m \in Members |->
-            IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed") THEN FALSE
+            IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed" /\ ~HiddenByCap(m))
+            THEN FALSE
             ELSE disk[m]]
        /\ pending_sweep' = [m \in Members |-> FALSE]
        /\ retired_waking' = (retired_waking \/ BadRetire)
