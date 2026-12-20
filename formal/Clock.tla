@@ -3,15 +3,17 @@ EXTENDS Naturals
 \* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
 \* dates only, and a strictly increasing counter for order. The wall clock may
 \* step forward or backward at any moment without moving elapsed time or timers.
-CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, SkipTopSeq,
+CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, SkipTopSeq, SplitEqualOnCompact,
           LeaseByWall, SkipInboundCheck, DeadlineByWall, SkipOutboundCheck, CodeByWall
 VARIABLES subject, elapsed, wall, counter,
           pre, admit, post,
+          cCurr, cPeer, cNew, cOrig,
           lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
           dirty, saveDeadline, deadlineBroken,
           code, codeStart, codeEnd, codeSeen, codeBad
 vars == <<subject, elapsed, wall, counter,
           pre, admit, post,
+          cCurr, cPeer, cNew, cOrig,
           lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
           dirty, saveDeadline, deadlineBroken,
           code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -21,9 +23,10 @@ WallMax == 4
 Span == 2
 
 Init ==
-  /\ subject \in {"order", "lease", "save", "code"}
+  /\ subject \in {"order", "compact", "lease", "save", "code"}
   /\ elapsed = 0 /\ wall = 2 /\ counter = 0
   /\ pre = 0 /\ admit = 0 /\ post = 0
+  /\ cCurr = 0 /\ cPeer = 0 /\ cNew = 0 /\ cOrig = "none"
   /\ lease = "none" /\ leaseStart = 0 /\ leaseEnd = 0 /\ timerAt = 0
   /\ socket = "none" /\ inboundBad = FALSE /\ outboundBad = FALSE
   /\ dirty = FALSE /\ saveDeadline = 0 /\ deadlineBroken = FALSE
@@ -34,14 +37,14 @@ Tick ==
   /\ elapsed < ElapsedMax
   /\ elapsed' = elapsed + 1
   /\ wall' = IF wall < WallMax THEN wall + 1 ELSE WallMax
-  /\ UNCHANGED <<subject, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
 WallStep ==
   /\ \E w \in 0..WallMax : w # wall /\ wall' = w
-  /\ UNCHANGED <<subject, elapsed, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -67,7 +70,7 @@ OrderBase ==
 CorruptCounter ==
   /\ subject = "order" /\ counter > 0
   /\ counter' = 0
-  /\ UNCHANGED <<subject, elapsed, wall, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -76,7 +79,7 @@ PostPre ==
   /\ subject = "order" /\ pre = 0 /\ admit = 0
   /\ counter' = OrderBase + 1
   /\ pre' = IF OrderByWall THEN wall + 1 ELSE counter'
-  /\ UNCHANGED <<subject, elapsed, wall, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -85,7 +88,7 @@ AdmitOrder ==
   /\ subject = "order" /\ admit = 0
   /\ counter' = OrderBase + 1
   /\ admit' = IF OrderByWall THEN wall + 1 ELSE counter'
-  /\ UNCHANGED <<subject, elapsed, wall, pre, post,
+  /\ UNCHANGED <<subject, elapsed, wall, pre, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -98,7 +101,36 @@ PostPost ==
           /\ post' = IF OrderByWall THEN wall + 1
                      ELSE IF ~persisted /\ DropSeqOnWriteFail THEN 1
                      ELSE next
-  /\ UNCHANGED <<subject, elapsed, wall, pre, admit,
+  /\ UNCHANGED <<subject, elapsed, wall, pre, admit, cCurr, cPeer, cNew, cOrig,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+\* Compaction: when stored sequences hit OrderCap, dense renumbering into 1..K keeps every
+\* strict and equal relation among existing entries while placing the new entry above all.
+OrderRel(a, b) == IF a < b THEN "lt" ELSE IF a > b THEN "gt" ELSE "eq"
+
+SeedCompact ==
+  /\ subject = "compact" /\ cCurr = 0 /\ cPeer = 0
+  /\ \E s1, s2 \in 1..OrderCap :
+       /\ (s1 = OrderCap \/ s2 = OrderCap)
+       /\ cCurr' = s1 /\ cPeer' = s2 /\ cOrig' = OrderRel(s1, s2)
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cNew,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+CompactKeep ==
+  /\ subject = "compact" /\ cCurr # 0 /\ cNew = 0
+  /\ IF cCurr < cPeer THEN
+       /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
+     ELSE IF cCurr > cPeer THEN
+       /\ cPeer' = 1 /\ cCurr' = 2 /\ cNew' = 3
+     ELSE IF SplitEqualOnCompact THEN
+       /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
+     ELSE
+       /\ cCurr' = 1 /\ cPeer' = 1 /\ cNew' = 2
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -114,7 +146,7 @@ LeaseAdmit ==
   /\ lease' = "live" /\ leaseStart' = elapsed
   /\ leaseEnd' = LeaseNow + Span /\ timerAt' = elapsed + Span
   /\ socket' = "open"
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -123,7 +155,7 @@ TimerFire ==
   /\ subject = "lease" /\ lease = "live" /\ elapsed >= timerAt
   /\ IF LeaseHolds THEN UNCHANGED <<lease, socket>>
      ELSE /\ lease' = "ended" /\ socket' = "closed"
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  leaseStart, leaseEnd, timerAt, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -135,7 +167,7 @@ Inbound ==
        /\ UNCHANGED <<lease, socket>>
      ELSE
        /\ lease' = "ended" /\ socket' = "closed" /\ UNCHANGED inboundBad
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  leaseStart, leaseEnd, timerAt, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -147,7 +179,7 @@ Outbound ==
        /\ UNCHANGED <<lease, socket>>
      ELSE
        /\ lease' = "ended" /\ socket' = "closed" /\ UNCHANGED outboundBad
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  leaseStart, leaseEnd, timerAt, inboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
@@ -162,14 +194,14 @@ Edit ==
      ELSE
        /\ deadlineBroken' = (deadlineBroken \/ saveDeadline > SaveNow + Span)
        /\ UNCHANGED <<dirty, saveDeadline>>
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
 Save ==
   /\ subject = "save" /\ dirty
   /\ dirty' = FALSE /\ saveDeadline' = 0
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  deadlineBroken, code, codeStart, codeEnd, codeSeen, codeBad>>
 
@@ -179,7 +211,7 @@ CodeNow == IF CodeByWall THEN wall ELSE elapsed
 MintCode ==
   /\ subject = "code" /\ code = "none"
   /\ code' = "live" /\ codeStart' = elapsed /\ codeEnd' = CodeNow + Span
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken, codeSeen, codeBad>>
 
@@ -188,7 +220,7 @@ CheckCode ==
   /\ codeSeen' = TRUE
   /\ codeBad' = (codeBad \/ elapsed < codeStart + Span)
   /\ code' = IF CodeByWall THEN code ELSE "expired"
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken, codeStart, codeEnd>>
 
@@ -200,13 +232,14 @@ RedeemCode ==
      ELSE
        /\ codeBad' = (codeBad \/ elapsed < codeStart + Span)
        /\ code' = "expired"
-  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cCurr, cPeer, cNew, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken, codeStart, codeEnd, codeSeen>>
 
 Next ==
   \/ Tick \/ WallStep
   \/ CorruptCounter \/ PostPre \/ AdmitOrder \/ PostPost
+  \/ SeedCompact \/ CompactKeep
   \/ LeaseAdmit \/ TimerFire \/ Inbound \/ Outbound
   \/ Edit \/ Save
   \/ MintCode \/ CheckCode \/ RedeemCode
@@ -219,6 +252,11 @@ OrderScoped ==
   (subject = "order" /\ admit # 0) =>
     /\ (pre # 0 => ~Visible(pre))
     /\ (post # 0 => Visible(post))
+
+CompactOrder ==
+  (subject = "compact" /\ cNew # 0) =>
+    /\ cNew > cCurr /\ cNew > cPeer
+    /\ OrderRel(cCurr, cPeer) = cOrig
 
 FullLease ==
   (subject = "lease" /\ (lease = "ended" \/ socket = "closed")) =>

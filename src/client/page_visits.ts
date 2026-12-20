@@ -96,8 +96,9 @@ function visit_order_max_stored(store: Storage): number {
   return max
 }
 
-// Renumber every stored sequenced visit across all boards into 1..N when a stored visit reaches
-// Number.MAX_SAFE_INTEGER, preserving exact rank order so new visits always stay strictly higher.
+// Renumber every stored sequenced visit across all boards into dense ranks 1..K when a stored
+// visit reaches Number.MAX_SAFE_INTEGER, preserving strict and equal sequence order so new visits
+// always stay strictly higher.
 function visit_order_compact(
   store: Storage,
   session: string,
@@ -123,10 +124,14 @@ function visit_order_compact(
       if (seq !== undefined) refs.push({ board, index, seq })
     }
   }
-  refs.sort((a, b) => (a.seq !== b.seq ? (a.seq < b.seq ? -1 : 1) : b.index - a.index))
+  refs.sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0))
   let rank = 0
+  let prev: number | undefined
   for (const ref of refs) {
-    rank += 1
+    if (ref.seq !== prev) {
+      rank += 1
+      prev = ref.seq
+    }
     const list = boards.get(ref.board)!
     list[ref.index] = { ...list[ref.index]!, seq: rank }
   }

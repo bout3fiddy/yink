@@ -304,3 +304,68 @@ test('stored visits at MAX_SAFE_INTEGER - 1 and MAX_SAFE_INTEGER stay behind new
     ).map((visit) => visit.page),
   ).toEqual(['page:same-board', 'page:newest', 'page:newer', 'page:older'])
 })
+
+test('compaction preserves equal sequence ranks across boards and backward clocks', () => {
+  const store = memory_storage()
+  const storage = () => store
+  const current = '000000000000000c'
+  const other = '000000000000000b'
+  const lower = '000000000000000e'
+
+  // Equal top sequences across two boards keep their visit-time tie-break, and equal lower
+  // sequences stay behind them while keeping their own tie-break.
+  store.setItem(
+    `yink-page-visits-${other}`,
+    JSON.stringify([
+      { id: 'page:top-older', at_ms: 1_000, name: 'Top older', seq: Number.MAX_SAFE_INTEGER },
+      { id: 'page:mid-newer', at_ms: 900, name: 'Mid newer', seq: 10 },
+    ]),
+  )
+  store.setItem(
+    `yink-page-visits-${current}`,
+    JSON.stringify([
+      { id: 'page:top-newer', at_ms: 2_000, name: 'Top newer', seq: Number.MAX_SAFE_INTEGER },
+      { id: 'page:mid-older', at_ms: 800, name: 'Mid older', seq: 10 },
+    ]),
+  )
+  store.setItem(
+    `yink-page-visits-${lower}`,
+    JSON.stringify([
+      { id: 'page:bottom', at_ms: 9_000, name: 'Bottom', seq: 5 },
+    ]),
+  )
+
+  page_visit_keep(current, 'page:new', 3_000, storage, 'New')
+
+  const visits = home_page_visits_read(
+    [{ id: other }, { id: current }, { id: lower }],
+    home_page_visits_shown,
+    storage,
+  )
+  expect(visits.map((visit) => visit.page)).toEqual([
+    'page:new',
+    'page:top-newer',
+    'page:top-older',
+    'page:mid-newer',
+    'page:mid-older',
+    'page:bottom',
+  ])
+
+  // Equal sequences on the same board keep stored newest-first order even when the wall clock
+  // stepped backward between them.
+  const same_store = memory_storage()
+  const same_storage = () => same_store
+  same_store.setItem(
+    `yink-page-visits-${current}`,
+    JSON.stringify([
+      { id: 'page:later', at_ms: 1_000, name: 'Later', seq: Number.MAX_SAFE_INTEGER },
+      { id: 'page:earlier', at_ms: 5_000, name: 'Earlier', seq: Number.MAX_SAFE_INTEGER },
+    ]),
+  )
+  page_visit_keep(current, 'page:fresh', 500, same_storage, 'Fresh')
+  expect(
+    home_page_visits_read([{ id: current }], home_page_visits_shown, same_storage).map(
+      (visit) => visit.page,
+    ),
+  ).toEqual(['page:fresh', 'page:later', 'page:earlier'])
+})
