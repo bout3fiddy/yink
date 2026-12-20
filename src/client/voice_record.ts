@@ -301,7 +301,7 @@ function meter_sampler(
     }
 
     // Silent the first time, the Mac is told.
-    if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context)
+    if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context, meter_orphans)
   }
   return {
     pause: () => {

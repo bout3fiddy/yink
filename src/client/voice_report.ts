@@ -6,7 +6,7 @@
 
 import { voice_report_bytes_max, voice_report_path } from '../shared/chat_voice'
 import { page_write, reply_unused } from './page_generation'
-import { recorder_samples, samples_peak } from './voice_heard'
+import { recorder_samples, samples_peak, type DecodeOrphans } from './voice_heard'
 
 // A page sends a few reports at most: the first tries say all there is to say.
 const reports_max = 3
@@ -103,10 +103,25 @@ async function context_heard(stream: MediaStream): Promise<Report> {
   }
 }
 
+async function report_samples(copy: MediaStream, orphans?: DecodeOrphans) {
+  if (orphans === undefined) return recorder_samples(copy, listen_ms)
+  const slot = orphans.try_claim()
+  if (slot === null) return null
+  try {
+    return await recorder_samples(copy, listen_ms, undefined, undefined, slot.orphan)
+  } finally {
+    slot.finish()
+  }
+}
+
 // Tells the Mac, once the meter has found this microphone silent, the page's sound context and
 // the recorder alone alike. Listens to a copy of the track, so a recording ended meanwhile takes
 // nothing away.
-export async function voice_report(stream: MediaStream, context: AudioContext): Promise<void> {
+export async function voice_report(
+  stream: MediaStream,
+  context: AudioContext,
+  orphans?: DecodeOrphans,
+): Promise<void> {
   if (reporting() === 'disabled') return
 
   reports += 1
@@ -123,7 +138,7 @@ export async function voice_report(stream: MediaStream, context: AudioContext): 
       .map((device) => device.label.slice(0, 40))
     report.copy = track_facts(copy.getAudioTracks()[0])
     report.new_context = await context_heard(copy)
-    const heard = await recorder_samples(copy, listen_ms)
+    const heard = await report_samples(copy, orphans)
     report.recorder_alone =
       heard === null ? null : { bytes: heard.bytes, peak: samples_peak(heard.samples) }
   } finally {

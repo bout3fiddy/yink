@@ -119,43 +119,45 @@ export function decode_orphans() {
   let used = 0
   const waiters = new Set<() => void>()
   const notify = () => { for (const wake of [...waiters]) wake() }
+  const claim = (): ClipSlot => {
+    assert(used < unread_max, 'in-flight and orphaned decoders stay within the clip budget')
+    used += 1
+    let [running, orphaned] = [true, false]
+    let on_settle: (() => void) | null = null
+    const release = () => {
+      if (running || orphaned) return
+      assert(used > 0, 'a settling clip was counted')
+      used -= 1
+      notify()
+    }
+    return {
+      orphan: () => {
+        assert(running && !orphaned, 'only a live clip can orphan its decoder once')
+        orphaned = true
+        let done = false
+        return () => {
+          if (done) return
+          done = true
+          orphaned = false
+          const settled = on_settle
+          on_settle = null
+          settled?.()
+          release()
+        }
+      },
+      finish: (settled?: () => void) => {
+        if (!running) return false
+        running = false
+        if (orphaned) { on_settle = settled ?? null; return true }
+        release()
+        return false
+      },
+    }
+  }
   return {
     count: () => used,
-    claim: (): ClipSlot => {
-      assert(used < unread_max, 'in-flight and orphaned decoders stay within the clip budget')
-      used += 1
-      let [running, orphaned] = [true, false]
-      let on_settle: (() => void) | null = null
-      const release = () => {
-        if (running || orphaned) return
-        assert(used > 0, 'a settling clip was counted')
-        used -= 1
-        notify()
-      }
-      return {
-        orphan: () => {
-          assert(running && !orphaned, 'only a live clip can orphan its decoder once')
-          orphaned = true
-          let done = false
-          return () => {
-            if (done) return
-            done = true
-            orphaned = false
-            const settled = on_settle
-            on_settle = null
-            settled?.()
-            release()
-          }
-        },
-        finish: (settled?: () => void) => {
-          if (!running) return false
-          running = false
-          if (orphaned) { on_settle = settled ?? null; return true }
-          release()
-          return false
-        },
-      }
-    },
+    claim,
+    try_claim: (): ClipSlot | null => (used < unread_max ? claim() : null),
     watch: (wake: () => void) => {
       waiters.add(wake)
       return () => { waiters.delete(wake) }

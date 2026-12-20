@@ -5,6 +5,8 @@ import { TalkTake } from './talk_take'
 import { piece_valid, take_phrases_max } from '../shared/take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { late_text, meter, microphone_taken, opening_ms_max } from './voice_record'
+import { decode_orphans } from './voice_heard'
+import { voice_report } from './voice_report'
 import { microphone_healing, type HealTimers } from './microphone_heal'
 
 // The page owns an audio session until every requested stream is released.
@@ -578,3 +580,51 @@ test('stalled decoders stay within five across consecutive and overlapping meter
     env.restore()
   }
 }, 15_000)
+
+test('voice_report shares the five-decoder budget without hanging when full', async () => {
+  const env = stalled_meter_env()
+  const fetch_before = globalThis.fetch
+  const nav_before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const posted: Array<Record<string, unknown>> = []
+  let stopped_copies = 0
+  const copy_track = {
+    readyState: 'live',
+    muted: false,
+    enabled: true,
+    label: 'mic',
+    getSettings: () => ({}),
+    stop: () => { stopped_copies += 1 },
+  }
+  const stream = {
+    getAudioTracks: () => [copy_track],
+    getTracks: () => [copy_track],
+    clone: () => ({ getAudioTracks: () => [copy_track], getTracks: () => [copy_track] }),
+  } as unknown as MediaStream
+  const context = { state: 'running', sampleRate: 48_000, currentTime: 0 } as AudioContext
+  const win = globalThis.window as unknown as Record<string, unknown>
+  win.setTimeout = (run: () => void) => (run(), 0)
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { mediaDevices: { enumerateDevices: async () => [] }, userAgent: 'test' },
+    configurable: true,
+    writable: true,
+  })
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+    return new Response(null, { status: 200 })
+  }) as typeof fetch
+  try {
+    const budget = decode_orphans()
+    const slots = Array.from({ length: 5 }, () => budget.claim())
+    await voice_report(stream, context, budget)
+    expect(env.most_active()).toBe(0)
+    expect(stopped_copies).toBe(1)
+    expect(posted).toHaveLength(1)
+    expect(posted[0]?.recorder_alone).toBeNull()
+    for (const slot of slots) slot.finish()
+  } finally {
+    globalThis.fetch = fetch_before
+    if (nav_before) Object.defineProperty(globalThis, 'navigator', nav_before)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+    env.restore()
+  }
+})
