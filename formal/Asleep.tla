@@ -6,7 +6,7 @@ EXTENDS Naturals, FiniteSets
 \* src/server/board_registry.ts, src/server/request_listener.ts).
 CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
-          RetireWaking, DropLostOnRequest
+          RetireWaking, RetireClaimedEarly, DropLostOnRequest
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
@@ -72,6 +72,17 @@ HostClaimLost(m) ==
     /\ disk' = [disk EXCEPT ![m] = FALSE]
     /\ host' = [host EXCEPT ![m] = "lost"]
     /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking,
+                   displaced_vars>>
+
+\* A host started before a server restart claims .sleep after the new server restored it
+\* as "sleeping" with no wake timestamp yet.
+HostClaimSleeping(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "none"
+    /\ tracked[m] = "sleeping"
+    /\ disk[m]
+    /\ disk' = [disk EXCEPT ![m] = FALSE]
+    /\ UNCHANGED <<member, socket, host, tracked, expired, pending_sweep, retired_waking,
                    displaced_vars>>
 
 \* Server closes the listener: normal left() tracks sleepers up to Cap;
@@ -172,13 +183,33 @@ RequestAfterLost(m) ==
     /\ member' = [member EXCEPT ![m] = IF DropLostOnRequest THEN @ ELSE "removed"]
     /\ UNCHANGED <<socket, host, disk, pending_sweep, retired_waking, displaced_vars>>
 
+\* A request arrives after a host claimed a record that the restarted server still tracks
+\* as "sleeping": grant the wake window instead of retiring the starting host immediately.
+RequestClaimed(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "none"
+    /\ tracked[m] = "sleeping"
+    /\ ~disk[m]
+    /\ IF RetireClaimedEarly THEN
+         /\ member' = [member EXCEPT ![m] = "removed"]
+         /\ tracked' = [tracked EXCEPT ![m] = "none"]
+         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ retired_waking' = TRUE
+       ELSE
+         /\ tracked' = [tracked EXCEPT ![m] = "waking"]
+         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ UNCHANGED <<member, retired_waking>>
+    /\ UNCHANGED <<socket, host, disk, pending_sweep, displaced_vars>>
+
 \* Periodic retire tick: sweeps stale on-disk records of removed or displaced owners (even
 \* when Cap active records fill the budget) and retires idle sleepers not actively waking.
 RetireTick ==
-    LET Retirable(m) ==
-            \/ tracked[m] = "sleeping"
+    LET ClaimedSleeping(m) == tracked[m] = "sleeping" /\ ~disk[m]
+        Retirable(m) ==
+            \/ (tracked[m] = "sleeping" /\ (disk[m] \/ RetireClaimedEarly))
             \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking))
-        BadRetire == \E m \in Members : tracked[m] = "waking" /\ ~expired[m] /\ Retirable(m)
+        BadRetire == \E m \in Members :
+            Retirable(m) /\ ((tracked[m] = "waking" /\ ~expired[m]) \/ ClaimedSleeping(m))
         HiddenByCap(m) ==
             CapRetireSweep /\ Cardinality({ k \in Members \ {m} : disk[k] }) >= Cap
         HiddenDisplaced ==
@@ -186,8 +217,12 @@ RetireTick ==
     IN /\ member' = [m \in Members |-> IF Retirable(m) THEN "removed" ELSE member[m]]
        /\ socket' = [m \in Members |->
             IF Retirable(m) /\ socket[m] = "open" THEN "detached" ELSE socket[m]]
-       /\ tracked' = [m \in Members |-> IF Retirable(m) THEN "none" ELSE tracked[m]]
-       /\ expired' = [m \in Members |-> IF Retirable(m) THEN FALSE ELSE expired[m]]
+       /\ tracked' = [m \in Members |->
+            IF Retirable(m) THEN "none"
+            ELSE IF ClaimedSleeping(m) THEN "waking"
+            ELSE tracked[m]]
+       /\ expired' = [m \in Members |->
+            IF Retirable(m) \/ ClaimedSleeping(m) THEN FALSE ELSE expired[m]]
        /\ disk' = [m \in Members |->
             IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed" /\ ~HiddenByCap(m))
             THEN FALSE
@@ -206,11 +241,13 @@ Next ==
         \/ HostBeginSleep(m)
         \/ HostWriteSleep(m)
         \/ HostClaimLost(m)
+        \/ HostClaimSleeping(m)
         \/ SocketClose(m)
         \/ RemoveMember(m)
         \/ Wake(m)
         \/ WakeExpire(m)
         \/ RequestAfterLost(m)
+        \/ RequestClaimed(m)
     \/ Handoff
     \/ DisplacedWriteSleep
     \/ DisplacedClose

@@ -388,6 +388,7 @@ mutate Asleep SkipHandoffSweep RemovedClean
 mutate Asleep IgnoreOwnerOnSweep RemovedClean
 mutate Asleep WipeNewOwner ReplacementKept
 mutate Asleep RetireWaking KeepWaking
+mutate Asleep RetireClaimedEarly KeepWaking
 mutate Asleep DropLostOnRequest NoStrandedLost
 
 check Schedule Schedule pass

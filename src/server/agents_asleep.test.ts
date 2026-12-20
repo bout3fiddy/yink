@@ -676,3 +676,57 @@ test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one
     if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
   }
 })
+
+test('a host starting across a restart gets wake_wait_ms on requests and retire', async () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+
+  try {
+    // 1. After restart scan, host claims record; a request grants wake_wait_ms instead of retiring.
+    const one = board()
+    const quill = one.join('Quill')
+    const quill_binding = binding_for(one.session)
+    sleep_write(quill_binding, record(one.session, quill, 0))
+    one.asleep.open()
+    one.later(retire_idle_ms_default)
+    expect(sleep_claim(sleep_file(quill_binding))).not.toBeNull()
+
+    await one.send('@Quill are you there?')
+    expect(one.registry.members(one.session).some((m) => m.id === quill)).toBe(true)
+    expect(fs.existsSync(quill_binding)).toBe(true)
+    one.later(wake_wait_ms)
+    await one.send('@Quill still starting?')
+    expect(one.registry.members(one.session).some((m) => m.id === quill)).toBe(true)
+    one.later(1)
+    await one.send('@Quill lost')
+    expect(one.registry.members(one.session).some((m) => m.id === quill)).toBe(false)
+    expect(fs.existsSync(quill_binding)).toBe(false)
+
+    // 2. A periodic retire tick after a post-restart claim also grants wake_wait_ms.
+    const two = board()
+    const fern = two.join('Fern')
+    const fern_binding = binding_for(two.session)
+    sleep_write(fern_binding, record(two.session, fern, 0))
+    two.asleep.open()
+    two.later(retire_idle_ms_default)
+    expect(sleep_claim(sleep_file(fern_binding))).not.toBeNull()
+
+    two.asleep.retire()
+    expect(two.registry.members(two.session).some((m) => m.id === fern)).toBe(true)
+    expect(fs.existsSync(fern_binding)).toBe(true)
+    two.later(wake_wait_ms)
+    two.asleep.retire()
+    expect(two.registry.members(two.session).some((m) => m.id === fern)).toBe(true)
+    two.later(1)
+    two.asleep.retire()
+    expect(two.registry.members(two.session).some((m) => m.id === fern)).toBe(false)
+    expect(fs.existsSync(fern_binding)).toBe(false)
+  } finally {
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+  }
+})

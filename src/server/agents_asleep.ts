@@ -201,7 +201,13 @@ export class AgentsAsleep {
     }
 
     if (!record_exists(file)) {
-      if (at !== undefined && now - at <= wake_wait_ms) return true
+      // A restart can scan a record right before its already-starting host claims it; grant the
+      // normal startup window before treating the host as lost.
+      if (at === undefined) {
+        asleep.wake = { phase: 'scheduled', at_ms: now }
+        return true
+      }
+      if (now - at <= wake_wait_ms) return true
       if (!this.retire_one(asleep, this.time.now_ms(), now)) {
         this.forget(id, record.session, record.member)
       }
@@ -228,6 +234,13 @@ export class AgentsAsleep {
     if (this.registry.listening(session, member)) return false
 
     if (wake.phase === 'scheduled' && elapsed - wake.at_ms <= wake_wait_ms) return false
+
+    // A restart can scan a record right before its already-starting host claims it; grant the
+    // normal startup window before retiring or forgetting it.
+    if (wake.phase === 'sleeping' && !record_exists(file)) {
+      asleep.wake = { phase: 'scheduled', at_ms: elapsed }
+      return false
+    }
 
     const verdict = idle_verdict(this.registry, session, member)
     assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
