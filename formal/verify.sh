@@ -164,6 +164,7 @@ mutate InFlight LapseEarly Kept
 
 check Clock Clock pass
 mutate Clock OrderByWall OrderScoped
+mutate Clock RepairLocalOnly OrderScoped
 mutate Clock LeaseByWall FullLease
 mutate Clock SkipInboundCheck NoExpiredWrite
 mutate Clock DeadlineByWall SaveDeadlineOk

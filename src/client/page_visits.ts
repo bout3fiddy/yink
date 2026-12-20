@@ -29,7 +29,8 @@ export const page_visits_max = 8
 export const page_visits_shown = 4
 export const home_page_visits_shown = 6
 
-const visit_key = (session: string) => `yink-page-visits-${session}`
+const visit_key_prefix = 'yink-page-visits-'
+const visit_key = (session: string) => `${visit_key_prefix}${session}`
 const visit_order_key = 'yink-page-visit-order'
 const visit_order_max = Number.MAX_SAFE_INTEGER - 1
 
@@ -75,6 +76,26 @@ function visit_public(visit: StoredPageVisit): PageVisit {
     : { id: visit.id, at_ms: visit.at_ms, name: visit.name }
 }
 
+// Largest stored sequence across every board in `store` so a damaged, missing, or stale counter
+// never assigns a sequence behind another board's visit.
+function visit_order_max_stored(store: Storage): number {
+  let max = 0
+  try {
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i)
+      if (key === null || !key.startsWith(visit_key_prefix)) continue
+      const session = key.slice(visit_key_prefix.length)
+      if (!board_id_pattern.test(session)) continue
+      for (const one of page_visits_stored_read(session, () => store)) {
+        if (one.seq !== undefined && one.seq < visit_order_max && one.seq > max) max = one.seq
+      }
+    }
+  } catch {
+    // Storage enumeration unavailable; fall back to the current board's stored entries.
+  }
+  return max
+}
+
 // A device-wide monotonic counter for cross-board order so wall-clock steps reorder nothing.
 function visit_order_next(
   store: Storage | null,
@@ -89,8 +110,9 @@ function visit_order_next(
       if (parsed !== undefined && parsed < visit_order_max) prior = parsed
     }
   } catch {
-    // Damaged counter starts again past the board's own stored sequence numbers.
+    // Damaged counter recovers past every board's stored sequence numbers below.
   }
+  prior = Math.max(prior, visit_order_max_stored(store))
   for (const one of existing) {
     if (one.seq !== undefined && one.seq < visit_order_max && one.seq > prior) prior = one.seq
   }

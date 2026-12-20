@@ -3,7 +3,7 @@ EXTENDS Naturals
 \* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
 \* dates only, and a strictly increasing counter for order. The wall clock may
 \* step forward or backward at any moment without moving elapsed time or timers.
-CONSTANTS OrderByWall, LeaseByWall, SkipInboundCheck, DeadlineByWall,
+CONSTANTS OrderByWall, RepairLocalOnly, LeaseByWall, SkipInboundCheck, DeadlineByWall,
           SkipOutboundCheck, CodeByWall
 VARIABLES subject, elapsed, wall, counter,
           pre, admit, post,
@@ -46,10 +46,25 @@ WallStep ==
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Order: messages before and after admission share one strictly increasing counter.
+\* Order: entries across scopes share one strictly increasing counter, even if the
+\* persisted counter is damaged or cleared between operations.
+OrderMax ==
+  LET high == IF pre > admit THEN pre ELSE admit
+  IN IF counter > high THEN counter ELSE high
+
+OrderBase == IF RepairLocalOnly THEN counter ELSE OrderMax
+
+CorruptCounter ==
+  /\ subject = "order" /\ counter > 0
+  /\ counter' = 0
+  /\ UNCHANGED <<subject, elapsed, wall, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
 PostPre ==
   /\ subject = "order" /\ pre = 0 /\ admit = 0
-  /\ counter' = counter + 1
+  /\ counter' = OrderBase + 1
   /\ pre' = IF OrderByWall THEN wall + 1 ELSE counter'
   /\ UNCHANGED <<subject, elapsed, wall, admit, post,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
@@ -58,7 +73,7 @@ PostPre ==
 
 AdmitOrder ==
   /\ subject = "order" /\ admit = 0
-  /\ counter' = counter + 1
+  /\ counter' = OrderBase + 1
   /\ admit' = IF OrderByWall THEN wall + 1 ELSE counter'
   /\ UNCHANGED <<subject, elapsed, wall, pre, post,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
@@ -67,7 +82,7 @@ AdmitOrder ==
 
 PostPost ==
   /\ subject = "order" /\ admit # 0 /\ post = 0
-  /\ counter' = counter + 1
+  /\ counter' = OrderBase + 1
   /\ post' = IF OrderByWall THEN wall + 1 ELSE counter'
   /\ UNCHANGED <<subject, elapsed, wall, pre, admit,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
@@ -177,7 +192,7 @@ RedeemCode ==
 
 Next ==
   \/ Tick \/ WallStep
-  \/ PostPre \/ AdmitOrder \/ PostPost
+  \/ CorruptCounter \/ PostPre \/ AdmitOrder \/ PostPost
   \/ LeaseAdmit \/ TimerFire \/ Inbound \/ Outbound
   \/ Edit \/ Save
   \/ MintCode \/ CheckCode \/ RedeemCode

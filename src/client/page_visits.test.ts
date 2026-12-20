@@ -186,3 +186,40 @@ describe('home_page_visits order', () => {
     expect(visits.map((visit) => visit.page)).toEqual(['page:three', 'page:two', 'page:one'])
   })
 })
+
+test('a damaged or missing counter recovers past stored sequences on other boards', () => {
+  const store = memory_storage()
+  const storage = () => store
+  const older = '0000000000000005'
+  const second = '0000000000000006'
+  const third = '0000000000000007'
+  const fourth = '0000000000000008'
+
+  page_visit_keep(older, 'page:older-1', 2_000, storage, 'Older 1')
+  page_visit_keep(older, 'page:older-2', 3_000, storage, 'Older 2')
+
+  // Invalid JSON counter before a brand-new board's first visit.
+  store.setItem('yink-page-visit-order', '{damaged')
+  page_visit_keep(second, 'page:second', 1_000, storage, 'Second')
+
+  // Valid JSON non-sequence counter before another board's first visit.
+  store.setItem('yink-page-visit-order', 'null')
+  page_visit_keep(third, 'page:third', 500, storage, 'Third')
+
+  // Deleted counter before another board's first visit.
+  store.removeItem('yink-page-visit-order')
+  page_visit_keep(fourth, 'page:fourth', 100, storage, 'Fourth')
+
+  const visits = home_page_visits_read(
+    [{ id: older }, { id: second }, { id: third }, { id: fourth }],
+    home_page_visits_shown,
+    storage,
+  )
+  expect(visits.map((visit) => visit.page)).toEqual([
+    'page:fourth',
+    'page:third',
+    'page:second',
+    'page:older-2',
+    'page:older-1',
+  ])
+})
