@@ -66,14 +66,34 @@ class StubDoc extends StubNode {
   }
 }
 
-function browser_install() {
+function timer_queue() {
+  let next_id = 1
+  const pending = new Map<number, () => void>()
+  return {
+    setTimeout(run: () => void) {
+      const id = next_id++
+      pending.set(id, run)
+      return id
+    },
+    clearTimeout(id: number) {
+      pending.delete(id)
+    },
+    run_all() {
+      const runs = [...pending.values()]
+      pending.clear()
+      for (const run of runs) run()
+    },
+  }
+}
+
+function browser_install(timers?: ReturnType<typeof timer_queue>) {
   const doc = new StubDoc()
   const entries: Record<string, unknown> = {
     document: doc,
     window: Object.assign(new EventTarget(), {
       document: doc,
-      setTimeout,
-      clearTimeout,
+      setTimeout: timers?.setTimeout ?? setTimeout,
+      clearTimeout: timers?.clearTimeout ?? clearTimeout,
       HTMLIFrameElement: class {},
     }),
     HTMLElement: StubNode,
@@ -154,6 +174,71 @@ test('switching sessions clears the previous board linked state until answered',
   } finally {
     second.resolve(false)
     first_again.resolve(false)
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})
+
+test('unchanged status polls do not re-render consumers, while changes still update', async () => {
+  const timers = timer_queue()
+  const env = browser_install(timers)
+  const before = globalThis.fetch
+  const session = '0123456789abcdef'
+  let answer = true
+  let fail = false
+  let polls = 0
+  globalThis.fetch = Object.assign(
+    async () => {
+      polls += 1
+      if (fail) throw new Error('offline')
+      return Response.json({ session, linked: answer })
+    },
+    { preconnect: before.preconnect },
+  ) as typeof fetch
+
+  let renders = 0
+  const seen: { linked: boolean | null } = { linked: null }
+  function Harness() {
+    renders += 1
+    seen.linked = use_linked_known(session)
+    return null
+  }
+  const step = async () => {
+    await act(async () => timers.run_all())
+    await flush()
+  }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    await flush()
+    expect(seen.linked).toBe(true)
+    expect(polls).toBe(1)
+    const settled = renders
+
+    await step()
+    await step()
+    expect(polls).toBe(3)
+    expect(seen.linked).toBe(true)
+    expect(renders).toBe(settled)
+
+    fail = true
+    await step()
+    fail = false
+    await step()
+    expect(polls).toBe(5)
+    expect(seen.linked).toBe(true)
+    expect(renders).toBe(settled)
+
+    answer = false
+    await step()
+    expect(seen.linked).toBe(false)
+    expect(renders).toBe(settled + 1)
+
+    await step()
+    expect(seen.linked).toBe(false)
+    expect(renders).toBe(settled + 1)
+  } finally {
     await act(async () => root.unmount())
     globalThis.fetch = before
     env.restore()

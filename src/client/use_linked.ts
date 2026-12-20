@@ -26,6 +26,7 @@ export function use_linked_known(session: string | null): boolean | null {
     if (session === null) return
     let stopped = false
     let timer = 0
+    let last: boolean | null = null
     const gone = new AbortController()
     const poll = async () => {
       try {
@@ -33,7 +34,13 @@ export function use_linked_known(session: string | null): boolean | null {
           const response = await linked_read(session, gone.signal)
           const status = response.ok ? await response.json() : null
 
-          if (!stopped && status?.session === session && typeof status.linked === 'boolean') {
+          if (
+            !stopped &&
+            status?.session === session &&
+            typeof status.linked === 'boolean' &&
+            status.linked !== last
+          ) {
+            last = status.linked
             known_set({ session, linked: status.linked })
           }
         }
@@ -49,7 +56,7 @@ export function use_linked_known(session: string | null): boolean | null {
       stopped = true
       window.clearTimeout(timer)
       gone.abort()
-      known_set((current) => (current?.session === session ? null : current))
+      if (last !== null) known_set((current) => (current?.session === session ? null : current))
     }
   }, [session])
   return known?.session === session ? known.linked : null
