@@ -17,6 +17,7 @@ import {
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { member_id_valid } from '../shared/board_member'
 import { board_sessions_count_max } from '../shared/constants'
+import { owner_pattern } from '../shared/whiteboard'
 import { agent_name_pattern, agents_max } from './agents_config'
 import { env_ms } from './env_wait'
 import { file_remove } from './storage'
@@ -24,6 +25,8 @@ import { file_remove } from './storage'
 export type SleepRecord = {
   readonly session: string
   readonly member: string
+  // For `initial`, whose member id every board owner reuses, the board owner that wrote it.
+  readonly owner?: string
   readonly agent: string
   readonly model?: string
   readonly effort?: Effort
@@ -61,11 +64,12 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
   if (typeof value !== 'object' || value === null) return false
 
   const record = value as Record<string, unknown>
-  const { session, member, agent, model, effort, resume, last_active_ms, about } = record
+  const { session, member, owner, agent, model, effort, resume, last_active_ms, about } = record
   return (
     typeof session === 'string' &&
     /^[0-9a-f]{16}$/.test(session) &&
     member_id_valid(member) &&
+    (owner === undefined || (typeof owner === 'string' && owner_pattern.test(owner))) &&
     typeof agent === 'string' &&
     agent_name_pattern.test(agent) &&
     (model === undefined || (typeof model === 'string' && model_pattern.test(model))) &&

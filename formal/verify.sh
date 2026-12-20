@@ -384,6 +384,9 @@ mutate Asleep SkipDiskScan RemovedClean
 mutate Asleep SkipCloseSweep RemovedClean
 mutate Asleep SkipRetireSweep RemovedClean
 mutate Asleep CapRetireSweep RemovedClean
+mutate Asleep SkipHandoffSweep RemovedClean
+mutate Asleep IgnoreOwnerOnSweep RemovedClean
+mutate Asleep WipeNewOwner ReplacementKept
 mutate Asleep RetireWaking KeepWaking
 mutate Asleep DropLostOnRequest NoStrandedLost
 

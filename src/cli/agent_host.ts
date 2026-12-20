@@ -1963,6 +1963,7 @@ class AgentHost {
     sleep_write(this.binding_file, {
       session,
       member: binding.owner,
+      owner: binding.owner,
       agent: agent.name,
       ...(model !== undefined && { model }),
       ...(agent.effort !== undefined && { effort: agent.effort }),

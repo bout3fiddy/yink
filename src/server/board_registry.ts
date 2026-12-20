@@ -277,6 +277,8 @@ export class BoardRegistry {
 
     if (this.listeners.has(id)) return null
 
+    const owner = this.member_owner(session, member)
+    assert(owner !== null, 'a subscriber has an owner')
     const listener = { notify, since_ms: this.now_ms(), phase: 'awake' as const }
     const release = this.agent_grant(session, member).own(() => notify(true))
     this.listeners.set(id, listener)
@@ -286,7 +288,7 @@ export class BoardRegistry {
     this.listeners_told(session)
     return () => {
       if (this.listeners.get(id) !== listener) {
-        this.removed_sweep(session, member)
+        this.removed_sweep(session, member, owner)
         return
       }
 
@@ -299,12 +301,16 @@ export class BoardRegistry {
     }
   }
 
-  // Drop any sleep record a detached host wrote after its member's removal scan.
-  removed_sweep(session: string, member: string): void {
+  // Drop any sleep record a detached host wrote after its member's removal or handoff scan.
+  removed_sweep(session: string, member: string, owner?: string): void {
     assert(board_id_pattern.test(session), 'a sweep names one board')
     assert(member_id_valid(member), 'a sweep names one member')
+    assert(owner === undefined || owner_pattern.test(owner), 'a sweep names a valid owner')
 
-    if (this.member_owner(session, member) === null) this.agents.removed?.(session, member)
+    const named = owner ?? this.member_owner(session, member)
+    if (this.member_for_owner(session, named)?.id !== member) {
+      this.agents.removed?.(session, member)
+    }
   }
 
   // Readers see both the roster and who is listening. Only an open board has readers.
@@ -329,10 +335,10 @@ export class BoardRegistry {
     this.agents.ready?.(session)
   }
 
-  // A member ended or its board removed: one asleep has no host to take its record away.
+  // A member ended, was displaced, or its board removed: drop any sleeping record it left.
   private gone(session: string, member: string): void {
     assert(!this.listening(session, member), 'one gone listens no more')
-    this.asleep.delete(`${session}:${member}`)
+    if (this.asleep.delete(`${session}:${member}`)) this.listeners_told(session)
     this.agents.removed?.(session, member)
     assert(!this.present(session, member), 'one gone is not on the board')
   }
@@ -945,9 +951,10 @@ export class BoardRegistry {
     prepare()
     this.commit(this.sessions, owners, this.pending, this.allocation, terms)
 
-    this.detach(session)
-
-    if (leave !== null) this.detach(leave)
+    for (const id of leave === null ? [session] : [session, leave]) {
+      this.detach(id)
+      this.gone(id, 'initial')
+    }
 
     assert(this.listeners.size <= board_sessions_count_max, 'remaining streams fit the budget')
 

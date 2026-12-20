@@ -59,7 +59,7 @@ export class AgentsAsleep {
     })
 
     sleepers_sweep(this.directory, (file, record) => {
-      if (this.member(record.session, record.member) === null) sleep_drop(file)
+      if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
       else this.keep(file, record)
     })
 
@@ -73,15 +73,20 @@ export class AgentsAsleep {
     this.timer = this.time.timeout_set(tick, delay, true)
   }
 
-  private member(session: string, member: string): BoardMember | null {
+  private member(session: string, member: string, owner?: string): BoardMember | null {
     assert(/^[0-9a-f]{16}$/.test(session), 'an agent sleeps on a listed board')
     assert(member_id_valid(member), 'an agent sleeps as a member')
-    return this.registry.members(session).find((m) => m.id === member) ?? null
+    const named = member === 'initial' ? (owner ?? null) : member
+    const found = this.registry.member_for_owner(session, named)
+    return found?.id === member ? found : null
   }
 
   private keep(file: string, record: SleepRecord): void {
     assert(path.dirname(file) === this.directory, 'a record is in the agents’ folder')
-    assert(this.member(record.session, record.member) !== null, 'one asleep is on its board')
+    assert(
+      this.member(record.session, record.member, record.owner) !== null,
+      'one asleep is on its board',
+    )
     const id = `${record.session}:${record.member}`
 
     if (!this.asleep.has(id) && this.asleep.size >= asleep_max) return
@@ -105,7 +110,7 @@ export class AgentsAsleep {
     )
 
     for (const [file, record] of records) {
-      if (this.member(session, member) !== null) this.keep(file, record)
+      if (this.member(session, member, record.owner) !== null) this.keep(file, record)
     }
   }
 
@@ -114,13 +119,28 @@ export class AgentsAsleep {
     const asleep = this.asleep.get(id)
     assert(asleep === undefined || asleep.record.member === member, 'a record is its member’s')
 
-    if (asleep !== undefined) sleep_drop(asleep.file)
+    if (asleep !== undefined && this.member(session, member, asleep.record.owner) === null) {
+      sleep_drop(asleep.file)
+      this.asleep.delete(id)
+      this.registry.asleep_set(session, member, false)
+    }
 
-    // Also clear any sleep record on disk not held in memory (such as one rejected at asleep_max).
-    sleepers_sweep(this.directory, (file) => sleep_drop(file), session, member)
+    // Also clear any stale sleep record on disk not held in memory (such as rejected at
+    // asleep_max or written late by a displaced initial owner after handoff).
+    sleepers_sweep(
+      this.directory,
+      (file, record) => {
+        if (this.member(session, member, record.owner) === null) sleep_drop(file)
+      },
+      session,
+      member,
+    )
 
-    this.asleep.delete(id)
-    assert(!this.asleep.has(id), 'one removed is not woken')
+    assert(
+      !this.asleep.has(id) ||
+        this.member(session, member, this.asleep.get(id)!.record.owner) !== null,
+      'no removed or displaced sleeper remains tracked',
+    )
   }
 
   // Requests no listener took: wake each one asleep that a request names or was asked of, and
@@ -142,8 +162,8 @@ export class AgentsAsleep {
     const open_pool: Asleep[] = []
 
     for (const asleep of here) {
-      const { member } = asleep.record
-      const label = this.member(session, member)?.label
+      const { member, owner } = asleep.record
+      const label = this.member(session, member, owner)?.label
 
       if (label === undefined) continue
 
@@ -240,7 +260,7 @@ export class AgentsAsleep {
 
     // Drop any sleep record whose member left before or after its removal scan.
     sleepers_sweep(this.directory, (file, record) => {
-      if (this.member(record.session, record.member) === null) sleep_drop(file)
+      if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
     })
 
     for (const asleep of [...this.asleep.values()]) {

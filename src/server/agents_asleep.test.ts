@@ -80,6 +80,8 @@ test('a record is written whole beside its binding, read back, and taken by one 
   // One not a record is no agent asleep; one dropped takes its binding with it.
   fs.writeFileSync(file, JSON.stringify({ ...asleep, about: { workflow: 'one' } }))
   expect(sleep_read(file)).toBeNull()
+  fs.writeFileSync(file, JSON.stringify({ ...asleep, owner: 'bad owner' }))
+  expect(sleep_read(file)).toBeNull()
   fs.writeFileSync(file, JSON.stringify({ ...asleep, resume: '-bad' }))
   expect(sleep_read(file)).toBeNull()
   expect(sleepers(directory).size).toBe(0)
@@ -506,6 +508,113 @@ test('a deleted board sweeps late sleep records while server close keeps live sl
   stop_fern()
   expect(fs.existsSync(sleep_file(fern_binding))).toBe(true)
   expect(fs.existsSync(fern_binding)).toBe(true)
+})
+
+test('a displaced owner’s late sleep record is swept while the replacement’s survives', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const linked = registry.link('old-owner')
+  if (linked.kind !== 'created') throw Error('expected a linked board')
+  const session = linked.session.id
+  const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+  asleep.open()
+
+  // Old owner is listening over RequestListener when the board is handed to new-owner.
+  const old_listener = listener_admitted(registry, session, 'old-owner')
+  old_listener.open({ send: () => 1, close: () => {} })
+  const plan = registry.inspect_deliveries(key, session, 'new-owner')!.public
+  expect(registry.attach(key, session, 'new-owner', { ...plan, interrupt: null })).toBe('attached')
+
+  // Replacement connects, goes to sleep with its own owner-tagged record, and ignores busy closes.
+  const replacement = binding_for(session)
+  const stop_new = registry.subscribe(session, () => {}, 'initial')!
+  const new_busy = listener_admitted(registry, session, 'new-owner')
+  new_busy.open({ send: () => 1, close: () => {} })
+  sleep_write(replacement, { ...record(session, 'initial', time.now_ms()), owner: 'new-owner' })
+  stop_new()
+  new_busy.close()
+  expect(registry.sleeping(session, 'initial')).toBe(true)
+
+  // Displaced host writes late after handoff; its detached close sweeps only its own files.
+  const displaced = binding_for(session)
+  fs.writeFileSync(work_kept_file(displaced), '{}', { mode: 0o600 })
+  sleep_write(displaced, { ...record(session, 'initial', time.now_ms()), owner: 'old-owner' })
+  old_listener.close()
+  expect(fs.existsSync(sleep_file(displaced))).toBe(false)
+  expect(fs.existsSync(displaced)).toBe(false)
+  expect(fs.existsSync(work_kept_file(displaced))).toBe(false)
+  expect(fs.existsSync(sleep_file(replacement))).toBe(true)
+  expect(registry.sleeping(session, 'initial')).toBe(true)
+
+  // A post-close or legacy ownerless initial record is swept on retire and open, keeping live.
+  const orphan = binding_for(session)
+  fs.writeFileSync(work_kept_file(orphan), '{}', { mode: 0o600 })
+  sleep_write(orphan, record(session, 'initial', time.now_ms()))
+  asleep.retire()
+  expect(fs.existsSync(sleep_file(orphan))).toBe(false)
+  expect(fs.existsSync(orphan)).toBe(false)
+  expect(fs.existsSync(work_kept_file(orphan))).toBe(false)
+  expect(fs.existsSync(sleep_file(replacement))).toBe(true)
+  expect(registry.sleeping(session, 'initial')).toBe(true)
+  registry.close()
+})
+
+test('handoff drops displaced and left sleepers immediately and restart keeps only live', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const first = registry.link('old-owner')
+  const second = registry.link('new-owner')
+  if (first.kind !== 'created' || second.kind !== 'created') throw Error('expected linked boards')
+  const [target, leave] = [first.session.id, second.session.id]
+
+  const old_binding = binding_for(target)
+  const left_binding = binding_for(leave)
+  sleep_write(old_binding, { ...record(target, 'initial', time.now_ms()), owner: 'old-owner' })
+  sleep_write(left_binding, { ...record(leave, 'initial', time.now_ms()), owner: 'new-owner' })
+  const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+  asleep.open()
+  expect(registry.sleeping(target, 'initial')).toBe(true)
+  expect(registry.sleeping(leave, 'initial')).toBe(true)
+
+  // Moving new-owner from leave to target drops both prior initial sleepers immediately.
+  const plan = registry.inspect_deliveries(key, target, 'new-owner')!.public
+  expect(registry.attach(key, target, 'new-owner', { ...plan, interrupt: null })).toBe('attached')
+  expect(fs.existsSync(sleep_file(old_binding))).toBe(false)
+  expect(fs.existsSync(old_binding)).toBe(false)
+  expect(fs.existsSync(sleep_file(left_binding))).toBe(false)
+  expect(fs.existsSync(left_binding)).toBe(false)
+  expect(registry.present(target, 'initial')).toBe(false)
+  expect(registry.present(leave, 'initial')).toBe(false)
+
+  // Direct detached unsubscribe after a late handoff write sweeps the displaced owner's files.
+  const stop_two = registry.subscribe(target, () => {}, 'initial')!
+  const plan_three = registry.inspect_deliveries(key, target, 'third-owner')!.public
+  expect(registry.attach(key, target, 'third-owner', { ...plan_three, interrupt: null })).toBe(
+    'attached',
+  )
+  const late_two = binding_for(target)
+  fs.writeFileSync(work_kept_file(late_two), '{}', { mode: 0o600 })
+  sleep_write(late_two, { ...record(target, 'initial', time.now_ms()), owner: 'new-owner' })
+  stop_two()
+  expect(fs.existsSync(sleep_file(late_two))).toBe(false)
+  expect(fs.existsSync(late_two)).toBe(false)
+  expect(fs.existsSync(work_kept_file(late_two))).toBe(false)
+
+  // Restart with both a displaced record and a replacement record keeps only the replacement.
+  const restarted = BoardRegistry.open(registry_environment_simulated(time))
+  const re_linked = restarted.link('new-owner')
+  if (re_linked.kind !== 'created') throw Error('expected restarted board')
+  const re_stale = binding_for(re_linked.session.id)
+  const re_live = binding_for(re_linked.session.id)
+  sleep_write(re_stale, { ...record(re_linked.session.id, 'initial', 10), owner: 'old-owner' })
+  sleep_write(re_live, { ...record(re_linked.session.id, 'initial', 20), owner: 'new-owner' })
+  new AgentsAsleep(directory, restarted, key, () => {}, time).open()
+  expect(fs.existsSync(sleep_file(re_stale))).toBe(false)
+  expect(fs.existsSync(re_stale)).toBe(false)
+  expect(fs.existsSync(sleep_file(re_live))).toBe(true)
+  expect(restarted.sleeping(re_linked.session.id, 'initial')).toBe(true)
+  restarted.close()
+  registry.close()
 })
 
 test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one', async () => {
