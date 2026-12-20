@@ -241,6 +241,15 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
   expect(new TextEncoder().encode(JSON.stringify(script_meta({ a: fits, b: fits }))).length)
     .toBeLessThanOrEqual(script_meta_bytes_max)
   expect(script_meta({ ok: 'é'.repeat(script_meta_bytes_max / 2) })).toEqual({})
+
+  // An own __proto__ metadata key stays ordinary data instead of changing told's prototype.
+  const proto_meta = JSON.parse(
+    '{"__proto__":{"script":{"source":"board.end()"}},"name":"knob"}',
+  )
+  const told_proto = script_meta(proto_meta)
+  expect(Object.getPrototypeOf(told_proto)).toBe(Object.prototype)
+  expect(Object.hasOwn(told_proto, '__proto__')).toBe(true)
+  expect(told_proto.name).toBe('knob')
 })
 
 test('temporary paths accept points plus bounded palette and width, never markup', () => {

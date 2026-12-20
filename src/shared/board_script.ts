@@ -176,7 +176,12 @@ export function script_meta(meta: unknown): Record<string, unknown> {
 
     if (entry === null || bytes + entry > script_meta_bytes_max) continue
 
-    told[key] = JSON.parse(json)
+    Object.defineProperty(told, key, {
+      value: JSON.parse(json),
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    })
     bytes += entry
   }
 
