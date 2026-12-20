@@ -27,6 +27,7 @@ import {
 import { Disc, press_opens, use_press_forgotten } from './home_work'
 import { icon_check_small, icon_row_opens, icon_tick_drawing } from './icons'
 import { Fold, motion_ms } from './motion'
+import type { HomePageVisit } from './page_visits'
 import { use_swipe_check } from './swipe_check'
 import './home_lines.css'
 
@@ -61,12 +62,27 @@ type Props = {
 
   // An answer swiped is ticked checked, or the tick taken back.
   onCheck: (ask: Ask, checked: boolean) => void
+
+  // Recently visited pages across boards, newest first, and all known agents for dot indicators.
+  visits?: readonly HomePageVisit[]
+  agents?: readonly AgentNow[]
+  onVisit?: (visit: HomePageVisit) => void
 }
 
 // How long the line to take a check back stays.
 const undo_ms = 5000
 
-export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: Props) {
+export function HomeLines({
+  waiting,
+  working,
+  list,
+  onAsk,
+  onAgent,
+  onCheck,
+  visits = [],
+  agents = [],
+  onVisit,
+}: Props) {
   use_press_forgotten()
   const seen = use_seen()
   const now_ms = Date.now()
@@ -74,32 +90,90 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: P
     const board = list.find((one) => one.id === id)
     return board === undefined ? 'a board' : board_label(board)
   }
+  const has_visits = visits.length > 0 && onVisit !== undefined
   return (
-    <div className="lines">
-      <p className="lines__weather" aria-live="polite">
-        <span>{since_words(waiting, seen, now_ms)}</span>
-        <span className="lines__lead">{work_words(working, now_ms)}</span>
-      </p>
-      <Waiting {...{ waiting, now_ms, onAsk, onCheck }} named={(ask) => named(ask.board)} />
-      <section className="lines__part" aria-label="At work">
-        <h2 className="lines__head">At work</h2>
-        {working.length === 0 ? (
-          <p className="lines__none">An agent at work shows here.</p>
-        ) : (
-          <ul className="lines__lanes">
-            {agents_listed(working, now_ms).map((agent) => (
-              <AgentLine
-                key={`${agent.board} ${agent.id}`}
-                agent={agent}
-                where={named(agent.board)}
-                now_ms={now_ms}
-                onAgent={onAgent}
-              />
-            ))}
-          </ul>
+    <div className="lines-wrap">
+      <div className="lines" data-visits={has_visits || undefined}>
+        <p className="lines__weather" aria-live="polite">
+          <span>{since_words(waiting, seen, now_ms)}</span>
+          <span className="lines__lead">{work_words(working, now_ms)}</span>
+        </p>
+        {has_visits && (
+          <RecentPages
+            visits={visits}
+            agents={agents}
+            named={named}
+            now_ms={now_ms}
+            onVisit={onVisit}
+          />
         )}
-      </section>
+        <Waiting {...{ waiting, now_ms, onAsk, onCheck }} named={(ask) => named(ask.board)} />
+        <section className="lines__part lines__work" aria-label="At work">
+          <h2 className="lines__head">At work</h2>
+          {working.length === 0 ? (
+            <p className="lines__none">An agent at work shows here.</p>
+          ) : (
+            <ul className="lines__lanes">
+              {agents_listed(working, now_ms).map((agent) => (
+                <AgentLine
+                  key={`${agent.board} ${agent.id}`}
+                  agent={agent}
+                  where={named(agent.board)}
+                  now_ms={now_ms}
+                  onAgent={onAgent}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
+  )
+}
+
+type RecentPagesProps = {
+  visits: readonly HomePageVisit[]
+  agents: readonly AgentNow[]
+  named: (board: string) => string
+  now_ms: number
+  onVisit: (visit: HomePageVisit) => void
+}
+
+// Recently visited pages across boards: right column on a wide screen, top list on a narrow one.
+function RecentPages({ visits, agents, named, now_ms, onVisit }: RecentPagesProps) {
+  return (
+    <section className="lines__part lines__recent" aria-label="Last visited">
+      <h2 className="lines__head">Last visited</h2>
+      <ul className="lines__list lines__recent-list">
+        {visits.map((visit) => {
+          const has_agent = agents.some(
+            (agent) => agent.board === visit.board && agent.page === visit.page,
+          )
+          const ago = ago_words(visit.at_ms, now_ms)
+          return (
+            <li key={`${visit.board} ${visit.page}`} className="lines__recent-item">
+              <Button
+                kind="row"
+                className="lines__recent-row"
+                {...press_opens(() => onVisit(visit))}
+              >
+                <span className="lines__recent-slot" aria-hidden="true">
+                  {has_agent && <span className="lines__recent-dot" />}
+                </span>
+                <span className="lines__words">
+                  <span className="lines__recent-name">{visit.name}</span>
+                  <span className="lines__recent-meta">
+                    <span className="lines__recent-board">{named(visit.board)}</span>
+                    <span className="lines__recent-inline-when">{ago}</span>
+                  </span>
+                </span>
+                <span className="lines__when lines__recent-when">{ago}</span>
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

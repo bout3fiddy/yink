@@ -4,7 +4,7 @@
 // Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
 // button at its top left, where a board keeps its own.
 
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useMemo, useRef } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
@@ -14,6 +14,7 @@ import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
+import { home_page_visits_read, page_visit_open } from './page_visits'
 import { BoardsWaiting, boards_label } from './session_rail'
 import { icon_boards, icon_settings } from './icons'
 import './home_page.css'
@@ -41,6 +42,7 @@ function HomeOverview(props: {
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
   const { latest, list, agents, asks } = props
+  const visits = useMemo(() => home_page_visits_read(list), [list])
 
   if (latest === null) return null
 
@@ -49,8 +51,11 @@ function HomeOverview(props: {
       waiting={asks_now(asks).check}
       working={agents.working}
       list={list}
+      visits={visits}
+      agents={latest.agents}
       onAsk={props.onOpen}
       onCheck={props.onCheck}
+      onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
       onAgent={(agent) => {
         // Working on an ask, its panel opens, as a line that waits does; else the board, on the
         // page the agent last worked on, with its chat open.

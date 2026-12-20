@@ -1,6 +1,10 @@
 /* Home's Overview as lines (home_lines.tsx): no cards and no columns. Space separates the parts;
    a lane of colour at a line's edge says what kind of thing waits, as the boards' tally does. */
 
+.lines-wrap {
+  container-type: inline-size;
+}
+
 .lines {
   display: flex;
   flex-direction: column;
@@ -232,4 +236,109 @@
 
 .lines__opened .home__fold {
   color: var(--green);
+}
+
+/* Recently visited pages across boards: compact top list on a narrow screen (3 rows), quiet
+   right column beside Waiting and At work on a wide one (up to 6 rows). */
+.lines__recent-list {
+  margin-inline: -12px;
+}
+
+.lines__recent-item {
+  display: block;
+}
+
+.lines__recent-item:nth-child(n + 4) {
+  display: none;
+}
+
+.button.lines__recent-row {
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+}
+
+.lines__recent-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 24px;
+}
+
+.lines__recent-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+  background: var(--sprout);
+}
+
+.lines__recent-name {
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--text-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines__recent-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.lines__recent-board {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines__recent-inline-when {
+  display: none;
+  flex: none;
+  white-space: nowrap;
+}
+
+@container (min-width: 720px) {
+  .lines[data-visits] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 268px;
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+    column-gap: 40px;
+    row-gap: 28px;
+  }
+
+  .lines[data-visits] > .lines__weather,
+  .lines[data-visits] > .lines__part:not(.lines__recent) {
+    grid-column: 1;
+  }
+
+  .lines[data-visits] > .lines__recent {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+
+  .lines[data-visits] .lines__lanes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lines[data-visits] .lines__recent-item:nth-child(n + 4) {
+    display: block;
+  }
+
+  .lines[data-visits] .lines__recent-when {
+    display: none;
+  }
+
+  .lines[data-visits] .lines__recent-inline-when {
+    display: inline;
+  }
 }

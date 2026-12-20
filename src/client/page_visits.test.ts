@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test'
+import { board_home_chosen, board_home_open_on } from './board_home_open'
+import { page_key, type PageListed } from './board_pages'
 import {
+  home_page_visits_read,
+  home_page_visits_shown,
   page_visit_keep,
+  page_visit_open,
   page_visits_listed,
   page_visits_max,
   page_visits_read,
   page_visits_shown,
 } from './page_visits'
-import type { PageListed } from './board_pages'
 
 function memory_storage(): Storage {
   const map = new Map<string, string>()
@@ -80,5 +84,46 @@ describe('page_visits', () => {
     )
     expect(shown).toHaveLength(page_visits_shown)
     expect(shown.map((one) => one.id)).toEqual(['page:e', 'page:d', 'page:c', 'page:b'])
+  })
+})
+
+describe('home_page_visits', () => {
+  test('keeps page names and merges cross-board visits newest first for Home', () => {
+    const store = memory_storage()
+    const storage = () => store
+    const board_a = '7592756392000006'
+    const board_b = '7592756392000007'
+
+    page_visit_keep(board_a, 'page:1', 1000, storage, 'Home Page')
+    page_visit_keep(board_a, 'page:2', 3000, storage)
+    page_visit_keep(board_b, 'page:3', 2000, storage, 'Pricing page')
+    page_visit_keep(board_a, 'page:1', 4000, storage)
+
+    const visits = home_page_visits_read(
+      [{ id: board_a }, { id: board_b }, { id: board_a }],
+      home_page_visits_shown,
+      storage,
+    )
+    expect(visits).toEqual([
+      { board: board_a, page: 'page:1', name: 'Home Page', at_ms: 4000 },
+      { board: board_b, page: 'page:3', name: 'Pricing page', at_ms: 2000 },
+    ])
+  })
+
+  test('page_visit_open keeps the target page and skips board home', () => {
+    const store = memory_storage()
+    const chosen: string[] = []
+    page_visit_open(
+      session,
+      'page:target',
+      (id) => {
+        chosen.push(id)
+        board_home_chosen(id)
+      },
+      () => store,
+    )
+    expect(store.getItem(page_key(session))).toBe('page:target')
+    expect(chosen).toEqual([session])
+    expect(board_home_open_on()).toBeNull()
   })
 })

@@ -1,19 +1,29 @@
 // Which pages of a board this device last visited, newest first, kept in local storage so the
-// board's home can return the person to where they were last working without hunting through
-// folders. Bounded to a small fixed history per board.
+// board's home and main Home can return the person to where they were last working without
+// hunting through folders. Bounded to a small fixed history per board.
 
 import { assert } from '../shared/assert'
-import { board_id_pattern } from '../shared/board_session'
-import type { PageListed } from './board_pages'
+import { board_id_pattern, type BoardSession } from '../shared/board_session'
+import { board_home_hold } from './board_home_open'
+import { page_key, type PageListed } from './board_pages'
 
 export type PageVisit = {
   readonly id: string
   readonly at_ms: number
+  readonly name?: string
 }
 
-// How many visited pages are kept per board, and how many the board's home shows.
+export type HomePageVisit = {
+  readonly board: string
+  readonly page: string
+  readonly name: string
+  readonly at_ms: number
+}
+
+// How many visited pages are kept per board, how many Board Home shows, and how many Home shows.
 export const page_visits_max = 8
 export const page_visits_shown = 4
+export const home_page_visits_shown = 6
 
 const visit_key = (session: string) => `yink-page-visits-${session}`
 
@@ -28,12 +38,13 @@ function storage_open(storage: () => Storage | null): Storage | null {
 function valid_visit(value: unknown): PageVisit | null {
   if (typeof value !== 'object' || value === null) return null
 
-  const { id, at_ms } = value as { id?: unknown; at_ms?: unknown }
+  const { id, at_ms, name } = value as { id?: unknown; at_ms?: unknown; name?: unknown }
 
   if (typeof id !== 'string' || id === '') return null
   if (typeof at_ms !== 'number' || !Number.isFinite(at_ms) || at_ms < 0) return null
 
-  return { id, at_ms }
+  const trimmed = typeof name === 'string' ? name.trim() : ''
+  return trimmed === '' ? { id, at_ms } : { id, at_ms, name: trimmed }
 }
 
 // The pages this device visited on `session`, newest first, deduplicated and capped. The order is
@@ -84,13 +95,21 @@ export function page_visit_keep(
   page: string,
   at_ms: number = Date.now(),
   storage: () => Storage | null = () => window.localStorage,
+  name?: string,
 ): PageVisit[] {
   assert(board_id_pattern.test(session), 'page visits belong to a board')
   assert(page.length > 0, 'a visited page has an id')
   assert(Number.isFinite(at_ms) && at_ms >= 0, 'a visit time is finite')
 
-  const prior = page_visits_read(session, storage).filter((one) => one.id !== page)
-  const next = [{ id: page, at_ms }, ...prior].slice(0, page_visits_max)
+  const existing = page_visits_read(session, storage)
+  const kept_name =
+    typeof name === 'string' && name.trim() !== ''
+      ? name.trim()
+      : existing.find((one) => one.id === page)?.name
+  const entry: PageVisit =
+    kept_name === undefined ? { id: page, at_ms } : { id: page, at_ms, name: kept_name }
+  const prior = existing.filter((one) => one.id !== page)
+  const next = [entry, ...prior].slice(0, page_visits_max)
   const store = storage_open(storage)
 
   if (store !== null) {
@@ -114,4 +133,50 @@ export function page_visits_listed(
   assert(limit >= 0, 'visit limit is non-negative')
   const existing = new Set(listed.map((one) => one.id))
   return visits.filter((one) => existing.has(one.id)).slice(0, limit)
+}
+
+// Recently visited named pages across `boards`, newest first, capped at `limit`.
+export function home_page_visits_read(
+  boards: readonly Pick<BoardSession, 'id'>[],
+  limit: number = home_page_visits_shown,
+  storage: () => Storage | null = () => window.localStorage,
+): HomePageVisit[] {
+  assert(limit >= 0, 'visit limit is non-negative')
+  if (limit === 0) return []
+
+  const seen = new Set<string>()
+  const out: HomePageVisit[] = []
+
+  for (const board of boards) {
+    if (!board_id_pattern.test(board.id) || seen.has(board.id)) continue
+    seen.add(board.id)
+
+    for (const visit of page_visits_read(board.id, storage)) {
+      if (visit.name === undefined) continue
+      out.push({ board: board.id, page: visit.id, name: visit.name, at_ms: visit.at_ms })
+    }
+  }
+
+  out.sort((a, b) => b.at_ms - a.at_ms)
+  return out.slice(0, limit)
+}
+
+// Open a recently visited page directly from Home, skipping the board's home.
+export function page_visit_open(
+  board: string,
+  page: string,
+  choose: (board: string) => void,
+  storage: () => Pick<Storage, 'setItem'> | null = () => window.localStorage,
+): void {
+  assert(board_id_pattern.test(board), 'a visited page belongs to a board')
+  assert(page.length > 0, 'a visited page has an id')
+
+  try {
+    storage()?.setItem(page_key(board), page)
+  } catch {
+    // Storage unavailable: open the board where it was.
+  }
+
+  board_home_hold(board)
+  choose(board)
 }

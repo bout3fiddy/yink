@@ -63,11 +63,20 @@ export function BoardHome(props: Props) {
   const current = useValue('board home current page', () => props.editor.getCurrentPageId(), [
     props.editor,
   ])
+  const current_title = useValue(
+    'board home current page title',
+    () => {
+      const listed = pages_listed(props.editor.getPages(), null)
+      const found = listed.find((one) => one.id === current)
+      return found === undefined ? undefined : page_title(found)
+    },
+    [props.editor, current],
+  )
 
   // Remember which page this device is on while the drawing is in front, not while home is open.
   useEffect(() => {
-    if (!open) page_visit_keep(props.session, current)
-  }, [open, props.session, current])
+    if (!open) page_visit_keep(props.session, current, Date.now(), undefined, current_title)
+  }, [open, props.session, current, current_title])
 
   // Leaving this board puts its home away; a board chosen from a list has opened its own.
   useEffect(() => () => board_home_close(props.session), [props.session])
