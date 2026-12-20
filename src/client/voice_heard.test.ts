@@ -578,3 +578,109 @@ test('levels_beside resumes clips after pause when WebRTC stays at zero', async 
     }
   }
 })
+
+test('levels_beside cancels in-flight recorder clips when WebRTC flaps or stops', async () => {
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  let [reads, open_clips, started] = [0, 0, 0]
+  class FlappingPeer {
+    localDescription: { type: string; sdp: string } | null = null
+    addTrack() {
+      return {
+        getStats: () =>
+          Promise.resolve(
+            ++reads % 7 >= 5
+              ? new Map([['audio', { type: 'media-source', audioLevel: 0.9 }]])
+              : new Map([['audio', { type: 'media-source' }]]),
+          ),
+      }
+    }
+    async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  class StalledRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    onerror: (() => void) | null = null
+    constructor() { started += 1 }
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive' }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const stream = {
+    getAudioTracks: () => [track],
+    getTracks: () => [track],
+    clone: () => {
+      open_clips += 1
+      let stopped = false
+      const copy = {
+        readyState: 'live',
+        stop: () => { if (!stopped) { stopped = true; open_clips -= 1 } },
+      }
+      return { getAudioTracks: () => [copy], getTracks: () => [copy] }
+    },
+  } as unknown as MediaStream
+  set('RTCPeerConnection', FlappingPeer)
+  set('MediaRecorder', StalledRecorder)
+  const meter = levels_beside(stream, () => true)
+  try {
+    let most_open = 0
+    const end = Date.now() + 1800
+    while (Date.now() < end) {
+      meter.tick()
+      most_open = Math.max(most_open, open_clips)
+      await wait(20)
+    }
+    expect(started).toBeGreaterThan(5)
+    expect(most_open).toBeLessThanOrEqual(5)
+    meter.stop()
+    expect(open_clips).toBe(0)
+  } finally {
+    meter.stop()
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
+
+test('recorder_samples aborts cleanly even if recorder.stop throws', async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder')
+  let stopped_tracks = 0
+  const copy = {
+    getTracks: () => [{ stop: () => { stopped_tracks += 1 } }],
+  } as unknown as MediaStream
+  const fake_stream = { clone: () => copy } as unknown as MediaStream
+  class ThrowingRecorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    onerror: (() => void) | null = null
+    start() { this.state = 'recording' }
+    stop() { throw new Error('invalid state') }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    configurable: true, writable: true, value: ThrowingRecorder,
+  })
+  const controller = new AbortController()
+  try {
+    const start = Date.now()
+    const pending = recorder_samples(fake_stream, 2000, 2000, controller.signal)
+    await wait(20)
+    expect(() => controller.abort()).not.toThrow()
+    expect(stopped_tracks).toBe(1)
+    expect(await pending).toBeNull()
+    expect(Date.now() - start).toBeLessThan(1000)
+    expect(stopped_tracks).toBe(1)
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'MediaRecorder', prior)
+    else Reflect.deleteProperty(globalThis, 'MediaRecorder')
+  }
+})

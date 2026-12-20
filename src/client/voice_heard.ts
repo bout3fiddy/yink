@@ -54,19 +54,45 @@ export function hearing_tick(
   return { deaf: was.deaf + 1, unheard: recorder_heard ? 0 : was.unheard + 1 }
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
 
 // How long a stopped recorder or decoder has to answer before this clip is counted unreadable.
 const read_ms_max = 2000
 
-function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+function within<T>(
+  work: Promise<T>,
+  ms: number,
+  fallback: T,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    void work.catch(() => undefined)
+    return Promise.resolve(fallback)
+  }
   return new Promise((resolve) => {
+    let settled = false
     const done = (value: T) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       resolve(value)
     }
-    const timer = setTimeout(() => resolve(fallback), ms)
-    work.then(done, () => done(fallback))
+    const abort = () => done(fallback)
+    const timer = setTimeout(abort, ms)
+    signal?.addEventListener('abort', abort, { once: true })
+    work.then(done, abort)
   })
 }
 
@@ -76,39 +102,61 @@ export async function recorder_samples(
   stream: MediaStream,
   ms: number,
   read_limit_ms = read_ms_max,
+  signal?: AbortSignal,
 ) {
+  if (signal?.aborted) return null
   const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
 
   if (format === undefined) return null
 
   let copy: MediaStream | null = null
+  let recorder: MediaRecorder | null = null
+  const release = () => {
+    if (copy === null) return
+    const tracks = copy.getTracks()
+    copy = null
+    for (const track of tracks) track.stop()
+  }
+  const cancel = () => {
+    const active = recorder
+    recorder = null
+    try {
+      if (active !== null && active.state !== 'inactive') active.stop()
+    } catch {}
+    release()
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
 
   try {
     copy = stream.clone()
-    const recorder = new MediaRecorder(copy, { mimeType: format })
+    const active = (recorder = new MediaRecorder(copy, { mimeType: format }))
+    if (signal?.aborted) return null
     const parts: Blob[] = []
-    recorder.ondataavailable = (event) => parts.push(event.data)
+    active.ondataavailable = (event) => parts.push(event.data)
     const stopped = new Promise<boolean>((resolve) => {
-      recorder.onstop = () => resolve(true)
-      recorder.onerror = () => resolve(false)
+      active.onstop = () => resolve(true)
+      active.onerror = () => resolve(false)
     })
-    recorder.start()
-    await wait(ms)
-    if (recorder.state !== 'inactive') recorder.stop()
-    if (!(await within(stopped, read_limit_ms, false))) return null
+    active.start()
+    await wait(ms, signal)
+    if (signal?.aborted) return null
+    if (active.state !== 'inactive') active.stop()
+    if (!(await within(stopped, read_limit_ms, false, signal)) || signal?.aborted) return null
     const file = new Blob(parts, { type: format })
     const reader = new OfflineAudioContext(1, 1, 44_100)
     const sound = await within(
       file.arrayBuffer().then((bytes) => reader.decodeAudioData(bytes)),
       read_limit_ms,
       null,
+      signal,
     )
-    if (sound === null) return null
+    if (sound === null || signal?.aborted) return null
     return { samples: sound.getChannelData(0), seconds: sound.duration, bytes: file.size }
   } catch {
     return null
   } finally {
-    if (copy !== null) for (const track of copy.getTracks()) track.stop()
+    signal?.removeEventListener('abort', cancel)
+    cancel()
   }
 }
 
@@ -140,6 +188,15 @@ const waiting_max = (2 * clip_ms * levels_per_second) / 1000
 // After this many clips in a row that cannot be read, this browser cannot say what it hears.
 const unread_max = 5
 
+const sample_clip = (
+  sample: typeof recorder_samples,
+  stream: MediaStream,
+  signal: AbortSignal,
+) =>
+  Promise.resolve()
+    .then(() => (signal.aborted ? null : sample(stream, clip_ms, read_ms_max, signal)))
+    .catch(() => null)
+
 // Levels heard by the recorder alone while `live`, a clip late, given out one a tick. Between two
 // clips the last level stands, for a clip's length at most, so the bars do not blink.
 export function recorder_levels(
@@ -148,7 +205,8 @@ export function recorder_levels(
   sample = recorder_samples,
 ) {
   const waiting: number[] = []
-  let [over, heard, unread, running, last, stood, age] = [false, false, 0, 0, 0, 0, 0]
+  const stopping = new AbortController()
+  let [heard, unread, running, last, stood, age] = [false, 0, 0, 0, 0, 0]
   let wake = () => {}
   const take = (clip: Awaited<ReturnType<typeof recorder_samples>>, made: number) => {
     assert(running > 0, 'a finished clip was running')
@@ -165,7 +223,7 @@ export function recorder_levels(
   const listen = async () => {
     // Clips are read beside one another, and taken in the order they were recorded.
     let taken = Promise.resolve()
-    while (!over && unread < unread_max) {
+    while (!stopping.signal.aborted && unread < unread_max) {
       if (unread + running >= unread_max) {
         await new Promise<void>((resolve) => {
           wake = () => {
@@ -178,11 +236,11 @@ export function recorder_levels(
       if (live()) {
         running += 1
         const made = age
-        const clip = Promise.resolve().then(() => sample(stream, clip_ms)).catch(() => null)
+        const clip = sample_clip(sample, stream, stopping.signal)
         taken = taken.then(async () => take(await clip, made))
       }
 
-      await wait(clip_ms)
+      await wait(clip_ms, stopping.signal)
     }
   }
   void listen()
@@ -205,10 +263,7 @@ export function recorder_levels(
       heard = false
       return was
     },
-    stop: () => {
-      over = true
-      wake()
-    },
+    stop: () => { stopping.abort(); wake() },
   }
 }
 
