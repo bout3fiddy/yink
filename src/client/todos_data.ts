@@ -54,8 +54,10 @@ export function todos_read(since: number | null, gone: AbortSignal) {
   return ask(path_todos + query, { cache: 'no-store', signal })
 }
 
+const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+
 async function poll_loop(): Promise<void> {
-  while (readers.count() > 0) {
+  while (readers.count() > 0 && visible()) {
     const abort = new AbortController()
     controller = abort
     const since = snapshot.phase === 'current' ? snapshot.state.version : null
@@ -100,14 +102,18 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-function restart_poll(): void {
+function stop_poll(): void {
   controller?.abort()
   controller = null
-  if (readers.count() > 0) void poll_loop()
+}
+
+function restart_poll(): void {
+  stop_poll()
+  if (readers.count() > 0 && visible()) void poll_loop()
 }
 
 // Read while a page shows the list and is in sight; let go with the last.
-const readers = feed_readers({ wake: restart_poll, rest: restart_poll })
+const readers = feed_readers({ wake: restart_poll, rest: stop_poll, hidden: stop_poll })
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
