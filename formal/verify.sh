@@ -481,6 +481,7 @@ mutate TouchWake CancelPendingOnKey NoLostTap
 mutate TouchWake DoubleSchedule NoDoubleClick
 mutate TouchWake DropSecondFallback NoLostTap
 mutate TouchWake DropRapidSameSource NoLostTap
+mutate TouchWake IgnoreHomeReplay NoDoubleClick
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published

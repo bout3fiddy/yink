@@ -256,6 +256,18 @@ export function contact_still(serial: number): boolean {
 let tap_clicking = false
 export const button_tap_clicking = () => tap_clicking
 
+// A synthetic replay of a held pointer/touch click carries detail 0: mark it while it runs so
+// touch recovery sees its activation without mistaking keyboard clicks.
+export function button_tap_click(click: () => void): void {
+  const prev = tap_clicking
+  tap_clicking = true
+  try {
+    click()
+  } finally {
+    tap_clicking = prev
+  }
+}
+
 export function button_taps(root: HTMLElement) {
   type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement }
   const idle: Tap = { phase: 'idle' }
@@ -281,12 +293,7 @@ export function button_taps(root: HTMLElement) {
     if (!event.cancelable || event.touches.length) return
     if (!(event.target instanceof Node) || !button.contains(event.target)) return
     event.preventDefault()
-    tap_clicking = true
-    try {
-      button.click()
-    } finally {
-      tap_clicking = false
-    }
+    button_tap_click(() => button.click())
   }
   root.addEventListener('touchend', lift, { passive: false })
   return () => {

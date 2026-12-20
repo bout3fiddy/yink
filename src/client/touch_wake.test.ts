@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { button_taps } from './contacts'
+import { home_press_give, home_press_hold } from './home_press'
 import { touch_wake_install } from './touch_wake'
 
 class MockControl {
@@ -758,6 +759,70 @@ test('rapid taps within 25 ms recover separately while opposite-source pairs ded
       expect(button.clicks).toBe(4)
     } finally {
       stop()
+    }
+  })
+})
+
+test('cached Home pointer replay cancels pending recovery while keyboard replay keeps it', () => {
+  return with_env((env) => {
+    const prev_html = globalThis.HTMLElement
+    globalThis.HTMLElement = MockControl as unknown as typeof HTMLElement
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    button.click = () => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, { target: { value: button }, detail: { value: 0 } })
+      env.doc.dispatchEvent(event)
+      if (!event.defaultPrevented) button.clicks += 1
+    }
+    env.point_to(button)
+    Object.assign(env.doc, { activeElement: button, body: new MockControl(env.doc) })
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      // 1. Touch tap held by cached Home and replayed by home_press_give activates once.
+      home_press_hold()
+      env.pointer('pointerdown', {
+        pointerId: 90, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 90, clientX: 40, clientY: 60, timeStamp: 120, target: button,
+      })
+      const native = new Event('click', { cancelable: true })
+      Object.defineProperties(native, {
+        detail: { value: 1 }, clientX: { value: 40 }, clientY: { value: 60 },
+      })
+      env.win.dispatchEvent(native)
+      expect(native.defaultPrevented).toBe(true)
+      home_press_give()
+      expect(button.clicks).toBe(1)
+      advance(300)
+      expect(button.clicks).toBe(1)
+
+      // 2. Held keyboard click replayed by home_press_give keeps an unrelated touch recovery.
+      advance(600)
+      home_press_hold()
+      env.pointer('pointerdown', {
+        pointerId: 91, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 1000, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 91, clientX: 40, clientY: 60, timeStamp: 1020, target: button,
+      })
+      const key = new Event('click', { cancelable: true })
+      Object.defineProperties(key, {
+        detail: { value: 0 }, clientX: { value: 0 }, clientY: { value: 0 },
+      })
+      env.win.dispatchEvent(key)
+      home_press_give()
+      expect(button.clicks).toBe(2)
+      advance(300)
+      expect(button.clicks).toBe(3)
+    } finally {
+      home_press_give()
+      stop()
+      globalThis.HTMLElement = prev_html
     }
   })
 })

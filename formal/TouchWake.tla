@@ -9,7 +9,7 @@ EXTENDS Naturals
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, CancelPendingOnKey, DoubleSchedule, DropSecondFallback,
-          DropRapidSameSource
+          DropRapidSameSource, IgnoreHomeReplay
 VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
@@ -81,6 +81,17 @@ NativeClick(c) ==
               ELSE pending
          /\ UNCHANGED <<suppressed, swallowed_other>>
     /\ UNCHANGED <<taps, expired, hidden, swallowed_key, swallowed_fresh>>
+
+\* A cached-Home touch click replayed synthetically (detail = 0) delivers the tap's click and
+\* must cancel its pending recovery so the timer does not activate the control a second time.
+HomeReplayClick(c) ==
+    /\ late_due[c] > 0
+    /\ pending[c] > 0
+    /\ late_due' = [late_due EXCEPT ![c] = @ - 1]
+    /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
+    /\ pending' = IF IgnoreHomeReplay THEN pending ELSE [pending EXCEPT ![c] = @ - 1]
+    /\ UNCHANGED <<taps, suppressed, expired, hidden,
+                   swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Browser drops one native click for a tap that still has a pending recovery on c.
 DropBeforeRecover(c) ==
@@ -154,6 +165,7 @@ Next ==
         \/ TapEnd(c)
         \/ Recover(c)
         \/ NativeClick(c)
+        \/ HomeReplayClick(c)
         \/ DropBeforeRecover(c)
         \/ KeyboardClick(c)
         \/ GhostExpire(c)
