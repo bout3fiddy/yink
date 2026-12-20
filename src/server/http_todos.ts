@@ -163,6 +163,9 @@ function parse_common(input: Record<string, unknown>): CommonFields | Response {
   }
   const due = parse_due(input.due_date)
   if (!due.ok) return json_error(400, 'invalid_due_date', 'Use YYYY-MM-DD for a due date.')
+  if (input.key !== undefined && input.key !== null && typeof input.key !== 'string') {
+    return json_error(400, 'invalid_key', 'Use lowercase letters, digits, or : . - _ / for key.')
+  }
   const key_raw = opt_string(input.key)
   const key = todo_key_clean(key_raw)
   if (key_raw !== undefined && key_raw !== null && key_raw.trim() !== '' && key === null) {
@@ -184,9 +187,15 @@ function post_suggest(
   }
   const fields = parse_common(input)
   if (fields instanceof Response) return fields
+  if (input.event !== undefined && input.event !== null && typeof input.event !== 'string') {
+    return json_error(400, 'invalid_event', 'Event id is malformed.')
+  }
   const event = opt_string(input.event) ?? null
   if (event !== null && !todo_event_pattern.test(event)) {
     return json_error(400, 'invalid_event', 'Event id is malformed.')
+  }
+  if (input.replace !== undefined && input.replace !== null && typeof input.replace !== 'string') {
+    return json_error(400, 'invalid_replace', 'Replace id is malformed.')
   }
   const replace = opt_string(input.replace) ?? null
   if (replace !== null && !todo_id_pattern.test(replace)) {

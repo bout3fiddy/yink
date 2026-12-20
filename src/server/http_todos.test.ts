@@ -136,6 +136,31 @@ test('authenticates bound agents and enforces anti-flood caps on /api/todos', as
   )
   expect(bypass.status).toBe(403)
   expect(await bypass.json()).toMatchObject({ code: 'unknown_human_event' })
+
+  const bad_event = await post(
+    origin,
+    { action: 'suggest', title: 'Bad event', event: 123 },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_event.status).toBe(400)
+  expect(await bad_event.json()).toMatchObject({ code: 'invalid_event' })
+
+  const bad_replace = await post(
+    origin,
+    { action: 'suggest', title: 'Bad replace', replace: 123 },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_replace.status).toBe(400)
+  expect(await bad_replace.json()).toMatchObject({ code: 'invalid_replace' })
+})
+
+test('refuses a non-string to-do key instead of dropping it', async () => {
+  const { origin } = await setup(true)
+  const response = await post(origin, { action: 'add', title: 'Keyed item', key: 123 })
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({ code: 'invalid_key' })
 })
 
 test('persists keep, skip, and personal add and wakes long-pollers', async () => {
