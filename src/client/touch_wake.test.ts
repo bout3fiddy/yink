@@ -319,3 +319,87 @@ test('suppresses one late native click after recovery without blocking others', 
     }
   })
 })
+
+function fake_timers(win: Env['win']) {
+  let now = 0
+  let next_id = 1
+  const queue = new Map<number, { at: number; fn: () => void }>()
+  win.setTimeout = ((fn: () => void, ms = 0) => {
+    const id = next_id++
+    queue.set(id, { at: now + ms, fn })
+    return id
+  }) as unknown as typeof setTimeout
+  win.clearTimeout = ((id: number) => { queue.delete(id) }) as unknown as typeof clearTimeout
+  return (ms: number) => {
+    const target = now + ms
+    while (true) {
+      let due: [number, { at: number; fn: () => void }] | null = null
+      for (const entry of queue) {
+        if (entry[1].at <= target && (due === null || entry[1].at < due[1].at)) due = entry
+      }
+      if (due === null) break
+      queue.delete(due[0])
+      now = due[1].at
+      due[1].fn()
+    }
+    now = target
+  }
+}
+
+test('recovers quick taps on same or distinct controls without dropping prior taps', async () => {
+  await with_env((env) => {
+    const advance = fake_timers(env.win)
+    const first = new MockControl(env.doc)
+    const second = new MockControl(env.doc)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    const tap = (id: number, target: MockControl, at_ms: number) => {
+      env.point_to(target)
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 41, clientY: 61, timeStamp: at_ms + 20, target,
+      })
+    }
+
+    try {
+      // 1. Two quick taps on one control with neither click delivered: both recover.
+      tap(20, first, 100)
+      advance(80)
+      tap(21, first, 180)
+      advance(260)
+      expect(first.clicks).toBe(2)
+
+      // 2. Native click on first control cancels only first, keeping second's pending recovery.
+      advance(600)
+      tap(22, first, 1000)
+      advance(40)
+      tap(23, second, 1040)
+      expect(browser_click(env.doc, first, 1)).toBe(true)
+      advance(260)
+      expect(first.clicks).toBe(3)
+      expect(second.clicks).toBe(1)
+
+      // 3. Tap 1 recovers, Tap 1's late click is suppressed while Tap 2 stays pending and wins.
+      advance(600)
+      tap(24, second, 2000)
+      advance(100)
+      tap(25, second, 2100)
+      advance(160)
+      expect(second.clicks).toBe(2)
+      expect(browser_click(env.doc, second, 1)).toBe(false)
+      advance(100)
+      expect(second.clicks).toBe(3)
+
+      // 4. More than 8 rapid taps stay bounded at pending_max (8).
+      const burst = new MockControl(env.doc)
+      for (let i = 0; i < 12; i += 1) tap(30 + i, burst, 3000 + i * 30)
+      advance(300)
+      expect(burst.clicks).toBe(8)
+    } finally {
+      stop()
+    }
+  })
+})

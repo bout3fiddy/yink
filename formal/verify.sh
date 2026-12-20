@@ -452,6 +452,9 @@ mutate TouchWake NoLateSuppress NoDoubleClick
 mutate TouchWake SuppressKeyboard NoSwallowedKeyboard
 mutate TouchWake SuppressOther NoSwallowedOther
 mutate TouchWake KeepSuppressForever NoSwallowedAfterExpiry
+mutate TouchWake CancelOnBegan NoLostTap
+mutate TouchWake CancelAllOnClick NoLostTap
+mutate TouchWake CancelOnSynthetic NoLostTap
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published

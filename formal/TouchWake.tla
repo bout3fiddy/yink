@@ -1,117 +1,145 @@
 ---------------------------- MODULE TouchWake ----------------------------
 EXTENDS Naturals
 \* Touch click recovery and bounded late compatibility-click suppression
-\* (src/client/touch_wake.ts). A recovered tap suppresses at most one late
-\* native compatibility click on the same control within its bounded window,
-\* never swallows keyboard clicks or clicks on other controls, and clears
-\* suppression on window expiry, page hide, or a new contact on that control.
-CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever
-VARIABLES taps, clicks, pending, suppressed, late_due, expired,
+\* across sequential and rapid taps on two controls (src/client/touch_wake.ts).
+\* Each unhidden lone touch tap produces exactly one click: late compatibility
+\* clicks are suppressed within a bounded window without swallowing keyboard
+\* clicks, other controls, or post-expiry clicks, and a quick second tap does
+\* not cancel a prior tap's pending recovery.
+CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
+          CancelOnBegan, CancelAllOnClick, CancelOnSynthetic
+VARIABLES taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh
-vars == <<taps, clicks, pending, suppressed, late_due, expired,
+vars == <<taps, clicks, pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_other, swallowed_fresh>>
 
 Controls == {1, 2}
-None == 0
+Cap == 2
+
+PendingTotal == pending[1] + pending[2]
 
 Init ==
     /\ taps = [c \in Controls |-> 0]
     /\ clicks = [c \in Controls |-> 0]
-    /\ pending = None
-    /\ suppressed = [c \in Controls |-> FALSE]
-    /\ late_due = [c \in Controls |-> FALSE]
+    /\ pending = [c \in Controls |-> 0]
+    /\ suppressed = [c \in Controls |-> 0]
+    /\ late_due = [c \in Controls |-> 0]
     /\ expired = [c \in Controls |-> FALSE]
+    /\ hidden = FALSE
     /\ swallowed_key = FALSE
     /\ swallowed_other = FALSE
     /\ swallowed_fresh = FALSE
 
-\* A lone primary touch tap begins and ends on control c (bounded to 2 per control).
+\* A lone primary touch tap begins and ends on control c (up to Cap live pending taps).
 TapEnd(c) ==
+    /\ ~hidden
     /\ taps[c] < 2
-    /\ pending = None
+    /\ PendingTotal < Cap
     /\ taps' = [taps EXCEPT ![c] = @ + 1]
-    /\ late_due' = [late_due EXCEPT ![c] = TRUE]
-    /\ pending' = c
-    /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE FALSE]
+    /\ pending' =
+        IF CancelOnBegan THEN [k \in Controls |-> IF k = c THEN 1 ELSE 0]
+        ELSE [pending EXCEPT ![c] = @ + 1]
+    \* A new touch on c supersedes any already-recovered tap's undelivered late click on c.
+    /\ late_due' = [late_due EXCEPT ![c] = pending[c] + 1]
+    /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE 0]
     /\ expired' = [expired EXCEPT ![c] = FALSE]
-    /\ UNCHANGED <<clicks, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<clicks, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
 
-\* Recovery wait expires: fires synthetic click and arms bounded suppression for c.
-Recover ==
-    /\ pending # None
-    /\ LET c == pending IN
-       /\ pending' = None
-       /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
-       /\ suppressed' = [suppressed EXCEPT ![c] = IF NoLateSuppress THEN @ ELSE TRUE]
-       /\ expired' = [expired EXCEPT ![c] = FALSE]
-       /\ UNCHANGED <<taps, late_due, swallowed_key, swallowed_other, swallowed_fresh>>
+\* Recovery wait expires for one pending tap on c: fires synthetic click and arms suppression.
+Recover(c) ==
+    /\ pending[c] > 0
+    /\ pending' =
+        IF CancelOnSynthetic THEN [k \in Controls |-> 0]
+        ELSE [pending EXCEPT ![c] = @ - 1]
+    /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
+    /\ suppressed' = [suppressed EXCEPT ![c] = IF NoLateSuppress THEN @ ELSE @ + 1]
+    /\ expired' = [expired EXCEPT ![c] = FALSE]
+    /\ UNCHANGED <<taps, late_due, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Browser delivers a compatibility click for an earlier tap on c within the window.
 NativeClick(c) ==
-    /\ late_due[c]
-    /\ late_due' = [late_due EXCEPT ![c] = FALSE]
-    /\ IF suppressed[c] THEN
-         /\ suppressed' = [suppressed EXCEPT ![c] = FALSE]
+    /\ late_due[c] > 0
+    /\ late_due' = [late_due EXCEPT ![c] = @ - 1]
+    /\ IF suppressed[c] > 0 THEN
+         /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
          /\ UNCHANGED <<clicks, pending, swallowed_other>>
-       ELSE IF SuppressOther /\ \E k \in Controls : k # c /\ suppressed[k] THEN
-         /\ LET k == CHOOSE x \in Controls : x # c /\ suppressed[x] IN
-            suppressed' = [suppressed EXCEPT ![k] = FALSE]
+       ELSE IF SuppressOther /\ \E k \in Controls : k # c /\ suppressed[k] > 0 THEN
+         /\ LET k == CHOOSE x \in Controls : x # c /\ suppressed[x] > 0 IN
+            suppressed' = [suppressed EXCEPT ![k] = @ - 1]
          /\ swallowed_other' = TRUE
          /\ UNCHANGED <<clicks, pending>>
        ELSE
          /\ clicks' = [clicks EXCEPT ![c] = @ + 1]
-         /\ pending' = None
+         /\ pending' =
+              IF CancelAllOnClick THEN [k \in Controls |-> 0]
+              ELSE IF pending[c] > 0 THEN [pending EXCEPT ![c] = @ - 1]
+              ELSE pending
          /\ UNCHANGED <<suppressed, swallowed_other>>
-    /\ UNCHANGED <<taps, expired, swallowed_key, swallowed_fresh>>
+    /\ UNCHANGED <<taps, expired, hidden, swallowed_key, swallowed_fresh>>
+
+\* Browser drops one native click for a tap that still has a pending recovery on c.
+DropBeforeRecover(c) ==
+    /\ late_due[c] > 0
+    /\ pending[c] > 0
+    /\ late_due' = [late_due EXCEPT ![c] = @ - 1]
+    /\ UNCHANGED <<taps, clicks, pending, suppressed, expired, hidden,
+                   swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Keyboard click (detail = 0) on control c must never be suppressed.
 KeyboardClick(c) ==
-    /\ IF SuppressKeyboard /\ suppressed[c] THEN
-         /\ suppressed' = [suppressed EXCEPT ![c] = FALSE]
+    /\ IF SuppressKeyboard /\ suppressed[c] > 0 THEN
+         /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
          /\ swallowed_key' = TRUE
        ELSE UNCHANGED <<suppressed, swallowed_key>>
-    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, swallowed_other, swallowed_fresh>>
+    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
+                   swallowed_other, swallowed_fresh>>
 
-\* Bounded ghost-click window for c expires (no late click arrived from that tap).
+\* Bounded ghost-click window for c expires when no pending recovery remains on c.
 GhostExpire(c) ==
-    /\ pending # c
-    /\ (suppressed[c] \/ late_due[c])
-    /\ late_due' = [late_due EXCEPT ![c] = FALSE]
+    /\ pending[c] = 0
+    /\ (suppressed[c] > 0 \/ late_due[c] > 0)
+    /\ late_due' = [late_due EXCEPT ![c] = 0]
     /\ expired' = [expired EXCEPT ![c] = TRUE]
-    /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE FALSE]
-    /\ UNCHANGED <<taps, clicks, pending, swallowed_key, swallowed_other, swallowed_fresh>>
+    /\ suppressed' = [suppressed EXCEPT ![c] = IF KeepSuppressForever THEN @ ELSE 0]
+    /\ UNCHANGED <<taps, clicks, pending, hidden, swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Fresh click on c after the ghost window expired must never be swallowed.
 FreshClick(c) ==
     /\ expired[c]
-    /\ ~late_due[c]
-    /\ pending # c
-    /\ IF suppressed[c] THEN
-         /\ suppressed' = [suppressed EXCEPT ![c] = FALSE]
+    /\ late_due[c] = 0
+    /\ pending[c] = 0
+    /\ IF suppressed[c] > 0 THEN
+         /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
          /\ swallowed_fresh' = TRUE
        ELSE UNCHANGED <<suppressed, swallowed_fresh>>
-    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, swallowed_key, swallowed_other>>
+    /\ UNCHANGED <<taps, clicks, pending, late_due, expired, hidden,
+                   swallowed_key, swallowed_other>>
 
 Hide ==
-    /\ pending' = None
-    /\ late_due' = [c \in Controls |-> FALSE]
-    /\ expired' = [c \in Controls |-> expired[c] \/ suppressed[c]]
-    /\ suppressed' = [c \in Controls |-> IF KeepSuppressForever THEN suppressed[c] ELSE FALSE]
+    /\ ~hidden
+    /\ hidden' = TRUE
+    /\ pending' = [c \in Controls |-> 0]
+    /\ late_due' = [c \in Controls |-> 0]
+    /\ expired' = [c \in Controls |-> expired[c] \/ suppressed[c] > 0]
+    /\ suppressed' = [c \in Controls |-> IF KeepSuppressForever THEN suppressed[c] ELSE 0]
     /\ UNCHANGED <<taps, clicks, swallowed_key, swallowed_other, swallowed_fresh>>
 
 Next ==
     \/ \E c \in Controls :
         \/ TapEnd(c)
+        \/ Recover(c)
         \/ NativeClick(c)
+        \/ DropBeforeRecover(c)
         \/ KeyboardClick(c)
         \/ GhostExpire(c)
         \/ FreshClick(c)
-    \/ Recover
     \/ Hide
 
 Spec == Init /\ [][Next]_vars
 
+PendingBounded == PendingTotal <= Cap
 NoDoubleClick == \A c \in Controls : clicks[c] <= taps[c]
+NoLostTap == \A c \in Controls : (pending[c] = 0 /\ late_due[c] = 0 /\ ~hidden) => clicks[c] = taps[c]
 NoSwallowedKeyboard == ~swallowed_key
 NoSwallowedOther == ~swallowed_other
 NoSwallowedAfterExpiry == ~swallowed_fresh

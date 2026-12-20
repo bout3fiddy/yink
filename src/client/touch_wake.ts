@@ -57,6 +57,10 @@ function click_matches(page: Document, event: Event, control: HTMLElement): bool
 
   if (detail === 0) return false
 
+  return pending_matches(page, event, control)
+}
+
+function pending_matches(page: Document, event: Event, control: HTMLElement): boolean {
   if (event.target instanceof Element) return target_control(event.target) === control
 
   return event.target === page
@@ -71,10 +75,10 @@ function wake_root(page: Document): void {
 }
 
 type Timed = { timer: number; control: HTMLElement }
-const suppressed_max = 8
+const pending_max = 8
 
 class ClickRecovery {
-  private pending: Timed | null = null
+  private pending: Timed[] = []
   private suppressed: Timed[] = []
   private recovering = false
 
@@ -85,9 +89,8 @@ class ClickRecovery {
   ) {}
 
   clear_pending(): void {
-    if (this.pending === null) return
-    window.clearTimeout(this.pending.timer)
-    this.pending = null
+    for (const one of this.pending) window.clearTimeout(one.timer)
+    this.pending = []
   }
 
   clear_suppressed(control?: HTMLElement): void {
@@ -105,33 +108,40 @@ class ClickRecovery {
   }
 
   began(target: unknown): void {
-    this.clear_pending()
     if (this.suppressed.length === 0) return
     const hit = target_control(target)
     this.clear_suppressed(hit ?? undefined)
   }
 
   schedule(control: HTMLElement): void {
-    this.clear_pending()
-    const timer = window.setTimeout(() => {
-      if (this.pending?.control !== control) return
-      this.pending = null
-      if (this.page.visibilityState !== 'visible' || !control_live(control)) return
-      this.suppress(control)
-      this.recovering = true
-      try {
-        telemetry_tap_mark(control)
-        control.click()
-      } finally {
-        this.recovering = false
-      }
-    }, this.wait_ms)
-    this.pending = { timer, control }
+    if (this.pending.length >= pending_max) {
+      const oldest = this.pending.shift()
+      if (oldest !== undefined) window.clearTimeout(oldest.timer)
+    }
+    const entry: Timed = { timer: 0, control }
+    entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
+    this.pending.push(entry)
+    assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
+  }
+
+  private fire(entry: Timed): void {
+    const index = this.pending.indexOf(entry)
+    if (index < 0) return
+    this.pending.splice(index, 1)
+    if (this.page.visibilityState !== 'visible' || !control_live(entry.control)) return
+    this.suppress(entry.control)
+    this.recovering = true
+    try {
+      telemetry_tap_mark(entry.control)
+      entry.control.click()
+    } finally {
+      this.recovering = false
+    }
   }
 
   private suppress(control: HTMLElement): void {
     if (this.ghost_ms <= 0) return
-    if (this.suppressed.length >= suppressed_max) {
+    if (this.suppressed.length >= pending_max) {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
@@ -140,20 +150,28 @@ class ClickRecovery {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
     this.suppressed.push(entry)
-    assert(this.suppressed.length <= suppressed_max, 'suppressed clicks are bounded')
+    assert(this.suppressed.length <= pending_max, 'suppressed clicks are bounded')
   }
 
   on_click(event: Event): void {
     if (this.recovering) return
-    const index = this.suppressed.findIndex((one) => click_matches(this.page, event, one.control))
-    if (index >= 0) {
-      const [hit] = this.suppressed.splice(index, 1)
+    const suppressed_at = this.suppressed.findIndex((one) =>
+      click_matches(this.page, event, one.control),
+    )
+    if (suppressed_at >= 0) {
+      const [hit] = this.suppressed.splice(suppressed_at, 1)
       if (hit !== undefined) window.clearTimeout(hit.timer)
       event.preventDefault()
       event.stopImmediatePropagation()
       return
     }
-    this.clear_pending()
+    const pending_at = this.pending.findIndex((one) =>
+      pending_matches(this.page, event, one.control),
+    )
+    if (pending_at >= 0) {
+      const [hit] = this.pending.splice(pending_at, 1)
+      if (hit !== undefined) window.clearTimeout(hit.timer)
+    }
   }
 }
 
@@ -170,7 +188,6 @@ export function touch_wake_install(
   const stop_contacts = contacts_listen({
     began: (contact) => recovery.began(contact.target),
     ended: ({ contact, tap, x, y }) => {
-      recovery.clear_pending()
       if (!tap || contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
       const control = tap_control(page, contact.target, x, y)
       if (control !== null) recovery.schedule(control)
