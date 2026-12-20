@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { follow_apply, follow_empty } from '../shared/follow_state'
+import { follow_apply, follow_drafts_max, follow_empty } from '../shared/follow_state'
 import { microtasks_drain } from '../simulation/virtual_time'
 import { FollowHub, follow_hub } from './follow_client'
 
@@ -102,7 +102,12 @@ function install(read: (input: RequestInfo | URL, init?: RequestInit) => Promise
     key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
   }))
   const document = Object.assign(new EventTarget(), { hidden: false })
-  const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout })
+  const window = Object.assign(new EventTarget(), {
+    document,
+    location: { protocol: 'https:', host: 'board.example' },
+    setTimeout,
+    clearTimeout,
+  })
   Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
   Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
   globalThis.fetch = Object.assign(read, { preconnect: before.preconnect })
@@ -133,6 +138,62 @@ test('a large read history syncs in bounded writes without losing any chat', asy
     await microtasks_drain()
     expect(sizes).toEqual([32, 32, 6])
     expect(hub.latest()?.reads.default).toEqual({ all: 1, lanes })
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})
+
+test('evicted drafts drop from client sequence tracking and deliver again if retyped', async () => {
+  const hub = new FollowHub()
+  const heard: { chat: string | null; text: string }[] = []
+  hub.on_draft((draft) => heard.push({ chat: draft.chat, text: draft.text }))
+  let host = follow_empty()
+  let polled = Promise.withResolvers<void>()
+  const restore = install(async (_url, init) => {
+    if (init?.method === 'POST') return Response.json({ state: host })
+    const out = Response.json(host)
+    polled.resolve()
+    polled = Promise.withResolvers<void>()
+    return out
+  })
+  const wait_poll = async () => {
+    await polled.promise
+    await microtasks_drain()
+  }
+  try {
+    hub.enable(true)
+    await wait_poll()
+    for (let i = 0; i < follow_drafts_max + 2; i += 1) {
+      host = follow_apply(host, {
+        kind: 'draft',
+        board: 'default',
+        chat: `Chat${i}`,
+        text: `unsent ${i}`,
+        writer: 'phone_tab',
+      }).state
+      await wait_poll()
+      expect(hub.latest()?.version).toBe(host.version)
+    }
+    const seqs = (hub as unknown as { applied_draft_seq: Map<string, number> }).applied_draft_seq
+    expect(seqs.size).toBe(follow_drafts_max)
+    expect([...seqs.keys()].sort()).toEqual(Object.keys(host.drafts).sort())
+
+    // Retyping a previously evicted draft delivers once, then stays deduplicated on repeat polls.
+    host = follow_apply(host, {
+      kind: 'draft',
+      board: 'default',
+      chat: 'Chat0',
+      text: 'back again',
+      writer: 'phone_tab',
+    }).state
+    await wait_poll()
+    await wait_poll()
+    expect(heard.filter((one) => one.chat === 'Chat0').map((one) => one.text)).toEqual([
+      'unsent 0',
+      'back again',
+    ])
+    expect(seqs.size).toBe(follow_drafts_max)
   } finally {
     hub.enable(false)
     restore()

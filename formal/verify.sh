@@ -130,6 +130,7 @@ mutate Follow CarryPage Scoped
 mutate Follow LowerRead Monotone
 mutate Follow DropRead StaysRead
 mutate Follow ForgetAll Kept
+mutate Follow KeepEvictedSeen Bounded
 
 check Tasks Tasks pass
 mutate Tasks CrossBoard Independent

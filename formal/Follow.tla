@@ -1,7 +1,7 @@
 ----------------------------- MODULE Follow -----------------------------
 EXTENDS Naturals, FiniteSets
 \* Two writers, one paused replica. A blank entry is a clear tombstone.
-CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropRead, DropNewest, StaleWrite, ForgetAll
+CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropRead, DropNewest, StaleWrite, ForgetAll, KeepEvictedSeen
 VARIABLES version, drafts, seen, mark, lanes, board, page
 vars == <<version, drafts, seen, mark, lanes, board, page>>
 Blank == [seq |-> 0, text |-> FALSE]
@@ -23,7 +23,10 @@ Type(k) ==
        IN drafts' = IF DropNewest /\ Cardinality(Live(drafts)) = Limit /\ k \notin Live(drafts)
                     THEN drafts ELSE Trim([drafts EXCEPT ![k] = item])
     /\ UNCHANGED <<seen, mark, lanes, board, page>>
-Sync == /\ seen' = [k \in Keys |-> IF drafts[k].seq > seen[k] THEN drafts[k].seq ELSE seen[k]]
+Sync == /\ seen' = [k \in Keys |->
+                      IF ~KeepEvictedSeen /\ drafts[k].seq = 0 THEN 0
+                      ELSE IF drafts[k].seq > seen[k] THEN drafts[k].seq
+                      ELSE seen[k]]
         /\ UNCHANGED <<drafts, version, mark, lanes, board, page>>
 \* Track one answer per chat above a shared floor. Reading here or merging a
 \* read from a peer adds its chat. Only the floor can replace that evidence.
@@ -46,7 +49,8 @@ Restart == /\ drafts' = IF ForgetAll THEN [k \in Keys |-> Blank] ELSE drafts
 Next == Sync \/ Read \/ Go \/ Restart \/ \E k \in Keys : Type(k) \/ ChatRead(k)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Sync)
 Scoped == page = 0 \/ page = board
-Bounded == Cardinality(Live(drafts)) <= Limit
+Bounded == /\ Cardinality(Live(drafts)) <= Limit
+           /\ Cardinality({k \in Keys : seen[k] > 0}) <= Limit
 Monotone == [][mark' >= mark]_vars
 ReadSet(m,l) == IF m = 2 THEN Keys ELSE l
 StaysRead == [][ReadSet(mark,lanes) \subseteq ReadSet(mark',lanes')]_vars

@@ -3,9 +3,11 @@
 // local updates back to the host. Does nothing at all while the flag is off.
 
 import { useEffect, useState } from 'react'
+import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {
   follow_draft_key,
+  follow_drafts_max,
   follow_read_batch,
   follow_state_valid,
   path_follow,
@@ -324,6 +326,11 @@ export class FollowHub {
         listener({ board, chat, text: entry.text }, initial)
       }
     }
+    // Evicted draft slots leave the shared state; drop their sequence bookkeeping too.
+    for (const key of this.applied_draft_seq.keys()) {
+      if (!Object.hasOwn(next.drafts, key)) this.applied_draft_seq.delete(key)
+    }
+    assert(this.applied_draft_seq.size <= follow_drafts_max, 'draft sequences stay bounded')
 
     const kind = delivery(next.place, this.applied_place_seq, this.writer)
     if (kind === 'stale') return
