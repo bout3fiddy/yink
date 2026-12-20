@@ -693,3 +693,176 @@ test('recorder_samples aborts cleanly even if recorder.stop throws', async () =>
     else Reflect.deleteProperty(globalThis, 'MediaRecorder')
   }
 })
+
+function globals_stub(entries: Record<string, unknown>) {
+  const saved = Object.keys(entries).map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  for (const [name, value] of Object.entries(entries)) {
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  return () => {
+    for (const [name, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+}
+
+class ClipRecorder {
+  static isTypeSupported = () => true
+  state = 'inactive'
+  ondataavailable?: (event: { data: Blob }) => void
+  onstop?: () => void
+  onerror?: () => void
+  start() { this.state = 'recording' }
+  stop() {
+    this.state = 'inactive'
+    this.ondataavailable?.({ data: new Blob(['clip']) })
+    this.onstop?.()
+  }
+}
+
+const loud_clip = () =>
+  ({ duration: 0.2, getChannelData: () => new Float32Array(800).fill(0.5) }) as unknown as
+    AudioBuffer
+
+type AudioSlot = ReturnType<typeof Promise.withResolvers<AudioBuffer>>
+
+test('levels_beside bounds stalled decoders across flaps and resumes', async () => {
+  let [reads, flapping, stall, active, most_active] = [0, true, true, 0, 0]
+  const pending: AudioSlot[] = []
+  const loud = loud_clip()
+  class FlappingPeer {
+    localDescription: { type: string; sdp: string } | null = null
+    addTrack() {
+      return {
+        getStats: () => Promise.resolve(new Map([['audio', {
+          type: 'media-source',
+          ...(flapping && reads++ % 12 === 0 ? { audioLevel: 0.9 } : {}),
+        }]])),
+      }
+    }
+    async setLocalDescription() { this.localDescription = { type: 'offer', sdp: 'v=0' } }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  class ControllableAudio {
+    async decodeAudioData() {
+      active += 1
+      most_active = Math.max(most_active, active)
+      try {
+        if (!stall) return loud
+        const slot = Promise.withResolvers<AudioBuffer>()
+        pending.push(slot)
+        return await slot.promise
+      } finally { active -= 1 }
+    }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const copy = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const restore = globals_stub({
+    RTCPeerConnection: FlappingPeer,
+    MediaRecorder: ClipRecorder,
+    OfflineAudioContext: ControllableAudio,
+  })
+  const meter = levels_beside({ ...copy, clone: () => copy } as unknown as MediaStream, () => true)
+  try {
+    const end = Date.now() + 2600
+    while (Date.now() < end) { meter.tick(); await wait(20) }
+    expect(pending.length).toBeGreaterThanOrEqual(5)
+    expect(most_active).toBeLessThanOrEqual(5)
+    ;[flapping, stall] = [false, false]
+    pending.shift()?.resolve(loud)
+    let [level, heard] = [0, false]
+    for (let i = 0; i < 45; i++) {
+      meter.tick()
+      level = Math.max(level, meter.level())
+      heard ||= meter.heard()
+      await wait(20)
+    }
+    expect(level).toBeGreaterThan(0)
+    expect(heard).toBe(true)
+  } finally {
+    meter.stop()
+    while (pending.length > 0) pending.pop()?.resolve(loud)
+    restore()
+  }
+})
+
+test('recorder_samples decodes a clip directly and skips decode after abort', async () => {
+  let [stopped_tracks, contexts] = [0, 0]
+  const copy = {
+    getTracks: () => [{ stop: () => { stopped_tracks += 1 } }],
+  } as unknown as MediaStream
+  const fake_stream = { clone: () => copy } as unknown as MediaStream
+  const loud = loud_clip()
+  const restore_ok = globals_stub({
+    MediaRecorder: ClipRecorder,
+    OfflineAudioContext: class { async decodeAudioData() { return loud } },
+  })
+  try {
+    const sample = await recorder_samples(fake_stream, 10, 400)
+    expect(sample).not.toBeNull()
+    expect(sample?.seconds).toBe(0.2)
+    expect(sample?.samples[0]).toBe(0.5)
+    expect(stopped_tracks).toBe(1)
+  } finally { restore_ok() }
+
+  const bytes = Promise.withResolvers<ArrayBuffer>()
+  const restore_abort = globals_stub({
+    MediaRecorder: ClipRecorder,
+    Blob: class { size = 4; arrayBuffer() { return bytes.promise } },
+    OfflineAudioContext: class {
+      constructor() { contexts += 1 }
+      async decodeAudioData() { return loud }
+    },
+  })
+  const controller = new AbortController()
+  try {
+    const pending = recorder_samples(fake_stream, 5, 400, controller.signal)
+    await wait(25)
+    controller.abort()
+    expect(await pending).toBeNull()
+    bytes.resolve(new ArrayBuffer(4))
+    await wait(20)
+    expect(contexts).toBe(0)
+  } finally { restore_abort() }
+})
+
+test('recorder_levels bounds decoders orphaned by read timeouts', async () => {
+  let [calls, active, most_active] = [0, 0, 0]
+  const stalled: AudioSlot[] = []
+  const loud = loud_clip()
+  class MixedAudio {
+    async decodeAudioData() {
+      const n = ++calls
+      active += 1
+      most_active = Math.max(most_active, active)
+      try {
+        if (n % 2 === 1) {
+          const slot = Promise.withResolvers<AudioBuffer>()
+          stalled.push(slot)
+          return await slot.promise
+        }
+        return loud
+      } finally { active -= 1 }
+    }
+  }
+  const track = { readyState: 'live', stop() {} }
+  const copy = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const stream = { ...copy, clone: () => copy } as unknown as MediaStream
+  const restore = globals_stub({ MediaRecorder: ClipRecorder, OfflineAudioContext: MixedAudio })
+  const fast_sample: typeof recorder_samples = (s, _ms, _limit, signal, ...rest) =>
+    recorder_samples(s, 10, 40, signal, ...rest)
+  const levels = recorder_levels(stream, () => true, fast_sample)
+  try {
+    await wait(2200)
+    expect(stalled.length).toBeGreaterThanOrEqual(5)
+    expect(most_active).toBeLessThanOrEqual(5)
+  } finally {
+    levels.stop()
+    while (stalled.length > 0) stalled.pop()?.resolve(loud)
+    restore()
+  }
+})

@@ -25,6 +25,7 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { page_write, reply_unused } from './page_generation'
 import { base64_bytes, bytes_base64 } from './picture_attach'
 import {
+  decode_orphans,
   hearing_deaf,
   hearing_deafened,
   hearing_none,
@@ -268,8 +269,9 @@ function meter_sampler(
   context: AudioContext,
   peak: () => number | null,
 ) {
+  const orphans = decode_orphans()
   let hearing = deaf_last ? hearing_deafened : hearing_none
-  let beside = deaf_last ? levels_beside(stream, live) : null
+  let beside = deaf_last ? levels_beside(stream, live, orphans) : null
   let ever = false
   const tick = () => {
     if (!live()) return
@@ -287,7 +289,7 @@ function meter_sampler(
     ever ||= hearing.unheard === 0 && !document.hidden
 
     if (deaf_last) {
-      beside ??= levels_beside(stream, live)
+      beside ??= levels_beside(stream, live, orphans)
       levels.push(beside.level())
     } else {
       beside?.stop()
