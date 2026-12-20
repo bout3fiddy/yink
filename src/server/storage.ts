@@ -470,6 +470,8 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
 
     if (!stat.isFile() || stat.size > file_size_limits[name]!) {
       if (header) return new Uint8Array()
+      // Follow and to-do stores start fresh on oversized damaged files rather than blocking boards.
+      if (stat.isFile() && (name === 'follow.state' || name === 'todos.state')) return null
       throw new StorageError(`Invalid ${name} file.`)
     }
 
