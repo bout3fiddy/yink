@@ -34,8 +34,7 @@ function lane(file: string) {
   if (file === 'src/cli/cli.test.ts') return 'cli'
   if (file.startsWith('tests/')) return 'listeners'
   if (file === 'src/server/direct_simulation.test.ts' ||
-    file === 'src/relay/relay_simulation.test.ts' ||
-    file.startsWith('src/simulation/')) return 'transport'
+    file === 'src/relay/relay_simulation.test.ts') return 'transport'
   if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) return 'server'
   if (file.startsWith('src/client/')) return 'client'
   return 'rest'

@@ -15,7 +15,7 @@ import {
   room_names,
 } from './whiteboard_board'
 
-test.use({ trace: 'off' })
+test.use({ trace: 'off', contextOptions: { reducedMotion: 'no-preference' } })
 
 test('what one agent asked another shows in the asker’s conversation and opens', async ({
   browser,

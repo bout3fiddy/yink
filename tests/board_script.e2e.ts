@@ -19,7 +19,7 @@ import {
 import { board_linked } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
-test.use({ trace: 'off' })
+test.use({ trace: 'off', contextOptions: { reducedMotion: 'no-preference' } })
 
 // What the script does, in the words an agent would write it.
 const counter = (port: string) => `
