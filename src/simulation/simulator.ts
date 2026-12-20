@@ -61,6 +61,7 @@ import {
 } from './simulated_agent'
 import { ClientSocket, push_committed, SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
+import { line_simulate } from './simulated_line'
 import { media_simulate } from './simulated_media'
 import { SimulatedPad } from './simulated_pad'
 import { schedule_simulate } from './simulated_schedule'
@@ -290,6 +291,7 @@ class Simulator {
     await this.undo_walk()
     if (!this.recording) await media_simulate(this.prng, (event) => this.trace(event))
     if (!this.recording) schedule_simulate(this.prng, (event) => this.trace(event))
+    if (!this.recording) await line_simulate(this.prng, (event) => this.trace(event))
     for (const pad of this.pads) pad.close()
     for (const uploader of this.uploaders) uploader.stop()
     for (const client of this.clients) client.close()
