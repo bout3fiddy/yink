@@ -21,7 +21,7 @@ export function use_linked(session: string): boolean {
 
 // Whether the board has an agent linked, or null until the board has first said.
 export function use_linked_known(session: string | null): boolean | null {
-  const [linked, linked_set] = useState<boolean | null>(null)
+  const [known, known_set] = useState<{ session: string; linked: boolean } | null>(null)
   useEffect(() => {
     if (session === null) return
     let stopped = false
@@ -34,7 +34,7 @@ export function use_linked_known(session: string | null): boolean | null {
           const status = response.ok ? await response.json() : null
 
           if (!stopped && status?.session === session && typeof status.linked === 'boolean') {
-            linked_set(status.linked)
+            known_set({ session, linked: status.linked })
           }
         }
       } catch {
@@ -44,12 +44,13 @@ export function use_linked_known(session: string | null): boolean | null {
       if (!stopped) timer = window.setTimeout(() => void poll(), chat_poll_interval_ms)
     }
     void poll()
-    // A board left gives up its question with it.
+    // A board left gives up its question and clears its remembered status.
     return () => {
       stopped = true
       window.clearTimeout(timer)
       gone.abort()
+      known_set((current) => (current?.session === session ? null : current))
     }
   }, [session])
-  return linked
+  return known?.session === session ? known.linked : null
 }
