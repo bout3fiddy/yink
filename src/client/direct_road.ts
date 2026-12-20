@@ -318,9 +318,9 @@ export class DirectRoad {
   }
 }
 
-function url_read(text: string): URL | null {
+function url_read(text: string, base?: string): URL | null {
   try {
-    return new URL(text)
+    return new URL(text, base)
   } catch {
     return null
   }
@@ -344,14 +344,12 @@ function given_up<T>(waited: Promise<T>, signal: AbortSignal | null): Promise<T>
 export function line_bound(input: RequestInfo | URL, origin: string): string | null {
   assert(origin.startsWith('https://'), 'a page with a line is at an https address')
   const named = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-  if (named.startsWith('//')) return null
-  const whole = named.startsWith('/') ? null : url_read(named)
-  if (!named.startsWith('/') && whole?.origin !== origin) return null
+  const shape = named.startsWith('/') ? url_read(named, origin) : url_read(named)
+  if (shape === null || shape.origin !== origin) return null
 
-  const bound = whole === null ? named : whole.pathname + whole.search
-  if (!bound.startsWith('/api/')) return null
+  const path = shape.pathname
+  if (!path.startsWith('/api/')) return null
 
-  const path = bound.split('?', 1)[0] ?? ''
   const stays = handshake_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
-  return stays ? null : bound
+  return stays ? null : path + shape.search
 }

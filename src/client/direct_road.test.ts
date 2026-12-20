@@ -66,6 +66,13 @@ test('only the board\'s own api goes down the line', () => {
     '/api/direct/more',
     '/api/devices/pair',
     '/api/devices/cookie',
+    '/api/%2e%2e/api/devices/pair',
+    '/api/../api/devices/cookie',
+    '/api/../api/direct',
+    '/api/../assets/app.js',
+    '/api/devices/pair#frag',
+    '/\\other.example/../../api/latest',
+    '/\t/other.example/../../api/latest',
     '/assets/app.js',
     '/',
     'https://other.example/api/latest',
@@ -76,8 +83,18 @@ test('only the board\'s own api goes down the line', () => {
     'not an address',
   ]
   for (const path of stays) expect(line_bound(path, origin)).toBeNull()
+  expect(line_bound('/api/%2e/latest?x=1#frag', origin)).toBe('/api/latest?x=1')
   expect(line_bound(new URL('https://other.example/api/latest'), origin)).toBeNull()
   expect(line_bound(new Request('https://other.example/api/latest'), origin)).toBeNull()
+})
+
+test('encoded dot segments and fragments stay on the handshake server', async () => {
+  const { road, lines, handshake } = road_fixture()
+  expect(await text(road.fetch('/api/a'))).toBe('/api/a')
+  expect(await text(road.fetch('/api/%2e%2e/api/devices/pair'))).toBe('handshake')
+  expect(await text(road.fetch('/api/devices/cookie#restore'))).toBe('handshake')
+  expect(handshake).toEqual(['/api/%2e%2e/api/devices/pair', '/api/devices/cookie#restore'])
+  expect(lines[0]!.seen.map((one) => one.path)).toEqual(['/api/a'])
 })
 
 test('a request named by a URL or a Request goes down the line like any other', async () => {
