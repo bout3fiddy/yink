@@ -162,8 +162,10 @@ const weekday_format = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 
 function local_day_start(now_ms: number, back_days: number): number {
   const day = new Date(now_ms)
+  // Noon exists across daylight-saving and date-line jumps; shift from noon, then to midnight.
+  day.setHours(12, 0, 0, 0)
+  day.setTime(day.getTime() - back_days * day_ms)
   day.setHours(0, 0, 0, 0)
-  day.setDate(day.getDate() - back_days)
   return day.getTime()
 }
 

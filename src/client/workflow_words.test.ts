@@ -278,4 +278,17 @@ test('run_when_said uses local calendar days across daylight saving transitions'
     'Saturday 00:30',
     '7 Mar',
   ])
+
+  const skipped = Bun.spawnSync(
+    [
+      process.execPath,
+      '-e',
+      `import { run_when_said } from './src/client/workflow_words'
+       console.log(run_when_said(new Date(2011, 11, 29, 18, 0).getTime(),
+         new Date(2011, 11, 31, 12, 0).getTime()))`,
+    ],
+    { env: { ...process.env, TZ: 'Pacific/Apia' } },
+  )
+  expect(skipped.exitCode).toBe(0)
+  expect(skipped.stdout.toString().trim()).toBe('Yesterday 18:00')
 })
