@@ -454,6 +454,8 @@ mutate Marks ClobberTab Retained
 mutate Marks DropOlder Retained
 mutate Marks EvictLive Retained
 mutate Marks Unbounded Bounded
+mutate Marks NoFreshLive Retained
+mutate Marks StaleWins Retained
 
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic

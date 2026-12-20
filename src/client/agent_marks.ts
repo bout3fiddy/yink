@@ -121,12 +121,14 @@ export function marks_read(
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kept = { seq: number; resolved: number[] }
-type Stored = Kept & { older?: Kept[] }
+type Known = { seen: number; live: number[] }
+type Stored = Kept & { older?: Kept[]; seen?: number; live?: number[] }
+type Parsed = { entries: Kept[]; known: Known | null }
 
 const kept_none: Kept = { seq: 0, resolved: [] }
 // The chat holds at most events_count_max + agent_messages_max answers at once, so keeping up to
-// that many older entries preserves every live pinning answer and any fresher tab while staying
-// strictly bounded (formal/Marks.tla).
+// that many older entries alongside the freshest live pinning set preserves every live answer
+// while staying strictly bounded (formal/Marks.tla).
 const kept_older_max = events_count_max + agent_messages_max
 
 function kept_entry_read(raw: unknown): Kept | null {
@@ -143,6 +145,37 @@ function kept_entry_read(raw: unknown): Kept | null {
   return valid ? { seq: kept.seq!, resolved: numbers } : null
 }
 
+function known_read(raw: unknown): Known | null {
+  if (raw === null || typeof raw !== 'object') return null
+
+  const { seen, live } = raw as { seen?: unknown; live?: unknown }
+  if (!Number.isSafeInteger(seen) || (seen as number) < 0 || !Array.isArray(live)) return null
+  if (live.length > kept_older_max) return null
+
+  const unique: number[] = []
+  const present = new Set<number>()
+  for (let i = 0; i < live.length; i += 1) {
+    const seq = live[i]
+    if (!Number.isSafeInteger(seq) || seq < 1 || seq > (seen as number)) return null
+    if (!present.has(seq)) {
+      present.add(seq)
+      unique.push(seq)
+    }
+  }
+  return { seen: seen as number, live: unique }
+}
+
+// Retirement is monotonic: a higher seen watermark supersedes older views, and two views at the
+// same watermark keep only answers still live in both.
+function known_merge(a: Known | null, b: Known | null): Known | null {
+  if (a === null) return b
+  if (b === null) return a
+  if (a.seen > b.seen) return a
+  if (b.seen > a.seen) return b
+  const allowed = new Set(b.live)
+  return { seen: a.seen, live: a.live.filter((seq) => allowed.has(seq)) }
+}
+
 // What this device stored, or nothing for anything else.
 export function kept_parse(raw: string | null): Kept {
   assert(raw === null || typeof raw === 'string', 'storage holds text')
@@ -154,14 +187,14 @@ export function kept_parse(raw: string | null): Kept {
   }
 }
 
-function kept_all_parse(raw: string | null): Kept[] {
+function kept_state_parse(raw: string | null): Parsed {
   assert(raw === null || typeof raw === 'string', 'storage holds text')
 
   try {
     const parsed = JSON.parse(raw ?? 'null') as (Partial<Stored> & { older?: unknown }) | null
     const head = kept_entry_read(parsed)
 
-    if (head === null) return []
+    if (head === null) return { entries: [], known: null }
 
     const entries: Kept[] = head.seq > 0 ? [head] : []
     const older = Array.isArray(parsed?.older) ? parsed.older : []
@@ -173,9 +206,9 @@ function kept_all_parse(raw: string | null): Kept[] {
       if (entry !== null && entry.seq > 0) entries.push(entry)
     }
 
-    return entries
+    return { entries, known: known_read(parsed) }
   } catch {
-    return []
+    return { entries: [], known: null }
   }
 }
 
@@ -192,12 +225,12 @@ function resolved_for(entries: readonly Kept[], seq: number): number[] {
 function entry_priority(
   entry: Kept,
   kept_seq: number,
-  pinning: ReadonlySet<number>,
-  max_seen: number,
+  live: ReadonlySet<number>,
+  seen: number,
 ): number {
-  if (entry.seq > max_seen) return 0
-  if (entry.seq === kept_seq) return 1
-  if (pinning.has(entry.seq)) return 2
+  if (entry.seq === kept_seq) return 0
+  if (entry.seq > seen) return 1
+  if (live.has(entry.seq)) return 2
   return 3
 }
 
@@ -206,19 +239,15 @@ function packed_entries(packed: Stored): Kept[] {
   return packed.older ? [head, ...packed.older] : [head]
 }
 
-function stored_pack(
-  kept: Kept,
-  entries: readonly Kept[],
-  pinning: ReadonlySet<number>,
-  max_seen: number,
-  loaded: boolean,
-): Stored {
+function stored_pack(kept: Kept, entries: readonly Kept[], known: Known | null): Stored {
+  const live = new Set(known?.live ?? [])
+  const seen = known?.seen ?? 0
   const by_seq = new Map<number, Kept>()
   by_seq.set(kept.seq, kept)
 
   for (const entry of entries) {
     if (entry.seq === kept.seq || entry.resolved.length === 0) continue
-    if (loaded && entry.seq <= max_seen && !pinning.has(entry.seq)) continue
+    if (known !== null && entry.seq <= seen && !live.has(entry.seq)) continue
 
     const prior = by_seq.get(entry.seq)
     const resolved = prior
@@ -241,14 +270,17 @@ function stored_pack(
   }
 
   rest.sort((a, b) => {
-    const tier =
-      entry_priority(a, kept.seq, pinning, max_seen) -
-      entry_priority(b, kept.seq, pinning, max_seen)
+    const tier = entry_priority(a, kept.seq, live, seen) - entry_priority(b, kept.seq, live, seen)
     return tier !== 0 ? tier : b.seq - a.seq
   })
   const older = rest.slice(0, kept_older_max)
   assert(older.length <= kept_older_max, 'stored older sequences stay bounded')
-  return older.length > 0 ? { ...highest, older } : highest
+  assert(known === null || known.live.length <= kept_older_max, 'live snapshot stays bounded')
+  return {
+    ...highest,
+    ...(older.length > 0 && { older }),
+    ...(known !== null && { seen: known.seen, live: known.live }),
+  }
 }
 
 export class AgentMarks {
@@ -257,6 +289,7 @@ export class AgentMarks {
   private readonly key: string
   private kept: Kept
   private memory: Kept[]
+  private known: Known | null
   private loaded = false
   private items: readonly ChatItem[] = []
   private messages: readonly AgentMessage[] = []
@@ -269,7 +302,9 @@ export class AgentMarks {
     assert(session.length > 0, 'marks belong to a board')
     this.key = `tldraw-sync.agent-notes.${session}`
     const read = this.stored()
-    this.memory = read.ok ? kept_all_parse(read.value) : []
+    const parsed = read.ok ? kept_state_parse(read.value) : { entries: [], known: null }
+    this.memory = parsed.entries
+    this.known = parsed.known
     this.kept = this.memory[0] ?? kept_none
   }
 
@@ -285,15 +320,15 @@ export class AgentMarks {
   private merged(
     seq: number,
     extra: readonly number[] = [],
-  ): { kept: Kept; entries: Kept[]; readable: boolean } {
+  ): { kept: Kept; entries: Kept[]; known: Known | null; readable: boolean } {
     const read = this.stored()
-    const saved = read.ok ? kept_all_parse(read.value) : []
-    const entries = [...this.memory, ...saved]
+    const saved = read.ok ? kept_state_parse(read.value) : { entries: [], known: null }
+    const entries = [...this.memory, ...saved.entries]
     const own = this.kept.seq === seq ? this.kept.resolved : []
     const stored = resolved_for(entries, seq)
     const resolved = [...new Set([...own, ...stored, ...extra])]
     assert(resolved.length <= comments_max, 'resolved comments fit the comment bound')
-    return { kept: { seq, resolved }, entries, readable: read.ok }
+    return { kept: { seq, resolved }, entries, known: saved.known, readable: read.ok }
   }
 
   // The chat as this page now holds it.
@@ -336,11 +371,19 @@ export class AgentMarks {
 
     if (seq <= 0) return
 
-    const { kept, entries, readable } = this.merged(seq, [note.n])
+    const { kept, entries, known: saved_known, readable } = this.merged(seq, [note.n])
     this.kept = kept
     const { pinning, max_seen } = chat_seqs(this.items, this.messages)
-    const packed = stored_pack(kept, entries, pinning, max_seen, this.loaded)
+    const own_known: Known | null = this.loaded
+      ? {
+          seen: max_seen,
+          live: [...pinning].sort((a, b) => b - a).slice(0, kept_older_max),
+        }
+      : null
+    const known = known_merge(known_merge(saved_known, this.known), own_known)
+    const packed = stored_pack(kept, entries, known)
     this.memory = packed_entries(packed)
+    this.known = known
 
     if (readable) {
       try {

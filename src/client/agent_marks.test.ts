@@ -279,6 +279,92 @@ test('a full 64-item and 64-message chat keeps every live resolution within the 
   expect(check.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
 })
 
+test('live older resolutions survive stale multi-tab churn and legacy storage', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+
+  // Three tabs across 129 newer answers: a stale tab resolving an older answer still persists.
+  const ahead = new AgentMarks('three', storage)
+  ahead.read([], [said(200, pins('Far'))])
+  ahead.resolve(ahead.marks.get().notes[0]!)
+  const items_mid = Array.from({ length: 64 }, (_, i) =>
+    item(i + 1, { state: 'updated', reply: pins(`I${i + 1}`, 'Keep'), answer_seq: 51 + i }),
+  )
+  const msgs_mid = Array.from({ length: 64 }, (_, i) => said(115 + i, pins(`M${i + 1}`, 'Keep')))
+  const full = new AgentMarks('three', storage)
+  for (let i = 0; i < 64; i += 1) {
+    full.read(items_mid.slice(0, i + 1), [])
+    full.resolve(full.marks.get().notes[0]!)
+  }
+  for (let i = 0; i < 64; i += 1) {
+    full.read(items_mid, msgs_mid.slice(0, i + 1))
+    full.resolve(full.marks.get().notes[0]!)
+  }
+  const older = item(1, { state: 'updated', reply: pins('Old', 'Keep'), answer_seq: 40 })
+  const tab = new AgentMarks('three', storage)
+  tab.read([older], [])
+  tab.resolve(tab.marks.get().notes[0]!)
+  const reloaded = new AgentMarks('three', storage)
+  reloaded.read([older], [])
+  expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['40:2'])
+
+  // A stale tab whose in-memory cache still holds 64 retired messages cannot evict live items
+  // or live newer messages when resolving another note on a retired message.
+  const items_64 = Array.from({ length: 64 }, (_, i) =>
+    item(i + 1, { state: 'updated', reply: pins(`E${i + 1}`, 'Keep'), answer_seq: i + 1 }),
+  )
+  const msgs_old = Array.from({ length: 64 }, (_, i) =>
+    said(65 + i, pins(`O${i + 1}`, 'Second')),
+  )
+  const msgs_new = Array.from({ length: 64 }, (_, i) =>
+    said(129 + i, pins(`N${i + 1}`, 'Keep')),
+  )
+  const stale = new AgentMarks('stale-mem', storage)
+  for (let i = 0; i < 64; i += 1) {
+    stale.read(items_64.slice(0, i + 1), [])
+    stale.resolve(stale.marks.get().notes[0]!)
+  }
+  for (let i = 0; i < 64; i += 1) {
+    stale.read(items_64, msgs_old.slice(0, i + 1))
+    stale.resolve(stale.marks.get().notes[0]!)
+  }
+  const fresh = new AgentMarks('stale-mem', storage)
+  for (let i = 0; i < 64; i += 1) {
+    fresh.read(items_64, msgs_new.slice(0, i + 1))
+    fresh.resolve(fresh.marks.get().notes[0]!)
+  }
+  stale.resolve(stale.marks.get().notes[0]!)
+  const check_item = new AgentMarks('stale-mem', storage)
+  check_item.read([items_64[0]!], [])
+  expect(check_item.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+  const check_msg = new AgentMarks('stale-mem', storage)
+  check_msg.read([], [msgs_new[0]!])
+  expect(check_msg.marks.get().notes.map((note) => note.key)).toEqual(['129:2'])
+})
+
+test('legacy storage without a live snapshot still keeps the newly resolved answer', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+  const older_128 = Array.from({ length: 128 }, (_, i) => ({ seq: 178 - i, resolved: [1] }))
+  held.set(
+    'tldraw-sync.agent-notes.legacy',
+    JSON.stringify({ seq: 200, resolved: [1], older: older_128 }),
+  )
+  const older = item(1, { state: 'updated', reply: pins('Old', 'Keep'), answer_seq: 40 })
+  const tab = new AgentMarks('legacy', storage)
+  tab.read([older], [])
+  tab.resolve(tab.marks.get().notes[0]!)
+  const reloaded = new AgentMarks('legacy', storage)
+  reloaded.read([older], [])
+  expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['40:2'])
+})
+
 test('what storage holds is read back, and anything else is nothing resolved', () => {
   expect(kept_parse('{"seq":3,"resolved":[1,16]}')).toEqual({ seq: 3, resolved: [1, 16] })
 
