@@ -793,3 +793,118 @@ test('sleep_read refuses oversized records without reading them wholly into memo
     fs.readFileSync = original
   }
 })
+
+async function queue_request(
+  registry: BoardRegistry,
+  session: string,
+  text: string,
+  time: VirtualTime,
+) {
+  const request_id = Bun.randomUUIDv7('hex', time.now_ms())
+  const body = JSON.stringify({ kind: 'sketch_notify', text, request_id, include_sketch: false })
+  const request = new Request(`http://mac.local/api/whiteboard/event/v2?session=${session}`, {
+    method: 'POST',
+    body,
+    headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+  })
+  const response = await whiteboard_route(request, registry, session, key, false)
+  expect(response.status).toBe(200)
+}
+
+function board_with_members(registry: BoardRegistry, title: string, labels: readonly string[]) {
+  const created = registry.create(title)
+  if (created.kind !== 'created') throw Error(`expected board ${title}`)
+  const session = created.session.id
+  const members = labels.map((label) => {
+    const joined = registry.change_members(key, session, label)
+    if (typeof joined === 'string' || !joined.member) throw Error(`${label} did not join`)
+    return joined.member
+  })
+  return { session, members }
+}
+
+test('restart recovery wakes sleepers for named and open requests cleanly', async () => {
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(environment)
+
+  const named_board = board_with_members(registry, 'Named', ['Quill', 'Fern'])
+  const open_board = board_with_members(registry, 'Open', ['Moss', 'Wren'])
+  const quill_file = binding_for(named_board.session)
+  const fern_file = binding_for(named_board.session)
+  const moss_file = binding_for(open_board.session)
+  const wren_file = binding_for(open_board.session)
+  sleep_write(quill_file, record(named_board.session, named_board.members[0]!.id, 10))
+  sleep_write(fern_file, record(named_board.session, named_board.members[1]!.id, 20))
+  sleep_write(moss_file, record(open_board.session, open_board.members[0]!.id, 10))
+  sleep_write(wren_file, record(open_board.session, open_board.members[1]!.id, 30))
+
+  await queue_request(registry, named_board.session, '@Quill answer this after restart', time)
+  await queue_request(registry, open_board.session, 'anyone around after restart', time)
+  environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  registry.close()
+
+  const restarted = BoardRegistry.open(environment)
+  const woken: string[] = []
+  const asleep = new AgentsAsleep(
+    directory,
+    restarted,
+    key,
+    (session, _, file) => woken.push(`${session}:${path.basename(file)}`),
+    time,
+  )
+  asleep.open()
+
+  expect(woken.sort()).toEqual(
+    [
+      `${named_board.session}:${path.basename(sleep_file(quill_file))}`,
+      `${open_board.session}:${path.basename(sleep_file(wren_file))}`,
+    ].sort(),
+  )
+  expect(restarted.board_open(named_board.session)).toBeNull()
+  expect(restarted.board_open(open_board.session)).toBeNull()
+  expect(restarted.board(named_board.session).kind).toBe('board')
+  restarted.close()
+})
+
+test('restart recovery skips held runs, free listeners, and damaged journals', async () => {
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(environment)
+
+  const [held, free, broken] = [
+    board_with_members(registry, 'Held', ['Sage', 'Runner']),
+    board_with_members(registry, 'Free', ['Lark', 'Reed']),
+    board_with_members(registry, 'Damaged', ['Ash']),
+  ]
+  sleep_write(binding_for(held.session), record(held.session, held.members[0]!.id, 10))
+  sleep_write(binding_for(free.session), record(free.session, free.members[0]!.id, 10))
+  sleep_write(binding_for(broken.session), record(broken.session, broken.members[0]!.id, 10))
+
+  const lookup = registry.board(held.session)
+  if (lookup.kind !== 'board') throw Error('expected held board')
+  const queued = lookup.board.queue_event(null, {
+    request_id: Bun.randomUUIDv7('hex', time.now_ms()),
+    text: 'run workflow only',
+    include_sketch: false,
+    workflow: { id: 'a'.repeat(16), name: 'Daily' },
+    held_for: held.members[1]!,
+  })
+  expect(typeof queued).toBe('object')
+  await queue_request(registry, free.session, 'open work for free listener', time)
+  environment.disk_board(broken.session).write_atomic('events.state', Buffer.from('not-valid'))
+  environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  registry.close()
+
+  const restarted = BoardRegistry.open(environment)
+  const stop = restarted.subscribe(free.session, () => {}, free.members[1]!.id)!
+  const woken: string[] = []
+  new AgentsAsleep(directory, restarted, key, (s, _, f) => woken.push(`${s}:${f}`), time).open()
+
+  expect(woken).toEqual([])
+  expect(restarted.board_open(held.session)).toBeNull()
+  expect(restarted.board_open(free.session)).toBeNull()
+  expect(restarted.board_open(broken.session)).toBeNull()
+  stop()
+  restarted.close()
+})

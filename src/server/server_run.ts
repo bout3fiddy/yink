@@ -122,8 +122,6 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     const wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()
-    // Agents asleep have no process: the board keeps them on and starts one when it is asked.
-    new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
     workflows_open(registry, home)
     return { registry, key, devices, wake, file }
   } catch (error) {
@@ -217,6 +215,9 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     return { kind: 'port_busy' }
   }
 
+  // Agents asleep have no process: the board keeps them on and starts one when it is asked.
+  // Opened once the server listens so recovery wakes reach a live port and port_busy spawns none.
+  new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
   sweep_install(options.data_directory, registry, work, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]

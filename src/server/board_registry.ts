@@ -1511,6 +1511,29 @@ export class BoardRegistry {
     return board
   }
 
+  // The board's event journal without opening its full room (which saves a restart clock and
+  // holds SQLite open). Null when the board is gone or its journal is damaged.
+  events_read(id: string): BoardEvents | null {
+    assert(board_id_pattern.test(id), 'a journal read names one board')
+    const open = this.boards.get(id)
+    assert(open === undefined || open.session === id, 'an open board is filed under its own id')
+
+    if (open !== undefined) return open.events
+
+    if (this.find(id) === null) return null
+
+    if (id !== board_default_id && !this.environment.disk_exists(id)) return null
+
+    try {
+      const disk = id === board_default_id ? this.environment.disk : this.environment.disk_board(id)
+      return BoardEvents.read(disk, this.terms.get(id)?.cut)
+    } catch (error) {
+      if (error instanceof StorageError) return null
+
+      throw error
+    }
+  }
+
   open_count(): number {
     assert(this.boards.size <= board_sessions_count_max, 'open boards are bounded')
     assert(this.boards.size <= this.sessions.length, 'only listed rooms are open')

@@ -9,7 +9,7 @@ import { idle_decide } from '../shared/agent_idle'
 import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
-import type { BoardEvent } from '../shared/whiteboard'
+import { event_kind_retired, type BoardEvent } from '../shared/whiteboard'
 import {
   asleep_max,
   idle_policy_from_env,
@@ -50,7 +50,8 @@ export class AgentsAsleep {
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
   }
 
-  // At start: each record whose member is still on its board sleeps there; any other goes.
+  // At start: each record whose member is still on its board sleeps there; any other goes, and
+  // any board with durably unpolled requests wakes its waiting sleepers.
   open(): void {
     this.registry.agents_watch({
       left: (session, member) => this.left(session, member),
@@ -71,6 +72,9 @@ export class AgentsAsleep {
       this.retire()
     }
     this.timer = this.time.timeout_set(tick, delay, true)
+
+    const sessions = new Set([...this.asleep.values()].map(({ record }) => record.session))
+    for (const session of sessions) this.ready(session)
   }
 
   private member(session: string, member: string, owner?: string): BoardMember | null {
@@ -146,18 +150,26 @@ export class AgentsAsleep {
   // Requests no listener took: wake each one asleep that a request names or was asked of, and
   // for the rest, when no agent listening is free for them, the one asleep last at work.
   private ready(session: string): void {
-    const board = this.registry.board_open(session)
     const here = [...this.asleep.values()].filter(({ record }) => record.session === session)
 
-    if (board === null || here.length === 0) return
+    if (here.length === 0) return
+
+    const journal = this.registry.events_read(session)
+
+    if (journal === null) return
 
     const members = this.registry.members(session)
     const labels = members.map((m) => m.label)
-    const waiting = board.events.outstanding().filter((e) => e.unpolled)
-    assert(board.session === session, 'a board wakes its own')
+    const waiting = journal
+      .outstanding()
+      .filter((e) => e.unpolled && !event_kind_retired(e.kind))
+    assert(this.registry.find(session) !== null, 'a board wakes its own')
     assert(here.length <= members.length, 'only a board’s members sleep on it')
+
+    if (waiting.length === 0) return
+
     const free = members.some(
-      (m) => this.registry.listening(session, m.id) && board.events.outstanding(m.id).length === 0,
+      (m) => this.registry.listening(session, m.id) && journal.outstanding(m.id).length === 0,
     )
     const open_pool: Asleep[] = []
 
@@ -168,7 +180,9 @@ export class AgentsAsleep {
       if (label === undefined) continue
 
       const named = waiting.some((e) => named_to(e, member, label, labels))
-      const open = waiting.some((e) => !e.asked && addressed_to(e.text, labels) === null)
+      const open = waiting.some(
+        (e) => !e.asked && !e.held_for && addressed_to(e.text, labels) === null,
+      )
 
       if (named) this.wake_one(asleep)
       else if (open && !free) open_pool.push(asleep)
@@ -303,6 +317,8 @@ function named_to(event: BoardEvent, member: string, label: string, labels: stri
   assert(labels.includes(label), 'a member is named among its board’s')
 
   if (event.asked) return event.asked.to.id === member
+
+  if (event.held_for) return event.held_for.id === member
 
   return addressed_to(event.text, labels) === label
 }
