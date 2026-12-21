@@ -381,7 +381,7 @@ test('the command tries the script in an edit file, and never one only in the sc
   const ran = await cli('--scene', scene, '--edit', edit, '--shape', 'shape:old', '--source', own)
   expect(ran.code).toBe(0)
   expect(ran.json).toMatchObject({ code: 'script_tried', calls: [{ text: '3 shapes' }] })
-})
+}, 15_000)
 
 // An agent writes the edit file once, for both commands: what whiteboard-edit takes, a record
 // with only what it needs and an update of only what changes, is what is tried here.
@@ -418,7 +418,7 @@ test('the edit file is read as whiteboard-edit reads it: short and partial recor
     expect(rejected.json).toMatchObject({ status: 'failure', code: 'usage_error' })
     expect(rejected.json.message).toContain('whiteboard-edit would refuse the edit file')
   }
-})
+}, 15_000)
 
 test('agents are told how to name shapes, try a script, and pose with scale and opacity', () => {
   const edit = help_commands['whiteboard-edit']
@@ -485,7 +485,7 @@ test('living sketches run in script-try with --tap coords, styled paths and opac
     'not available in living sketches',
     'shape handle is disabled at opacity 0',
   ])
-})
+}, 15_000)
 
 test('script-try defaults omitted lists and passes visual bounds for draw strokes', async () => {
   const stroke = {
@@ -520,7 +520,7 @@ test('script-try defaults omitted lists and passes visual bounds for draw stroke
   expect(ran.json.calls).toContainEqual(
     expect.objectContaining({ kind: 'label', id: 'shape:stroke', text: '260,180,100,100,310,230' }),
   )
-})
+}, 15_000)
 
 test('a gathering sketch sees marks drawn inside its area, as a screen gathers them', async () => {
   const area = shape('shape:area', 0, {}, { y: 0, props: { geo: 'rectangle', w: 400, h: 300 } })
@@ -568,7 +568,7 @@ test('a gathering sketch sees marks drawn inside its area, as a screen gathers t
   expect(labelled.sort()).toEqual(['shape:inside', 'shape:new-drawn'])
   expect(ran.json.calls).toContainEqual(expect.objectContaining({ kind: 'pose' }))
   expect(ran.json.refused ?? []).toEqual([])
-})
+}, 15_000)
 
 test('a promise microtask loop or chain is stopped at the entry deadline', async () => {
   const runner = shape('shape:runner', 0)

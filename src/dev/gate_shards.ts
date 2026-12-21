@@ -31,14 +31,14 @@ const seconds: Record<Engine, Record<string, number>> = {
     whiteboard: 7, workflows: 34,
   },
   webkit: {
-    agent_ask: 15, agent_host: 37, agent_presence: 9, auto_send: 35, board_latency: 10,
-    board_pose: 29, canvas_editor: 2, canvas_video: 26, chat_latency: 27, chat_return: 8,
-    chat_video: 13, components: 10, direct: 53, field_hint: 3, home_open: 20, home_settings: 13,
-    home_work: 40, hung_reconnect: 34, live_components: 21, living_sketch: 45, motion: 19,
-    multiplayer: 22, paired_open: 7, pairing_long_name: 32, phone: 35, phone_agents: 32,
-    picture: 29, picture_copies: 4, projects_nested: 30, real_setup: 8, render: 39, site: 21,
-    tray_steering: 5, voice_kept: 27, voice_recovery: 72, waiting_message: 18, webkit_board: 8,
-    workflows: 74,
+    agent_ask: 12, agent_host: 35, agent_presence: 6, auto_send: 34, board_latency: 6,
+    board_pose: 31, canvas_editor: 2, canvas_video: 30, chat_latency: 24, chat_return: 2,
+    chat_video: 13, components: 4, direct: 49, field_hint: 3, home_open: 20, home_settings: 11,
+    home_work: 23, hung_reconnect: 29, live_components: 11, living_sketch: 46, motion: 17,
+    multiplayer: 18, paired_open: 5, pairing_long_name: 10, phone: 19, phone_agents: 10,
+    picture: 18, picture_copies: 5, projects_nested: 13, real_setup: 8, render: 24, site: 17,
+    tray_steering: 4, voice_kept: 24, voice_recovery: 72, waiting_message: 12, webkit_board: 8,
+    workflows: 30,
   },
 }
 
