@@ -38,7 +38,7 @@ const tap_control_selector = [
 ].join(',')
 
 function control_live(control: HTMLElement): boolean {
-  if (!control.isConnected) return false
+  if (!control.isConnected || typeof control.click !== 'function') return false
   if (control.matches(':disabled')) return false
   if (control.getAttribute('aria-disabled') === 'true') return false
   return control.closest('[inert]') === null
@@ -66,7 +66,7 @@ function check_tap_control(
 
   if (!control.isConnected) return { ok: false, reason: 'gone', hit: null }
 
-  if (control.getAttribute('data-touch-wake') === 'off') {
+  if (control.getAttribute('data-touch-wake') === 'off' || typeof control.click !== 'function') {
     return { ok: false, reason: 'skip', hit: null }
   }
 

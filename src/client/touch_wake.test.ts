@@ -1184,3 +1184,26 @@ test('a delayed pointerup after touchend recovery does not recover the same tap 
     }
   })
 })
+
+test('touch recovery skips non-HTML role=button controls without click()', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const svg_control = new MockControl(env.doc)
+    ;(svg_control as { click?: unknown }).click = undefined
+    env.point_to(svg_control)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 150, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: svg_control,
+      })
+      env.pointer('pointerup', {
+        pointerId: 150, clientX: 40, clientY: 60, timeStamp: 120, target: svg_control,
+      })
+      expect(() => advance(300)).not.toThrow()
+    } finally {
+      stop()
+    }
+  })
+})
