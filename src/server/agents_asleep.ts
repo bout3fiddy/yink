@@ -248,9 +248,13 @@ export class AgentsAsleep {
 
     if (active.length === 0) return
 
+    const events = journal.chat().events
     const waiting = active.filter((e) => e.unpolled)
     const free = members.some(
-      (m) => this.registry.listening(session, m.id) && journal.outstanding(m.id).length === 0,
+      (m) =>
+        this.registry.listening(session, m.id) &&
+        journal.outstanding(m.id).length === 0 &&
+        !events.some((e) => e.held_for?.id === m.id),
     )
     const open_pool: Asleep[] = []
 

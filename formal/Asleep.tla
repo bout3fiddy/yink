@@ -8,7 +8,7 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
-          DisplaceOnRestart, SkipCloseWake
+          DisplaceOnRestart, SkipCloseWake, CountHeldListener
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -253,10 +253,13 @@ DisplacedClose ==
                    listeners_full, handoff, displaced_host, displaced_pending, invalid_vars>>
 
 \* A durable request arrives and schedules a wake for a tracked sleeper.
+\* A workflow-held listener on another member does not count as free for open work.
 Wake(m) ==
     /\ member[m] = "present"
     /\ tracked[m] = "sleeping"
-    /\ tracked' = [tracked EXCEPT ![m] = "waking"]
+    /\ tracked' = [tracked EXCEPT ![m] =
+         IF CountHeldListener /\ \E k \in Members \ {m} : socket[k] = "open"
+         THEN "sleeping" ELSE "waking"]
     /\ expired' = [expired EXCEPT ![m] = FALSE]
     /\ queued' = [queued EXCEPT ![m] = TRUE]
     /\ UNCHANGED <<member, socket, host, disk, pending_sweep, retired_waking, refused,

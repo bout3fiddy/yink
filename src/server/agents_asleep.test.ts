@@ -1185,3 +1185,57 @@ test('a request exposed to a listener announcing sleep wakes the sleeper on clos
       registry.close()
     }
   })
+
+test('a workflow-held listener does not count as free for open requests on restart or after end',
+  async () => {
+    const time = new VirtualTime()
+    const environment = registry_environment_simulated(time)
+    let registry = BoardRegistry.open(environment)
+    const { session, members } = board_with_members(registry, 'HeldRunner', ['Sage', 'Runner'])
+    const sage = members[0]!
+    const runner = members[1]!
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw Error('expected open board')
+    const held = lookup.board.queue_event(null, {
+      request_id: Bun.randomUUIDv7('hex', time.now_ms()),
+      text: 'run workflow only',
+      include_sketch: false,
+      workflow: { id: 'a'.repeat(16), name: 'Daily' },
+      held_for: runner,
+    })
+    if (typeof held === 'string') throw Error(held)
+
+    await queue_request(registry, session, 'anyone can take this', time)
+    registry.close()
+
+    const binding = binding_for(session)
+    sleep_write(binding, record(session, sage.id, 10))
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+
+    registry = BoardRegistry.open(environment)
+    const stop = registry.subscribe(session, () => {}, runner.id)!
+    const woken: string[] = []
+    new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time).open()
+    expect(woken).toEqual([sleep_file(binding)])
+
+    // Even after the workflow event finishes, BoardEvents.held still excludes Runner.
+    const opened = registry.board(session)
+    if (opened.kind !== 'board') throw Error('expected open board')
+    const polled = opened.board.events.poll(runner)
+    expect(polled.map((e) => e.id)).toEqual([held.id])
+    expect(typeof opened.board.events.ack(held.id, 'received', undefined, undefined, runner.id))
+      .toBe('object')
+    const ended = opened.board.events.ack(held.id, 'updated', 'Done', undefined, runner.id)
+    expect(typeof ended).toBe('object')
+    expect(opened.board.events.poll(runner)).toEqual([])
+    stop()
+    registry.close()
+
+    registry = BoardRegistry.open(environment)
+    const stop2 = registry.subscribe(session, () => {}, runner.id)!
+    const woken2: string[] = []
+    new AgentsAsleep(directory, registry, key, (_, __, f) => woken2.push(f), time).open()
+    expect(woken2).toEqual([sleep_file(binding)])
+    stop2()
+    registry.close()
+  })
