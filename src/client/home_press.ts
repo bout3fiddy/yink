@@ -2,7 +2,7 @@
 // held, and given to the app once Home is the app's own: the two stand alike, so the same place
 // holds the same thing. Only the last press counts, as a person presses again what did nothing.
 
-import { button_tap_click } from './contacts'
+import { button_tap_click, touch_recovery_clicking } from './contacts'
 
 type Place = { readonly x: number; readonly y: number }
 type Press = {
@@ -125,8 +125,16 @@ export function home_press_hold(): void {
   const press = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
-    const from_mouse = mouse.take()
     const at_ms = performance.now()
+    // A delayed touch recovery fires its own detail-0 click: never consume a pending non-touch
+    // marker or overwrite a newer held press, and hold it only if nothing else is waiting.
+    if (touch_recovery_clicking()) {
+      if (held !== null) return
+      const target = keyboard_target(event)
+      if (target !== null) held = { at: element_center(target), target, at_ms, pointer: false }
+      return
+    }
+    const from_mouse = mouse.take()
     // A keyboard activation carries (0, 0): record the focused control and its viewport box so
     // replay hits the live control even after React replaces the cached Home markup.
     if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {

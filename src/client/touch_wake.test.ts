@@ -959,6 +959,70 @@ test('Safari Pencil stylus TouchEvents keep cached Home non-touch marker', () =>
   })
 })
 
+test('touch recovery firing during cached Home keeps newer presses and holds lone taps', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const prev_html = globalThis.HTMLElement
+    globalThis.HTMLElement = MockControl as unknown as typeof HTMLElement
+    const make_control = () => {
+      const control = new MockControl(env.doc)
+      control.click = () => {
+        const event = new Event('click', { bubbles: true, cancelable: true })
+        Object.defineProperties(event, {
+          target: { value: control, configurable: true },
+          detail: { value: 0 }, clientX: { value: 0 }, clientY: { value: 0 },
+        })
+        env.win.dispatchEvent(event)
+        if (!event.cancelBubble) env.doc.dispatchEvent(event)
+        if (!event.defaultPrevented) control.clicks += 1
+      }
+      return control
+    }
+    const touch_btn = make_control()
+    const mouse_btn = make_control()
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const tap = (id: number, type: 'touch' | 'mouse', target: MockControl, at: number) => {
+      env.point_to(target)
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: type, isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at, target,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, pointerType: type, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at + 10, target,
+      })
+    }
+    try {
+      // 1. Recovery firing after a newer mouse press keeps the newer press intact.
+      home_press_hold()
+      tap(201, 'touch', touch_btn, 100)
+      tap(202, 'mouse', mouse_btn, 130)
+      env.point_to(mouse_btn)
+      const click = new Event('click', { bubbles: true, cancelable: true })
+      Object.defineProperties(click, {
+        target: { value: mouse_btn, configurable: true },
+        detail: { value: 1 }, clientX: { value: 40 }, clientY: { value: 60 },
+      })
+      env.win.dispatchEvent(click)
+      advance(300)
+      home_press_give()
+      expect([touch_btn.clicks, mouse_btn.clicks]).toEqual([0, 1])
+
+      // 2. With no newer press held, a lone recovery firing during cached Home is still held.
+      advance(600)
+      home_press_hold()
+      tap(206, 'touch', touch_btn, 2500)
+      advance(300)
+      home_press_give()
+      expect(touch_btn.clicks).toBe(1)
+    } finally {
+      home_press_give()
+      stop()
+      globalThis.HTMLElement = prev_html
+    }
+  })
+})
+
 test('mouse and Pencil clicks keep pending touch recovery and ghost guards intact', () => {
   return with_env((env) => {
     const advance = fake_timers(env.win)

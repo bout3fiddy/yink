@@ -600,6 +600,7 @@ mutate TouchWake KeepTouchOnBlur NoDoubleClick
 mutate TouchWake RecoverPointerDrag NoDoubleClick
 mutate TouchWake ExpireSeenBeforeLift NoDoubleClick
 mutate TouchWake ExpireSeenAfterGhost NoDoubleClick
+mutate TouchWake OverwriteHeldHomeMouse NoSwallowedMouse
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published

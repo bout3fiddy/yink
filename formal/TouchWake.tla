@@ -12,7 +12,7 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           DropSecondFallback, DropRapidSameSource, DropRapidCrossSource, IgnoreHomeReplay,
           CancelPendingOnHomeMouse, CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
           RecoverBesidePointer, KeepTouchOnHide, KeepTouchOnBlur, RecoverPointerDrag,
-          ExpireSeenBeforeLift, ExpireSeenAfterGhost
+          ExpireSeenBeforeLift, ExpireSeenAfterGhost, OverwriteHeldHomeMouse
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           last_source, swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
@@ -147,6 +147,14 @@ HomeMouseReplay(c) ==
        ELSE UNCHANGED <<pending, follow_pending>>
     /\ UNCHANGED <<taps, clicks, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
+\* A pending touch recovery firing while cached Home holds a newer mouse or Pencil click
+\* must not overwrite and swallow that held click.
+RecoverDuringHomeMouse(c) ==
+    /\ pending[c] > 0
+    /\ swallowed_mouse' = IF OverwriteHeldHomeMouse THEN TRUE ELSE swallowed_mouse
+    /\ UNCHANGED <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
+                   last_source, swallowed_key, swallowed_other, swallowed_fresh>>
 
 \* Browser drops one native click for a tap that still has a pending recovery on c.
 DropBeforeRecover(c) ==
@@ -299,6 +307,7 @@ Next ==
         \/ NativeClick(c)
         \/ HomeReplayClick(c)
         \/ HomeMouseReplay(c)
+        \/ RecoverDuringHomeMouse(c)
         \/ DropBeforeRecover(c)
         \/ KeyboardClick(c)
         \/ MouseClick(c)

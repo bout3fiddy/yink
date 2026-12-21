@@ -17,6 +17,7 @@ import {
   contacts_listen,
   tap_duration_ms_max,
   tap_slop_px,
+  touch_recovery_click,
 } from './contacts'
 import { keyboard_open } from './screen_keyboard'
 import { telemetry_tap_mark, telemetry_tap_miss } from './telemetry'
@@ -277,7 +278,7 @@ class ClickRecovery {
     this.recovering = true
     try {
       telemetry_tap_mark(entry.control, entry.from ?? 'recovered')
-      entry.control.click()
+      touch_recovery_click(() => entry.control.click())
     } finally {
       this.recovering = false
     }
