@@ -50,8 +50,26 @@ if (typeof window !== 'undefined' && window.visualViewport) {
 // nothing, and its Return still sent: the part's height says it wherever it stands.
 export function keyboard_drawn(): boolean {
   const viewport = window.visualViewport
+  const coarse =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(any-pointer: coarse)').matches
+      : typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches
 
-  if (!viewport || !matchMedia('(any-pointer: coarse)').matches) return false
+  if (!viewport || !coarse) return false
 
   return viewport_seen(viewport) === 'drawn'
+}
+
+// Whether a keyboard currently occupies part of the window, either below the visible viewport
+// or beneath one shifted up the page (where keyboard_covered_px() is zero).
+export function keyboard_open(): boolean {
+  if (keyboard_covered_px() > 0) return true
+
+  const viewport = window.visualViewport
+  if (!viewport) return false
+
+  const scale = viewport.scale > 0 ? viewport.scale : 1
+  if (window.innerHeight - viewport.height * scale >= drawn_keyboard_px_min) return true
+
+  return keyboard_drawn()
 }

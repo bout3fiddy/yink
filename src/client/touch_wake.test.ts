@@ -1752,3 +1752,45 @@ test('resets drifted root viewport on focusout, dialog/video close, and visualVi
     }
   })
 })
+
+test('viewport repair does not fight an upward-shifted iOS keyboard', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const view = Object.assign(new EventTarget(), {
+      offsetTop: 300, offsetLeft: 0, height: 544, width: 390, scale: 1,
+    })
+    Object.assign(env.win, { innerHeight: 844, scrollY: 0, scrollX: 0, visualViewport: view })
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      // iPhone geometry: offsetTop + height === innerHeight makes keyboard_covered_px() === 0.
+      view.dispatchEvent(new Event('scroll'))
+      view.dispatchEvent(new Event('resize'))
+      expect(env.scrolled.length).toBe(0)
+
+      // Overscroll and zoomed upward-shifted keyboard also keep viewport repair quiet.
+      view.offsetTop = 305
+      view.dispatchEvent(new Event('scroll'))
+      view.scale = 2
+      view.height = 272
+      view.offsetTop = 300
+      view.dispatchEvent(new Event('scroll'))
+      expect(env.scrolled.length).toBe(0)
+
+      // Settle timer after a close event does not fight an open upward-shifted keyboard.
+      env.doc.dispatchEvent(new Event('close'))
+      expect(env.scrolled.length).toBe(1)
+      advance(360)
+      expect(env.scrolled.length).toBe(1)
+
+      // Once dismissed with leftover offsetTop, visualViewport resize snaps back to (0, 0).
+      view.scale = 1
+      view.height = 844
+      view.offsetTop = 64
+      view.dispatchEvent(new Event('resize'))
+      expect(env.scrolled.length).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})

@@ -18,7 +18,7 @@ import {
   tap_duration_ms_max,
   tap_slop_px,
 } from './contacts'
-import { keyboard_covered_px } from './screen_keyboard'
+import { keyboard_open } from './screen_keyboard'
 import { telemetry_tap_mark, telemetry_tap_miss } from './telemetry'
 
 export const click_wait_ms = 250
@@ -142,14 +142,14 @@ function viewport_reset_install(page: Document, signal: AbortSignal): () => void
     timer = window.setTimeout(() => {
       timer = null
       const active = page.activeElement instanceof Element ? page.activeElement : null
-      if (!editable_target(active) && keyboard_covered_px() === 0) wake_root(page)
+      if (!editable_target(active) && !keyboard_open()) wake_root(page)
     }, keyboard_settle_ms)
   }
   const on_focusout = (event: Event) => {
     if (event.target instanceof Element && editable_target(event.target)) settle()
   }
   const on_viewport = () => {
-    if (keyboard_covered_px() === 0 && viewport_drifted()) wake_root(page)
+    if (!keyboard_open() && viewport_drifted()) wake_root(page)
   }
   page.addEventListener('focusout', on_focusout, { passive: true, signal })
   page.addEventListener('close', settle, { capture: true, passive: true, signal })
