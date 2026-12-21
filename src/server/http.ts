@@ -742,12 +742,14 @@ function api_route(
 const workspace_paths = [path_follow, path_todos, path_workflows]
 
 async function workspace_route(request: Request, url: URL, options: ServerOptions) {
-  const { registry } = options
+  const { registry, machine_key } = options
   assert(workspace_paths.includes(url.pathname), 'a workspace route')
   try {
     if (url.pathname === path_follow) return await follow_route(request, url, registry)
-    if (url.pathname === path_workflows) return await workflows_route(request, url, { registry })
-    return await todos_route(request, url, { registry })
+    if (url.pathname === path_workflows) {
+      return await workflows_route(request, url, { registry, machine_key })
+    }
+    return await todos_route(request, url, { registry, machine_key })
   } catch (error) {
     if (error instanceof AssertionError) options.on_fatal(error)
     const message = request.method === 'GET' ? 'Cannot read workspace storage.'

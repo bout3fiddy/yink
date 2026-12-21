@@ -313,6 +313,51 @@ test('agent add refuses events minted by a bound agent via Send, even after rest
   ).toBe(true)
 })
 
+test('an agent bearer without x-board-owner is refused on /api/todos and marks Send', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const bearer_only = { authorization: agent_headers.authorization }
+
+  expect(
+    (await fetch(`${origin}${path_todos}?session=${board}`, { headers: bearer_only })).status,
+  ).toBe(403)
+  const added = await post(
+    origin,
+    { action: 'add', title: 'Bypass' },
+    `?session=${board}`,
+    bearer_only,
+  )
+  expect(added.status).toBe(403)
+  expect(await added.json()).toMatchObject({ code: 'unauthorized_agent' })
+
+  const send = await fetch(`${origin}/api/whiteboard/event/v2?session=${board}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...bearer_only },
+    body: JSON.stringify({
+      kind: 'sketch_notify',
+      request_id: '00000000-0000-7000-8000-000000000005',
+      text: 'Minted with bearer only',
+      include_sketch: false,
+    }),
+  })
+  expect(send.status).toBe(200)
+  const minted = (await send.json()) as { id: string }
+  const attempt = await post(
+    origin,
+    { action: 'add', title: 'Self-authorized', requested_by: minted.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(attempt.status).toBe(403)
+  expect(await attempt.json()).toMatchObject({ code: 'unknown_human_event' })
+
+  // The machine key still reads and writes to-dos as the owner.
+  const owner_headers = { authorization: `Bearer ${machine_key}` }
+  expect((await fetch(`${origin}${path_todos}`, { headers: owner_headers })).status).toBe(200)
+  expect(
+    (await post(origin, { action: 'add', title: 'Owner CLI task' }, '', owner_headers)).status,
+  ).toBe(200)
+})
+
 test('persists keep, skip, and personal add and wakes long-pollers', async () => {
   const { origin, env, board, agent_headers } = await setup_agent_board()
   const s1 = await post(

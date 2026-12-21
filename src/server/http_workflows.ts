@@ -33,11 +33,14 @@ import { body_read, body_discard, body_grant, body_revoked, json_error } from '.
 import { held_look } from './http_news'
 import { json_no_store } from './http_sessions'
 import { workflow_thinking_default, workflow_thinking_offered } from './http_agents'
-import { bound_agent } from './http_todos'
+import { agent_header_claimed, bound_agent } from './http_todos'
 import { StorageError } from './storage'
 import { model_always, type ScheduleAsked } from './workflow_store'
 
-export type WorkflowsContext = { readonly registry: BoardRegistry }
+export type WorkflowsContext = {
+  readonly registry: BoardRegistry
+  readonly machine_key?: string
+}
 
 const refusal_status: Record<WorkflowRefusal, number> = {
   not_found: 404,
@@ -58,7 +61,9 @@ export async function workflows_route(
   assert(url.pathname === path_workflows, 'only the workflows route comes here')
 
   try {
-    if (request.method === 'GET') return await workflows_get(request, url, context.registry)
+    if (request.method === 'GET') {
+      return await workflows_get(request, url, context.registry, context.machine_key)
+    }
 
     if (request.method === 'POST') return await workflows_post(request, context)
   } catch (error) {
@@ -71,10 +76,15 @@ export async function workflows_route(
   return json_error(405, 'method_not_allowed', 'Use GET or POST for workflows.')
 }
 
-async function workflows_get(request: Request, url: URL, registry: BoardRegistry) {
+async function workflows_get(
+  request: Request,
+  url: URL,
+  registry: BoardRegistry,
+  machine_key?: string,
+) {
   const agent = bound_agent(request, registry)
 
-  if (request.headers.has('x-board-owner') && agent === null) {
+  if (agent_header_claimed(request, machine_key) && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }
 
@@ -375,7 +385,7 @@ async function workflows_post(request: Request, context: WorkflowsContext) {
 
   const agent = bound_agent(request, context.registry)
 
-  if (request.headers.has('x-board-owner') && agent === null) {
+  if (agent_header_claimed(request, context.machine_key) && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }
 

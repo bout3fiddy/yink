@@ -20,15 +20,17 @@ import {
   type TodoMutation,
   type TodoRefusalCode,
 } from '../shared/todos'
-import type { BoardEvent } from '../shared/whiteboard'
+import { credential_pattern, type BoardEvent } from '../shared/whiteboard'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
+import { authorized } from './whiteboard_keys'
 
 export type TodosContext = {
   readonly registry: BoardRegistry
   readonly wait_ms?: number
+  readonly machine_key?: string
 }
 
 export async function todos_route(
@@ -40,7 +42,9 @@ export async function todos_route(
   const wait_ms = context.wait_ms ?? chat_wait_ms
   assert(wait_ms > 0, 'held todos wait is bounded')
 
-  if (request.method === 'GET') return todos_get(request, url, context.registry, wait_ms)
+  if (request.method === 'GET') {
+    return todos_get(request, url, context.registry, wait_ms, context.machine_key)
+  }
 
   if (request.method === 'POST') return todos_post(request, context)
 
@@ -53,7 +57,13 @@ async function todos_get(
   url: URL,
   registry: BoardRegistry,
   wait_ms: number,
+  machine_key?: string,
 ): Promise<Response> {
+  const has_agent_header = agent_header_claimed(request, machine_key)
+  const agent = bound_agent(request, registry)
+  if (has_agent_header && agent === null) {
+    return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+  }
   const since = url.searchParams.get('since')
   if (since !== null && !/^\d{1,15}$/u.test(since)) {
     return json_error(400, 'invalid_since', 'Name a non-negative version number.')
@@ -78,6 +88,15 @@ type BoundAgent = {
   readonly board: string
   readonly who: string
   readonly project: string | null
+}
+
+// Any `x-board-owner` header, or any `Authorization` header that is not the computer's own
+// machine key, claims an agent credential and must not fall through as an unbound owner.
+export function agent_header_claimed(request: Request, key?: string): boolean {
+  assert(key === undefined || credential_pattern.test(key), 'a machine key has the fixed width')
+  if (request.headers.has('x-board-owner')) return true
+  if (!request.headers.has('authorization')) return false
+  return key === undefined || !authorized(request, key)
 }
 
 // Authenticates an agent CLI call already admitted by route_access.
@@ -410,7 +429,7 @@ async function todos_post(request: Request, context: TodosContext): Promise<Resp
   }
   const input = raw as Record<string, unknown>
   const now_ms = registry.now_ms()
-  const has_agent_header = request.headers.has('x-board-owner')
+  const has_agent_header = agent_header_claimed(request, context.machine_key)
   const agent = bound_agent(request, registry)
   if (has_agent_header && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')

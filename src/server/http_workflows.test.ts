@@ -405,3 +405,43 @@ test('a board-bound agent reads only its own board workflows and stream entries'
   }
   expect(host_stream.entries.map((one) => one.board)).toEqual([a, b])
 })
+
+test('bearer without x-board-owner is refused while machine key stays host-wide', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const made_a = registry!.create('A')
+  const made_b = registry!.create('B')
+  if (made_a.kind !== 'created' || made_b.kind !== 'created') throw Error('boards')
+  const a = made_a.session.id
+  const b = made_b.session.id
+  const machine = 'a'.repeat(64)
+  const joined = registry!.change_members(machine, a, 'Wren')
+  if (typeof joined === 'string' || joined.member === null) throw Error('member')
+  const token = registry!.credential(machine, a, joined.member.id)
+
+  await post(origin, { action: 'add', name: 'On A', board: a, recipe: 'Work on A.' })
+  await post(origin, { action: 'add', name: 'On B', board: b, recipe: 'Secret on B.' })
+
+  for (const bearer of [token, '0'.repeat(64)]) {
+    const headers = { authorization: `Bearer ${bearer}` }
+    for (const query of [`?session=${a}`, `?after=0&session=${a}`, '']) {
+      const response = await fetch(`${origin}${path_workflows}${query}`, { headers })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ code: 'unauthorized_agent' })
+    }
+    const write = await fetch(`${origin}${path_workflows}?session=${a}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin, ...headers },
+      body: JSON.stringify({ action: 'add', name: 'Sneak', board: b, recipe: 'Bypass.' }),
+    })
+    expect(write.status).toBe(403)
+    expect(await write.json()).toMatchObject({ code: 'unauthorized_agent' })
+  }
+
+  // The computer's own machine key keeps host-wide access without x-board-owner.
+  const owner_headers = { authorization: `Bearer ${machine}` }
+  const listed = await fetch(`${origin}${path_workflows}`, { headers: owner_headers })
+  expect(listed.status).toBe(200)
+  const list_body = (await listed.json()) as { workflows: { board: string }[] }
+  expect(list_body.workflows.map((one) => one.board)).toEqual([a, b])
+})

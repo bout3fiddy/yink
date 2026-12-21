@@ -65,6 +65,7 @@ import {
   body_admit, body_discard, body_grant, body_read, json_error, lookup_error,
 } from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
+import { agent_header_claimed } from './http_todos'
 import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
 import { attach_route, type PrepareBinding } from './http_attach'
@@ -549,9 +550,9 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   if (filming) return video_put_route(request, registry, session, current)
 
-  if (notifying && crop) return crop_submit_route(request, registry, session, current, action)
+  if (notifying && crop) return crop_submit_route(visit, current)
 
-  if (notifying) return event_route(request, registry, session, current)
+  if (notifying) return event_route(visit, current)
 
   return native_revert_route(request, registry, session, current)
 }
@@ -639,12 +640,8 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
 // A Send names a replay key and carries words, a pinned selection, or both. Only legacy clients
 // request a whole sketch by hash. The server, not the client, supplies any selected records.
-async function event_route(
-  request: Request,
-  registry: BoardRegistry,
-  session: string,
-  current: () => boolean,
-) {
+async function event_route(visit: ScopedRequest, current: () => boolean) {
+  const { request, registry, session, key } = visit
   const body = await body_read(request, request_size_bytes_max)
 
   if (!body.ok) return body.response
@@ -657,7 +654,7 @@ async function event_route(
 
   assert(registry.members(session).length > 0, 'a Send is queued only on a linked board')
   assert(lookup.board.session === session, 'attachment lookup stays on the addressed board')
-  const agent_sent = body_grant(request)?.kind === 'agent' || request.headers.has('x-board-owner')
+  const agent_sent = body_grant(request)?.kind === 'agent' || agent_header_claimed(request, key)
   const fields = body.value as Record<string, unknown> | null
   return event_submit(fields, lookup.board, registry, agent_sent)
 }
@@ -866,13 +863,8 @@ function crop_fields_valid(
   return Buffer.byteLength(JSON.stringify(meta)) <= request_size_bytes_max
 }
 
-async function crop_submit_route(
-  request: Request,
-  registry: BoardRegistry,
-  session: string,
-  current: () => boolean,
-  action: string,
-) {
+async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
+  const { request, registry, session, action, key } = visit
   if (submission !== 'free') {
     await body_discard(request)
     return json_error(429, 'crop_busy', 'Another crop is arriving. Try again.')
@@ -930,7 +922,7 @@ async function crop_submit_route(
       ...(video !== undefined && { video }),
       ...(selection !== undefined && { selection }),
     }
-    const agent_sent = body_grant(request)?.kind === 'agent' || request.headers.has('x-board-owner')
+    const agent_sent = body_grant(request)?.kind === 'agent' || agent_header_claimed(request, key)
     return event_submit(named, lookup.board, registry, agent_sent, decoded)
   } finally {
     submission = 'free'
