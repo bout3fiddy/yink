@@ -239,6 +239,7 @@ mutate Tasks BypassMute Silence
 mutate Tasks AcceptLate Retired
 mutate Tasks RewriteOpen Intact
 mutate Tasks RecountOpen AddsBounded
+mutate Tasks ReuseKeyTurn TurnOnce
 
 check History History pass
 mutate History EarlyDrain Both

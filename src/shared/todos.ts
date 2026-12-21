@@ -572,6 +572,30 @@ function suggestion_topic(
   return { kind: 'existing', item }
 }
 
+function suggest_turn_gate(
+  state: TodoState,
+  board: string,
+  event: string | null,
+): TodoMutation | null {
+  assert(board_id_pattern.test(board), 'suggest turn gate names a board')
+  if (event === null) return null
+  const scope = suggested_event_scope(board, event)
+  const turn_existing = state.items.filter(
+    (one) => one.status === 'suggested' && one.event === event && one.board === board,
+  )
+  const event_used = state.suggested_events?.includes(scope) === true
+  if (turn_existing.length >= todo_suggest_per_turn_max || event_used) {
+    return {
+      ok: false,
+      code: 'turn_limit',
+      message: 'Only 1 suggestion per agent turn is allowed.',
+      ...(turn_existing.length > 0 ? { existing: turn_existing } : {}),
+    }
+  }
+  assert(turn_existing.length === 0 && !event_used, 'turn slot is available')
+  return null
+}
+
 function suggest_gate_key(
   current: TodoState,
   state: TodoState,
@@ -579,6 +603,7 @@ function suggest_gate_key(
     key: string
     project: string | null
     board: string
+    event: string | null
     title: string
     note: string | null
     due_date: string | null
@@ -611,6 +636,7 @@ function suggest_gate_key(
     ...state,
     version: current.version + 1,
     items: state.items.map((one) => (one.id === existing.id ? updated : one)),
+    suggested_events: suggested_event_record(state.suggested_events, params.board, params.event),
   }
   assert(todos_state_valid(next), 'deduped suggestion keeps state valid')
   return { ok: true, state: next, changed: true, item: updated, deduped: true }
@@ -619,25 +645,9 @@ function suggest_gate_key(
 function suggest_slot_base(
   state: TodoState,
   board: string,
-  event: string | null,
   replace: string | null,
 ): readonly TodoItem[] | TodoMutation {
   assert(board.length > 0, 'suggest slot check names a board')
-  if (event !== null) {
-    const scope = suggested_event_scope(board, event)
-    const turn_existing = state.items.filter(
-      (one) => one.status === 'suggested' && one.event === event && one.board === board,
-    )
-    const event_used = state.suggested_events?.includes(scope) === true
-    if (turn_existing.length >= todo_suggest_per_turn_max || event_used) {
-      return {
-        ok: false,
-        code: 'turn_limit',
-        message: 'Only 1 suggestion per agent turn is allowed.',
-        ...(turn_existing.length > 0 ? { existing: turn_existing } : {}),
-      }
-    }
-  }
   const active_suggested = state.items.filter((one) => one.status === 'suggested')
   const board_suggested = active_suggested.filter((one) => one.board === board)
   if (replace !== null) {
@@ -699,11 +709,14 @@ export function todos_suggest(
   if (state.muted_boards.includes(board)) {
     return { ok: false, code: 'board_muted', message: 'Suggestions are muted for this board.' }
   }
+  const turn_refusal = suggest_turn_gate(state, board, event)
+  if (turn_refusal !== null) return turn_refusal
   if (key !== null) {
     const key_result = suggest_gate_key(current, state, {
       key,
       project,
       board,
+      event,
       title,
       note,
       due_date,
@@ -711,7 +724,7 @@ export function todos_suggest(
     })
     if (key_result !== null) return key_result
   }
-  const base = suggest_slot_base(state, board, event, input.replace ?? null)
+  const base = suggest_slot_base(state, board, input.replace ?? null)
   if ('ok' in base) return base
   const kept = make_room(base)
   if (kept.kind === 'full') {

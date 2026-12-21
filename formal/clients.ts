@@ -144,15 +144,26 @@ function tasks(): Machine {
   const store = registry.todos
   let now = 1
   let count = 0
+  let turn_seq = 0
+  let last_turn: string | null = null
   let rewritten = false
+  let turn_reused = false
   let done_next = true
   const ev_add = 'aaaaaaaa-0000-0000-0000-000000000001'
   const item = () =>
     store.read(now).items.find((entry) => entry.board === board && entry.key === 'one')!
   function suggest(target: string) {
     const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
-    const result = store.suggest({ id, title: 'work', board: target, who: 'Sage', key: 'one' }, now)
+    const event =
+      target === board
+        ? 'bbbbbbbb-0000-0000-0000-' + String(++turn_seq).padStart(12, '0')
+        : undefined
+    const result = store.suggest(
+      { id, title: 'work', board: target, who: 'Sage', key: 'one', event },
+      now,
+    )
     assert(result.ok && !result.deduped)
+    if (event !== undefined) last_turn = event
   }
   return {
     close: () => registry.destroy(),
@@ -166,6 +177,8 @@ function tasks(): Machine {
       const open_adds = state.items.filter(
         (one) => one.board === board && one.event === ev_add && one.status === 'open',
       ).length
+      const turn_used =
+        last_turn !== null && state.suggested_events?.includes(`${board}:${last_turn}`) === true
       return {
         live,
         a: status(board),
@@ -175,6 +188,8 @@ function tasks(): Machine {
         rewritten,
         adds,
         open_adds,
+        turn_used,
+        turn_reused,
       }
     },
     actions: {
@@ -192,6 +207,16 @@ function tasks(): Machine {
           .items.filter((entry) => entry.board === board && entry.key === 'one')
         assert.equal(matches.length, 1)
         if (matches[0]!.title !== before.title || matches[0]!.note !== before.note) rewritten = true
+      },
+      SuggestSameTurn() {
+        assert(last_turn !== null)
+        const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
+        const result = store.suggest(
+          { id, title: 'repeat', board, who: 'Sage', key: 'one', event: last_turn },
+          now,
+        )
+        if (result.ok) turn_reused = true
+        else assert.equal(result.code, 'turn_limit')
       },
       SuggestB: () => suggest(other),
       Skip: () => assert(store.skip(item().id, now).ok),

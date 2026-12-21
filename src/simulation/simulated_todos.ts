@@ -481,6 +481,13 @@ async function turn_limit_persist_check(
     )
     assert(second.status === 429, 'second suggestion from kept turn returns 429')
     assert(second.body.error === 'turn_limit', 'second suggestion reports turn_limit')
+    const same_key = await post_json(
+      next_reg,
+      { action: 'suggest', title: 'Same key from kept turn', event: ev, key: 'turn:one' },
+      { member_id, grant: next_grant },
+    )
+    assert(same_key.status === 429, 'same-key suggestion from kept turn returns 429')
+    assert(same_key.body.error === 'turn_limit', 'same-key suggestion reports turn_limit')
     const add4 = await post_json(
       next_reg,
       { action: 'add', title: 'Asked four after restart', requested_by: ev_add },

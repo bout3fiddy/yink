@@ -416,3 +416,47 @@ test('one turn adds at most two direct to-dos across completion and deletion', (
   )
   expect(todos_state_valid({ ...todos_empty(), added_events: [] as never })).toBe(false)
 })
+
+test('a used turn cannot suggest again by reusing a topic key', () => {
+  let state = todos_empty()
+  const base = { board: b1, project: p1, who: 'Flint', key: 'topic:one' }
+  const s1 = todos_suggest(state, { id: id(7, 1), title: 'First', event: ev(1), ...base }, t0)
+  expect(s1.ok).toBe(true)
+  state = s1.ok ? s1.state : state
+
+  const same_pending = todos_suggest(
+    state,
+    { id: id(7, 2), title: 'Refine same turn', event: ev(1), ...base },
+    t0 + 5,
+  )
+  expect(same_pending.ok).toBe(false)
+  if (!same_pending.ok) expect(same_pending.code).toBe('turn_limit')
+
+  // A new turn can still refine the pending topic, and doing so uses that turn's slot.
+  const refined = todos_suggest(
+    state,
+    { id: id(7, 3), title: 'Refined next turn', event: ev(2), ...base },
+    t0 + 10,
+  )
+  expect(refined.ok).toBe(true)
+  state = refined.ok ? refined.state : state
+  const extra_ev2 = todos_suggest(
+    state,
+    { id: id(7, 4), title: 'Extra in ev2', board: b1, project: p1, who: 'Flint', event: ev(2) },
+    t0 + 15,
+  )
+  expect(extra_ev2.ok).toBe(false)
+  if (!extra_ev2.ok) expect(extra_ev2.code).toBe('turn_limit')
+
+  const kept = todos_keep(state, id(7, 1), t0 + 20)
+  expect(kept.ok).toBe(true)
+  state = kept.ok ? kept.state : state
+
+  const after_keep_same_key = todos_suggest(
+    state,
+    { id: id(7, 5), title: 'Repeat after keep', event: ev(1), ...base },
+    t0 + 30,
+  )
+  expect(after_keep_same_key.ok).toBe(false)
+  if (!after_keep_same_key.ok) expect(after_keep_same_key.code).toBe('turn_limit')
+})

@@ -296,6 +296,38 @@ test('same turn cannot suggest again after keep or skip, even across restart', a
   expect(await forged.json()).toMatchObject({ code: 'unknown_event' })
 })
 
+test('same turn cannot suggest again by reusing the kept topic key', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const stamp = registry!.now_ms().toString(16).padStart(12, '0')
+  const queued = room.board.queue_event(null, {
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-000000000019`,
+    text: 'Suggest one idea',
+    include_sketch: false,
+  })
+  if (typeof queued === 'string') throw Error(queued)
+
+  const first = await post(
+    origin,
+    { action: 'suggest', title: 'First idea', event: queued.id, key: 'topic:one' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(first.status).toBe(200)
+  const first_id = ((await first.json()) as { item: { id: string } }).item.id
+  expect((await post(origin, { action: 'keep', id: first_id })).status).toBe(200)
+
+  const repeat = await post(
+    origin,
+    { action: 'suggest', title: 'Second idea', event: queued.id, key: 'topic:one' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(repeat.status).toBe(429)
+  expect(await repeat.json()).toMatchObject({ error: 'turn_limit' })
+})
+
 test('completing or deleting a follow-up keeps its turn capped for direct adds', async () => {
   const { origin, env, board, agent_headers } = await setup_agent_board()
   const room = registry!.board(board)
