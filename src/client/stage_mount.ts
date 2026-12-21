@@ -78,6 +78,7 @@ export function stage_mount(
 
   const page_stop = page_follow_start(editor, following)
   const navigation_stop = navigation_start(editor, following)
+  const bounds_stop = container_watch(editor)
   const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views, image_hash)
   const shots_stop = shots_start(editor, session)
@@ -88,6 +89,7 @@ export function stage_mount(
     hand_stop()
     page_stop()
     navigation_stop()
+    bounds_stop()
     fit_stop()
     upload_stop()
     shots_stop()
@@ -210,6 +212,23 @@ function touch_watch() {
     for (const name of names) window.removeEventListener(name, touched, { capture: true })
   }
   return { idle_in_ms: () => touched_ms + follow_idle_ms - performance.now(), stop }
+}
+
+// tldraw throttles its own ResizeObserver to 200ms; update screen bounds right away when the
+// surface changes size (for example, chat opening beside the canvas under reduced motion),
+// except while the chat edge is being dragged.
+export function container_watch(editor: Editor): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {}
+
+  const container = editor.getContainer()
+  const board = container.closest<HTMLElement>('.board')
+  const observer = new ResizeObserver(() => {
+    if (board?.dataset.resizing !== undefined) return
+
+    editor.updateViewportScreenBounds(container)
+  })
+  observer.observe(container)
+  return () => observer.disconnect()
 }
 
 const fit_limits = { inset: fit_inset_px, min: fit_zoom_min, max: fit_zoom_max }

@@ -430,7 +430,7 @@ async function news({ ipad, bound }: Linked) {
 
 // Each board has its own chat, draft and news. An answer on this board while another is shown
 // is news here only. The other board, with no agent linked, says so and sends nothing.
-async function boards_apart({ ipad, bound, cli, session }: Linked) {
+async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   const boards = ipad.getByRole('complementary', { name: 'Boards' })
   const board_open = async (id: string) => {
     await strip_open(ipad)
@@ -444,6 +444,7 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
 
   const other = String(cli('session-create').session.id)
   await board_open(other)
+  await expect(stage).toHaveURL(new RegExp(`/s/${other}(?:[/?#]|$)`))
   await chat_open(ipad)
   await expect(ipad.locator('.chat__standing')).toContainText('No agent linked')
   await expect(field(ipad)).toBeDisabled()
@@ -458,10 +459,13 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
   await board_open(session)
   await expect(unread(ipad)).toBeVisible()
   await chat_open(ipad)
+  await expect(stage).toHaveURL(new RegExp(`/s/${session}(?:[/?#]|$)`))
+  await expect(chat_button(stage)).toHaveAttribute('aria-expanded', 'true')
   await expect(answers(ipad, 'Yes, by about a second.')).toBeVisible()
   await field_holds(field(ipad), 'A draft for this board')
   await field(ipad).fill('')
   await sketch_open(ipad)
+  await expect(chat_button(stage)).toHaveAttribute('aria-expanded', 'false')
   // Choosing a board from the list opens on its home; return to its page for drawing.
   const pages = ipad.getByRole('navigation', { name: 'Pages' })
   await pages.getByRole('button', { name: 'Page 1', exact: true }).click()

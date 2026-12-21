@@ -6,7 +6,7 @@ import { transformed } from '../../tests/latency_transform'
 mock.module('@tldraw/assets/imports.vite', () => ({ getAssetUrlsByImport: () => ({}) }))
 const { export_lane } = await import('./export_lane')
 const { NativeViewChoice } = await import('./native_view_choice')
-const { canvas_image } = await import('./stage_mount')
+const { canvas_image, container_watch } = await import('./stage_mount')
 
 test('a queued whole-board export renders at rest without holding rest across awaits', async () => {
   const views = new NativeViewChoice()
@@ -162,4 +162,52 @@ test('whole-board agent PNGs and rest visibility exclude unapproved guest shapes
 
   await canvas_image(editor, undefined, views)
   expect(rendered).toEqual([owner.id])
+})
+
+test('container_watch updates viewport bounds on resize except while chat edge drags', () => {
+  const previous = globalThis.ResizeObserver
+  const seen = {
+    callback: null as ResizeObserverCallback | null,
+    observed: null as unknown,
+    disconnected: false,
+  }
+  globalThis.ResizeObserver = class {
+    constructor(cb: ResizeObserverCallback) {
+      seen.callback = cb
+    }
+    observe(target: Element) {
+      seen.observed = target
+    }
+    unobserve() {}
+    disconnect() {
+      seen.disconnected = true
+    }
+  }
+  try {
+    const board = { dataset: {} as Record<string, string | undefined> }
+    const container = { closest: (selector: string) => (selector === '.board' ? board : null) }
+    const calls: unknown[] = []
+    const editor = {
+      getContainer: () => container,
+      updateViewportScreenBounds: (node: unknown) => calls.push(node),
+    } as unknown as Editor
+
+    const stop = container_watch(editor)
+    expect(seen.observed).toBe(container)
+    seen.callback!([], {} as ResizeObserver)
+    expect(calls).toEqual([container])
+
+    board.dataset.resizing = 'true'
+    seen.callback!([], {} as ResizeObserver)
+    expect(calls).toHaveLength(1)
+
+    delete board.dataset.resizing
+    seen.callback!([], {} as ResizeObserver)
+    expect(calls).toHaveLength(2)
+
+    stop()
+    expect(seen.disconnected).toBe(true)
+  } finally {
+    globalThis.ResizeObserver = previous
+  }
 })
