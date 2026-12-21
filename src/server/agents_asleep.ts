@@ -37,6 +37,7 @@ type Asleep = {
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
+  private overflowed = false
   private timer: TimerHandle | null = null
 
   constructor(
@@ -54,6 +55,7 @@ export class AgentsAsleep {
   // any board with durably unpolled requests wakes its waiting sleepers.
   open(): void {
     this.registry.agents_watch({
+      awake: (session, member) => this.awake(session, member),
       left: (session, member) => this.left(session, member),
       ready: (session) => this.ready(session),
       removed: (session, member) => this.removed(session, member),
@@ -93,7 +95,10 @@ export class AgentsAsleep {
     )
     const id = `${record.session}:${record.member}`
 
-    if (!this.asleep.has(id) && this.asleep.size >= asleep_max) return
+    if (!this.asleep.has(id) && this.asleep.size >= asleep_max) {
+      this.overflowed = true
+      return
+    }
 
     const age_ms = Math.max(0, this.time.now_ms() - record.last_active_ms)
     this.asleep.set(id, {
@@ -102,6 +107,45 @@ export class AgentsAsleep {
     })
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     this.registry.asleep_set(record.session, record.member, true)
+  }
+
+  // A sleeping agent reconnected: free its service budget slot and admit any waiting sleeper.
+  private awake(session: string, member: string): void {
+    assert(this.registry.listening(session, member), 'one awake is listening')
+    const id = `${session}:${member}`
+
+    if (!this.asleep.delete(id)) return
+
+    assert(!this.asleep.has(id), 'an awake agent leaves the asleep map')
+    for (const refilled of this.refill()) this.ready(refilled)
+  }
+
+  // A sleeper the cap refused still has its record on disk. Once capacity opens, admit waiting
+  // records back into the budget and return their sessions so any pending work dispatches.
+  private refill(): Set<string> {
+    const refilled = new Set<string>()
+    if (!this.overflowed || this.asleep.size >= asleep_max) return refilled
+
+    let left_out = false
+    sleepers_sweep(this.directory, (file, record) => {
+      if (this.member(record.session, record.member, record.owner) === null) {
+        sleep_drop(file)
+        return
+      }
+      const id = `${record.session}:${record.member}`
+      if (this.asleep.has(id) || this.registry.listening(record.session, record.member)) return
+
+      if (this.asleep.size >= asleep_max) {
+        left_out = true
+        return false
+      }
+      this.keep(file, record)
+      refilled.add(record.session)
+    })
+    this.overflowed = left_out
+    assert(this.asleep.size <= asleep_max, 'refilled sleepers fit the service budget')
+    assert(this.overflowed || this.asleep.size <= asleep_max, 'overflow state stays bounded')
+    return refilled
   }
 
   // A listener gone: its host, going to sleep, left its record before it closed.
@@ -145,11 +189,13 @@ export class AgentsAsleep {
         this.member(session, member, this.asleep.get(id)!.record.owner) !== null,
       'no removed or displaced sleeper remains tracked',
     )
+    for (const refilled of this.refill()) this.ready(refilled)
   }
 
   // Requests no listener took: wake each one asleep that a request names or was asked of, and
   // for the rest, when no agent listening is free for them, the one asleep last at work.
   private ready(session: string): void {
+    this.refill()
     const here = [...this.asleep.values()].filter(({ record }) => record.session === session)
 
     if (here.length === 0) return
@@ -238,6 +284,7 @@ export class AgentsAsleep {
     this.asleep.delete(id)
     this.registry.asleep_set(session, member, false)
     assert(!this.asleep.has(id), 'a forgotten sleeper leaves the map')
+    this.refill()
   }
 
   private retire_one(asleep: Asleep, now: number, elapsed: number): boolean {

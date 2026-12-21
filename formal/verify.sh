@@ -491,6 +491,7 @@ mutate Asleep RetireClaimedEarly KeepWaking
 mutate Asleep DropLostOnRequest NoStrandedLost
 mutate Asleep KeepLostWhenKept NoStrandedLost
 mutate Asleep SkipRestartDispatch QueuedWoken
+mutate Asleep SkipRefill CapacityUsed
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead

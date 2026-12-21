@@ -908,3 +908,44 @@ test('restart recovery skips held runs, free listeners, and damaged journals', a
   stop()
   restarted.close()
 })
+
+test('a sleeper refused at the 512 cap wakes once removal or reconnect frees a slot', async () => {
+  const { time, registry, entries } = sleepers_populated(0)
+  const first_entry = [...entries.values()][0]!
+  const second_entry = [...entries.values()][1]!
+  const session = first_entry.session
+  const extra_a = registry.change_members(key, session, 'Extra A')
+  const extra_b = registry.change_members(key, session, 'Extra B')
+  if (typeof extra_a === 'string' || !extra_a.member) throw Error('expected Extra A')
+  if (typeof extra_b === 'string' || !extra_b.member) throw Error('expected Extra B')
+
+  const woken: string[] = []
+  const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time)
+  asleep.open()
+
+  // Both extra sleepers are refused at the 512 cap, keeping their valid .sleep files on disk.
+  const binding_a = binding_for(session)
+  const binding_b = binding_for(session)
+  const stop_a = registry.subscribe(session, () => {}, extra_a.member.id)!
+  sleep_write(binding_a, record(session, extra_a.member.id, time.now_ms()))
+  stop_a()
+  const stop_b = registry.subscribe(session, () => {}, extra_b.member.id)!
+  sleep_write(binding_b, record(session, extra_b.member.id, time.now_ms()))
+  stop_b()
+  expect(registry.sleeping(session, extra_a.member.id)).toBe(false)
+  expect(registry.sleeping(session, extra_b.member.id)).toBe(false)
+
+  // Removing a tracked sleeper frees one slot; reconnecting another frees the second slot.
+  const rev = registry.membership_revision(key, first_entry.session)
+  expect(typeof registry.change_members(key, first_entry.session, null, first_entry.member, rev))
+    .toBe('object')
+  const wake_sub = registry.subscribe(second_entry.session, () => {}, second_entry.member)!
+  expect(registry.sleeping(session, extra_a.member.id)).toBe(true)
+  expect(registry.sleeping(session, extra_b.member.id)).toBe(true)
+
+  await queue_request(registry, session, '@Extra A please continue', time)
+  await queue_request(registry, session, '@Extra B please continue', time)
+  expect(woken).toEqual([sleep_file(binding_a), sleep_file(binding_b)])
+  wake_sub()
+  registry.close()
+})

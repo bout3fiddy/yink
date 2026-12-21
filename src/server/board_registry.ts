@@ -182,9 +182,10 @@ function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | n
   return next
 }
 
-// What the agents asleep (agents_asleep.ts) hear of: a listener gone, requests ready, a member
-// removed.
+// What the agents asleep (agents_asleep.ts) hear of: a listener joining or leaving, requests
+// ready, a member removed.
 export type AgentsWatch = {
+  readonly awake?: (session: string, member: string) => void
   readonly left?: (session: string, member: string) => void
   readonly ready?: (session: string) => void
   readonly removed?: (session: string, member: string) => void
@@ -286,6 +287,7 @@ export class BoardRegistry {
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     assert(this.listening(session, member), 'a subscriber is listening')
     this.listeners_told(session)
+    this.agents.awake?.(session, member)
     return () => {
       if (this.listeners.get(id) !== listener) {
         this.removed_sweep(session, member, owner)
