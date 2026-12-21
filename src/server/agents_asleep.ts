@@ -9,6 +9,7 @@ import { idle_decide } from '../shared/agent_idle'
 import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
+import { board_id_pattern } from '../shared/board_session'
 import { event_kind_retired, type BoardEvent } from '../shared/whiteboard'
 import {
   asleep_max,
@@ -40,6 +41,7 @@ type Asleep = {
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
+  private deferred_ready: Set<string> | null = null
   private listener_freed_ms = 0
   private overflowed = false
   private timer: TimerHandle | null = null
@@ -66,7 +68,7 @@ export class AgentsAsleep {
         this.listener_freed_ms = elapsed
       },
       left: (session, member) => this.left(session, member),
-      ready: (session) => this.ready(session),
+      ready: (session) => this.dispatch_ready(session),
       removed: (session, member) => this.removed(session, member),
     })
 
@@ -93,7 +95,7 @@ export class AgentsAsleep {
     this.timer = this.time.timeout_set(tick, delay, true)
 
     const sessions = new Set([...this.asleep.values()].map(({ record }) => record.session))
-    for (const session of sessions) this.ready(session)
+    for (const session of sessions) this.dispatch_ready(session)
   }
 
   private member(session: string, member: string, owner?: string): BoardMember | null {
@@ -143,7 +145,7 @@ export class AgentsAsleep {
     if (!this.asleep.delete(id)) return
 
     assert(!this.asleep.has(id), 'an awake agent leaves the asleep map')
-    for (const refilled of this.refill()) this.ready(refilled)
+    for (const refilled of this.refill()) this.dispatch_ready(refilled)
   }
 
   // A sleeper the cap refused still has its record on disk. Once capacity opens, admit waiting
@@ -195,7 +197,7 @@ export class AgentsAsleep {
 
     // A request exposed to this listener in its sleep/close window (or waiting for a free
     // listener) must wake its sleeper as soon as the socket closes.
-    this.ready(session)
+    this.dispatch_ready(session)
   }
 
   private removed(session: string, member: string): void {
@@ -225,7 +227,31 @@ export class AgentsAsleep {
         this.member(session, member, this.asleep.get(id)!.record.owner) !== null,
       'no removed or displaced sleeper remains tracked',
     )
-    for (const refilled of this.refill()) this.ready(refilled)
+    const targets = this.refill()
+    if (this.registry.find(session) !== null) targets.add(session)
+    for (const target of targets) this.dispatch_ready(target)
+  }
+
+  // Defer nested ready() calls while a retire sweep or another dispatch runs so removals never
+  // re-enter ready() or mutate an in-progress sweep snapshot.
+  private dispatch_ready(session: string): void {
+    assert(board_id_pattern.test(session), 'ready dispatch names a valid board')
+    if (this.registry.find(session) === null) return
+    if (this.deferred_ready !== null) {
+      this.deferred_ready.add(session)
+      return
+    }
+    const queue = new Set<string>([session])
+    this.deferred_ready = queue
+    try {
+      for (const next of queue) {
+        queue.delete(next)
+        if (this.registry.find(next) !== null) this.ready(next)
+      }
+    } finally {
+      this.deferred_ready = null
+    }
+    assert(this.deferred_ready === null, 'ready dispatch leaves no dangling queue')
   }
 
   // Requests no listener took: wake each one asleep that a request names or was asked of, and
@@ -409,17 +435,36 @@ export class AgentsAsleep {
       file_remove,
     )
 
-    for (const asleep of [...this.asleep.values()]) {
-      if (this.retire_one(asleep, now, elapsed)) continue
-      const { file, record } = asleep
-      const { session, member } = record
-      if (
-        this.wake_expired(asleep, elapsed) &&
-        !this.registry.listening(session, member) &&
-        !record_exists(file)
-      ) {
-        this.forget(`${session}:${member}`, session, member)
+    const sessions = new Set<string>()
+    const prior = this.deferred_ready
+    if (prior === null) this.deferred_ready = sessions
+    try {
+      for (const asleep of [...this.asleep.values()]) {
+        const { file, record } = asleep
+        const { session, member } = record
+        const id = `${session}:${member}`
+        if (this.asleep.get(id) !== asleep) continue
+        if (this.retire_one(asleep, now, elapsed)) {
+          this.deferred_ready!.add(session)
+          continue
+        }
+        if (
+          this.wake_expired(asleep, elapsed) &&
+          !this.registry.listening(session, member) &&
+          !record_exists(file)
+        ) {
+          this.forget(id, session, member)
+          this.deferred_ready!.add(session)
+        }
       }
+      if (prior === null) {
+        for (const session of sessions) {
+          sessions.delete(session)
+          if (this.registry.find(session) !== null) this.ready(session)
+        }
+      }
+    } finally {
+      this.deferred_ready = prior
     }
   }
 }

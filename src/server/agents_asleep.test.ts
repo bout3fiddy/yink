@@ -1239,3 +1239,43 @@ test('a workflow-held listener does not count as free for open requests on resta
     stop2()
     registry.close()
   })
+
+test('retiring or removing a woken sleeper hands a waiting open request to another sleeper',
+  async () => {
+    const { registry, session, join, woken, asleep, send, later } = board()
+    const quill = join('Quill')
+    const fern = join('Fern')
+    const moss = join('Moss')
+    const quill_binding = binding_for(session)
+    const fern_binding = binding_for(session)
+    const moss_binding = binding_for(session)
+    sleep_write(quill_binding, record(session, quill, 300))
+    sleep_write(fern_binding, record(session, fern, 200))
+    sleep_write(moss_binding, record(session, moss, 100))
+    asleep.open()
+
+    await send('anyone can take this')
+    const wake_name = (b: string) => `Claude ${path.basename(sleep_file(b))}`
+    expect(woken).toEqual([wake_name(quill_binding)])
+
+    // Quill claims its record and dies; retiring Quill wakes Fern instead of stranding the ask.
+    fs.unlinkSync(sleep_file(quill_binding))
+    later(wake_wait_ms + 1)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+    expect(woken).toEqual([wake_name(quill_binding), wake_name(fern_binding)])
+
+    // Manually removing the woken Fern hands the open request to Moss immediately.
+    const rev = registry.membership_revision(key, session)
+    expect(typeof registry.change_members(key, session, null, fern, rev)).toBe('object')
+    expect(woken).toEqual([
+      wake_name(quill_binding),
+      wake_name(fern_binding),
+      wake_name(moss_binding),
+    ])
+
+    // Deleting a board while an open request and sleeper remain cleans up without throwing.
+    expect(registry.remove(session)).toBe('removed')
+    expect(woken).toHaveLength(3)
+    registry.close()
+  })

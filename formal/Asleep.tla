@@ -8,7 +8,7 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
-          DisplaceOnRestart, SkipCloseWake, CountHeldListener
+          DisplaceOnRestart, SkipCloseWake, CountHeldListener, SkipRetireDispatch
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -405,9 +405,18 @@ RetireTick ==
               IF Retirable(m) \/ (~SkipRetireSweep /\ member[m] = "removed" /\ ~HiddenByCap(m))
               THEN FALSE
               ELSE disk[m]]
-          next_q == [m \in Members |-> IF Retirable(m) THEN FALSE ELSE queued[m]]
+          OpenHandover == \E m \in Members : (Retirable(m) \/ ForgetLost(m)) /\ queued[m]
+          plain_q == [m \in Members |-> IF Retirable(m) THEN FALSE ELSE queued[m]]
+          next_q == [m \in Members |->
+              IF Retirable(m) THEN FALSE
+              ELSE IF OpenHandover /\ next_mem[m] = "present" /\ next_sock[m] = "none" /\ next_disk[m]
+              THEN TRUE ELSE queued[m]]
           base_ref == [m \in Members |-> IF Retirable(m) THEN FALSE ELSE refused[m]]
-          next_tr == Refill(base_tr, next_mem, next_sock, next_disk, next_q, base_ref)
+          refill_q == IF SkipRetireDispatch THEN plain_q ELSE next_q
+          refilled_tr == Refill(base_tr, next_mem, next_sock, next_disk, refill_q, base_ref)
+          next_tr == [m \in Members |->
+              IF ~SkipRetireDispatch /\ next_q[m] /\ refilled_tr[m] = "sleeping" /\ next_sock[m] = "none"
+              THEN "waking" ELSE refilled_tr[m]]
       IN /\ member' = next_mem
          /\ socket' = next_sock
          /\ tracked' = next_tr
