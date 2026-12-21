@@ -276,6 +276,45 @@ function post_suggest(
   )
 }
 
+function agent_add_event(
+  input: Record<string, unknown>,
+  registry: BoardRegistry,
+  board: string,
+): string | Response {
+  assert(typeof input === 'object' && input !== null, 'agent add input is an object')
+  assert(board_id_pattern.test(board), 'agent add board is valid')
+  const requested_by = parse_opt_string(input.requested_by)
+  if (!requested_by.ok || input.requested_by === null) {
+    return json_error(400, 'invalid_requested_by', 'Requested-by must be an event id.')
+  }
+  const event_raw = parse_opt_string(input.event)
+  if (
+    !event_raw.ok ||
+    event_raw.value === null ||
+    (event_raw.value !== undefined && !todo_event_pattern.test(event_raw.value))
+  ) {
+    return json_error(400, 'invalid_event', 'Event id is malformed.')
+  }
+  const event = requested_by.value ?? event_raw.value ?? null
+  if (event === null || !todo_event_pattern.test(event)) {
+    return json_error(
+      400,
+      'requested_by_required',
+      'Agents need --requested-by <event-id> to add directly; otherwise use todo-suggest.',
+    )
+  }
+  const human_event = event_find(registry, board, event)
+  if (human_event === undefined || !is_owner_request(human_event)) {
+    return json_error(
+      403,
+      'unknown_human_event',
+      'No human request on this board matches --requested-by. Use todo-suggest instead.',
+    )
+  }
+  assert(is_owner_request(human_event), 'verified event is from the person')
+  return event
+}
+
 function post_add(
   input: Record<string, unknown>,
   agent: BoundAgent | null,
@@ -287,31 +326,8 @@ function post_add(
   if (fields instanceof Response) return fields
 
   if (agent !== null) {
-    const requested_by = parse_opt_string(input.requested_by)
-    if (!requested_by.ok || input.requested_by === null) {
-      return json_error(400, 'invalid_requested_by', 'Requested-by must be an event id.')
-    }
-    const event_raw = parse_opt_string(input.event)
-    if (!event_raw.ok || input.event === null) {
-      return json_error(400, 'invalid_event', 'Event id is malformed.')
-    }
-    const event = requested_by.value ?? event_raw.value ?? null
-    if (event === null || !todo_event_pattern.test(event)) {
-      return json_error(
-        400,
-        'requested_by_required',
-        'Agents need --requested-by <event-id> to add directly; otherwise use todo-suggest.',
-      )
-    }
-    const human_event = event_find(registry, agent.board, event)
-    if (human_event === undefined || !is_owner_request(human_event)) {
-      return json_error(
-        403,
-        'unknown_human_event',
-        'No human request on this board matches --requested-by. Use todo-suggest instead.',
-      )
-    }
-    assert(is_owner_request(human_event), 'verified event is from the person')
+    const event = agent_add_event(input, registry, agent.board)
+    if (event instanceof Response) return event
     return mutation_response(
       registry.todos.add(
         {

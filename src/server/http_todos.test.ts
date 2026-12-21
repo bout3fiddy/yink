@@ -312,41 +312,23 @@ test('agent add refuses non-string requested_by or event instead of falling thro
   )
   if (typeof event === 'string') throw Error(event)
 
-  const bad_req = await post(
-    origin,
-    { action: 'add', title: 'Remember', requested_by: 123, event: event.id },
-    `?session=${board}`,
-    agent_headers,
-  )
-  expect(bad_req.status).toBe(400)
-  expect(await bad_req.json()).toMatchObject({ code: 'invalid_requested_by' })
-
-  const null_req = await post(
-    origin,
-    { action: 'add', title: 'Remember', requested_by: null, event: event.id },
-    `?session=${board}`,
-    agent_headers,
-  )
-  expect(null_req.status).toBe(400)
-  expect(await null_req.json()).toMatchObject({ code: 'invalid_requested_by' })
-
-  const bad_event = await post(
-    origin,
-    { action: 'add', title: 'Remember', requested_by: event.id, event: 123 },
-    `?session=${board}`,
-    agent_headers,
-  )
-  expect(bad_event.status).toBe(400)
-  expect(await bad_event.json()).toMatchObject({ code: 'invalid_event' })
-
-  const null_event = await post(
-    origin,
-    { action: 'add', title: 'Remember', requested_by: event.id, event: null },
-    `?session=${board}`,
-    agent_headers,
-  )
-  expect(null_event.status).toBe(400)
-  expect(await null_event.json()).toMatchObject({ code: 'invalid_event' })
+  const invalid_cases: readonly [Record<string, unknown>, string][] = [
+    [{ requested_by: 123, event: event.id }, 'invalid_requested_by'],
+    [{ requested_by: null, event: event.id }, 'invalid_requested_by'],
+    [{ requested_by: event.id, event: 123 }, 'invalid_event'],
+    [{ requested_by: event.id, event: null }, 'invalid_event'],
+    [{ requested_by: event.id, event: 'not-a-valid-event-id' }, 'invalid_event'],
+  ]
+  for (const [extra, code] of invalid_cases) {
+    const res = await post(
+      origin,
+      { action: 'add', title: 'Remember', ...extra },
+      `?session=${board}`,
+      agent_headers,
+    )
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ code })
+  }
   expect(registry!.todos.read(now_ms).items).toHaveLength(0)
 
   const ok = await post(

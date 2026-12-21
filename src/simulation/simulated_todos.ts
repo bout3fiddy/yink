@@ -190,6 +190,11 @@ function malformed_cases(prng: Prng, human_event_id: string): readonly Malformed
       as_agent: true,
       code: 'invalid_event',
     },
+    {
+      payload: { action: 'add', title: 'Bad ev', requested_by: human_event_id, event: 'bad-id' },
+      as_agent: true,
+      code: 'invalid_event',
+    },
   ]
 }
 
