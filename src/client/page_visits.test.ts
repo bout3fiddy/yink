@@ -369,3 +369,58 @@ test('compaction preserves equal sequence ranks across boards and backward clock
     ),
   ).toEqual(['page:fresh', 'page:later', 'page:earlier'])
 })
+
+test('a failed peer compaction rewrite keeps new visits ahead across backward clocks', () => {
+  const peer_ok = '000000000000000a'
+  const older = '000000000000000b'
+  const current = '000000000000000c'
+  const older_key = `yink-page-visits-${older}`
+  const values = new Map<string, string>([
+    [
+      `yink-page-visits-${peer_ok}`,
+      JSON.stringify([
+        { id: 'page:peer-newer', at_ms: 8_000_000, name: 'Peer', seq: Number.MAX_SAFE_INTEGER },
+      ]),
+    ],
+    [
+      older_key,
+      JSON.stringify([
+        { id: 'page:older', at_ms: 7_200_000, name: 'Older', seq: Number.MAX_SAFE_INTEGER },
+      ]),
+    ],
+    [
+      `yink-page-visits-${current}`,
+      JSON.stringify([
+        { id: 'page:mid', at_ms: 5_000_000, name: 'Mid', seq: Number.MAX_SAFE_INTEGER - 10 },
+      ]),
+    ],
+  ])
+  const store: Storage = {
+    get length() {
+      return values.size
+    },
+    clear: () => values.clear(),
+    getItem: (key) => values.get(key) ?? null,
+    key: (index) => [...values.keys()][index] ?? null,
+    removeItem: (key) => {
+      values.delete(key)
+    },
+    setItem: (key, value) => {
+      if (key === older_key) throw new Error('transient storage write failure')
+      values.set(key, value)
+    },
+  }
+  const storage = () => store
+
+  // Two consecutive visits under a backward clock while the peer key refuses compaction.
+  page_visit_keep(current, 'page:first-new', 1_000, storage, 'First new')
+  page_visit_keep(current, 'page:second-new', 500, storage, 'Second new')
+
+  expect(
+    home_page_visits_read(
+      [{ id: peer_ok }, { id: older }, { id: current }],
+      home_page_visits_shown,
+      storage,
+    ).map((visit) => visit.page),
+  ).toEqual(['page:second-new', 'page:first-new', 'page:peer-newer', 'page:older', 'page:mid'])
+})

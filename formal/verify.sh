@@ -170,6 +170,7 @@ mutate Clock RepairLocalOnly OrderScoped
 mutate Clock DropSeqOnWriteFail OrderScoped
 mutate Clock SkipTopSeq OrderScoped
 mutate Clock SplitEqualOnCompact CompactOrder
+mutate Clock IgnoreCompactWriteFail CompactOrder
 mutate Clock LeaseByWall FullLease
 mutate Clock SkipInboundCheck NoExpiredWrite
 mutate Clock DeadlineByWall SaveDeadlineOk

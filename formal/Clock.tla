@@ -4,7 +4,8 @@ EXTENDS Naturals
 \* dates only, and a strictly increasing counter for order. The wall clock may
 \* step forward or backward at any moment without moving elapsed time or timers.
 CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, SkipTopSeq, SplitEqualOnCompact,
-          LeaseByWall, SkipInboundCheck, DeadlineByWall, SkipOutboundCheck, CodeByWall
+          IgnoreCompactWriteFail, LeaseByWall, SkipInboundCheck, DeadlineByWall,
+          SkipOutboundCheck, CodeByWall
 VARIABLES subject, elapsed, wall, counter,
           pre, admit, post,
           cCurr, cPeer, cNew, cOrig,
@@ -122,14 +123,21 @@ SeedCompact ==
 
 CompactKeep ==
   /\ subject = "compact" /\ cCurr # 0 /\ cNew = 0
-  /\ IF cCurr < cPeer THEN
-       /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
-     ELSE IF cCurr > cPeer THEN
-       /\ cPeer' = 1 /\ cCurr' = 2 /\ cNew' = 3
-     ELSE IF SplitEqualOnCompact THEN
-       /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
-     ELSE
-       /\ cCurr' = 1 /\ cPeer' = 1 /\ cNew' = 2
+  /\ \E peerWritable \in BOOLEAN :
+       IF peerWritable THEN
+         IF cCurr < cPeer THEN
+           /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
+         ELSE IF cCurr > cPeer THEN
+           /\ cPeer' = 1 /\ cCurr' = 2 /\ cNew' = 3
+         ELSE IF SplitEqualOnCompact THEN
+           /\ cCurr' = 1 /\ cPeer' = 2 /\ cNew' = 3
+         ELSE
+           /\ cCurr' = 1 /\ cPeer' = 1 /\ cNew' = 2
+       ELSE IF IgnoreCompactWriteFail THEN
+         /\ cCurr' = 1 /\ cPeer' = cPeer /\ cNew' = IF cCurr = cPeer THEN 2 ELSE 3
+       ELSE
+         \* Unwritable peer: leave existing ranks untouched and advance generation above OrderCap.
+         /\ cCurr' = cCurr /\ cPeer' = cPeer /\ cNew' = OrderCap + 1
   /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,

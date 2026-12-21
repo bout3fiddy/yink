@@ -15,6 +15,12 @@ export type PageVisit = {
 
 type StoredPageVisit = PageVisit & {
   readonly seq?: number
+  readonly gen?: number
+}
+
+type OrderRank = {
+  readonly gen: number
+  readonly seq: number
 }
 
 export type HomePageVisit = {
@@ -51,14 +57,36 @@ function valid_seq(value: unknown): number | undefined {
     : undefined
 }
 
+function valid_order(value: unknown): OrderRank | undefined {
+  const plain = valid_seq(value)
+  if (plain !== undefined) return { gen: 0, seq: plain }
+  if (typeof value !== 'object' || value === null) return undefined
+  const { gen, seq } = value as { gen?: unknown; seq?: unknown }
+  const parsed_gen = gen === 0 ? 0 : valid_seq(gen)
+  const parsed_seq = valid_seq(seq)
+  return parsed_gen !== undefined && parsed_seq !== undefined
+    ? { gen: parsed_gen, seq: parsed_seq }
+    : undefined
+}
+
+function order_compare(a: OrderRank, b: OrderRank): number {
+  if (a.gen !== b.gen) return a.gen < b.gen ? -1 : 1
+  return a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0
+}
+
+function visit_rank(visit: StoredPageVisit): OrderRank | undefined {
+  return visit.seq === undefined ? undefined : { gen: visit.gen ?? 0, seq: visit.seq }
+}
+
 function valid_visit(value: unknown): StoredPageVisit | null {
   if (typeof value !== 'object' || value === null) return null
 
-  const { id, at_ms, name, seq } = value as {
+  const { id, at_ms, name, seq, gen } = value as {
     id?: unknown
     at_ms?: unknown
     name?: unknown
     seq?: unknown
+    gen?: unknown
   }
 
   if (typeof id !== 'string' || id === '') return null
@@ -66,8 +94,10 @@ function valid_visit(value: unknown): StoredPageVisit | null {
 
   const trimmed = typeof name === 'string' ? name.trim() : ''
   const order = valid_seq(seq)
+  const epoch = valid_seq(gen)
   const base: StoredPageVisit = trimmed === '' ? { id, at_ms } : { id, at_ms, name: trimmed }
-  return order === undefined ? base : { ...base, seq: order }
+  if (order === undefined) return base
+  return epoch === undefined ? { ...base, seq: order } : { ...base, seq: order, gen: epoch }
 }
 
 function visit_public(visit: StoredPageVisit): PageVisit {
@@ -76,10 +106,10 @@ function visit_public(visit: StoredPageVisit): PageVisit {
     : { id: visit.id, at_ms: visit.at_ms, name: visit.name }
 }
 
-// Largest stored sequence across every board in `store` so a damaged, missing, or stale counter
-// never assigns a sequence behind another board's visit.
-function visit_order_max_stored(store: Storage): number {
-  let max = 0
+// Largest stored rank across every board in `store` so a damaged, missing, or stale counter
+// never assigns a rank behind another board's visit.
+function visit_order_max_stored(store: Storage): OrderRank {
+  let max: OrderRank = { gen: 0, seq: 0 }
   try {
     for (let i = 0; i < store.length; i += 1) {
       const key = store.key(i)
@@ -87,7 +117,8 @@ function visit_order_max_stored(store: Storage): number {
       const session = key.slice(visit_key_prefix.length)
       if (!board_id_pattern.test(session)) continue
       for (const one of page_visits_stored_read(session, () => store)) {
-        if (one.seq !== undefined && one.seq > max) max = one.seq
+        const rank = visit_rank(one)
+        if (rank !== undefined && order_compare(rank, max) > 0) max = rank
       }
     }
   } catch {
@@ -96,15 +127,16 @@ function visit_order_max_stored(store: Storage): number {
   return max
 }
 
-// Renumber every stored sequenced visit across all boards into dense ranks 1..K when a stored
-// visit reaches Number.MAX_SAFE_INTEGER, preserving strict and equal sequence order so new visits
-// always stay strictly higher.
+// Renumber every stored sequenced visit across all boards into dense ranks 1..K (gen 0) when a
+// stored visit reaches Number.MAX_SAFE_INTEGER. Returns null and restores any rewritten peer keys
+// if enumeration or any peer rewrite fails, so caller can advance generation without losing order.
 function visit_order_compact(
   store: Storage,
   session: string,
   existing: readonly StoredPageVisit[],
-): { readonly prior: number; readonly existing: StoredPageVisit[] } {
+): { readonly prior: number; readonly existing: StoredPageVisit[] } | null {
   const boards = new Map<string, StoredPageVisit[]>()
+  const originals = new Map<string, StoredPageVisit[]>()
   boards.set(session, [...existing])
   try {
     for (let i = 0; i < store.length; i += 1) {
@@ -112,78 +144,97 @@ function visit_order_compact(
       if (key === null || !key.startsWith(visit_key_prefix)) continue
       const board = key.slice(visit_key_prefix.length)
       if (!board_id_pattern.test(board) || boards.has(board)) continue
-      boards.set(board, page_visits_stored_read(board, () => store))
+      const visits = page_visits_stored_read(board, () => store)
+      originals.set(board, visits)
+      boards.set(board, [...visits])
     }
   } catch {
-    // Fall back to compacting the current board alone when enumeration is unavailable.
+    return null
   }
-  const refs: { board: string; index: number; seq: number }[] = []
+  const refs: { board: string; index: number; rank: OrderRank }[] = []
   for (const [board, visits] of boards) {
     for (let index = 0; index < visits.length; index += 1) {
-      const seq = visits[index]!.seq
-      if (seq !== undefined) refs.push({ board, index, seq })
+      const rank = visit_rank(visits[index]!)
+      if (rank !== undefined) refs.push({ board, index, rank })
     }
   }
-  refs.sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0))
+  refs.sort((a, b) => order_compare(a.rank, b.rank))
   let rank = 0
-  let prev: number | undefined
+  let prev: OrderRank | undefined
   for (const ref of refs) {
-    if (ref.seq !== prev) {
+    if (prev === undefined || order_compare(ref.rank, prev) !== 0) {
       rank += 1
-      prev = ref.seq
+      prev = ref.rank
     }
     const list = boards.get(ref.board)!
-    list[ref.index] = { ...list[ref.index]!, seq: rank }
+    const { gen: _, ...rest } = list[ref.index]!
+    list[ref.index] = { ...rest, seq: rank }
   }
+  const rewritten: string[] = []
   for (const [board, visits] of boards) {
     if (board === session) continue
     try {
       store.setItem(visit_key(board), JSON.stringify(visits))
+      rewritten.push(board)
     } catch {
-      // Keep going if another board's key cannot be rewritten.
+      for (const one of rewritten) {
+        try {
+          store.setItem(visit_key(one), JSON.stringify(originals.get(one)!))
+        } catch {
+          // Best-effort rollback of already rewritten peers.
+        }
+      }
+      return null
     }
   }
   return { prior: rank, existing: boards.get(session)! }
 }
 
-// A device-wide monotonic counter for cross-board order so wall-clock steps reorder nothing.
+// A device-wide monotonic rank for cross-board order so wall-clock steps reorder nothing.
 function visit_order_next(
   store: Storage | null,
   session: string,
   existing: StoredPageVisit[],
-): { readonly seq: number | undefined; readonly existing: StoredPageVisit[] } {
-  if (store === null) return { seq: undefined, existing }
-  let prior = 0
+): { readonly order: OrderRank | undefined; readonly existing: StoredPageVisit[] } {
+  if (store === null) return { order: undefined, existing }
+  let prior: OrderRank = { gen: 0, seq: 0 }
   try {
     const raw = store.getItem(visit_order_key)
     if (raw !== null) {
-      const parsed = valid_seq(JSON.parse(raw))
-      if (parsed !== undefined && parsed < visit_order_max) prior = parsed
+      const parsed = valid_order(JSON.parse(raw))
+      if (parsed !== undefined && parsed.seq < visit_order_max) prior = parsed
     }
   } catch {
-    // Damaged counter recovers past every board's stored sequence numbers below.
+    // Damaged counter recovers past every board's stored ranks below.
   }
   let stored = visit_order_max_stored(store)
   for (const one of existing) {
-    if (one.seq !== undefined && one.seq > stored) stored = one.seq
+    const rank = visit_rank(one)
+    if (rank !== undefined && order_compare(rank, stored) > 0) stored = rank
   }
   let kept = existing
-  if (stored >= visit_order_max) {
+  let next: OrderRank
+  if (stored.seq >= visit_order_max) {
     const compacted = visit_order_compact(store, session, existing)
-    prior = compacted.prior
-    kept = compacted.existing
-  } else if (stored > prior) {
-    prior = stored
+    if (compacted !== null) {
+      next = { gen: 0, seq: compacted.prior + 1 }
+      kept = compacted.existing
+    } else {
+      assert(stored.gen < visit_order_max, 'visit generation stays within safe integers')
+      next = { gen: stored.gen + 1, seq: 1 }
+    }
+  } else {
+    const best = order_compare(stored, prior) > 0 ? stored : prior
+    next = { gen: best.gen, seq: best.seq + 1 }
   }
-  const next = prior + 1
-  assert(Number.isSafeInteger(next) && next > 0, 'visit order stays a positive integer')
+  assert(Number.isSafeInteger(next.seq) && next.seq > 0, 'visit order stays a positive integer')
   try {
-    store.setItem(visit_order_key, JSON.stringify(next))
+    store.setItem(visit_order_key, JSON.stringify(next.gen === 0 ? next.seq : next))
   } catch {
     // Keep the computed order even when persisting the counter fails: the stored visit
     // restores the device-wide maximum on the next keep across any board.
   }
-  return { seq: next, existing: kept }
+  return { order: next, existing: kept }
 }
 
 // The pages this device visited on `session`, newest first, deduplicated and capped. The order is
@@ -249,14 +300,19 @@ export function page_visit_keep(
 
   const store = storage_open(storage)
   const loaded = page_visits_stored_read(session, () => store)
-  const { seq, existing } = visit_order_next(store, session, loaded)
+  const { order, existing } = visit_order_next(store, session, loaded)
   const kept_name =
     typeof name === 'string' && name.trim() !== ''
       ? name.trim()
       : existing.find((one) => one.id === page)?.name
   const base: StoredPageVisit =
     kept_name === undefined ? { id: page, at_ms } : { id: page, at_ms, name: kept_name }
-  const entry: StoredPageVisit = seq === undefined ? base : { ...base, seq }
+  const entry: StoredPageVisit =
+    order === undefined
+      ? base
+      : order.gen === 0
+        ? { ...base, seq: order.seq }
+        : { ...base, seq: order.seq, gen: order.gen }
   const prior = existing.filter((one) => one.id !== page)
   const next = [entry, ...prior].slice(0, page_visits_max)
 
@@ -285,16 +341,17 @@ export function page_visits_listed(
 
 type RankedHomeVisit = {
   readonly visit: HomePageVisit
-  readonly seq: number | undefined
+  readonly rank: OrderRank | undefined
   readonly index: number
 }
 
 function home_visit_compare(a: RankedHomeVisit, b: RankedHomeVisit): number {
-  if (a.seq !== undefined && b.seq !== undefined) {
-    if (a.seq !== b.seq) return a.seq < b.seq ? 1 : -1
-  } else if (a.seq !== undefined) {
+  if (a.rank !== undefined && b.rank !== undefined) {
+    const cmp = order_compare(a.rank, b.rank)
+    if (cmp !== 0) return cmp < 0 ? 1 : -1
+  } else if (a.rank !== undefined) {
     return -1
-  } else if (b.seq !== undefined) {
+  } else if (b.rank !== undefined) {
     return 1
   }
   if (a.visit.board === b.visit.board) return a.index - b.index
@@ -323,7 +380,7 @@ export function home_page_visits_read(
       if (visit.name === undefined) continue
       ranked.push({
         visit: { board: board.id, page: visit.id, name: visit.name, at_ms: visit.at_ms },
-        seq: visit.seq,
+        rank: visit_rank(visit),
         index,
       })
     }
