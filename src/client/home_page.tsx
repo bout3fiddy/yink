@@ -16,7 +16,8 @@ import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
 import { home_page_visits_read, page_visit_open } from './page_visits'
 import { BoardsWaiting, boards_label } from './session_rail'
-import { icon_boards, icon_settings } from './icons'
+import { icon_boards, icon_search, icon_settings } from './icons'
+import { jump_open } from './jump_open'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
@@ -138,6 +139,9 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
     <header className="home__top">
       <BoardsOpen />
       <h1 className="home__title">Home</h1>
+      <Button kind="disc" aria-label="Jump" title="Jump (⌘K)" onClick={jump_open}>
+        {icon_search}
+      </Button>
       <Button
         kind="disc"
         className="home__settings"

@@ -36,6 +36,7 @@ import {
   StagePage,
 } from './late_pages'
 import { Notice } from './notice'
+import { JumpSheet } from './jump_sheet'
 import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
 import { SettingsPage } from './settings_page'
@@ -103,6 +104,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
     >
       {screen === 'board' && board_content(role, active, session, sessions)}
       {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
+      <JumpSheet sessions={sessions} active={active} onChoose={choose} />
       <LineNotice lost={screen === 'board' ? null : sessions.failed} />
     </SessionShell>
   )

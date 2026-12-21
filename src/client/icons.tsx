@@ -22,6 +22,7 @@ import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
 import { Files } from '@phosphor-icons/react/dist/csr/Files'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { House } from '@phosphor-icons/react/dist/csr/House'
+import { MagnifyingGlass } from '@phosphor-icons/react/dist/csr/MagnifyingGlass'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
 import { Paperclip } from '@phosphor-icons/react/dist/csr/Paperclip'
@@ -201,6 +202,7 @@ export const icon_project_new = glyph(FolderPlus, 20)
 // Home and Settings, in the list of boards and on their own pages; a row that opens its
 // choices; and the kinds of device paired with this Mac.
 export const icon_home = glyph(House, 20)
+export const icon_search = glyph(MagnifyingGlass, 20)
 export const icon_settings = glyph(SlidersHorizontal, 20)
 export const icon_prompt = glyph(TextAlignLeft, 20)
 export const icon_invite = glyph(UserPlus, 20)

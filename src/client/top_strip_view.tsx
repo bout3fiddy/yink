@@ -15,7 +15,8 @@ import {
 } from 'react'
 import type { BoardProject } from '../shared/board_project'
 import { button_taps } from './contacts'
-import { icon_boards, icon_home } from './icons'
+import { icon_boards, icon_home, icon_search } from './icons'
+import { jump_open } from './jump_open'
 import { place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
 import { strip_folds, strip_open, type StripPress } from './top_strip'
@@ -155,6 +156,20 @@ type StripProps = {
   onPlace: (to: Place) => void
 }
 
+function StripJump() {
+  return (
+    <button
+      type="button"
+      className="rail-toggle title__jump"
+      aria-label="Jump"
+      title="Jump (⌘K)"
+      onClick={jump_open}
+    >
+      {icon_search}
+    </button>
+  )
+}
+
 export function TopStrip({ board, toggle, open, title, project, rail, ...moves }: StripProps) {
   const root = useRef<HTMLDivElement>(null)
   use_unfurl(root, open)
@@ -176,37 +191,33 @@ export function TopStrip({ board, toggle, open, title, project, rail, ...moves }
   return (
     <div ref={root} className="title title--strip" data-folded={!open}>
       {open ? (
-        <>
-          <button
-            ref={toggle}
-            type="button"
-            className="rail-toggle"
-            aria-expanded={false}
-            aria-controls={rail}
-            aria-label="Boards"
-            title="Boards"
-            onClick={moves.onBoards}
-          >
-            {icon_boards}
-          </button>
-          {home}
-        </>
+        <button
+          ref={toggle}
+          type="button"
+          className="rail-toggle"
+          aria-expanded={false}
+          aria-controls={rail}
+          aria-label="Boards"
+          title="Boards"
+          onClick={moves.onBoards}
+        >
+          {icon_boards}
+        </button>
       ) : (
-        <>
-          <button
-            ref={toggle}
-            type="button"
-            className="rail-toggle title__menu"
-            aria-expanded={false}
-            aria-label="Menu"
-            title="Menu"
-            onClick={moves.onUnfold}
-          >
-            {icon_boards}
-          </button>
-          {home}
-        </>
+        <button
+          ref={toggle}
+          type="button"
+          className="rail-toggle title__menu"
+          aria-expanded={false}
+          aria-label="Menu"
+          title="Menu"
+          onClick={moves.onUnfold}
+        >
+          {icon_boards}
+        </button>
       )}
+      {home}
+      <StripJump />
       {title !== null && (
         <StripName
           board={board}
