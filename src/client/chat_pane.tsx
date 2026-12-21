@@ -403,7 +403,7 @@ function ChatHead(props: HeadProps) {
           <span className="chat__page-context-label">
             {props.page_context.ignored
               ? 'Page context ignored'
-              : `Looking at ${props.page_context.name} · optional context`}
+              : `Looking at ${props.page_context.name}, optional context`}
           </span>
           <Button
             kind={props.page_context.ignored ? 'action' : 'quiet'}
