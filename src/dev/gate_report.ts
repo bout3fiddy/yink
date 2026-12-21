@@ -36,7 +36,7 @@ const checks = [
 const chromium = (count: number) => Array.from(
   { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
 )
-const services = ['Rust peer', 'handshake server', 'simulation']
+const services = ['Rust peer', 'handshake server', 'simulation 1 of 2', 'simulation 2 of 2']
 const web_jobs = [...checks, ...chromium(12)]
 const linux_jobs = [...web_jobs, ...services]
 export const main_jobs = [
@@ -80,7 +80,7 @@ function required_jobs(run: GateRun) {
 // change while the other jobs run. Only gate_report makes the final decision.
 const milestones = new Set([
   'Check transitions and services', 'Check controls', 'Typecheck and build',
-  'Simulate 1000 seeds', 'Compare board speed',
+  'Simulate 500 seeds', 'Simulate 1000 seeds', 'Compare board speed',
 ])
 
 // The step following an early failure names the first unexpected test. It

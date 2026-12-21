@@ -41,7 +41,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  workers: 1,
+  workers: process.env.CI ? 1 : 2,
   retries: 0,
   reporter: process.env.YINK_FIRST_FAILURE
     ? [['list'], ['./src/dev/gate_notice.ts']]

@@ -27,6 +27,7 @@ import { strip_open } from './top_strip'
 
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
+test.describe.configure({ mode: 'serial' })
 // The job measures the same cases on the same machine. Main can still have the very
 // stalls the candidate fixes, so its timings are observations for the comparison.
 const benchmark = process.env.BOARD_LATENCY === '1'
