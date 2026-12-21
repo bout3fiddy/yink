@@ -120,9 +120,7 @@ test('fast jumper, optional page context, and Home quick composer work end to en
   await expect(composer.getByRole('button', { name: /^In / })).toHaveCount(0)
   await expect(composer.getByRole('listbox')).toHaveCount(0)
   const field = composer.getByRole('textbox', { name: 'Start a chat' })
-  const hint = (await field.getAttribute('placeholder')) ?? ''
-  const target = board_ids.get(hint.replace(/^Start a chat in /, ''))
-  expect(target).toBeDefined()
+  await expect(field).toHaveAttribute('placeholder', 'Start a chat')
   await expect(composer.getByRole('button', { name: 'Start chat' })).toBeDisabled()
 
   // The well stands flush on the page's foot, on Home's lane, with nothing boxed round it.
@@ -135,7 +133,7 @@ test('fast jumper, optional page context, and Home quick composer work end to en
 
   await field.fill('Check retry backoff')
   await composer.getByRole('button', { name: 'Start chat' }).click()
-  await expect(mobile).toHaveURL(new RegExp(`/s/${target}/draw`))
+  await expect(mobile).toHaveURL(new RegExp(`/s/(${ux}|${issues}|${liquid})/draw`))
   await expect(mobile.locator('.board-home')).toHaveCount(0)
   await expect(mobile.locator('#board-chat')).toBeVisible()
   await phone_ctx.close()

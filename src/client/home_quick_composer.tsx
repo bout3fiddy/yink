@@ -225,7 +225,7 @@ export function HomeQuickComposer({ list, projects = [], abouts = {}, visits, on
           type="text"
           className="home-composer__input"
           value={text}
-          placeholder={`Start a chat in ${board_label(fallback)}`}
+          placeholder="Start a chat"
           aria-label="Start a chat"
           autoComplete="off"
           enterKeyHint="send"
