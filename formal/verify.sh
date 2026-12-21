@@ -1,5 +1,7 @@
 #!/bin/sh
-# Manual only. No downloads, repository writes, global settings or background workers.
+# Manual only. No downloads, repository writes or global settings.
+# Opt-in: TLC_JOBS=<n> runs independent TLC checks in parallel; TLC_CACHE_DIR=<dir> caches pure
+# TLC solver results by content hash while all bun/Rust code-conformance scripts still run fresh.
 set -eu
 : "${TLA_JAR:?Set TLA_JAR to an absolute path to tla2tools.jar}"
 cd "$(dirname "$0")"
@@ -10,34 +12,123 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/yink-tlc.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp ./*.tla ./*.cfg "$work/"
 cd "$work"
+
+tlc_jobs=${TLC_JOBS:-1}
+tlc_cache=${TLC_CACHE_DIR:-}
+if [ "${TLC_NO_CACHE:-0}" = 1 ] || [ "${TRACES:-0}" = 1 ]; then tlc_cache=; fi
+if [ -n "$tlc_cache" ]; then mkdir -p "$tlc_cache"; fi
+
+hash_bytes() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  else
+    shasum -a 256 | awk '{print $1}'
+  fi
+}
+jar_hash=$(hash_bytes < "$TLA_JAR")
+job_seq=0
+job_pids=""
+job_count=0
+fail_file="$work/.failed"
+
+flush_jobs() {
+  for p in $job_pids; do
+    wait "$p" || touch "$fail_file"
+  done
+  job_pids=""
+  job_count=0
+  if [ -f "$fail_file" ]; then exit 1; fi
+}
+
+run_tlc() {
+  model=$1
+  config=$2
+  expected=$3
+  cfg_path=$4
+  dump=$5
+  run_dir=$6
+  seq=$7
+  key=""
+  if [ -n "$tlc_cache" ]; then
+    key=$({
+      printf '%s\n%s\n%s\n%s\n%s\n' "$jar_hash" "$model" "$config" "$expected" "$dump"
+      cat "$work/$model.tla" "$cfg_path"
+    } | hash_bytes)
+    if [ -f "$tlc_cache/$key.ok" ] && { [ "$dump" = 0 ] || [ -f "$tlc_cache/$key.dot" ]; }; then
+      if [ "$dump" = 1 ]; then cp "$tlc_cache/$key.dot" "$work/$config.dot"; fi
+      printf '%s: %s (cached)\n' "$model" "$config"
+      rm -rf "$run_dir"
+      return 0
+    fi
+  fi
+  cp "$work/$model.tla" "$run_dir/$model.tla"
+  cp "$cfg_path" "$run_dir/$config.cfg"
+  status=0
+  set --
+  if [ "$dump" = 1 ]; then set -- -dump dot,actionlabels "$config"; fi
+  (cd "$run_dir" && "${JAVA:-java}" -XX:+UseParallelGC -XX:TieredStopAtLevel=1 -Xmx512m \
+    -cp "$TLA_JAR" tlc2.TLC -workers 1 -noGenerateSpecTE "$@" \
+    -config "$config.cfg" "$model.tla" > "$config.log" 2>&1) || status=$?
+  ok=0
+  out=""
+  if [ "$expected" = pass ]; then
+    if [ "$status" -eq 0 ] && grep -q 'No error has been found' "$run_dir/$config.log"; then
+      out=$(grep 'distinct states found, 0 states left' "$run_dir/$config.log" | tail -1)
+      ok=1
+    fi
+  elif [ "$status" -ne 0 ] && grep -Eq "(Invariant|Action property) $expected is violated" "$run_dir/$config.log"; then
+    out="  Caught $expected as expected"
+    ok=1
+  fi
+  if [ "$ok" -ne 1 ]; then
+    printf '%s: %s FAILED\n' "$model" "$config"
+    cat "$run_dir/$config.log"
+    rm -rf "$run_dir"
+    return 1
+  fi
+  if [ "$dump" = 1 ]; then cp "$run_dir/$config.dot" "$work/$config.dot"; fi
+  if [ -n "$key" ]; then
+    if [ "$dump" = 1 ]; then
+      cp "$run_dir/$config.dot" "$tlc_cache/$key.dot.tmp.$$-$seq"
+      mv "$tlc_cache/$key.dot.tmp.$$-$seq" "$tlc_cache/$key.dot"
+    fi
+    printf '%s\n' "$out" > "$tlc_cache/$key.ok.tmp.$$-$seq"
+    mv "$tlc_cache/$key.ok.tmp.$$-$seq" "$tlc_cache/$key.ok"
+  fi
+  printf '%s: %s\n%s\n' "$model" "$config" "$out"
+  if [ "${TRACES:-0}" = 1 ] && [ "$expected" != pass ]; then
+    sed -n '/^Error:/,$p' "$run_dir/$config.log"
+  fi
+  rm -rf "$run_dir"
+}
+
 check() {
   model=$1
   config=$2
   expected=$3
-  echo "$model: $config"
-  status=0
-  set --
+  dump=0
   if [ "$expected" = pass ]; then
     case "$config" in
       Queued|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
-        set -- -dump dot,actionlabels "$config" ;;
+        dump=1 ;;
     esac
   fi
-  "${JAVA:-java}" -XX:+UseParallelGC -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 \
-    -noGenerateSpecTE "$@" -config "$config.cfg" "$model.tla" > "$config.log" 2>&1 || status=$?
-  if [ "$expected" = pass ]; then
-    if [ "$status" -eq 0 ] && grep -q 'No error has been found' "$config.log"; then
-      grep 'distinct states found, 0 states left' "$config.log" | tail -1
-      return
-    fi
-  elif [ "$status" -ne 0 ] && grep -Eq "(Invariant|Action property) $expected is violated" "$config.log"; then
-    echo "  Caught $expected as expected"
-    if [ "${TRACES:-0}" = 1 ]; then sed -n '/^Error:/,$p' "$config.log"; fi
+  job_seq=$((job_seq + 1))
+  run_dir="$work/r-$job_seq"
+  mkdir -p "$run_dir"
+  cp "$work/$config.cfg" "$run_dir/in.cfg"
+  if [ "$dump" = 1 ] || [ "$tlc_jobs" -le 1 ]; then
+    run_tlc "$model" "$config" "$expected" "$run_dir/in.cfg" "$dump" "$run_dir" "$job_seq"
     return
   fi
-  cat "$config.log"
-  exit 1
+  run_tlc "$model" "$config" "$expected" "$run_dir/in.cfg" "$dump" "$run_dir" "$job_seq" &
+  job_pids="$job_pids $!"
+  job_count=$((job_count + 1))
+  if [ "$job_count" -ge "$tlc_jobs" ]; then
+    flush_jobs
+  fi
 }
+
 mutate() {
   sed "s/^  $2 = FALSE$/  $2 = TRUE/" "$1.cfg" > "$2.cfg"
   check "$1" "$2" "$3"
@@ -68,7 +159,7 @@ check PeerSlots PeerSlots pass
 mutate PeerSlots FreeOnClose Capacity
 mutate PeerSlots StaleReply Revoked
 mutate PeerSlots FailedProbe Available
-if [ "${NATIVE_ONLY:-0}" = 1 ]; then exit 0; fi
+if [ "${NATIVE_ONLY:-0}" = 1 ]; then flush_jobs; exit 0; fi
 
 check Gate Gate pass
 mutate Gate TrustMissing Conservative
@@ -643,6 +734,7 @@ mutate Room StaleBatchCap GuestCap
 mutate Room WriteAfterClose NoWriteAfterClose
 mutate Room TrustStaleVideo VideoKept
 
+flush_jobs
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"
 
@@ -657,4 +749,5 @@ if [ "${DEEP:-0}" = 1 ]; then
     sed "s/Window = 2/Window = $window/" Revisions.cfg > "Window$window.cfg"
     check Revisions "Window$window" pass
   done
+  flush_jobs
 fi
