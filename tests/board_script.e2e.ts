@@ -1,6 +1,6 @@
 // A script an agent puts on a shape: started by the person on their own screen, run with no
 // network, answering taps, labelling and hiding on that screen only, and changing the shared
-// drawing in steps Undo takes back. The Mac's screen runs a script and makes no edit.
+// drawing in steps Undo takes back. Both screens edit the same board.
 
 import { expect, test, type Page } from './journey'
 import {
@@ -93,6 +93,7 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(label(ipad, 'Taps: 2')).toBeVisible()
     await expect(painted(ipad, scene, 'Extra')).toHaveCount(0)
     await expect(painted(stage, scene, 'Extra')).toBeVisible()
+    await expect(painted(stage, scene, 'Target')).toContainText('Target 2')
 
     // It is running again after a reload, and stopping it clears what it showed and hid.
     await ipad.reload()
@@ -114,15 +115,17 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(stop(ipad)).toHaveCount(0)
 
     // The desktop now has the same edit and undo path.
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
+    await expect(painted(stage, scene, 'Target')).toContainText('Target 2')
     const before = cli.read()
     await tap_shape(stage, scene, 'Script', false)
     await expect(stop(stage)).toBeVisible()
     await expect(label(stage, 'No network')).toBeVisible()
     await tap_shape(stage, scene, 'Button', false)
     await expect(label(stage, 'Taps: 1')).toBeVisible()
-    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(300)
     await stage.getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(200)
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
     expect(cli.read().hashes).toEqual(before.hashes)
   })
 })

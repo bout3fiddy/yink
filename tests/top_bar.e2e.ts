@@ -219,12 +219,14 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   await context.close()
 })
 
-test('the stage keeps its row: the list of boards, and no Menu or Home', async ({ page }) => {
+test('desktop has the same Menu, Home and board list', async ({ page }) => {
   await page.setViewportSize(ipad)
   const coffee = await made(page, 'Coffee app')
   const signup = await board(page, 'Sign-up', coffee)
   await page.goto(`http://127.0.0.1:${port}/s/${signup}`)
+  await folded(page)
+  await strip_open(page)
   await expect(boards(page)).toBeVisible()
-  await expect(strip_menu(page)).toHaveCount(0)
-  await expect(home(page)).toHaveCount(0)
+  await home(page).click()
+  await expect(page).toHaveURL(`http://127.0.0.1:${port}/`)
 })

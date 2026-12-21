@@ -557,12 +557,12 @@ test('both role homes follow deletion through an empty list and a new first boar
   await rail_open(ipad)
   await remove('Scratch pad')
 
-  // The pen's home is Home, with the list beside it; the stage's is the first board left.
+  // Browser Back was local. The other tab followed the last explicit board choice.
   await expect(ipad).toHaveURL(`${origin}/`)
   await expect(ipad).toHaveTitle('Home, Yink')
   await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Home, Yink')
+  await expect(stage).toHaveTitle('Second, Yink')
   await ipad.bringToFront()
   await remove('Second')
   const new_board = (page: Page) => rail(page).getByRole('button', { name: 'New board' })
@@ -573,6 +573,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   await ipad.goBack()
   await expect(ipad).toHaveURL(`${origin}/`)
   await stage.bringToFront()
+  await expect(stage).toHaveTitle('Home, Yink')
   await expect(new_board(stage)).toBeVisible()
   await stage.reload()
   await expect(stage.getByRole('main', { name: 'Home' })).toBeVisible()
@@ -587,7 +588,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(ipad).toHaveTitle('Home, Yink')
   await expect(rail(ipad).getByRole('link', { name: 'Scratch pad' })).toBeVisible()
   await stage.bringToFront()
-  await expect(rail(stage).getByRole('link', { name: 'Scratch pad' })).toBeVisible()
+  await expect(stage).toHaveTitle('Scratch pad, Yink')
   expect(await status(first)).toMatchObject({ shapes_count: 0, session: first })
   await ipad.goto(`${origin}/s/default`)
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()

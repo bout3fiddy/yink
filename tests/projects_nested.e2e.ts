@@ -166,8 +166,10 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await rail(linked).getByRole('button', { name: 'Up to Rowing club' }).click()
   await expect(heading(linked)).toHaveText('Rowing club')
 
-  // The stage shows a board always: at its own address, the first where its list stands.
+  // Reopening the project still lands on Home. Only choosing a board opens it.
   await linked.goto(`http://127.0.0.1:${port}/?in=${crew}`)
+  await expect(linked).toHaveTitle('Home, Yink')
+  await rail(linked).getByRole('link', { name: 'Senior four' }).click()
   await expect(linked).toHaveTitle('Senior four in Crew lineups, Yink')
   await elsewhere.close()
   expect(four).toMatch(/^[0-9a-f]{16}$/)

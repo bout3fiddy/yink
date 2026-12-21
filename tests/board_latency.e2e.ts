@@ -4,7 +4,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from './journey'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -32,6 +32,9 @@ test.describe.configure({ mode: 'serial' })
 // stalls the candidate fixes, so its timings are observations for the comparison.
 const benchmark = process.env.BOARD_LATENCY === '1'
 const baseline = benchmark && process.env.BOARD_LATENCY_BASELINE === '1'
+// Both checkouts run this test, each against its own server. Older main still
+// needs /draw to reach the same Home and board links for the comparison.
+const suffix = baseline && existsSync('src/client/stage_page.tsx') ? '/draw' : ''
 // The CI comparison selects its own cases for both revisions. Keep real boards on demand.
 const real_benchmark = benchmark && process.env.BOARD_LATENCY_BASELINE === undefined
 // The loopback handshake uses a test certificate, including for its worker.
@@ -95,7 +98,7 @@ type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean; require_
 async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   const { after_ms, from_home = false, bounded = true } = way
   const stage = screen === 'stage'
-  const href = '/s/' + board.id
+  const href = '/s/' + board.id + (stage ? '' : suffix)
   const link = page.locator('.rail__link[href="' + href + '"]')
   // From a board the list of boards opens from the strip; from Home, from Home's own button.
   if (from_home) await page.locator('.home__boards').tap()
@@ -139,8 +142,8 @@ async function screen_open(browser: Browser, host: Host, screen: Screen) {
   await page.addInitScript(landing_probe)
   const url =
     screen === 'paired'
-      ? host.handshake + '/?device=' + host.code
-      : host.local + (stage ? '/s/default' : '/')
+      ? host.handshake + (suffix || '/') + '?device=' + host.code
+      : host.local + (stage ? '/s/default' : suffix || '/')
   await page.goto(url)
   await page.waitForFunction(() => window.boardLatency.shell_ms !== undefined, undefined, {
     timeout: 15_000,
@@ -315,6 +318,7 @@ async function presentation(context: BrowserContext, { local, boards }: Host, sc
     for (const name of ['page', 'history', 'book', first.name]) {
       const board = boards.find((candidate) => candidate.name === name)!
       const start = asked.length
+      await strip_open(page)
       await page.getByRole('button', { name: 'Boards', exact: true }).click()
       await page.locator('.rail__link[href="/s/' + board.id + '"]').click()
       await expect(page.locator(target(board))).toBeVisible()
@@ -408,7 +412,7 @@ async function follow(
     await expect(page.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()
     await page.evaluate(frame_gap_probe)
     await phone.addInitScript(landing_probe)
-    await phone.goto(handshake + '/?device=' + code)
+    await phone.goto(handshake + (suffix || '/') + '?device=' + code)
     await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
     await phone.evaluate(sync_probe)
     if (cpu_slowdown) {

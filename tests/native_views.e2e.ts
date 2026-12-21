@@ -88,6 +88,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await stage.goto(stage_url)
       await ipad.goto(`${origin}/s/${session}`)
       await fit_drawing(ipad)
+      await fit_drawing(stage)
       await view_is(stage, summer)
       await view_is(ipad, summer)
       const records = await shapes(origin, session)

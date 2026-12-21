@@ -59,7 +59,7 @@ export function contact_for_drawings(editor: Editor, type: string): boolean {
   if (editor.getCurrentToolId() === 'hand') return true
 
   if (type === 'pen') return false
-  if (type === 'mouse') return editor.getCurrentToolId() === 'select'
+  if (type === 'mouse' && editor.getCurrentToolId() === 'select') return true
 
   return editor.getInstanceState().isPenMode || (type === 'touch' && finger_uses_board(editor))
 }

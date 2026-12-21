@@ -353,7 +353,7 @@ test('the Mac turns its own page with follow off and can edit it', async ({ brow
     const pages = stage.getByRole('dialog', { name: 'Pages' })
     await expect(pages.getByRole('button', { name: /^Page 2, Today, you are here/ })).toBeVisible()
     await expect(pages.getByRole('button', { name: 'New page' })).toBeVisible()
-    await expect(pages.getByRole('button', { name: /^Name / })).toHaveCount(2)
+    await expect(pages.getByRole('button', { name: 'Name Page 2' })).toBeVisible()
     await expect(pages.locator('.pages__shot img')).toHaveCount(2)
     await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
     await shot_checked(stage, 'pages-mac.png')

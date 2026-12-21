@@ -366,7 +366,8 @@ class FingerBoard {
     if (!this.can_select(press.down.pointerType)) return
 
     const touch = press.down.pointerType === 'touch'
-    if (touch && (hit.type === 'video' || shape_scripted(editor, hit))) return
+    if (touch && hit.type === 'video') return
+    if ((touch || press.down.pointerType === 'mouse') && shape_scripted(editor, hit)) return
 
     const target = editor.getOutermostSelectableShape(hit)
     editor.run(() => editor.select(target.id), { history: 'ignore' })

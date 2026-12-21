@@ -261,7 +261,7 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     // The Mac only watches the canvas. Its paperclip opens the picker at once.
     await chat_open(stage)
     await expect(selection_button(stage)).toHaveAccessibleName('Add attachment')
-    await choose(stage, 'mac.png', screen_quarters(640, 480), false)
+    await choose(stage, 'mac.png', screen_quarters(640, 480), true)
     await expect(selection_button(stage)).toHaveAccessibleName(
       'Inspect attachment: Picture, 640 × 480',
     )

@@ -139,7 +139,7 @@ for (const sheet of sheets) {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-contact-'))
     const root = path.join(parent, 'board')
     const cdp = await page.context().newCDPSession(page)
-    const stage = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    const stage = await browser.newPage({ hasTouch: false, viewport: { width: 1280, height: 900 } })
     const wire = wire_probe(page)
     let uploads = 0
     stage.on('response', (r) => {
