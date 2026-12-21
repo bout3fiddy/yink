@@ -81,18 +81,22 @@ export class HeldReads {
   private chat: string | null = null
   private readonly pending = new Map<AbortController, { session: string; path: string }>()
 
-  private allowed(session: string, path?: string): boolean {
-    if (this.board === null || session === this.board) return true
+  private is_pinned_chat(session: string, path: string): boolean {
     if (session !== this.chat) return false
-    if (path === undefined) return true
     const route = path.split('?')[0]
     return route === '/api/whiteboard/chat' || route === '/api/status'
+  }
+
+  private allowed(session: string, path: string): boolean {
+    return this.board === null || session === this.board || this.is_pinned_chat(session, path)
   }
 
   turn(next: string | null): void {
     this.board = next
     for (const [run, info] of this.pending) {
-      if (!this.allowed(info.session, info.path)) run.abort()
+      if (info.session !== next && !this.is_pinned_chat(info.session, info.path)) {
+        run.abort()
+      }
     }
   }
 

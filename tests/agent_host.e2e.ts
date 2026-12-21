@@ -338,7 +338,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const plus_at = 'button[aria-label="Start an agent"]'
     const offer_at = '[role="group"][aria-label="Start an agent"]'
     drawer_moves(await fold_frames(ipad, plus_at, offer_at))
-    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeFable'])
+    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeFableThinking Auto'])
     await expect(plus).toHaveCSS('background-color', 'rgb(226, 233, 221)')
     const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
     await expect(plus.locator('svg')).toHaveCSS('transform', turned)

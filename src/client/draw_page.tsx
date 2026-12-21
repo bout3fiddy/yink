@@ -80,7 +80,7 @@ type ActiveCanvas = {
   linked: boolean
   online: boolean
   marks: AgentMarks
-  auto: TalkBoardValue['auto']
+  talk_board: TalkBoardValue
   extra?: (agents: readonly string[]) => import('react').ReactNode
   people?: PeopleRoom
   open_canvas: (page?: string) => void
@@ -133,15 +133,17 @@ export function DrawPage(props: DrawProps) {
         set_open={dc.chat_open_set}
         onCanvas={canvas_set}
       />
-      <DrawChat
-        key={`chat:${dc.chat.session}`}
-        chat={dc.chat}
-        board_session={props.session}
-        canvas={dc.ready_canvas}
-        title={dc.chat_title}
-        other_board={dc.other_board}
-        setOpen={dc.chat_open_set}
-      />
+      <TalkBoard.Provider value={dc.ready_canvas?.talk_board ?? null}>
+        <DrawChat
+          key={`chat:${dc.chat.session}`}
+          chat={dc.chat}
+          board_session={props.session}
+          canvas={dc.ready_canvas}
+          title={dc.chat_title}
+          other_board={dc.other_board}
+          setOpen={dc.chat_open_set}
+        />
+      </TalkBoard.Provider>
     </main>
   )
 }
@@ -158,10 +160,10 @@ function DrawBoard(props: BoardProps) {
 }
 
 function use_report_canvas(onCanvas: BoardProps['onCanvas'], value: ActiveCanvas) {
-  const { session, editor, linked, online, marks, auto, extra, people, open_canvas } = value
+  const { session, editor, linked, online, marks, talk_board, extra, people, open_canvas } = value
   useEffect(() => {
-    onCanvas({ session, editor, linked, online, marks, auto, extra, people, open_canvas })
-  }, [onCanvas, session, editor, linked, online, marks, auto, extra, people, open_canvas])
+    onCanvas({ session, editor, linked, online, marks, talk_board, extra, people, open_canvas })
+  }, [onCanvas, session, editor, linked, online, marks, talk_board, extra, people, open_canvas])
   useEffect(() => () => onCanvas(null), [onCanvas])
 }
 
@@ -185,7 +187,7 @@ function DrawSession(props: SessionProps) {
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
   use_report_canvas(onCanvas, {
-    session, editor, linked, online, marks, auto: talk_board.auto,
+    session, editor, linked, online, marks, talk_board,
     extra: mp.chat_extra, people: mp.people, open_canvas,
   })
   if (board.status === 'loading') return <StageOpening url={preview} failed={fail} />
@@ -395,7 +397,7 @@ type DrawChatProps = {
 
 function DrawChat({ chat, board_session, canvas, title, other_board, setOpen }: DrawChatProps) {
   const talk = use_board_chat(chat, 'board')
-  use_auto_chat(canvas?.auto ?? null, { ...talk, linked: chat.linked, online: chat.online })
+  use_auto_chat(canvas?.talk_board.auto ?? null, { ...talk, linked: chat.linked, online: chat.online })
   useEffect(() => {
     if (canvas) canvas.marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? [])
   }, [canvas, talk.chat])
@@ -474,26 +476,32 @@ function use_draw_multiplayer(session: string, title: string) {
     return mp_on ? [{ ...invite, run: () => invite_open_set(true) }] : []
   }, [mp_on])
   use_board_menu(menu)
+  const admit = useCallback((id: string) => void mp.admit(id), [mp.admit])
+  const chat_extra = useMemo(() => {
+    if (!mp_on) return undefined
+    const asking = mp.state.drafts.some((draft) => draft.state === 'pending')
+    return (agents: readonly string[]) =>
+      asking ? (
+        <GuestAsks drafts={mp.state.drafts} agents={agents} onDecide={mp.decide_draft} />
+      ) : null
+  }, [mp_on, mp.state.drafts, mp.decide_draft])
+  const people = useMemo(() => {
+    if (!mp_on) return undefined
+    return people_room({
+      messages: mp.state.messages,
+      guests: mp.state.guests,
+      knocks: mp.state.knocks,
+      open: people_open,
+      choose: people_open_set,
+      seen,
+      onManage: () => invite_open_set(true),
+      onAdmit: admit,
+      onPost: mp.post_people,
+    })
+  }, [mp_on, mp.state.messages, mp.state.guests, mp.state.knocks, people_open, seen, admit, mp.post_people])
   if (!mp_on) return { chat_extra: undefined, people: undefined, overlay: null }
 
   const { guests, knocks } = mp.state
-  const admit = (id: string) => void mp.admit(id)
-  const asking = mp.state.drafts.some((draft) => draft.state === 'pending')
-  const chat_extra = (agents: readonly string[]) =>
-    asking ? (
-      <GuestAsks drafts={mp.state.drafts} agents={agents} onDecide={mp.decide_draft} />
-    ) : null
-  const people = people_room({
-    messages: mp.state.messages,
-    guests,
-    knocks,
-    open: people_open,
-    choose: people_open_set,
-    seen,
-    onManage: () => invite_open_set(true),
-    onAdmit: admit,
-    onPost: mp.post_people,
-  })
   const overlay = (
     <>
       <GuestsStone guests={guests} knocks={knocks} onOpen={() => invite_open_set(true)} />

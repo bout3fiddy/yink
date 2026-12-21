@@ -82,6 +82,7 @@ test('each board link chats on its own board, through a restart and on any host 
     await chat_send(ipad, 'Only on A')
     const b = link(board, 'neighbor')
     await choose(ipad, b.id)
+    await ipad.getByRole('button', { name: /^Switch to / }).click()
     await expect(ipad.locator('.chat__mine')).toHaveCount(0)
     await chat_send(ipad, 'Only on B')
     expect(b.poll().map((e: { text: string }) => e.text)).toEqual(['Only on B'])

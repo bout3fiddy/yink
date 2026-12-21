@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import type { Atom, Editor, TLPageId } from 'tldraw'
 import { follow_page_turned } from './follow_bindings'
 import { after_arrival } from './board_loading'
@@ -40,8 +40,11 @@ export function use_canvas_open(
     }
   }, [pending, chat_open, editor, following, session])
 
-  return (page?: string) => {
-    set_pending({ page })
-    set_open(false)
-  }
+  return useCallback(
+    (page?: string) => {
+      set_pending({ page })
+      set_open(false)
+    },
+    [set_open],
+  )
 }
