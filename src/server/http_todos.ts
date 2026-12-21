@@ -64,6 +64,9 @@ async function todos_get(
   if (has_agent_header && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }
+  if (agent !== null) {
+    return json_error(403, 'agent_forbidden', 'A board binding may only add to-dos.')
+  }
   const since = url.searchParams.get('since')
   if (since !== null && !/^\d{1,15}$/u.test(since)) {
     return json_error(400, 'invalid_since', 'Name a non-negative version number.')

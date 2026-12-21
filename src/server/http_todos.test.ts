@@ -156,6 +156,21 @@ test('authenticates bound agents and enforces anti-flood caps on /api/todos', as
   expect(await bad_replace.json()).toMatchObject({ code: 'invalid_replace' })
 })
 
+test('refuses GET /api/todos for bound agents while keeping owner reads', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  expect((await post(origin, { action: 'add', title: 'Private task' })).status).toBe(200)
+
+  for (const query of [`?session=${board}`, `?since=0&session=${board}`]) {
+    const response = await fetch(`${origin}${path_todos}${query}`, { headers: agent_headers })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ code: 'agent_forbidden' })
+  }
+
+  const owner = await fetch(`${origin}${path_todos}`)
+  expect(owner.status).toBe(200)
+  expect(((await owner.json()) as { items: unknown[] }).items).toHaveLength(1)
+})
+
 test('refuses a non-string to-do key instead of dropping it', async () => {
   const { origin } = await setup(true)
   const response = await post(origin, { action: 'add', title: 'Keyed item', key: 123 })

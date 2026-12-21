@@ -55,6 +55,7 @@ async function post_json(
   const response = await todos_route(todo_request(body, actor), todos_url, {
     registry,
     wait_ms: 50,
+    machine_key,
   })
   return { status: response.status, body: (await response.json()) as Record<string, unknown> }
 }
@@ -209,6 +210,27 @@ async function agent_mint_check(
   assert(self_auth.body.code === 'unknown_human_event', 'agent-sent reports unknown_human_event')
 }
 
+async function agent_get_refused_check(
+  registry: BoardRegistry,
+  actor: TodoActor,
+  agent: { member_id: string; grant: Grant },
+): Promise<void> {
+  const url = new URL(`http://127.0.0.1${path_todos}?session=${actor.board}`)
+  const req = new Request(url, { headers: { 'x-board-owner': actor.member_id } })
+  body_admit(req, agent.grant)
+  const res = await todos_route(req, url, { registry, wait_ms: 50, machine_key })
+  assert(res.status === 403, 'bound agent GET /api/todos returns 403')
+  const body = (await res.json()) as Record<string, unknown>
+  assert(body.code === 'agent_forbidden', 'bound agent GET reports agent_forbidden')
+
+  const token = registry.credential(machine_key, actor.board, actor.member_id)
+  const bearer_req = new Request(url, { headers: { authorization: `Bearer ${token}` } })
+  const bearer_res = await todos_route(bearer_req, url, { registry, wait_ms: 50, machine_key })
+  assert(bearer_res.status === 403, 'bearer-only GET /api/todos returns 403')
+  const bearer_body = (await bearer_res.json()) as Record<string, unknown>
+  assert(bearer_body.code === 'unauthorized_agent', 'bearer-only GET reports unauthorized_agent')
+}
+
 async function malformed_fields_check(
   registry: BoardRegistry,
   time: VirtualTime,
@@ -235,6 +257,7 @@ async function malformed_fields_check(
     assert(out.body.code === 'unknown_human_event', 'non-owner event reports unknown_human_event')
   }
 
+  await agent_get_refused_check(registry, actor, agent)
   await agent_mint_check(registry, time, prng, actor, agent)
 
   grant.end()
@@ -309,7 +332,11 @@ async function todos_step(
 async function state_matches_get(registry: BoardRegistry, time: VirtualTime): Promise<void> {
   const expected = registry.todos.read(time.now_ms())
   assert(expected.items.length <= todos_count_max, 'todo item list stays bounded')
-  const response = await todos_route(new Request(todos_url), todos_url, { registry, wait_ms: 50 })
+  const response = await todos_route(new Request(todos_url), todos_url, {
+    registry,
+    wait_ms: 50,
+    machine_key,
+  })
   assert(response.status === 200, 'GET /api/todos succeeds')
   const shown = (await response.json()) as { version: number; items: unknown[] }
   assert(shown.version === expected.version, 'GET /api/todos matches store version')
