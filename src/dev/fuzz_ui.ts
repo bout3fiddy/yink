@@ -212,7 +212,7 @@ async function main(): Promise<void> {
   }
   const { bin, dir } = await bombadil_prepare(opts.bin)
   const browser = chrome_find()
-  const spec = path.resolve('tests/fuzz_ui_spec.mjs')
+  const spec = path.resolve('tests/fuzz_ui_rules.mjs')
   fs.mkdirSync(path.dirname(opts.trace), { recursive: true })
   const board = await board_start()
   const url = opts.route === 'home' ? board.url_home : board.url_draw
