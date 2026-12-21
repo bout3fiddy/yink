@@ -1281,7 +1281,8 @@ test('recovers a chrome button click when WebKit lets a tap fall through to the 
     let covered = false
     Object.assign(env.doc, {
       querySelector: () => (covered ? canvas_bg : null),
-      querySelectorAll: () => [chat_button],
+      querySelectorAll: (selector: string) =>
+        selector.includes('.headline button') ? [chat_button] : [],
     })
     env.point_to(canvas_bg)
     const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
@@ -1432,3 +1433,66 @@ test('a pointer lift delayed past the ghost window still deduplicates one physic
     }
   })
 })
+
+test('docked rail allows chrome fall-through outside its box while scrim and modal block all',
+  () => {
+    return with_env((env) => {
+      const advance = fake_timers(env.win)
+      const chat = new MockControl(env.doc)
+      Object.assign(chat, {
+        getBoundingClientRect: () => ({
+          left: 320, top: 50, right: 364, bottom: 94, width: 44, height: 44,
+        }),
+      })
+      const covered_btn = new MockControl(env.doc)
+      Object.assign(covered_btn, {
+        getBoundingClientRect: () => ({
+          left: 80, top: 50, right: 124, bottom: 94, width: 44, height: 44,
+        }),
+      })
+      const rail = new MockControl(env.doc)
+      Object.assign(rail, {
+        getBoundingClientRect: () => ({
+          left: 0, top: 0, right: 288, bottom: 844, width: 288, height: 844,
+        }),
+      })
+      const canvas = new MockControl(env.doc)
+      canvas.closest = (selector: string) => (selector === '.surface' ? canvas : null)
+      let modal_or_scrim: Element | null = null
+      Object.assign(env.doc, {
+        querySelector: (selector: string) =>
+          selector.includes('dialog[open]') ? modal_or_scrim : null,
+        querySelectorAll: (selector: string) => {
+          if (selector.includes('.headline button')) return [covered_btn, chat]
+          if (selector.includes('.rail:not([data-leaving])')) return [rail]
+          return []
+        },
+      })
+      env.point_to(canvas)
+      const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+      const tap = (id: number, x: number, at_ms: number) => {
+        env.pointer('pointerdown', {
+          pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+          clientX: x, clientY: 70, timeStamp: at_ms, target: canvas,
+        })
+        env.pointer('pointerup', {
+          pointerId: id, clientX: x, clientY: 70, timeStamp: at_ms + 30, target: canvas,
+        })
+        advance(260)
+      }
+      try {
+        // Docked rail leaves Chat at x=340 uncovered -> recovers.
+        tap(190, 340, 100)
+        expect(chat.clicks).toBe(1)
+        // Control inside the docked rail's box (x=100) is covered -> blocked.
+        tap(191, 100, 500)
+        expect(covered_btn.clicks).toBe(0)
+        // Overlay scrim or open modal dialog blocks recovery even outside the rail box.
+        modal_or_scrim = rail as unknown as Element
+        tap(192, 340, 900)
+        expect(chat.clicks).toBe(1)
+      } finally {
+        stop()
+      }
+    })
+  })

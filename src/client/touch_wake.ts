@@ -285,8 +285,9 @@ type TouchStart = {
 const chrome_button_selector =
   '.headline button, .headline a[href], .corner button, .corner a[href]'
 const covering_board_selector =
-  'dialog[open], .rail:not([data-leaving]), .bottom-sheet:not([data-leaving]), ' +
+  'dialog[open], .rail-scrim:not([data-leaving]), .bottom-sheet:not([data-leaving]), ' +
   '.drawer:not([data-leaving]), .board-home:not([data-leaving])'
+const side_panel_selector = '.rail:not([data-leaving])'
 
 function editable_target(target: Element | null): boolean {
   return (
@@ -309,6 +310,13 @@ function chrome_fallthrough(
     return null
   }
   if (typeof page.querySelectorAll !== 'function') return null
+
+  for (const one of page.querySelectorAll<Element>(side_panel_selector)) {
+    if (typeof one.getBoundingClientRect !== 'function') continue
+    const box = one.getBoundingClientRect()
+    if (box.width <= 0 || box.height <= 0) continue
+    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return null
+  }
 
   for (const one of page.querySelectorAll<HTMLElement>(chrome_button_selector)) {
     if (!control_live(one) || typeof one.getBoundingClientRect !== 'function') continue
