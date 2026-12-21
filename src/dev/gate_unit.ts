@@ -33,7 +33,7 @@ export function unit_file(file: string) {
 
 type Lane =
   | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'board_wake' | 'cli_other'
-  | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest' | 'timed'
+  | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest_a' | 'rest_b' | 'timed'
 
 function lane(file: string, index: number): Lane {
   if (file === 'src/server/canvas_push.test.ts') return 'timed'
@@ -50,13 +50,13 @@ function lane(file: string, index: number): Lane {
   if (file.startsWith('src/client/')) {
     return index % 2 === 0 ? 'client_a' : 'client_b'
   }
-  return 'rest'
+  return index % 2 === 0 ? 'rest_a' : 'rest_b'
 }
 
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
   const groups: Record<Lane, string[]> = {
     cli: [], listeners: [], transport: [], cli_board: [], board_wake: [], cli_other: [],
-    server_a: [], server_b: [], client_a: [], client_b: [], rest: [], timed: [],
+    server_a: [], server_b: [], client_a: [], client_b: [], rest_a: [], rest_b: [], timed: [],
   }
   const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
   let split = 0
@@ -116,7 +116,7 @@ if (import.meta.main) {
   const timed = groups.pop() ?? []
   // Order heaviest chunks first so shorter chunks pack cleanly into the tail.
   // Allow modest I/O overlap (children/sockets) without 6-on-3 Mac oversubscription.
-  const order = [3, 9, 4, 5, 7, 8, 0, 1, 6, 2, 10]
+  const order = [3, 4, 8, 5, 6, 7, 1, 0, 2, 10, 11, 9]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
   const cpus = availableParallelism()
   const workers = Math.max(1, Math.min(process.platform === 'darwin' ? 4 : 5, cpus + 1))
