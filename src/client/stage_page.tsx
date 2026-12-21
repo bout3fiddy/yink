@@ -63,12 +63,11 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
   // On a native board, the view of its drawing chosen on this Mac.
   const views = useMemo(() => new NativeViewChoice(), [session])
   const image_hash = useRef<string>()
-  const [editor, mount] = use_stage_editor(session, following, views, image_hash)
+  const { retry: upload_again, online } = use_upload_again(board)
+  const [editor, mount] = use_stage_editor(session, following, views, image_hash, upload_again)
   use_follow_page(session, editor)
   const preview = use_stage_preview(session, editor, image_hash, failed)
 
-  const synced = board.status === 'synced-remote'
-  const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open }, 'board')
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'stage', views), [session, views])
@@ -122,6 +121,18 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
       <Presence show={!online}><Notice floating text={offline_notice} /></Presence>
     </main>
   )
+}
+
+// Reconnecting after an outage retries an unchanged drawing whose upload retries ran out.
+function use_upload_again(board: ReturnType<typeof use_board_store>) {
+  const retry = useRef<() => void>(() => undefined)
+  const synced = board.status === 'synced-remote'
+  const connected = synced && board.connectionStatus !== 'offline'
+  const online = use_steady_online(connected) && synced
+  useEffect(() => {
+    if (connected) retry.current()
+  }, [connected])
+  return { retry, online }
 }
 
 // A place gone to from the chat is where someone at the Mac chose to look: the frame is
@@ -197,18 +208,19 @@ function use_stage_editor(
   following: Atom<boolean>,
   views: NativeViewChoice,
   image_hash: { readonly current: string | undefined },
+  retry: { current: () => void },
 ): [Editor | null, (editor: Editor) => () => void] {
   const [editor, editor_set] = useState<Editor | null>(null)
   const mount = useCallback(
     (value: Editor) => {
       editor_set(value)
-      const stop = stage_mount(value, session, following, views, image_hash.current)
+      const stop = stage_mount(value, session, following, views, image_hash.current, retry)
       return () => {
         stop()
         editor_set(null)
       }
     },
-    [session, following, views, image_hash],
+    [session, following, views, image_hash, retry],
   )
   return [editor, mount]
 }

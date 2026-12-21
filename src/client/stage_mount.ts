@@ -35,6 +35,8 @@ import { preview_cache } from './stage_preview_cache'
 import { render_start } from './stage_render'
 import type { NativeViewChoice } from './native_view_choice'
 
+type ConnectionWatch = { current: () => void }
+
 // Total space kept clear around the drawing, across both sides of each axis.
 const fit_inset_px = 160
 
@@ -65,6 +67,7 @@ export function stage_mount(
   following: Atom<boolean>,
   views: NativeViewChoice,
   image_hash?: string,
+  connection?: ConnectionWatch,
 ): () => void {
   editor.user.updateUserPreferences({ colorScheme: 'light' })
   editor.updateInstanceState({ isReadonly: true, isGridMode: true })
@@ -80,7 +83,7 @@ export function stage_mount(
   const navigation_stop = navigation_start(editor, following)
   const bounds_stop = container_watch(editor)
   const fit_stop = fit_start(editor, following)
-  const upload_stop = upload_start(editor, session, views, image_hash)
+  const upload_stop = upload_start(editor, session, views, image_hash, connection)
   const shots_stop = shots_start(editor, session)
 
   // A host may ask to see some shapes or one area: rendered here, as the image is.
@@ -338,6 +341,7 @@ function upload_start(
   session: string,
   views: NativeViewChoice,
   image_hash?: string,
+  connection?: ConnectionWatch,
 ): () => void {
   const quiet = page_quiet_start(image_quiet_ms, image_quiet_wait_ms_max)
   const gone = new AbortController()
@@ -374,6 +378,10 @@ function upload_start(
     uploader.change_notify()
   })
 
+  // If uploads exhausted retries while the board was down, reconnecting retries the drawing.
+  const previous = connection?.current
+  if (connection !== undefined) connection.current = () => uploader.online_notify()
+
   // Let the fitted canvas paint before starting the first export's rest interval. On a dense
   // page layout can otherwise consume the entire interval before the first user input.
   let stop_turn = preview_turn(() => {
@@ -382,6 +390,7 @@ function upload_start(
   return () => {
     stop_turn()
     listen_stop()
+    if (connection !== undefined && previous !== undefined) connection.current = previous
     gone.abort()
     uploader.stop()
     quiet.stop()

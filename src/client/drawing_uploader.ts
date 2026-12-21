@@ -26,7 +26,11 @@ export type UploaderIO = {
   quiet?(): Promise<void>
 }
 
-export type DrawingUploader = { change_notify(): void; stop(): void }
+export type DrawingUploader = {
+  change_notify(): void
+  online_notify(): void
+  stop(): void
+}
 
 type Outcome = 'uploaded' | 'nothing_to_draw' | 'changed_meanwhile' | 'failed'
 
@@ -71,6 +75,8 @@ export function drawing_uploader_create(
     } else if (outcome === 'failed') {
       attempts_count += 1
       if (attempts_count < upload_attempts_count_max) schedule(upload_retry_delay_ms)
+    } else {
+      attempts_count = 0
     }
     assert(attempts_count <= upload_attempts_count_max, 'retries are bounded')
   }
@@ -81,6 +87,11 @@ export function drawing_uploader_create(
       attempts_count = 0
       if (state.phase === 'rendering') return state.job.abort()
       if (state.phase !== 'quiet') schedule(render_delay_ms)
+    },
+    online_notify() {
+      if (state.phase === 'stopped' || attempts_count === 0) return
+      attempts_count = 0
+      if (state.phase === 'idle') schedule(render_delay_ms)
     },
     stop() {
       const was = state

@@ -1650,3 +1650,7 @@ test('silent loss hands the stream to the next socket and replays only offline i
     world.close()
   }
 })
+
+test('stage retries exhausted drawing upload after reconnecting (seed 108454)', async () => {
+  await simulate({ seed: 108454, steps_count: 497 })
+}, 120_000)

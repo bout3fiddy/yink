@@ -13,7 +13,10 @@ import { drawing_uploader_create } from './drawing_uploader'
 
 const render_ms = 50
 
-function setup(options: { upload_succeeds: boolean; quiet?: () => Promise<void> }) {
+function setup(options: {
+  upload_succeeds: boolean | (() => boolean)
+  quiet?: () => Promise<void>
+}) {
   const time = new VirtualTime()
   const records: DocumentRecord[] = []
   const uploads: string[] = []
@@ -30,7 +33,9 @@ function setup(options: { upload_succeeds: boolean; quiet?: () => Promise<void> 
     upload: async (hash, bytes) => {
       expect(new TextDecoder().decode(bytes)).toBe(hash)
       uploads.push(hash)
-      return options.upload_succeeds
+      return typeof options.upload_succeeds === 'function'
+        ? options.upload_succeeds()
+        : options.upload_succeeds
     },
   })
 
@@ -91,6 +96,35 @@ test('a failed upload is retried a bounded number of times', async () => {
   board.draw()
   await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
   expect(board.uploads).toHaveLength(upload_attempts_count_max * 2)
+})
+
+test('reconnecting retries an exhausted upload without re-rendering a current one', async () => {
+  let succeeds = false
+  const board = setup({ upload_succeeds: () => succeeds })
+  board.draw()
+  await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
+  expect(board.uploads).toHaveLength(upload_attempts_count_max)
+
+  succeeds = true
+  board.uploader.online_notify()
+  await board.run_for(render_delay_ms + render_ms)
+  expect(board.uploads).toHaveLength(upload_attempts_count_max + 1)
+
+  // A later reconnect with no failed upload does not re-render an already-uploaded drawing.
+  const renders_after = board.renders_count()
+  board.uploader.online_notify()
+  await board.run_for(render_delay_ms + render_ms)
+  expect(board.renders_count()).toBe(renders_after)
+
+  // Reconnecting after unmount does nothing.
+  succeeds = false
+  board.draw()
+  await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
+  board.uploader.stop()
+  succeeds = true
+  board.uploader.online_notify()
+  await board.run_for(render_delay_ms + render_ms)
+  expect(board.uploads).toHaveLength(upload_attempts_count_max * 2 + 1)
 })
 
 test('leaving during export does not upload after the stage unmounts', async () => {

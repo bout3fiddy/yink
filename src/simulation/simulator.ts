@@ -44,7 +44,13 @@ import { assert, AssertionError } from '../shared/assert'
 import { ask_title } from '../shared/board_asks'
 import { board_name_clean } from '../shared/board_session'
 import { record_authorize } from '../shared/canvas_rules'
-import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
+import {
+  fetch_wait_ms_max,
+  render_delay_ms,
+  save_delay_ms_max,
+  upload_attempts_count_max,
+  upload_retry_delay_ms,
+} from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import { record_plain } from '../shared/ink_points'
 import { shape_as_guest } from '../shared/multiplayer'
@@ -296,6 +302,7 @@ class Simulator {
     if (!this.recording) await line_simulate(this.prng, (event) => this.trace(event))
     if (!this.recording) await todos_simulate(this.prng, (event) => this.trace(event))
     if (!this.recording) await workflows_simulate(this.prng, (event) => this.trace(event))
+    if (!this.recording) await this.uploader_reconnect_check()
     for (const pad of this.pads) pad.close()
     for (const uploader of this.uploaders) uploader.stop()
     for (const client of this.clients) client.close()
@@ -383,6 +390,9 @@ class Simulator {
       upload: (hash, bytes) => this.upload(hash, bytes),
     })
     stage.store.listen(() => uploader.change_notify(), { scope: 'document' })
+    stage.socket.onStatusChange(({ status }) => {
+      if (status === 'online') uploader.online_notify()
+    })
     this.uploaders.push(uploader)
   }
 
@@ -1314,6 +1324,47 @@ class Simulator {
     assert(fetched !== null, 'a fetch settles within its wait')
     assert(fetched.kind !== 'stale', 'a fetch succeeds once faults stop')
     this.fetch_check(fetched)
+  }
+
+  private async uploader_reconnect_check(): Promise<void> {
+    const time = new VirtualTime()
+    const records: DocumentRecord[] = [{ id: 'shape:reconnect', typeName: 'shape' }]
+    let succeeds = false
+    let renders = 0
+    let uploads = 0
+    const uploader = drawing_uploader_create({
+      time,
+      records: () => records,
+      render: () => {
+        renders += 1
+        const bytes = new Uint8Array([...png_signature, ...encode(document_hash(records))])
+        return Promise.resolve(bytes)
+      },
+      upload: async () => {
+        uploads += 1
+        return succeeds
+      },
+    })
+    const run = async (ms: number) => {
+      const until = time.now_ms() + ms
+      while (time.run_next(until)) await microtasks_drain()
+      await microtasks_drain()
+    }
+    try {
+      uploader.change_notify()
+      await run(render_delay_ms + upload_retry_delay_ms * (upload_attempts_count_max + 1))
+      assert(uploads === upload_attempts_count_max, 'offline uploads exhaust bounded retries')
+      succeeds = true
+      uploader.online_notify()
+      await run(render_delay_ms + 10)
+      assert(uploads === upload_attempts_count_max + 1, 'reconnect retries exhausted upload')
+      const renders_after = renders
+      uploader.online_notify()
+      await run(render_delay_ms + 10)
+      assert(renders === renders_after, 'reconnect skips re-render when upload is current')
+    } finally {
+      uploader.stop()
+    }
   }
 
   private trace(event: string): void {
