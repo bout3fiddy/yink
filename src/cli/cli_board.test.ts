@@ -321,6 +321,8 @@ test('explicit relink distinguishes a deleted board from a rejected host key', a
   expect(JSON.stringify(result).includes(JSON.parse(binding).token)).toBe(false)
   expect(fs.readFileSync(file, 'utf8') === binding).toBe(true)
   expect((await run('session-list')).sessions.map((s: Json) => s.id)).toEqual(['default'])
+  await run('stop')
+  expect((await bound('poll', '--protocol', protocol)).code).toBe('not_running')
 }, 30_000)
 
 // An agent names its binding and files from the folder it works in. What it is told back is

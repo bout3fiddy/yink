@@ -32,13 +32,14 @@ export function unit_file(file: string) {
 }
 
 type Lane =
-  | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'cli_other'
+  | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'board_wake' | 'cli_other'
   | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest' | 'timed'
 
 function lane(file: string, index: number): Lane {
   if (file === 'src/server/canvas_push.test.ts') return 'timed'
   if (file === 'src/cli/cli.test.ts') return 'cli'
   if (file === 'src/cli/cli_board.test.ts') return 'cli_board'
+  if (file === 'tests/board_wake.test.ts') return 'board_wake'
   if (file.startsWith('tests/')) return 'listeners'
   if (file === 'src/server/direct_simulation.test.ts' ||
     file === 'src/relay/relay_simulation.test.ts') return 'transport'
@@ -54,7 +55,7 @@ function lane(file: string, index: number): Lane {
 
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
   const groups: Record<Lane, string[]> = {
-    cli: [], listeners: [], transport: [], cli_board: [], cli_other: [],
+    cli: [], listeners: [], transport: [], cli_board: [], board_wake: [], cli_other: [],
     server_a: [], server_b: [], client_a: [], client_b: [], rest: [], timed: [],
   }
   const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
@@ -113,10 +114,14 @@ if (import.meta.main) {
   if (phase !== 'all' && phase !== 'remaining') throw new Error('Unknown phase ' + phase)
   const groups = unit_groups(git(['ls-files', '-z']).split('\0'), phase)
   const timed = groups.pop() ?? []
-  // Order heaviest chunks first so short chunks pack cleanly into the tail.
-  const order = [1, 4, 0, 3, 5, 6, 2, 7, 8, 9]
+  // Order heaviest chunks first so shorter chunks pack cleanly into the tail.
+  // Allow modest I/O overlap (children/sockets) without 6-on-3 Mac oversubscription.
+  const order = [3, 9, 4, 5, 7, 8, 0, 1, 6, 2, 10]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
-  const workers = Math.max(1, Math.min(4, availableParallelism()))
+  const cpus = availableParallelism()
+  const workers = process.platform === 'darwin'
+    ? Math.max(1, Math.min(4, cpus + 1))
+    : Math.max(1, Math.min(6, cpus + 2))
   const results = await run_pool(queue, workers, run)
   if (timed.length) results.push(await run(timed))
   if (results.some((status) => status !== 0)) process.exit(1)

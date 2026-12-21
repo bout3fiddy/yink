@@ -6,7 +6,7 @@ import {
 } from './gate_shards'
 
 // Project, machines and installations of ffmpeg.
-const layouts = [['chromium', 10, 3], ['chromium', 12, 3], ['webkit', 4, 1]] as const
+const layouts = [['chromium', 10, 3], ['chromium', 12, 3], ['webkit', 4, 2]] as const
 
 test('preserve case, nesting and literal filenames across the browser shards', () => {
   const files = ['next/Phone.E2E.ts', 'phone.e2e.ts', 'part[1].e2e.ts', 'part1.e2e.ts']
