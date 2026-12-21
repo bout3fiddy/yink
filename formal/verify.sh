@@ -582,6 +582,7 @@ mutate TouchWake DropSecondFallback NoLostTap
 mutate TouchWake DropRapidSameSource NoLostTap
 mutate TouchWake DropRapidCrossSource NoLostTap
 mutate TouchWake IgnoreHomeReplay NoDoubleClick
+mutate TouchWake CancelPendingOnHomeMouse NoLostTap
 mutate TouchWake CancelPendingOnMouse NoLostTap
 mutate TouchWake SwallowMouse NoSwallowedMouse
 mutate TouchWake EvictSuppressed NoDoubleClick

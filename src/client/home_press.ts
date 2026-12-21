@@ -36,12 +36,82 @@ function keyboard_target(event: MouseEvent): HTMLElement | null {
   return raw
 }
 
+type TimerId = number | ReturnType<typeof setTimeout>
+
+function timer_set(fn: () => void): TimerId {
+  return typeof window.setTimeout === 'function' ? window.setTimeout(fn, 0) : setTimeout(fn, 0)
+}
+
+function timer_clear(id: TimerId): void {
+  if (typeof window.clearTimeout === 'function') window.clearTimeout(id as number)
+  else clearTimeout(id)
+}
+
+function non_touch_pointer(event: PointerEvent): boolean {
+  return event.pointerType === 'mouse' || event.pointerType === 'pen'
+}
+
+function non_touch_watch(): { readonly take: () => boolean; readonly stop: () => void } {
+  let non_touch_id: number | null = null
+  let native_mouse = false
+  let native_timer: TimerId | null = null
+  const clear_native = () => {
+    if (native_timer !== null) timer_clear(native_timer)
+    native_timer = null
+    native_mouse = false
+  }
+  const on_down = (event: Event) => {
+    clear_native()
+    const pointer = event as PointerEvent
+    non_touch_id =
+      non_touch_pointer(pointer) && pointer.button === 0 ? pointer.pointerId : null
+  }
+  const on_cancel = (event: Event) => {
+    if ((event as PointerEvent).pointerId === non_touch_id) non_touch_id = null
+  }
+  const on_up = (event: Event) => {
+    const pointer = event as PointerEvent
+    const from_down = non_touch_id !== null && pointer.pointerId === non_touch_id
+    const direct =
+      non_touch_pointer(pointer) && (pointer.button === undefined || pointer.button === 0)
+    non_touch_id = null
+    clear_native()
+    if (from_down || direct) {
+      native_mouse = true
+      native_timer = timer_set(clear_native)
+    }
+  }
+  const on_touch = () => {
+    non_touch_id = null
+    clear_native()
+  }
+  const listeners: ReadonlyArray<readonly [string, EventListener]> = [
+    ['pointerdown', on_down], ['pointerup', on_up], ['pointercancel', on_cancel],
+    ['touchstart', on_touch], ['touchend', on_touch],
+  ]
+  for (const [name, fn] of listeners) window.addEventListener(name, fn, { capture: true })
+  return {
+    take: () => {
+      const hit = native_mouse
+      clear_native()
+      return hit
+    },
+    stop: () => {
+      non_touch_id = null
+      clear_native()
+      for (const [name, fn] of listeners) window.removeEventListener(name, fn, { capture: true })
+    },
+  }
+}
+
 export function home_press_hold(): void {
   if (stop !== null) return
 
+  const mouse = non_touch_watch()
   const press = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    const from_mouse = mouse.take()
     const at_ms = performance.now()
     // A keyboard activation carries (0, 0): record the focused control and its viewport box so
     // replay hits the live control even after React replaces the cached Home markup.
@@ -51,15 +121,20 @@ export function home_press_hold(): void {
         target === null ? null : { at: element_center(target), target, at_ms, pointer: false }
       return
     }
+    // Only touch replays use button_tap_click: mouse and Pencil clicks held by cached Home must
+    // not cancel an unrelated pending touch recovery.
     held = {
       at: { x: event.clientX, y: event.clientY },
       target: null,
       at_ms,
-      pointer: event.detail !== 0,
+      pointer: event.detail !== 0 && !from_mouse,
     }
   }
   window.addEventListener('click', press, { capture: true })
-  stop = () => window.removeEventListener('click', press, { capture: true })
+  stop = () => {
+    mouse.stop()
+    window.removeEventListener('click', press, { capture: true })
+  }
 }
 
 export function home_press_give(): void {

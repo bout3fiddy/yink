@@ -830,6 +830,65 @@ test('cached Home pointer replay cancels pending recovery while keyboard replay 
   })
 })
 
+test('cached Home mouse and Pencil replays keep pending touch recovery', () => {
+  return with_env((env) => {
+    const prev_html = globalThis.HTMLElement
+    globalThis.HTMLElement = MockControl as unknown as typeof HTMLElement
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    button.click = () => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, { target: { value: button }, detail: { value: 0 } })
+      env.doc.dispatchEvent(event)
+      if (!event.defaultPrevented) button.clicks += 1
+    }
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const press = (id: number, type: 'touch' | 'mouse' | 'pen', at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: type, isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 10, target: button,
+      })
+    }
+    const click_at = (extra: Record<string, unknown> = {}) => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, {
+        detail: { value: 1 }, clientX: { value: 40 }, clientY: { value: 60 }, ...extra,
+      })
+      env.win.dispatchEvent(event)
+    }
+    try {
+      // Mouse and Pencil clicks held by cached Home keep a separate pending touch recovery.
+      for (const [i, type] of (['mouse', 'pen'] as const).entries()) {
+        home_press_hold()
+        press(92 + i * 2, 'touch', 100 + i * 1000)
+        press(93 + i * 2, type, 140 + i * 1000)
+        click_at()
+        home_press_give()
+        expect(button.clicks).toBe(i * 2 + 1)
+        advance(300)
+        expect(button.clicks).toBe(i * 2 + 2)
+        advance(600)
+      }
+      // WebKit touch compatibility click carrying pointerType mouse still cancels recovery.
+      home_press_hold()
+      press(96, 'touch', 2200)
+      click_at({ pointerType: { value: 'mouse' } })
+      home_press_give()
+      expect(button.clicks).toBe(5)
+      advance(300)
+      expect(button.clicks).toBe(5)
+    } finally {
+      home_press_give()
+      stop()
+      globalThis.HTMLElement = prev_html
+    }
+  })
+})
+
 test('mouse and Pencil clicks keep pending touch recovery and ghost guards intact', () => {
   return with_env((env) => {
     const advance = fake_timers(env.win)

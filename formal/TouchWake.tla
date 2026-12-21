@@ -10,7 +10,7 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
           DropSecondFallback, DropRapidSameSource, DropRapidCrossSource, IgnoreHomeReplay,
-          CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
+          CancelPendingOnHomeMouse, CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
           RecoverBesidePointer, KeepTouchOnHide, ExpireSeenBeforeLift
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           last_source, swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
@@ -135,6 +135,18 @@ HomeReplayClick(c) ==
     /\ UNCHANGED <<taps, suppressed, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
+\* A cached-Home mouse or Pencil click replayed plainly (detail = 0) must not cancel an
+\* unrelated pending touch recovery on control c.
+HomeMouseReplay(c) ==
+    /\ IF CancelPendingOnHomeMouse /\ pending[c] > 0 THEN
+         /\ pending' = [pending EXCEPT ![c] = @ - 1]
+         /\ follow_pending' =
+              IF follow_pending[c] > pending[c] - 1 THEN [follow_pending EXCEPT ![c] = @ - 1]
+              ELSE follow_pending
+       ELSE UNCHANGED <<pending, follow_pending>>
+    /\ UNCHANGED <<taps, clicks, suppressed, late_due, expired, hidden, last_source,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* Browser drops one native click for a tap that still has a pending recovery on c.
 DropBeforeRecover(c) ==
     /\ late_due[c] > 0
@@ -257,6 +269,7 @@ Next ==
         \/ Recover(c)
         \/ NativeClick(c)
         \/ HomeReplayClick(c)
+        \/ HomeMouseReplay(c)
         \/ DropBeforeRecover(c)
         \/ KeyboardClick(c)
         \/ MouseClick(c)
