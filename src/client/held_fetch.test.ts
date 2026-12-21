@@ -437,14 +437,22 @@ test('a late reply cannot enter the same board reopened by the tab', async () =>
   expect(await (await current).json()).toBe('new visit')
 })
 
-test('a pinned chat keeps its chat and status reads across board switches, while unpinned reads stop on Home', async () => {
+test('a pinned chat keeps chat and status reads across switches; Home stops unpinned', async () => {
   const reads = new HeldReads()
   const pinned_chat = Promise.withResolvers<Response>()
   const unpinned_take = Promise.withResolvers<Response>()
   reads.turn('A')
   reads.pin('A')
-  const chat_read = reads.read('/api/whiteboard/chat?session=A&since=0', {}, () => pinned_chat.promise)
-  const take_read = reads.read('/api/whiteboard/take/now?session=A', {}, () => unpinned_take.promise)
+  const chat_read = reads.read(
+    '/api/whiteboard/chat?session=A&since=0',
+    {},
+    () => pinned_chat.promise,
+  )
+  const take_read = reads.read(
+    '/api/whiteboard/take/now?session=A',
+    {},
+    () => unpinned_take.promise,
+  )
   reads.turn('B')
   pinned_chat.resolve(Response.json({ kept: true }))
   unpinned_take.resolve(Response.json({ dropped: true }))
@@ -453,7 +461,11 @@ test('a pinned chat keeps its chat and status reads across board switches, while
 
   const unpinned_home = Promise.withResolvers<Response>()
   reads.pin(null)
-  const home_read = reads.read('/api/whiteboard/chat?session=B&since=0', {}, () => unpinned_home.promise)
+  const home_read = reads.read(
+    '/api/whiteboard/chat?session=B&since=0',
+    {},
+    () => unpinned_home.promise,
+  )
   reads.turn(null)
   unpinned_home.resolve(Response.json({ late: true }))
   await expect(home_read).rejects.toMatchObject({ name: 'AbortError' })

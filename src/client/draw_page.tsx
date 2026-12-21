@@ -21,7 +21,7 @@ import { hidden_frames_install } from './hidden_frames'
 import { exports_start } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
-import { chat_pin_clear, chat_pin_set, use_chat_pin } from './chat_pin'
+import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { Lasso, LassoTool } from './lasso'
@@ -76,6 +76,7 @@ type DrawProps = { session: string; title: string; started_ms: number | null }
 
 type ActiveCanvas = {
   session: string
+  ready: boolean
   editor: Editor | null
   linked: boolean
   online: boolean
@@ -92,10 +93,10 @@ function use_draw_chat_target(session: string, title: string, canvas: ActiveCanv
   const chat_open_set = useCallback(
     (open: boolean) => {
       if (!open) chat_pin_clear()
-      else if (pinned === null) chat_pin_set(session, title)
+      else if (chat_pin_get() === null) chat_pin_set(session, title)
       chat_open_raw(open)
     },
-    [chat_open_raw, pinned, session, title],
+    [chat_open_raw, session, title],
   )
   useEffect(() => {
     if (chat_open && pinned === null) chat_pin_set(session, title)
@@ -115,7 +116,7 @@ function use_draw_chat_target(session: string, title: string, canvas: ActiveCanv
   const other_board = !same_board
     ? { name: chat_title, current: title, onSwitch: () => chat_pin_set(session, title) }
     : undefined
-  return { chat_open, chat_open_set, chat, chat_title, ready_canvas, other_board }
+  return { chat_open, chat_open_set, chat, chat_title, same_board, ready_canvas, other_board }
 }
 
 // Persistent shell for the board screen: DrawBoard remounts per board (key={session}), while
@@ -123,7 +124,10 @@ function use_draw_chat_target(session: string, title: string, canvas: ActiveCanv
 export function DrawPage(props: DrawProps) {
   const [canvas, canvas_set] = useState<ActiveCanvas | null>(null)
   const dc = use_draw_chat_target(props.session, props.title, canvas)
-  const linked = canvas?.session === props.session ? canvas.linked : false
+  const chat_scope = use_chat_scope(dc.chat.session)
+  const active = canvas?.session === props.session ? canvas : null
+  const linked = active?.linked ?? false
+  const board_ready = active?.ready ?? false
   return (
     <main className="board board--draw" data-linked={linked} data-chat={dc.chat_open}>
       <DrawBoard
@@ -131,6 +135,7 @@ export function DrawPage(props: DrawProps) {
         {...props}
         chat_open={dc.chat_open}
         set_open={dc.chat_open_set}
+        shared_scope={dc.same_board ? chat_scope : null}
         onCanvas={canvas_set}
       />
       <TalkBoard.Provider value={dc.ready_canvas?.talk_board ?? null}>
@@ -138,6 +143,7 @@ export function DrawPage(props: DrawProps) {
           key={`chat:${dc.chat.session}`}
           chat={dc.chat}
           board_session={props.session}
+          board_ready={board_ready}
           canvas={dc.ready_canvas}
           title={dc.chat_title}
           other_board={dc.other_board}
@@ -151,6 +157,7 @@ export function DrawPage(props: DrawProps) {
 type BoardProps = DrawProps & {
   chat_open: boolean
   set_open: (open: boolean) => void
+  shared_scope: ChatScope | null
   onCanvas: (next: ActiveCanvas | null) => void
 }
 
@@ -160,16 +167,22 @@ function DrawBoard(props: BoardProps) {
 }
 
 function use_report_canvas(onCanvas: BoardProps['onCanvas'], value: ActiveCanvas) {
-  const { session, editor, linked, online, marks, talk_board, extra, people, open_canvas } = value
+  const {
+    session, ready, editor, linked, online, marks, talk_board, extra, people, open_canvas,
+  } = value
   useEffect(() => {
-    onCanvas({ session, editor, linked, online, marks, talk_board, extra, people, open_canvas })
-  }, [onCanvas, session, editor, linked, online, marks, talk_board, extra, people, open_canvas])
+    onCanvas({
+      session, ready, editor, linked, online, marks, talk_board, extra, people, open_canvas,
+    })
+  }, [
+    onCanvas, session, ready, editor, linked, online, marks, talk_board, extra, people, open_canvas,
+  ])
   useEffect(() => () => onCanvas(null), [onCanvas])
 }
 
 type SessionProps = BoardProps & { fail: (s: string) => void }
 function DrawSession(props: SessionProps) {
-  const { session, title, started_ms, chat_open, set_open, onCanvas, fail } = props
+  const { session, title, started_ms, chat_open, set_open, shared_scope, onCanvas, fail } = props
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
@@ -182,12 +195,15 @@ function DrawSession(props: SessionProps) {
   const preview = use_exports(session, editor, views, online, fail)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
-  const { take, talk_board } = use_board_talk(session, editor, chat_open, notice_show, set_open)
+  const { take, talk_board } = use_board_talk(
+    session, editor, chat_open, notice_show, set_open, shared_scope,
+  )
   const open_canvas = use_canvas_open(session, editor, chat_open, set_open)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
+  const ready = board.status !== 'loading' && board.status !== 'error'
   use_report_canvas(onCanvas, {
-    session, editor, linked, online, marks, talk_board,
+    session, ready, editor, linked, online, marks, talk_board,
     extra: mp.chat_extra, people: mp.people, open_canvas,
   })
   if (board.status === 'loading') return <StageOpening url={preview} failed={fail} />
@@ -340,8 +356,10 @@ function use_board_talk(
   chat_open: boolean,
   notice_show: (text: string) => void,
   chat_open_set: (open: boolean) => void,
+  shared_scope: ChatScope | null,
 ): { take: TalkTake; talk_board: TalkBoardValue } {
-  const scope = use_chat_scope(session)
+  const own_scope = use_chat_scope(shared_scope === null ? session : null)
+  const scope = shared_scope ?? own_scope
   const take = use_talk_take(session, scope, notice_show, chat_open_set)
   const auto = use_auto_board(scope, editor, take)
   const talk_board = useMemo<TalkBoardValue>(
@@ -389,15 +407,20 @@ function use_talk_take(
 type DrawChatProps = {
   chat: Parameters<typeof use_board_chat>[0]
   board_session: string
+  board_ready: boolean
   canvas: ActiveCanvas | null
   title: string
   other_board?: { name: string; current: string; onSwitch: () => void }
   setOpen: (open: boolean) => void
 }
 
-function DrawChat({ chat, board_session, canvas, title, other_board, setOpen }: DrawChatProps) {
+function DrawChat(props: DrawChatProps) {
+  const { chat, board_session, board_ready, canvas, title, other_board, setOpen } = props
   const talk = use_board_chat(chat, 'board')
-  use_auto_chat(canvas?.talk_board.auto ?? null, { ...talk, linked: chat.linked, online: chat.online })
+  use_auto_chat(
+    canvas?.talk_board.auto ?? null,
+    { ...talk, linked: chat.linked, online: chat.online },
+  )
   useEffect(() => {
     if (canvas) canvas.marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? [])
   }, [canvas, talk.chat])
@@ -431,7 +454,7 @@ function DrawChat({ chat, board_session, canvas, title, other_board, setOpen }: 
   return (
     <PlaceGo.Provider value={go}>
       <div className="corner">
-        {local_editor && <BoardPair session={board_session} />}
+        {local_editor && board_ready && <BoardPair session={board_session} />}
         <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
@@ -498,7 +521,10 @@ function use_draw_multiplayer(session: string, title: string) {
       onAdmit: admit,
       onPost: mp.post_people,
     })
-  }, [mp_on, mp.state.messages, mp.state.guests, mp.state.knocks, people_open, seen, admit, mp.post_people])
+  }, [
+    mp_on, mp.state.messages, mp.state.guests, mp.state.knocks,
+    people_open, seen, admit, mp.post_people,
+  ])
   if (!mp_on) return { chat_extra: undefined, people: undefined, overlay: null }
 
   const { guests, knocks } = mp.state

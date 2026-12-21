@@ -14,6 +14,7 @@ import {
   mine,
   protocol,
   send_button,
+  sketch_open,
   standing_trouble,
   type Linked,
 } from './whiteboard_board'
@@ -81,8 +82,9 @@ test('each board link chats on its own board, through a restart and on any host 
     await pairing_controls_absent(ipad)
     await chat_send(ipad, 'Only on A')
     const b = link(board, 'neighbor')
+    await sketch_open(ipad)
     await choose(ipad, b.id)
-    await ipad.getByRole('button', { name: /^Switch to / }).click()
+    await chat_open(ipad)
     await expect(ipad.locator('.chat__mine')).toHaveCount(0)
     await chat_send(ipad, 'Only on B')
     expect(b.poll().map((e: { text: string }) => e.text)).toEqual(['Only on B'])
