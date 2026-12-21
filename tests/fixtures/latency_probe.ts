@@ -103,7 +103,7 @@ export function landing_probe() {
       state.line_ms ??= Math.round(performance.now())
   })
   function shell() {
-    if (document.querySelector('.lines__weather, .home__cards li, .board--draw .corner, .board--stage .corner')) {
+    if (document.querySelector('.lines__weather, .home__cards li, .board .corner')) {
       state.shell_ms = Math.round(performance.now())
     } else requestAnimationFrame(shell)
   }
