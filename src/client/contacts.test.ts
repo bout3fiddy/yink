@@ -7,7 +7,9 @@
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
 import {
+  contact_touch_alone,
   contacts_live_max,
+  contacts_listen,
   contacts_none,
   contacts_step,
   tap_duration_ms_max,
@@ -216,4 +218,45 @@ test('a second finger ends the first one’s chance of being a tap, and a drag i
   const back: ContactEvent = { kind: 'move', id: 2, x: 10, y: 10 }
   const dragged = run([down(2, 'touch', 10), away, back, lift(2)])
   expect(dragged.ended.map((ending) => ending.tap)).toEqual([false])
+})
+
+test('a Pencil held on a video blocks lone-touch check without entering canvas listeners', () => {
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLVideoElement: globalThis.HTMLVideoElement,
+  }
+  const page = new EventTarget()
+  globalThis.window = Object.assign(page, { parent: page }) as Window & typeof globalThis
+  globalThis.document = new EventTarget() as unknown as Document
+  globalThis.HTMLVideoElement = class MockVideo {} as unknown as typeof HTMLVideoElement
+
+  let seen = 0
+  const stop = contacts_listen({ began: () => { seen += 1 }, ended: () => { seen += 1 } })
+  try {
+    const down_ev = new Event('pointerdown')
+    Object.defineProperties(down_ev, {
+      pointerId: { value: 9 }, pointerType: { value: 'pen' }, isPrimary: { value: true },
+      button: { value: 0 }, clientX: { value: 10 }, clientY: { value: 10 },
+      timeStamp: { value: 100 },
+      target: { value: new (globalThis.HTMLVideoElement as new () => unknown)() },
+    })
+    page.dispatchEvent(down_ev)
+    expect(contact_touch_alone()).toBe(false)
+    expect(seen).toBe(0)
+
+    const up_ev = new Event('pointerup')
+    Object.defineProperties(up_ev, {
+      pointerId: { value: 9 }, clientX: { value: 10 }, clientY: { value: 10 },
+      timeStamp: { value: 140 },
+    })
+    page.dispatchEvent(up_ev)
+    expect(contact_touch_alone()).toBe(true)
+    expect(seen).toBe(0)
+  } finally {
+    stop()
+    globalThis.window = prev.window
+    globalThis.document = prev.document
+    globalThis.HTMLVideoElement = prev.HTMLVideoElement
+  }
 })

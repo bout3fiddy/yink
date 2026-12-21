@@ -1496,3 +1496,55 @@ test('docked rail allows chrome fall-through outside its box while scrim and mod
       }
     })
   })
+
+test('touch fallback ignores taps beside a Pencil held or pressed on a video', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    const video = new (globalThis.HTMLVideoElement as new () => unknown)()
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+    const pen = (type: 'pointerdown' | 'pointerup', id: number, at_ms: number) => {
+      env.pointer(type, {
+        pointerId: id, pointerType: 'pen', isPrimary: true, button: 0,
+        clientX: 300, clientY: 400, timeStamp: at_ms, target: video,
+      })
+    }
+    try {
+      // 1. Pencil held on a video before and during the finger tap blocks recovery.
+      pen('pointerdown', 200, 100)
+      touch('touchstart', 1, 120)
+      touch('touchend', 1, 140)
+      advance(300)
+      expect(button.clicks).toBe(0)
+      pen('pointerup', 200, 160)
+
+      // 2. Pencil press + lift on a video mid-finger-touch also blocks recovery.
+      touch('touchstart', 2, 500)
+      pen('pointerdown', 201, 510)
+      pen('pointerup', 201, 520)
+      touch('touchend', 2, 540)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      // 3. Once the Pencil is gone, a lone finger tap recovers normally.
+      touch('touchstart', 3, 900)
+      touch('touchend', 3, 920)
+      advance(300)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

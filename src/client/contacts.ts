@@ -171,9 +171,28 @@ export type ContactsListener = {
   readonly ended?: (ending: Ending) => void
 }
 
+type VideoContact = { readonly id: number; readonly type: string }
 const listeners = new Set<ContactsListener>()
 let state = contacts_none
+let video_live: VideoContact[] = []
+let video_serial = 0
 let stop: (() => void) | null = null
+
+function video_clear_stale(id: number, type: string, primary: boolean): void {
+  video_live = video_live.filter((one) => one.id !== id && !(primary && one.type === type))
+}
+
+function video_down(id: number, type: string, primary: boolean): void {
+  video_clear_stale(id, type, primary)
+  if (video_live.length >= contacts_live_max) video_live = video_live.slice(1)
+  video_live.push({ id, type })
+  video_serial += 1
+  assert(video_live.length <= contacts_live_max, 'live video contacts are bounded')
+}
+
+function video_end(id: number): void {
+  video_live = video_live.filter((one) => one.id !== id)
+}
 
 function feed(event: ContactEvent): void {
   const step = contacts_step(state, event)
@@ -198,8 +217,13 @@ function window_listen(): () => void {
   on('pointerdown', (event) => {
     const { pointerId: id, pointerType: type, isPrimary: primary, button, target } = event
     // A full-screen player's buttons can lie over the very shape that started the film.
-    if (target instanceof HTMLVideoElement) return
+    // Keep them out of canvas listeners, but still count them against a lone finger tap.
+    if (target instanceof HTMLVideoElement) {
+      video_down(id, type, primary)
+      return
+    }
 
+    video_clear_stale(id, type, primary)
     const { clientX: x, clientY: y, timeStamp: at_ms } = event
     feed({ kind: 'down', id, type, primary, button, x, y, at_ms, target })
   })
@@ -207,16 +231,26 @@ function window_listen(): () => void {
     feed({ kind: 'move', id: event.pointerId, x: event.clientX, y: event.clientY })
   })
   on('pointerup', (event) => {
+    video_end(event.pointerId)
     const { pointerId: id, clientX: x, clientY: y, timeStamp: at_ms, target } = event
     feed({ kind: 'up', id, x, y, at_ms, target })
   })
-  on('pointercancel', (event) => feed({ kind: 'cancel', id: event.pointerId }))
+  on('pointercancel', (event) => {
+    video_end(event.pointerId)
+    feed({ kind: 'cancel', id: event.pointerId })
+  })
 
   // Capture can transfer while still down, as when the canvas takes the Pencil from a sheet.
   on('lostpointercapture', (event) => {
-    if (event.buttons === 0) feed({ kind: 'cancel', id: event.pointerId })
+    if (event.buttons === 0) {
+      video_end(event.pointerId)
+      feed({ kind: 'cancel', id: event.pointerId })
+    }
   })
-  const reset = () => feed({ kind: 'reset' })
+  const reset = () => {
+    video_live = []
+    feed({ kind: 'reset' })
+  }
 
   // A framed page loses the focus to the page around it while a press goes on, and its pointer
   // events still come: Chrome moves the focus at a mouse move once a script's sandbox, a frame
@@ -242,6 +276,7 @@ export function contacts_listen(listener: ContactsListener): () => void {
     stop()
     stop = null
     state = contacts_none
+    video_live = []
   }
 }
 
@@ -253,8 +288,14 @@ export function contact_still(serial: number): boolean {
 // Whether a single touch contact is alone across every tracked pointer type (regardless of
 // whether the browser assigns matching touch.identifier and pointerId values).
 export function contact_touch_alone(): boolean {
+  if (video_live.length > 0) return false
   if (state.live.length === 0) return true
   return state.live.length === 1 && state.live[0]!.type === 'touch' && state.live[0]!.alone
+}
+
+// Advances whenever an ignored video pointer starts so touch fallback notices mid-touch presses.
+export function contact_video_serial(): number {
+  return video_serial
 }
 
 // Chromium can deliver both pointer events to a button after drawing or

@@ -13,6 +13,7 @@ import {
   type EndReason,
   button_tap_clicking,
   contact_touch_alone,
+  contact_video_serial,
   contacts_listen,
   tap_duration_ms_max,
   tap_slop_px,
@@ -278,6 +279,7 @@ type TouchStart = {
   readonly y: number
   readonly at_ms: number
   readonly target: unknown
+  readonly video: number
   alone: boolean
   moved: boolean
 }
@@ -336,6 +338,22 @@ function in_chrome_edge(y: number): boolean {
   return y <= chrome_edge_px || (height > 0 && y >= height - chrome_edge_px)
 }
 
+function touch_pressed(event: TouchEvent): TouchStart | null {
+  if (event.touches.length !== 1) return null
+  const touch = event.changedTouches[0] ?? event.touches[0]
+  if (touch === undefined) return null
+  return {
+    id: touch.identifier,
+    x: touch.clientX,
+    y: touch.clientY,
+    at_ms: event.timeStamp,
+    target: event.target,
+    video: contact_video_serial(),
+    alone: contact_touch_alone(),
+    moved: false,
+  }
+}
+
 function touch_fallback_install(
   page: Document,
   recovery: ClickRecovery,
@@ -344,21 +362,7 @@ function touch_fallback_install(
   let active: TouchStart | null = null
 
   const start = (event: TouchEvent) => {
-    if (event.touches.length !== 1) {
-      active = null
-      return
-    }
-    const touch = event.changedTouches[0] ?? event.touches[0]
-    if (touch === undefined) return
-    active = {
-      id: touch.identifier,
-      x: touch.clientX,
-      y: touch.clientY,
-      at_ms: event.timeStamp,
-      target: event.target,
-      alone: contact_touch_alone(),
-      moved: false,
-    }
+    active = touch_pressed(event)
   }
 
   const move = (event: TouchEvent) => {
@@ -376,7 +380,15 @@ function touch_fallback_install(
     const touch = [...event.changedTouches].find((one) => one.identifier === press.id)
     if (touch === undefined) return
     active = null
-    if (press.moved || !press.alone || !contact_touch_alone() || event.touches.length > 0) return
+    if (
+      press.moved ||
+      !press.alone ||
+      !contact_touch_alone() ||
+      press.video !== contact_video_serial() ||
+      event.touches.length > 0
+    ) {
+      return
+    }
     const dist = Math.hypot(touch.clientX - press.x, touch.clientY - press.y)
     if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
     const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
