@@ -474,8 +474,8 @@ function suggestion_topic(
 }
 
 function suggest_gate_key(
+  current: TodoState,
   state: TodoState,
-  version: number,
   params: {
     key: string
     project: string | null
@@ -496,20 +496,21 @@ function suggest_gate_key(
   }
   if (topic.kind !== 'existing') return null
   const existing = topic.item
+  if (existing.status !== 'suggested') {
+    assert(existing.status === 'open', 'non-suggested existing topic is open')
+    return { ok: true, state: current, changed: false, item: existing, deduped: true }
+  }
   const updated: TodoItem = {
     ...existing,
     title: params.title,
     note: params.note ?? existing.note,
     due_date: params.due_date ?? existing.due_date,
     updated_at_ms: params.now_ms,
-    expires_at_ms:
-      existing.status === 'suggested'
-        ? params.now_ms + todo_suggest_ttl_ms
-        : existing.expires_at_ms,
+    expires_at_ms: params.now_ms + todo_suggest_ttl_ms,
   }
   const next: TodoState = {
     ...state,
-    version,
+    version: current.version + 1,
     items: state.items.map((one) => (one.id === existing.id ? updated : one)),
   }
   assert(todos_state_valid(next), 'deduped suggestion keeps state valid')
@@ -600,7 +601,7 @@ export function todos_suggest(
     return { ok: false, code: 'board_muted', message: 'Suggestions are muted for this board.' }
   }
   if (key !== null) {
-    const key_result = suggest_gate_key(state, current.version + 1, {
+    const key_result = suggest_gate_key(current, state, {
       key,
       project,
       board,

@@ -183,6 +183,54 @@ test('anti-flood gate 5: 3 skips in a row offers mute, and muting blocks board',
   if (!refused.ok) expect(refused.code).toBe('board_muted')
 })
 
+test('suggesting an already-open topic key dedupes without rewriting the open item', () => {
+  let state = todos_empty()
+  const added = todos_add(
+    state,
+    {
+      id: id(4, 9),
+      title: 'Person task',
+      note: 'person note',
+      due_date: '2026-12-20',
+      key: 'flag:follow',
+      project: p1,
+    },
+    t0,
+  )
+  expect(added.ok).toBe(true)
+  if (added.ok) state = added.state
+
+  const suggested = todos_suggest(
+    state,
+    {
+      id: id(4, 8),
+      title: 'Agent rewrite',
+      note: 'agent note',
+      due_date: '2026-12-30',
+      key: 'flag:follow',
+      board: b1,
+      project: p1,
+      who: 'Flint',
+    },
+    t0 + 100,
+  )
+  expect(suggested.ok).toBe(true)
+  if (suggested.ok) {
+    expect(suggested.deduped).toBe(true)
+    expect(suggested.changed).toBe(false)
+    expect(suggested.state).toBe(state)
+    expect(suggested.state.items).toHaveLength(1)
+    expect(suggested.item).toMatchObject({
+      id: id(4, 9),
+      status: 'open',
+      title: 'Person task',
+      note: 'person note',
+      due_date: '2026-12-20',
+      updated_at_ms: t0,
+    })
+  }
+})
+
 test('keep, add, update, delete, sorting, and due labels', () => {
   let state = todos_empty()
   const s = todos_suggest(

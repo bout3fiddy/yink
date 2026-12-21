@@ -296,6 +296,44 @@ test('same turn cannot suggest again after keep or skip, even across restart', a
   expect(await forged.json()).toMatchObject({ code: 'unknown_event' })
 })
 
+test('agent suggest on an open to-do key dedupes without rewriting the open to-do', async () => {
+  const { origin, project_id, board, agent_headers } = await setup_agent_board()
+  const added = await post(origin, {
+    action: 'add',
+    title: 'Person task',
+    note: 'person note',
+    due_date: '2026-12-20',
+    key: 'flag:follow',
+    project: project_id,
+  })
+  expect(added.status).toBe(200)
+  const before = ((await added.json()) as { item: { id: string } }).item
+
+  const res = await post(
+    origin,
+    {
+      action: 'suggest',
+      title: 'Agent rewrite',
+      note: 'agent note',
+      due_date: '2026-12-30',
+      key: 'flag:follow',
+    },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(res.status).toBe(200)
+  expect(await res.json()).toMatchObject({ deduped: true, changed: false })
+  const items = registry!.todos.read(registry!.now_ms()).items
+  expect(items).toHaveLength(1)
+  expect(items[0]).toMatchObject({
+    id: before.id,
+    status: 'open',
+    title: 'Person task',
+    note: 'person note',
+    due_date: '2026-12-20',
+  })
+})
+
 test('agent add refuses non-string requested_by or event instead of falling through', async () => {
   const { origin, board, agent_headers } = await setup_agent_board()
   const room = registry!.board(board)

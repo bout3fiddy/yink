@@ -144,6 +144,7 @@ function tasks(): Machine {
   const store = registry.todos
   let now = 1
   let count = 0
+  let rewritten = false
   const item = () => store.read(now).items.find((entry) => entry.board === board)!
   function suggest(target: string) {
     const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
@@ -157,10 +158,29 @@ function tasks(): Machine {
       const state = store.read(now)
       const status = (id: string) => state.items.find((one) => one.board === id)?.status ?? 'none'
       const skipped = Object.keys(state.skipped_keys).length > 0
-      return { live, a: status(board), b: status(other), muted: state.muted_boards.includes(board), skipped }
+      return {
+        live,
+        a: status(board),
+        b: status(other),
+        muted: state.muted_boards.includes(board),
+        skipped,
+        rewritten,
+      }
     },
     actions: {
       SuggestA: () => suggest(board),
+      SuggestOpen() {
+        const before = item()
+        const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
+        const result = store.suggest(
+          { id, title: 'rewrite', note: 'agent', board, who: 'Sage', key: 'one' },
+          now,
+        )
+        assert(result.ok && result.deduped && !result.changed)
+        const matches = store.read(now).items.filter((entry) => entry.board === board)
+        assert.equal(matches.length, 1)
+        if (matches[0]!.title !== before.title || matches[0]!.note !== before.note) rewritten = true
+      },
       SuggestB: () => suggest(other),
       Skip: () => assert(store.skip(item().id, now).ok),
       Keep: () => assert(store.keep(item().id, now).ok),

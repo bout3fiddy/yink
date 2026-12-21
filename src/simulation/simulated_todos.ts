@@ -24,6 +24,7 @@ const todos_url = new URL(`http://127.0.0.1${path_todos}`)
 const bad_values: readonly unknown[] = [123, true, {}, ['x']]
 
 type TodoActor = {
+  readonly project: string
   readonly board: string
   readonly member_id: string
   readonly human_event_id: string
@@ -113,6 +114,7 @@ function setup_board(registry: BoardRegistry, time: VirtualTime, prng: Prng): To
     'guest event queued',
   )
   return {
+    project: project.project.id,
     board,
     member_id,
     human_event_id: event.id,
@@ -436,6 +438,54 @@ async function turn_limit_persist_check(
   return next_reg
 }
 
+async function open_intact_check(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  actor: TodoActor,
+): Promise<void> {
+  const unmuted = await post_json(registry, {
+    action: 'mute_board',
+    board: actor.board,
+    muted: false,
+  })
+  assert(unmuted.status === 200, 'board unmutes before open-intact check')
+  const added = await post_json(registry, {
+    action: 'add',
+    title: 'Person open task',
+    note: 'person note',
+    due_date: '2026-12-25',
+    key: 'open:intact',
+    project: actor.project,
+  })
+  assert(added.status === 200, 'personal keyed add succeeds')
+  const grant = grant_open({ kind: 'agent', id: actor.member_id, time, board: actor.board })
+  try {
+    const res = await post_json(
+      registry,
+      {
+        action: 'suggest',
+        title: 'Agent rewrite',
+        note: 'agent note',
+        due_date: '2026-12-30',
+        key: 'open:intact',
+      },
+      { member_id: actor.member_id, grant },
+    )
+    assert(res.status === 200, 'suggest on open key returns 200')
+    assert(res.body.deduped === true, 'suggest on open key dedupes')
+    assert(res.body.changed === false, 'suggest on open key leaves state unchanged')
+  } finally {
+    grant.end()
+  }
+  const matches = registry.todos
+    .read(time.now_ms())
+    .items.filter((one) => one.key === 'open:intact')
+  assert(matches.length === 1, 'suggest on open key adds no duplicate item')
+  assert(matches[0]?.title === 'Person open task', 'open task title stays intact')
+  assert(matches[0]?.note === 'person note', 'open task note stays intact')
+  assert(matches[0]?.due_date === '2026-12-25', 'open task due date stays intact')
+}
+
 export async function todos_simulate(prng: Prng, trace: (event: string) => void): Promise<void> {
   const time = new VirtualTime()
   const disk = new SimulatedDisk()
@@ -485,6 +535,7 @@ export async function todos_simulate(prng: Prng, trace: (event: string) => void)
       reopen()
       return registry
     })
+    await open_intact_check(registry, time, actor)
     await state_matches_get(registry, time)
   } finally {
     registry.destroy()
