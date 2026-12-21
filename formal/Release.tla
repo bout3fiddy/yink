@@ -5,7 +5,7 @@ EXTENDS Naturals
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
 CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid,
-          LeaveOnChildExit, RewriteHandoffAt, SystemdSimple
+          LeaveOnChildExit, RewriteHandoffAt, SystemdSimple, UnwatchedSystemd
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
 VARIABLES active, boardWait, boardActive, handoffKept, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
@@ -80,7 +80,7 @@ BoardClaim ==
 BoardExitEarly ==
     /\ boardWait /\ boardWait' = FALSE
     /\ install' = IF active > 0 THEN install
-                  ELSE IF LeaveOnChildExit THEN "updating" ELSE "failed"
+                  ELSE IF LeaveOnChildExit \/ UnwatchedSystemd THEN "updating" ELSE "failed"
     /\ UNCHANGED <<release,downloaded,exitOk,active,boardActive,handoffKept,aged,
                    original,settings,process,staged,pending,live,board>>
 \* On Linux, systemd-run with Type=exec waits until execve succeeds; Type=simple exits 0
@@ -91,13 +91,13 @@ BoardExecFail ==
                   ELSE IF SystemdSimple THEN "updating" ELSE "failed"
     /\ UNCHANGED <<release,downloaded,exitOk,active,boardActive,handoffKept,aged,
                    original,settings,process,staged,pending,live,board>>
-\* A board updater killed after claiming its lock is settled by the parent's exit callback
-\* only while the updater preserved the handoff timestamp.
+\* A board updater killed after claiming its lock is settled by its observer (the parent
+\* callback or systemd unit watcher) only while it preserved the handoff timestamp.
 BoardCrash ==
     /\ install = "updating" /\ active > 0 /\ boardActive /\ ~boardWait
     /\ active' = active - 1
     /\ aged' = IF active = 1 THEN FALSE ELSE aged
-    /\ install' = IF active = 1 /\ handoffKept THEN "failed" ELSE install
+    /\ install' = IF active = 1 /\ handoffKept /\ ~UnwatchedSystemd THEN "failed" ELSE install
     /\ boardActive' = FALSE /\ handoffKept' = FALSE
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>

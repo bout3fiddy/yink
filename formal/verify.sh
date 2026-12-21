@@ -681,6 +681,7 @@ mutate Release TrustReusedPid UpdatingRuns
 mutate Release LeaveOnChildExit UpdatingRuns
 mutate Release RewriteHandoffAt UpdatingRuns
 mutate Release SystemdSimple UpdatingRuns
+mutate Release UnwatchedSystemd UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

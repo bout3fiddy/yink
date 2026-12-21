@@ -403,6 +403,8 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   yink_env(process.env, repo_root)
   const named = quiet ? undefined : rest[0]
   const directory = data_directory() ?? path.join(home, 'data')
+  const watch = quiet ? handoff_watch_parse() : null
+  if (watch !== null) return update_handoff_watch(home, directory, watch.at_ms)
   const kept = `Your boards are untouched in ${directory}.`
   const refused = update_refused()
 
@@ -600,6 +602,46 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
   }
 }
 
+const handoff_watch_key = 'UPDATE_HANDOFF_MS'
+
+function handoff_watch_parse(): { readonly at_ms?: number } | null {
+  const raw = process.env[handoff_watch_key]
+  if (raw === undefined) return null
+  if (raw === 'any') return {}
+  if (!/^\d+$/.test(raw)) return null
+  const at_ms = Number(raw)
+  return Number.isSafeInteger(at_ms) ? { at_ms } : null
+}
+
+// Inside a systemd transient unit, Type=exec returns once execve succeeds, so this watcher owns
+// the unit, spawns the updater with only the settings path, and settles the handoff if it dies.
+async function update_handoff_watch(
+  home: string,
+  directory: string,
+  handoff_at_ms?: number,
+): Promise<number> {
+  const settings_file = process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+  const child = spawn(process.execPath, [cli_entry, 'update', '--from-board'], {
+    cwd: home,
+    env: launch_env(settings_file),
+    stdio: 'ignore',
+  })
+  const code = await new Promise<number>((resolve) => {
+    let settled = false
+    const done = (value: number) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    child.on('error', () => done(1))
+    child.on('exit', (exit) => done(exit ?? 1))
+  })
+  if (code !== 0) {
+    update_handoff_fail(directory, 'The update did not start.', handoff_at_ms)
+  }
+  return code
+}
+
 // Starts the update from the board, apart from it, so the board stopping under it does not stop
 // it: on Linux in a systemd scope of its own, as the board's service would take any child with
 // it; on a Mac in a session of its own, which launchd leaves when it stops the board. Settings
@@ -620,15 +662,23 @@ export function update_launch(handoff_at_ms?: number): void {
 
   // Where systemd will not start a scope for this user, the update starts as on a Mac.
   // A unit starts with systemd's environment, so carry only the session basics and file path.
-  const unit_keys = ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'YINK_SETTINGS'] as const
+  const handoff_env = handoff_at_ms === undefined ? 'any' : String(handoff_at_ms)
+  const unit_env: NodeJS.ProcessEnv = { ...env, [handoff_watch_key]: handoff_env }
+  const unit_keys = [
+    'PATH',
+    'HOME',
+    'XDG_CONFIG_HOME',
+    'YINK_SETTINGS',
+    handoff_watch_key,
+  ] as const
   const carried = unit_keys
-    .filter((name) => env[name] !== undefined)
-    .map((name) => `--setenv=${name}=${env[name]}`)
+    .filter((name) => unit_env[name] !== undefined)
+    .map((name) => `--setenv=${name}=${unit_env[name]}`)
   const unit = [
     'systemd-run', '--user', '--quiet', '--collect', '--property=Type=exec',
     ...carried, '--', ...argv,
   ]
-  apart(unit, env, home, () => apart(argv, env, home, failed))
+  apart(unit, unit_env, home, () => apart(argv, env, home, failed))
 }
 
 function apart(

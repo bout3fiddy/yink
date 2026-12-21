@@ -429,3 +429,65 @@ test('--from-board keeps handoff at_ms so a post-lock crash settles the record t
       },
     ),
   ))
+
+test.skipIf(process.platform !== 'linux' || !fs.existsSync('/run/systemd/system'))(
+  'a board updater killed after claiming its lock on the systemd path settles to failed',
+  () =>
+    with_root((root) =>
+      with_update_env(
+        root,
+        `#!/bin/sh\necho start >> '__LOG__'\nkill -9 $PPID\n`,
+        async ({ data, starts }) => {
+          // Model systemd-run Type=exec: apply only --setenv values, start in background, exit 0.
+          const bin = path.join(root, 'systemd-bin')
+          fs.mkdirSync(bin, { recursive: true })
+          fs.writeFileSync(
+            path.join(bin, 'systemd-run'),
+            [
+              '#!/bin/sh',
+              'unset UPDATE_HANDOFF_MS YINK_SETTINGS',
+              'while [ "$#" -gt 0 ]; do',
+              '  case "$1" in',
+              '    --setenv=*)',
+              '      pair="${1#--setenv=}"',
+              '      key="${pair%%=*}"',
+              '      val="${pair#*=}"',
+              '      export "$key=$val"',
+              '      ;;',
+              '    --)',
+              '      shift',
+              '      break',
+              '      ;;',
+              '  esac',
+              '  shift',
+              'done',
+              '"$@" </dev/null >/dev/null 2>&1 &',
+              'exit 0',
+            ].join('\n'),
+            { mode: 0o700 },
+          )
+          const saved_path = process.env.PATH
+          process.env.PATH = `${bin}:${saved_path ?? '/usr/bin:/bin'}`
+          try {
+            const handoff = Date.now() - 1000
+            update_record_write(
+              { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: handoff },
+              data,
+            )
+            update_launch(handoff)
+
+            let record = update_record_read(data)
+            for (let waited = 0; waited < 4000 && record?.state !== 'failed'; waited += 25) {
+              await Bun.sleep(25)
+              record = update_record_read(data)
+            }
+            expect(starts()).toBe(1)
+            expect(record).toMatchObject({ state: 'failed', to: '99.0.0' })
+          } finally {
+            if (saved_path === undefined) delete process.env.PATH
+            else process.env.PATH = saved_path
+          }
+        },
+      ),
+    ),
+)
