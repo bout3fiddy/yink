@@ -588,6 +588,7 @@ mutate TouchWake SwallowMouse NoSwallowedMouse
 mutate TouchWake EvictSuppressed NoDoubleClick
 mutate TouchWake RecoverBesidePointer NoDoubleClick
 mutate TouchWake KeepTouchOnHide NoDoubleClick
+mutate TouchWake KeepTouchOnBlur NoDoubleClick
 mutate TouchWake ExpireSeenBeforeLift NoDoubleClick
 mutate TouchWake ExpireSeenAfterGhost NoDoubleClick
 

@@ -1548,3 +1548,51 @@ test('touch fallback ignores taps beside a Pencil held or pressed on a video', (
     }
   })
 })
+
+test('a touch interrupted by top-level window blur never recovers on a late touchend', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. Touch with pointerdown reset by top-level window blur does not recover on touchend.
+      env.pointer('pointerdown', {
+        pointerId: 210, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      touch('touchstart', 1, 100)
+      env.win.dispatchEvent(new Event('blur'))
+      touch('touchend', 1, 140)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      // 2. Touch-only fallback contact without pointerdown also clears on top-level window blur.
+      touch('touchstart', 2, 500)
+      env.win.dispatchEvent(new Event('blur'))
+      touch('touchend', 2, 540)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      // 3. A fresh tap after focus returns still recovers normally.
+      touch('touchstart', 3, 900)
+      touch('touchend', 3, 930)
+      advance(300)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

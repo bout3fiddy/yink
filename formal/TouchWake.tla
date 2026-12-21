@@ -11,7 +11,8 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
           DropSecondFallback, DropRapidSameSource, DropRapidCrossSource, IgnoreHomeReplay,
           CancelPendingOnHomeMouse, CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
-          RecoverBesidePointer, KeepTouchOnHide, ExpireSeenBeforeLift, ExpireSeenAfterGhost
+          RecoverBesidePointer, KeepTouchOnHide, KeepTouchOnBlur, ExpireSeenBeforeLift,
+          ExpireSeenAfterGhost
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           last_source, swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
@@ -225,6 +226,14 @@ StaleLiftAfterHide(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
+\* A touch interrupted by a top-level window blur is reset and must not schedule on late lift.
+StaleLiftAfterBlur(c) ==
+    /\ ~hidden
+    /\ PendingTotal < Cap
+    /\ pending' = IF KeepTouchOnBlur THEN [pending EXCEPT ![c] = @ + 1] ELSE pending
+    /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* A delayed opposite-source lift for an already-recovered tap stays deduplicated across
 \* the recovery and ghost-click windows instead of scheduling a second recovery.
 LateLift(c) ==
@@ -289,6 +298,7 @@ Next ==
         \/ Drag(c)
         \/ TapBesidePointer(c)
         \/ StaleLiftAfterHide(c)
+        \/ StaleLiftAfterBlur(c)
         \/ LateLift(c)
         \/ LateLiftAfterGhost(c)
     \/ BlankTouch

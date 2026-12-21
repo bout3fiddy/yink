@@ -464,6 +464,7 @@ export function touch_wake_install(
         return
       }
       if (!contact.primary || contact.button !== 0) return
+      if (reason === 'reset') touch.clear()
       if (reason === 'cancel') {
         const control = target_control(contact.target)
         if (control !== null) telemetry_tap_miss('miss:cancel', control)
@@ -493,6 +494,9 @@ export function touch_wake_install(
 
   page.addEventListener('click', (event) => recovery.on_click(event), { capture: true, signal })
   page.addEventListener('visibilitychange', on_visibility, { passive: true, signal })
+  if (window.parent === window) {
+    window.addEventListener('blur', touch.clear, { passive: true, signal })
+  }
   window.addEventListener('pagehide', hide, { passive: true, signal })
   window.addEventListener('pageshow', () => wake_root(page), { passive: true, signal })
 
