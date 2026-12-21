@@ -66,6 +66,10 @@ function check_tap_control(
 
   if (!control.isConnected) return { ok: false, reason: 'gone', hit: null }
 
+  if (control.getAttribute('data-touch-wake') === 'off') {
+    return { ok: false, reason: 'skip', hit: null }
+  }
+
   if (control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true') {
     return { ok: false, reason: 'miss:disabled', hit: control }
   }
@@ -390,7 +394,9 @@ export function touch_wake_install(
         return
       }
 
-      if (check.reason !== 'gone') telemetry_tap_miss(check.reason, check.hit)
+      if (check.reason !== 'gone' && check.reason !== 'skip') {
+        telemetry_tap_miss(check.reason, check.hit)
+      }
     },
   })
 

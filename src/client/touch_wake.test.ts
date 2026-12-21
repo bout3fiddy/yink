@@ -9,6 +9,7 @@ class MockControl {
   inert = false
   clicks = 0
   private aria_disabled: string | null = null
+  touch_wake: string | null = null
 
   constructor(private readonly page: EventTarget) {}
 
@@ -18,7 +19,9 @@ class MockControl {
   }
 
   getAttribute(name: string): string | null {
-    return name === 'aria-disabled' ? this.aria_disabled : null
+    if (name === 'aria-disabled') return this.aria_disabled
+    if (name === 'data-touch-wake') return this.touch_wake
+    return null
   }
 
   closest(selector: string): MockControl | null {
@@ -1014,6 +1017,30 @@ test('touch fallback ignores taps beside another pointer and keeps lone cross-id
       touch('touchend', 0, 930)
       advance(260)
       expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
+
+test('a control with data-touch-wake=off never receives synthetic recovery clicks', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    button.touch_wake = 'off'
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 104, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 104, clientX: 40, clientY: 60, timeStamp: 120, target: button,
+      })
+      advance(260)
+      expect(button.clicks).toBe(0)
     } finally {
       stop()
     }

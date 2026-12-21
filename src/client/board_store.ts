@@ -26,7 +26,7 @@ import { reconnect_watch } from './reconnect_watch'
 import { render_heard } from './stage_render'
 import { SyncJoin } from './sync_join'
 import { StagedSocket } from './staged_socket'
-import { gzip_adapter, gzip_asked, gzip_wanted } from './gzip_socket'
+import { gzip_adapter, gzip_asked, gzip_wanted, quiet_close_adapter } from './gzip_socket'
 import { page_id_pattern } from '../shared/take'
 import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
@@ -49,7 +49,10 @@ const sdk = sync_core as unknown as {
   ClientWebSocketAdapter: Adapter
   getTlsyncProtocolVersion?: () => number
 }
-const ClientWebSocketAdapter = gzip_adapter(sdk.ClientWebSocketAdapter, gzip)
+const ClientWebSocketAdapter = gzip_adapter(
+  quiet_close_adapter(sdk.ClientWebSocketAdapter),
+  gzip,
+)
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()

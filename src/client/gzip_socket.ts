@@ -132,3 +132,24 @@ export function gzip_adapter<A extends Adapting>(
   }
   return GzipAdapter as unknown as AdapterClass<A>
 }
+
+// A browser can still deliver a queued open or message task after WebSocket.close().
+// @tldraw/sync-core orphans its socket on close and asserts neither handler fires again.
+// Detach both before closing so leaving a board mid-handshake never throws.
+export function quiet_close_adapter<A extends Adapting>(Adapter: AdapterClass<A>): AdapterClass<A> {
+  const own = (Adapter as unknown as { prototype: Partial<Adapting> }).prototype
+  assert(typeof own._setNewSocket === 'function', 'the library sets its sockets')
+  const Base = Adapter as unknown as new (uri: () => Promise<string>) => Adapting
+  class QuietCloseAdapter extends Base {
+    override _setNewSocket(socket: WebSocket): void {
+      super._setNewSocket(socket)
+      const close = socket.close.bind(socket)
+      socket.close = (code?: number, reason?: string) => {
+        socket.onopen = null
+        socket.onmessage = null
+        close(code, reason)
+      }
+    }
+  }
+  return QuietCloseAdapter as unknown as AdapterClass<A>
+}

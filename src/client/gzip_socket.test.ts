@@ -11,6 +11,7 @@ import {
   gzip_asked,
   gzip_refused_code,
   GzipSocket,
+  quiet_close_adapter,
   type RawSocket,
 } from './gzip_socket'
 
@@ -226,4 +227,39 @@ test('a direct line cannot consume the connection budget ahead of the decoder', 
   expect(await closed).toBe(gzip_refused_code)
   expect(received).toEqual(['a'.repeat(60)])
   line.end()
+})
+
+test('closing a quiet-close adapter detaches open and message before closing the socket', () => {
+  const raw = raw_made()
+  let opened = 0
+  let heard = 0
+  class Library {
+    ws: WebSocket | null = null
+    constructor(readonly uri: () => Promise<string>) {}
+    _setNewSocket(socket: WebSocket) {
+      this.ws = socket
+      socket.onopen = () => {
+        if (this.ws !== socket) throw new Error('orphaned open')
+        opened += 1
+      }
+      socket.onmessage = () => {
+        if (this.ws !== socket) throw new Error('orphaned message')
+        heard += 1
+      }
+    }
+    close() {
+      const ws = this.ws
+      this.ws = null
+      ws?.close()
+    }
+  }
+  const Adapter = quiet_close_adapter(Library)
+  const adapter = new Adapter(async () => 'ws://127.0.0.1/sync')
+  adapter._setNewSocket(raw as unknown as WebSocket)
+  adapter.close()
+  expect(raw.closed).toBe(1000)
+  expect(raw.onopen).toBeNull()
+  expect(raw.onmessage).toBeNull()
+  expect(opened).toBe(0)
+  expect(heard).toBe(0)
 })

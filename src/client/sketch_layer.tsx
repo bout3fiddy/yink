@@ -125,7 +125,7 @@ function Handle(control: Control) {
 
   if (!at) return null
   return (
-    <Button kind="icon" className="sketch__handle"
+    <Button kind="icon" className="sketch__handle" data-touch-wake="off"
       aria-label={name} style={at}
       onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer}
       onLostPointerCapture={cancel} onPointerCancel={cancel}
