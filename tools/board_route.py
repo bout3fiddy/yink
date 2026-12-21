@@ -201,11 +201,26 @@ class PotionRouter:
 
         self.boards = boards
         self.board_by_id = {b["id"]: b for b in boards}
+        self._vec_cache: dict[str, Any] = {}
         snap = _latest_snapshot(POTION_REPO)
         self.tk = Tokenizer.from_file(str(snap / "tokenizer.json"))
         with safe_open(str(snap / "model.safetensors"), framework="numpy") as f:
             self.emb = f.get_tensor("embeddings")
-        self.board_vecs = np.stack([self._embed(board_label(b)) for b in boards], axis=0)
+        self.board_vecs = self._vectors_for(boards)
+
+    def _vectors_for(self, boards: list[dict[str, str]]) -> Any:
+        np = self.np
+        if not boards:
+            return np.zeros((0, self.emb.shape[1]), dtype=np.float32)
+        vecs = []
+        for b in boards:
+            lbl = board_label(b)
+            v = self._vec_cache.get(lbl)
+            if v is None:
+                v = self._embed(lbl)
+                self._vec_cache[lbl] = v
+            vecs.append(v)
+        return np.stack(vecs, axis=0)
 
     def _embed(self, text: str) -> Any:
         np = self.np
@@ -324,36 +339,55 @@ class HybridRouter:
             "Which board should handle this user message? Pick the best matching board, "
             f"or {NEW_BOARD_KEY} only if none of the listed boards are relevant."
         )
-        self.route("warm up")
+        if boards:
+            self.route("warm up")
 
-    def _shortlist(self, query: str) -> list[dict[str, str]]:
-        # Combine normalized lexical + potion ranks (Reciprocal Rank Fusion)
+    def _shortlist(
+        self, query: str, boards: list[dict[str, str]]
+    ) -> list[dict[str, str]]:
+        lex = self.lexical if boards is self.boards else LexicalRouter(boards)
         q_toks = set(_tokens(query))
         lex_scores: list[tuple[str, float]] = []
-        for b, nt, dt in zip(self.boards, self.lexical.name_toks, self.lexical.doc_toks):
-            s = sum(self.lexical.idf.get(t, 1.0) for t in (q_toks & dt))
-            s += 1.5 * sum(self.lexical.idf.get(t, 1.0) for t in (q_toks & nt))
+        for b, nt, dt in zip(boards, lex.name_toks, lex.doc_toks):
+            s = sum(lex.idf.get(t, 1.0) for t in (q_toks & dt))
+            s += 1.5 * sum(lex.idf.get(t, 1.0) for t in (q_toks & nt))
             lex_scores.append((b["id"], s))
         lex_rank = {
             bid: i for i, (bid, _) in enumerate(sorted(lex_scores, key=lambda x: -x[1]))
         }
 
         qv = self.potion._embed(query)
-        sims = (self.potion.board_vecs @ qv).tolist()
+        vecs = self.potion.board_vecs if boards is self.boards else self.potion._vectors_for(boards)
+        sims = (vecs @ qv).tolist()
         pot_rank = {
             b["id"]: i
-            for i, (b, _) in enumerate(sorted(zip(self.boards, sims), key=lambda x: -x[1]))
+            for i, (b, _) in enumerate(sorted(zip(boards, sims), key=lambda x: -x[1]))
         }
 
         rrf = sorted(
-            self.boards,
+            boards,
             key=lambda b: -(1.0 / (5 + lex_rank[b["id"]]) + 1.0 / (5 + pot_rank[b["id"]])),
         )
         return rrf[: self.top_k]
 
-    def route(self, query: str) -> dict[str, Any]:
+    def route(
+        self, query: str, boards: list[dict[str, str]] | None = None
+    ) -> dict[str, Any]:
+        active = self.boards if boards is None else boards
+        by_id = self.board_by_id if boards is None else {b["id"]: b for b in active}
         t0 = time.perf_counter()
-        cands = self._shortlist(query)
+        if not active:
+            return {
+                "action": "new_board",
+                "board_id": None,
+                "board_name": "New board",
+                "confidence": 1.0,
+                "margin": 1.0,
+                "alternatives": [],
+                "latency_ms": 0.0,
+                "engine": self.name,
+            }
+        cands = self._shortlist(query, active)
         key_to_id: dict[str, str] = {}
         options: dict[str, str] = {}
         for i, b in enumerate(cands, 1):
@@ -373,7 +407,7 @@ class HybridRouter:
             ((key_to_id[k], p) for k, p in res["probabilities"].items()),
             key=lambda x: -x[1],
         )
-        out = _decide_action(ranked, self.board_by_id, route_min=0.55, margin_min=0.20)
+        out = _decide_action(ranked, by_id, route_min=0.55, margin_min=0.20)
         out["concentration"] = round(float(res["entropy_concentration"]), 4)
         out["input_tokens"] = int(res["input_tokens"])
         out["head_tokens"] = int(res["head_tokens"])
@@ -517,6 +551,18 @@ def serve(router: Any, port: int) -> None:
         def log_message(self, fmt: str, *args: Any) -> None:
             pass
 
+        def do_GET(self) -> None:
+            if self.path != "/health":
+                self.send_error(404)
+                return
+            last_hit[0] = time.monotonic()
+            payload = json.dumps({"ready": True, "engine": router.name}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
         def do_POST(self) -> None:
             if self.path != "/route":
                 self.send_error(404)
@@ -524,9 +570,26 @@ def serve(router: Any, port: int) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8"))
             query = str(body.get("query") or "").strip()
+            raw_boards = body.get("boards")
+            live_boards = None
+            if isinstance(raw_boards, list):
+                live_boards = [
+                    {
+                        "id": str(b.get("id") or ""),
+                        "name": str(b.get("name") or "Scratch pad"),
+                        "path": str(b.get("path") or ""),
+                        "about": str(b.get("about") or ""),
+                    }
+                    for b in raw_boards
+                    if isinstance(b, dict) and b.get("id")
+                ]
             with lock:
                 last_hit[0] = time.monotonic()
-                res = router.route(query)
+                res = (
+                    router.route(query, live_boards)
+                    if live_boards is not None and hasattr(router, "_shortlist")
+                    else router.route(query)
+                )
             payload = json.dumps(res).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -569,7 +632,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=7792)
     args = ap.parse_args()
 
-    boards = load_catalog(args.registry, args.boards_dir)
+    boards = load_catalog(args.registry, args.boards_dir) if args.registry.is_file() else []
     if args.bench:
         engines = (
             ["lexical", "potion", "jev", "hybrid"] if args.engine == "all" else [args.engine]

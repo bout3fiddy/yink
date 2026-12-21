@@ -26,6 +26,19 @@
   background: var(--vellum);
 }
 
+.home-composer__picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 8px;
+}
+
+.home-composer__picks-label {
+  color: var(--lead);
+  font: var(--text-label);
+}
+
 .home-composer__well {
   display: flex;
   align-items: flex-end;

@@ -34,20 +34,31 @@ type Props = {
   onGo: (to: Place) => void
 }
 
+function board_abouts(latest: ReturnType<typeof use_latest>): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const one of latest?.boards ?? []) {
+    const told = (one as { told?: { about?: unknown } }).told
+    if (typeof told?.about === 'string' && told.about !== '') map[one.id] = told.about
+  }
+  return map
+}
+
 // Home and a project's Overview differ only in which boards they cover and whether
 // opening them counts as a visit to Home.
 export function HomeOverview(props: {
   scope: 'home' | 'project'
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
+  projects?: SessionsState['projects']
   sheet_open?: boolean
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
-  const { latest, list, sheet_open, asks } = props
+  const { latest, list, projects, sheet_open, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
+  const abouts = useMemo(() => board_abouts(latest), [latest])
 
   if (latest === null) return null
 
@@ -71,7 +82,13 @@ export function HomeOverview(props: {
         }}
       />
       {props.scope === 'home' && !sheet_open && (
-        <HomeQuickComposer list={list} visits={visits} onChoose={props.onChoose} />
+        <HomeQuickComposer
+          list={list}
+          projects={projects ?? []}
+          abouts={abouts}
+          visits={visits}
+          onChoose={props.onChoose}
+        />
       )}
     </>
   )
@@ -94,6 +111,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const overview = {
     latest,
     list,
+    projects: sessions.projects,
     sheet_open: views.ask !== null,
     asks,
     onOpen: open_set,

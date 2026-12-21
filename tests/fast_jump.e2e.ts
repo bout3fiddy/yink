@@ -23,7 +23,7 @@ let server: ReturnType<typeof spawn> | null = null
 const serve = (at: number) =>
   spawn(bun, [cli_entry, 'serve', '--port', String(at)], {
     cwd: repo_root,
-    env: { ...process.env, BOARD_DATA_DIR: data_directory },
+    env: { ...process.env, BOARD_DATA_DIR: data_directory, BOARD_ROUTE_PORT: '0' },
     stdio: ['ignore', 'ignore', 'inherit'],
   })
 
