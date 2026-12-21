@@ -67,6 +67,7 @@ import { SimulatedPad } from './simulated_pad'
 import { schedule_simulate } from './simulated_schedule'
 import { SimulatedTalker, talker_stats_zero } from './simulated_talker'
 import { todos_simulate } from './simulated_todos'
+import { workflows_simulate } from './simulated_workflows'
 import { globals_install, microtasks_drain, VirtualTime } from './virtual_time'
 
 type Step = 'draw' | 'send' | 'resend' | 'edit' | 'retry' | 'undo' | 'talk' | 'restart'
@@ -294,6 +295,7 @@ class Simulator {
     if (!this.recording) schedule_simulate(this.prng, (event) => this.trace(event))
     if (!this.recording) await line_simulate(this.prng, (event) => this.trace(event))
     if (!this.recording) await todos_simulate(this.prng, (event) => this.trace(event))
+    if (!this.recording) await workflows_simulate(this.prng, (event) => this.trace(event))
     for (const pad of this.pads) pad.close()
     for (const uploader of this.uploaders) uploader.stop()
     for (const client of this.clients) client.close()
