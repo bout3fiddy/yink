@@ -94,22 +94,36 @@ export function sleep_write(binding_file: string, record: SleepRecord) {
   fs.renameSync(fresh, file)
 }
 
-export function sleep_read(file: string): SleepRecord | null {
+type SleepRead =
+  | { readonly kind: 'valid'; readonly record: SleepRecord }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'unreadable' }
+
+function sleep_read_checked(file: string): SleepRead {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
+  const read = file_read_bounded(file, record_bytes_max)
+
+  if (read.kind === 'unreadable') return { kind: 'unreadable' }
+
+  if (read.kind === 'too_large') return { kind: 'invalid' }
+
+  assert(read.kind === 'read', 'only read bytes are parsed')
 
   try {
-    const read = file_read_bounded(file, record_bytes_max)
-
-    if (read.kind !== 'read') return null
-
     const text = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes)
     const value: unknown = JSON.parse(text)
-    return sleep_record_valid(value) ? value : null
+    return sleep_record_valid(value) ? { kind: 'valid', record: value } : { kind: 'invalid' }
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
-    return null
+    return { kind: 'invalid' }
   }
+}
+
+export function sleep_read(file: string): SleepRecord | null {
+  const found = sleep_read_checked(file)
+  assert(found.kind !== 'valid' || sleep_record_valid(found.record), 'a read record is valid')
+  return found.kind === 'valid' ? found.record : null
 }
 
 // One host takes the record: of two woken on it, the one whose unlink fails goes again. Null when
@@ -132,16 +146,22 @@ export function sleep_claim(file: string): SleepRecord | null {
 
 // Every valid record in the agents' folder (or one board's/member's), visited one at a time
 // without a collection cap so cleanup sweeps see records beyond asleep_max. Return false from
-// visit to stop early. A folder not made yet holds none.
+// visit to stop early. Folder-wide sweeps may pass on_invalid to drop malformed or mismatched
+// .sleep files without touching companion bindings or unreadable/claimed entries.
 export function sleepers_sweep(
   directory: string,
   visit: (file: string, record: SleepRecord) => boolean | void,
   session?: string,
   member?: string,
+  on_invalid?: (file: string) => void,
 ): void {
   assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
   assert(session === undefined || /^[0-9a-f]{16}$/.test(session), 'a filtered board has a valid id')
   assert(member === undefined || member_id_valid(member), 'a filtered member has a valid id')
+  assert(
+    on_invalid === undefined || (session === undefined && member === undefined),
+    'invalid records are swept folder-wide',
+  )
   let names: string[]
 
   try {
@@ -158,13 +178,18 @@ export function sleepers_sweep(
     if (session !== undefined && !name.startsWith(`${session}-`)) continue
 
     const file = path.join(directory, name)
-    const record = sleep_read(file)
+    const read = sleep_read_checked(file)
 
-    if (record === null || !name.startsWith(`${record.session}-`)) continue
+    if (read.kind === 'unreadable') continue
 
-    if (member !== undefined && record.member !== member) continue
+    if (read.kind === 'invalid' || !name.startsWith(`${read.record.session}-`)) {
+      on_invalid?.(file)
+      continue
+    }
 
-    if (visit(file, record) === false) break
+    if (member !== undefined && read.record.member !== member) continue
+
+    if (visit(file, read.record) === false) break
   }
 }
 

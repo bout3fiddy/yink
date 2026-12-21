@@ -7,15 +7,16 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
-          SkipRestartDispatch, SkipRefill, RetireWhileFull
+          SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
-          queued, refused, listeners_full,
+          queued, refused, listeners_full, invalid_disk, invalid_pending,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
-          queued, refused, listeners_full,
+          queued, refused, listeners_full, invalid_disk, invalid_pending,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live>>
 displaced_vars == <<handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending,
                     wiped_live>>
+invalid_vars == <<invalid_disk, invalid_pending>>
 
 Members == {1, 2}
 Cap == 1
@@ -44,6 +45,8 @@ Init ==
     /\ queued = [m \in Members |-> FALSE]
     /\ refused = [m \in Members |-> FALSE]
     /\ listeners_full = FALSE
+    /\ invalid_disk = FALSE
+    /\ invalid_pending = FALSE
     /\ handoff = FALSE
     /\ displaced_sock = "none"
     /\ displaced_host = "none"
@@ -71,14 +74,14 @@ HostConnect(m) ==
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
                IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
-    /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, displaced_vars>>
+    /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
 \* Host passes its idle check and begins writing a sleep record.
 HostBeginSleep(m) ==
     /\ host[m] = "awake"
     /\ host' = [host EXCEPT ![m] = "sleeping"]
     /\ UNCHANGED <<member, socket, disk, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Host writes .sleep beside .binding and exits. May happen after removal or close.
 HostWriteSleep(m) ==
@@ -88,7 +91,7 @@ HostWriteSleep(m) ==
     /\ pending_sweep' = [pending_sweep EXCEPT ![m] =
         IF member[m] = "removed" /\ socket[m] = "none" THEN TRUE ELSE @]
     /\ UNCHANGED <<member, socket, tracked, expired, retired_waking, queued, refused,
-                   listeners_full, displaced_vars>>
+                   listeners_full, displaced_vars, invalid_vars>>
 
 \* Woken host claims .sleep on disk and dies before subscribing.
 HostClaimLost(m) ==
@@ -99,7 +102,7 @@ HostClaimLost(m) ==
     /\ disk' = [disk EXCEPT ![m] = FALSE]
     /\ host' = [host EXCEPT ![m] = "lost"]
     /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Woken host claims .sleep on disk while the 64-listener cap is full and stays alive retrying.
 HostClaimRetrying(m) ==
@@ -111,7 +114,7 @@ HostClaimRetrying(m) ==
     /\ disk' = [disk EXCEPT ![m] = FALSE]
     /\ host' = [host EXCEPT ![m] = "retrying"]
     /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Other boards fill or free the service-wide 64-listener cap.
 \* Freeing a full table starts a fresh wake_wait_ms window for claimed waking hosts.
@@ -123,7 +126,7 @@ ToggleListenersFull ==
              IF tracked[m] = "waking" /\ ~disk[m] THEN FALSE ELSE expired[m]]
          ELSE expired
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
-                   queued, refused, displaced_vars>>
+                   queued, refused, displaced_vars, invalid_vars>>
 
 \* A host started before a server restart claims .sleep after the new server restored it
 \* as "sleeping" with no wake timestamp yet.
@@ -134,7 +137,7 @@ HostClaimSleeping(m) ==
     /\ disk[m]
     /\ disk' = [disk EXCEPT ![m] = FALSE]
     /\ UNCHANGED <<member, socket, host, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Server closes the listener: normal left() tracks sleepers up to Cap;
 \* late close of a detached listener sweeps any sleep record of a removed member.
@@ -157,7 +160,7 @@ SocketClose(m) ==
               disk' = [disk EXCEPT ![m] = FALSE]
             ELSE UNCHANGED disk
     /\ UNCHANGED <<member, host, expired, pending_sweep, retired_waking, queued, listeners_full,
-                   displaced_vars>>
+                   displaced_vars, invalid_vars>>
 
 \* Removing a member detaches its socket, drops tracking, and scans disk for its records.
 RemoveMember(m) ==
@@ -178,7 +181,7 @@ RemoveMember(m) ==
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
                IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
-    /\ UNCHANGED <<host, pending_sweep, retired_waking, listeners_full, displaced_vars>>
+    /\ UNCHANGED <<host, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
 \* Ownership handoff on initial member 1: member[1] stays "present" for the replacement
 \* owner while the displaced owner's socket is detached and its sleep record is swept.
@@ -205,7 +208,7 @@ Handoff ==
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
                IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
-    /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, wiped_live>>
+    /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, wiped_live, invalid_vars>>
 
 \* A displaced host that began sleeping before handoff writes its late sleep record after.
 DisplacedWriteSleep ==
@@ -214,7 +217,8 @@ DisplacedWriteSleep ==
     /\ displaced_disk' = TRUE
     /\ displaced_pending' = IF displaced_sock = "none" THEN TRUE ELSE displaced_pending
     /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, handoff, displaced_sock, wiped_live>>
+                   queued, refused, listeners_full, handoff, displaced_sock, wiped_live,
+                   invalid_vars>>
 
 \* The displaced owner's detached listener closes and sweeps only stale-owner records.
 DisplacedClose ==
@@ -229,7 +233,7 @@ DisplacedClose ==
        ELSE
          /\ UNCHANGED <<disk, tracked, expired, wiped_live>>
     /\ UNCHANGED <<member, socket, host, pending_sweep, retired_waking, queued, refused,
-                   listeners_full, handoff, displaced_host, displaced_pending>>
+                   listeners_full, handoff, displaced_host, displaced_pending, invalid_vars>>
 
 \* A durable request arrives and schedules a wake for a tracked sleeper.
 Wake(m) ==
@@ -239,7 +243,7 @@ Wake(m) ==
     /\ expired' = [expired EXCEPT ![m] = FALSE]
     /\ queued' = [queued EXCEPT ![m] = TRUE]
     /\ UNCHANGED <<member, socket, host, disk, pending_sweep, retired_waking, refused,
-                   listeners_full, displaced_vars>>
+                   listeners_full, displaced_vars, invalid_vars>>
 
 \* The wake_wait_ms window elapses without the host connecting. A live retrying host
 \* reconnects within wake_wait_ms once capacity opens, so it can only time out while full.
@@ -249,7 +253,7 @@ WakeExpire(m) ==
     /\ (host[m] # "retrying" \/ listeners_full)
     /\ expired' = [expired EXCEPT ![m] = TRUE]
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* A request arrives past wake_wait_ms after a woken host claimed .sleep without connecting.
 \* While the 64-listener cap is full, a retrying host keeps a fresh wake window instead of
@@ -281,7 +285,7 @@ RequestAfterLost(m) ==
                       IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
                  /\ retired_waking' =
                       (retired_waking \/ (next_mem[m] = "removed" /\ host[m] = "retrying"))
-    /\ UNCHANGED <<socket, host, disk, pending_sweep, listeners_full, displaced_vars>>
+    /\ UNCHANGED <<socket, host, disk, pending_sweep, listeners_full, displaced_vars, invalid_vars>>
 
 \* A request arrives after a host claimed a record that the restarted server still tracks
 \* as "sleeping": grant the wake window instead of retiring the starting host immediately.
@@ -300,10 +304,18 @@ RequestClaimed(m) ==
          /\ expired' = [expired EXCEPT ![m] = FALSE]
          /\ UNCHANGED <<member, retired_waking>>
     /\ UNCHANGED <<socket, host, disk, pending_sweep, queued, refused, listeners_full,
-                   displaced_vars>>
+                   displaced_vars, invalid_vars>>
+
+\* A malformed, oversized, or session-mismatched .sleep file lands in the agents folder.
+CorruptSleep ==
+    /\ ~invalid_disk
+    /\ invalid_disk' = TRUE
+    /\ invalid_pending' = TRUE
+    /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
+                   queued, refused, listeners_full, displaced_vars>>
 
 \* Server restart: AgentsAsleep.open scans on-disk sleep records up to Cap, sweeps stale
-\* removed/displaced records, and dispatches any durably queued unpolled requests.
+\* removed/displaced/invalid records, and dispatches any durably queued unpolled requests.
 ServerRestart ==
     /\ \A m \in Members : socket[m] = "none" /\ host[m] \notin {"lost", "retrying"}
     /\ displaced_sock = "none"
@@ -322,6 +334,8 @@ ServerRestart ==
             /\ pending_sweep' = [m \in Members |-> FALSE]
             /\ displaced_disk' = FALSE
             /\ displaced_pending' = FALSE
+            /\ invalid_disk' = IF SkipInvalidSweep THEN invalid_disk ELSE FALSE
+            /\ invalid_pending' = FALSE
             /\ UNCHANGED <<member, socket, host, queued, retired_waking, listeners_full,
                            handoff, displaced_sock, displaced_host, wiped_live>>
 
@@ -377,6 +391,8 @@ RetireTick ==
               IF ~SkipRetireSweep /\ ~IgnoreOwnerOnSweep /\ ~HiddenDisplaced THEN FALSE
               ELSE displaced_disk
          /\ displaced_pending' = FALSE
+         /\ invalid_disk' = IF ~SkipInvalidSweep /\ ~HiddenDisplaced THEN FALSE ELSE invalid_disk
+         /\ invalid_pending' = FALSE
          /\ UNCHANGED <<host, listeners_full, handoff, displaced_sock, displaced_host, wiped_live>>
 
 Next ==
@@ -394,6 +410,7 @@ Next ==
         \/ RequestAfterLost(m)
         \/ RequestClaimed(m)
     \/ ToggleListenersFull
+    \/ CorruptSleep
     \/ Handoff
     \/ DisplacedWriteSleep
     \/ DisplacedClose
@@ -408,6 +425,7 @@ RemovedClean ==
     /\ \A m \in Members :
         (member[m] = "removed" /\ socket[m] = "none" /\ ~pending_sweep[m]) => ~disk[m]
     /\ (displaced_sock = "none" /\ ~displaced_pending) => ~displaced_disk
+    /\ ~invalid_pending => ~invalid_disk
 KeepWaking == ~retired_waking
 NoStrandedLost == \A m \in Members : host[m] = "lost" => (member[m] = "removed" \/ tracked[m] = "waking")
 ReplacementKept == ~wiped_live

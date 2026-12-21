@@ -21,6 +21,7 @@ import {
 } from './agent_sleep'
 import type { BoardRegistry } from './board_registry'
 import { idle_verdict } from './http_idle'
+import { file_remove } from './storage'
 
 // A host takes some seconds to start and take its record; one not there by then is woken again.
 export const wake_wait_ms = 60_000
@@ -67,10 +68,16 @@ export class AgentsAsleep {
       removed: (session, member) => this.removed(session, member),
     })
 
-    sleepers_sweep(this.directory, (file, record) => {
-      if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
-      else this.keep(file, record)
-    })
+    sleepers_sweep(
+      this.directory,
+      (file, record) => {
+        if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
+        else this.keep(file, record)
+      },
+      undefined,
+      undefined,
+      file_remove,
+    )
 
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     assert(this.timer === null, 'opened once')
@@ -133,21 +140,27 @@ export class AgentsAsleep {
     if (!this.overflowed || this.asleep.size >= asleep_max) return refilled
 
     let left_out = false
-    sleepers_sweep(this.directory, (file, record) => {
-      if (this.member(record.session, record.member, record.owner) === null) {
-        sleep_drop(file)
-        return
-      }
-      const id = `${record.session}:${record.member}`
-      if (this.asleep.has(id) || this.registry.listening(record.session, record.member)) return
+    sleepers_sweep(
+      this.directory,
+      (file, record) => {
+        if (this.member(record.session, record.member, record.owner) === null) {
+          sleep_drop(file)
+          return
+        }
+        const id = `${record.session}:${record.member}`
+        if (this.asleep.has(id) || this.registry.listening(record.session, record.member)) return
 
-      if (this.asleep.size >= asleep_max) {
-        left_out = true
-        return false
-      }
-      this.keep(file, record)
-      refilled.add(record.session)
-    })
+        if (this.asleep.size >= asleep_max) {
+          left_out = true
+          return false
+        }
+        this.keep(file, record)
+        refilled.add(record.session)
+      },
+      undefined,
+      undefined,
+      file_remove,
+    )
     this.overflowed = left_out
     assert(this.asleep.size <= asleep_max, 'refilled sleepers fit the service budget')
     assert(this.overflowed || this.asleep.size <= asleep_max, 'overflow state stays bounded')
@@ -365,9 +378,15 @@ export class AgentsAsleep {
     const elapsed = this.time.elapsed_ms()
 
     // Drop any sleep record whose member left before or after its removal scan.
-    sleepers_sweep(this.directory, (file, record) => {
-      if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
-    })
+    sleepers_sweep(
+      this.directory,
+      (file, record) => {
+        if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
+      },
+      undefined,
+      undefined,
+      file_remove,
+    )
 
     for (const asleep of [...this.asleep.values()]) {
       if (this.retire_one(asleep, now, elapsed)) continue

@@ -1019,3 +1019,51 @@ test('a woken sleeper blocked by the 64-listener cap is kept until capacity open
     else process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
   }
 })
+
+test('open and retire sweep malformed sleep files without touching companion bindings', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const first = registry.create('Invalid records')
+  const other = registry.create('Other')
+  if (first.kind !== 'created' || other.kind !== 'created') throw Error('expected boards')
+  const session = first.session.id
+  const joined = registry.change_members(key, session, 'Quill')
+  if (typeof joined === 'string' || !joined.member) throw Error('expected a member')
+  const member = joined.member.id
+
+  try {
+    const binding = binding_for(session)
+    const work = work_kept_file(binding)
+    fs.writeFileSync(work, '{}', { mode: 0o600 })
+    const malformed = sleep_file(binding)
+    fs.writeFileSync(malformed, '{"session":"not-a-session"}', { mode: 0o600 })
+
+    const mismatched_binding = binding_for(session)
+    const mismatched = sleep_file(mismatched_binding)
+    fs.writeFileSync(mismatched, JSON.stringify(record(other.session.id, member, 1)), {
+      mode: 0o600,
+    })
+
+    // Read-only sleepers() skips invalid files without mutating disk.
+    expect(sleepers(directory).size).toBe(0)
+    expect(fs.existsSync(malformed)).toBe(true)
+    expect(fs.existsSync(mismatched)).toBe(true)
+
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    asleep.open()
+    expect(fs.existsSync(malformed)).toBe(false)
+    expect(fs.existsSync(mismatched)).toBe(false)
+    expect(fs.existsSync(binding)).toBe(true)
+    expect(fs.existsSync(work)).toBe(true)
+    expect(fs.existsSync(mismatched_binding)).toBe(true)
+
+    // Oversized or corrupt files appearing later are swept on retire without dropping bindings.
+    fs.writeFileSync(malformed, 'x'.repeat(5000), { mode: 0o600 })
+    asleep.retire()
+    expect(fs.existsSync(malformed)).toBe(false)
+    expect(fs.existsSync(binding)).toBe(true)
+    expect(fs.existsSync(work)).toBe(true)
+  } finally {
+    registry.close()
+  }
+})
