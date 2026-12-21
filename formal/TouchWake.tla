@@ -11,8 +11,8 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
           DropSecondFallback, DropRapidSameSource, DropRapidCrossSource, IgnoreHomeReplay,
           CancelPendingOnHomeMouse, CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
-          RecoverBesidePointer, KeepTouchOnHide, KeepTouchOnBlur, ExpireSeenBeforeLift,
-          ExpireSeenAfterGhost
+          RecoverBesidePointer, KeepTouchOnHide, KeepTouchOnBlur, RecoverPointerDrag,
+          ExpireSeenBeforeLift, ExpireSeenAfterGhost
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           last_source, swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
@@ -234,6 +234,15 @@ StaleLiftAfterBlur(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
+\* A touch dragged past slop on pointermove is not a tap, even if touchmove is absent
+\* and touchend arrives near the starting point (with or without an earlier pointerup).
+DragLiftFallback(c) ==
+    /\ ~hidden
+    /\ PendingTotal < Cap
+    /\ pending' = IF RecoverPointerDrag THEN [pending EXCEPT ![c] = @ + 1] ELSE pending
+    /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* A delayed opposite-source lift for an already-recovered tap stays deduplicated across
 \* the recovery and ghost-click windows instead of scheduling a second recovery.
 LateLift(c) ==
@@ -299,6 +308,7 @@ Next ==
         \/ TapBesidePointer(c)
         \/ StaleLiftAfterHide(c)
         \/ StaleLiftAfterBlur(c)
+        \/ DragLiftFallback(c)
         \/ LateLift(c)
         \/ LateLiftAfterGhost(c)
     \/ BlankTouch

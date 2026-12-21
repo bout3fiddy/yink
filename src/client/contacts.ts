@@ -285,12 +285,13 @@ export function contact_still(serial: number): boolean {
   return state.live.some((one) => one.serial === serial && one.alone && !one.moved)
 }
 
-// Whether a single touch contact is alone across every tracked pointer type (regardless of
-// whether the browser assigns matching touch.identifier and pointerId values).
+// Whether a single touch contact is alone across every tracked pointer type and has not moved
+// past tap slop (regardless of whether touch.identifier and pointerId match).
 export function contact_touch_alone(): boolean {
   if (video_live.length > 0) return false
   if (state.live.length === 0) return true
-  return state.live.length === 1 && state.live[0]!.type === 'touch' && state.live[0]!.alone
+  const touch = state.live[0]!
+  return state.live.length === 1 && touch.type === 'touch' && touch.alone && !touch.moved
 }
 
 // Advances whenever an ignored video pointer starts so touch fallback notices mid-touch presses.

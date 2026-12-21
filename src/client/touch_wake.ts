@@ -464,7 +464,7 @@ export function touch_wake_install(
         return
       }
       if (!contact.primary || contact.button !== 0) return
-      if (reason === 'reset') touch.clear()
+      if (reason === 'reset' || contact.moved) touch.clear()
       if (reason === 'cancel') {
         const control = target_control(contact.target)
         if (control !== null) telemetry_tap_miss('miss:cancel', control)

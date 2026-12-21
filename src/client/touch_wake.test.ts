@@ -1596,3 +1596,61 @@ test('a touch interrupted by top-level window blur never recovers on a late touc
     }
   })
 })
+
+test('a touch drag reported only by pointermove never recovers on touchend', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, x: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: x, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. touchend without pointerup after pointermove-only drag away and back.
+      env.pointer('pointerdown', {
+        pointerId: 220, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      touch('touchstart', 1, 40, 100)
+      env.pointer('pointermove', { pointerId: 220, clientX: 100, clientY: 60 })
+      touch('touchend', 1, 41, 140)
+      advance(300)
+      expect(button.clicks).toBe(0)
+      env.pointer('pointerup', {
+        pointerId: 220, clientX: 41, clientY: 60, timeStamp: 145, target: button,
+      })
+
+      // 2. pointerup before touchend after pointermove-only drag away and back.
+      env.pointer('pointerdown', {
+        pointerId: 221, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 600, target: button,
+      })
+      touch('touchstart', 2, 40, 600)
+      env.pointer('pointermove', { pointerId: 221, clientX: 100, clientY: 60 })
+      env.pointer('pointerup', {
+        pointerId: 221, clientX: 41, clientY: 60, timeStamp: 640, target: button,
+      })
+      touch('touchend', 2, 41, 645)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      // 3. A clean tap afterward still recovers.
+      touch('touchstart', 3, 40, 1200)
+      touch('touchend', 3, 40, 1240)
+      advance(300)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
