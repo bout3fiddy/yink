@@ -1654,3 +1654,58 @@ test('a touch drag reported only by pointermove never recovers on touchend', () 
     }
   })
 })
+
+test('touchend recovers chrome fall-through and deduplicates against pointerup', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const chat = new MockControl(env.doc)
+    Object.assign(chat, {
+      getBoundingClientRect: () => ({
+        left: 320, top: 50, right: 364, bottom: 94, width: 44, height: 44,
+      }),
+    })
+    const canvas = new MockControl(env.doc)
+    canvas.closest = (selector: string) => (selector === '.surface' ? canvas : null)
+    Object.assign(env.doc, {
+      querySelector: () => null,
+      querySelectorAll: (selector: string) => (selector.includes('.rail') ? [] : [chat]),
+    })
+    env.point_to(canvas)
+
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 340, clientY: 70 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: canvas, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      // 1. touchend alone on a canvas fall-through recovers the chrome button.
+      touch('touchstart', 1, 100)
+      touch('touchend', 1, 130)
+      advance(300)
+      expect(chat.clicks).toBe(1)
+
+      // 2. pointerup + touchend for one fall-through tap deduplicate to a single click.
+      env.pointer('pointerdown', {
+        pointerId: 230, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 340, clientY: 70, timeStamp: 1000, target: canvas,
+      })
+      touch('touchstart', 2, 1000)
+      env.pointer('pointerup', {
+        pointerId: 230, clientX: 340, clientY: 70, timeStamp: 1030, target: canvas,
+      })
+      touch('touchend', 2, 1035)
+      advance(300)
+      expect(chat.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})

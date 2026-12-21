@@ -178,8 +178,13 @@ class ClickRecovery {
     }
   }
 
-  schedule(control: HTMLElement, from: string, at_ms: number, end_ms: number): void {
-    const source = tap_source(from)
+  schedule(
+    control: HTMLElement,
+    from: string,
+    at_ms: number,
+    end_ms: number,
+    source: TapSource = tap_source(from),
+  ): void {
     const end = Math.max(at_ms, end_ms)
     const seen_at = this.seen_taps.findIndex(
       (one) =>
@@ -358,6 +363,7 @@ function touch_fallback_install(
   page: Document,
   recovery: ClickRecovery,
   signal: AbortSignal,
+  last_miss_ms: { value: number },
 ): { readonly disturb: (contact: Contact) => void; readonly clear: () => void } {
   let active: TouchStart | null = null
 
@@ -391,8 +397,7 @@ function touch_fallback_install(
     }
     const dist = Math.hypot(touch.clientX - press.x, touch.clientY - press.y)
     if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
-    const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
-    if (check.ok) recovery.schedule(check.control, 'recovered:touch', press.at_ms, event.timeStamp)
+    recover_touch_target(page, recovery, press, touch, event.timeStamp, last_miss_ms)
   }
 
   const cancel = () => {
@@ -426,16 +431,36 @@ function handle_target_miss(
   at_ms: number,
   end_ms: number,
   last_ms: { value: number },
+  source: TapSource,
 ): void {
   const through = chrome_fallthrough(page, hit, x, y)
   if (through !== null) {
-    recovery.schedule(through, 'recovered:hit', at_ms, end_ms)
+    recovery.schedule(through, 'recovered:hit', at_ms, end_ms, source)
     return
   }
   const now_ms = Date.now()
   if (in_chrome_edge(y) && !editable_target(hit) && now_ms - last_ms.value >= miss_rate_ms) {
     last_ms.value = now_ms
     telemetry_tap_miss('miss:target', hit)
+  }
+}
+
+function recover_touch_target(
+  page: Document,
+  recovery: ClickRecovery,
+  press: TouchStart,
+  touch: Touch,
+  end_ms: number,
+  last_miss_ms: { value: number },
+): void {
+  const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
+  if (check.ok) {
+    recovery.schedule(check.control, 'recovered:touch', press.at_ms, end_ms, 'touch')
+  } else if (check.reason === 'miss:target') {
+    handle_target_miss(
+      page, recovery, check.hit, touch.clientX, touch.clientY,
+      press.at_ms, end_ms, last_miss_ms, 'touch',
+    )
   }
 }
 
@@ -451,7 +476,7 @@ export function touch_wake_install(
   const last_miss_ms = { value: 0 }
   const events = new AbortController()
   const { signal } = events
-  const touch = touch_fallback_install(page, recovery, signal)
+  const touch = touch_fallback_install(page, recovery, signal, last_miss_ms)
 
   const stop_contacts = contacts_listen({
     began: (contact) => {
@@ -474,9 +499,11 @@ export function touch_wake_install(
       const lift_ms = end_ms ?? contact.at_ms
       const check = check_tap_control(page, contact.target, x, y)
       if (check.ok) {
-        recovery.schedule(check.control, 'recovered', contact.at_ms, lift_ms)
+        recovery.schedule(check.control, 'recovered', contact.at_ms, lift_ms, 'pointer')
       } else if (check.reason === 'miss:target') {
-        handle_target_miss(page, recovery, check.hit, x, y, contact.at_ms, lift_ms, last_miss_ms)
+        handle_target_miss(
+          page, recovery, check.hit, x, y, contact.at_ms, lift_ms, last_miss_ms, 'pointer',
+        )
       } else if (!['gone', 'skip'].includes(check.reason)) {
         telemetry_tap_miss(check.reason, check.hit)
       }
