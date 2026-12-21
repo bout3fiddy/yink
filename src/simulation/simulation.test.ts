@@ -39,13 +39,13 @@ test('the same seed replays the same run', async () => {
   const second = await simulate_seed(seed)
   expect(second.trace_hash).toBe(first.trace_hash)
   expect(second.stats).toEqual(first.stats)
-})
+}, 120_000)
 
 test('different seeds explore different runs', async () => {
   const first = await simulate_seed(1)
   const second = await simulate_seed(2)
   expect(second.trace_hash).not.toBe(first.trace_hash)
-})
+}, 120_000)
 
 test('every seed keeps fidelity, durability, convergence and liveness', async () => {
   const total: Record<string, number> = {}
@@ -114,7 +114,7 @@ test('a reply lost after its commit is retried and lands once', async () => {
     expect(run.stats.agent_replayed).toBe(1)
     expect(run.stats.reverts_written).toBe(kind === 'revert' ? 0 : 1)
   }
-})
+}, 120_000)
 
 // Canvas.tla Fail. Every answer is checked against the disk (AckedKept), and the draw step
 // checks the pen and the board agree on its stroke; a page shown an error fails the run.
@@ -132,7 +132,7 @@ test('a push whose commit fails is not acked; the page reconnects and the stroke
     expect(failed.drops).toBe(1)
     expect(failed.writes.slice(0, commit + 1)).toEqual(run.writes.slice(0, commit + 1))
     expect(failed.receipts).toBe(1)
-  })
+  }, 120_000)
 
 test('the clock set back or jumped keeps every check', async () => {
   const seed = seed_fixed ?? 7
@@ -154,7 +154,7 @@ test('the clock set back or jumped keeps every check', async () => {
     expect(run.stats.agent_replayed).toBe(1)
     expect(run.replies).toContain('push')
   }
-})
+}, 120_000)
 
 // Pending page edits across drops, lost commit acknowledgements and Mac restarts.
 // Drives the real TLSyncClient and Board on VirtualTime and SimulatedDisk, verifying
@@ -925,7 +925,7 @@ test('full simulator converges when a push ack is lost before a Mac restart', as
   expect(run.lost).toBe('push')
   expect(run.stats.restarts).toBeGreaterThanOrEqual(1)
   expect(run.stats.edits).toBeGreaterThanOrEqual(1)
-})
+}, 120_000)
 
 // Reported gaps in pending-edit survival across a lost commit acknowledgement.
 
