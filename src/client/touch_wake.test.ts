@@ -889,6 +889,76 @@ test('cached Home mouse and Pencil replays keep pending touch recovery', () => {
   })
 })
 
+test('Safari Pencil stylus TouchEvents keep cached Home non-touch marker', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const prev_html = globalThis.HTMLElement
+    globalThis.HTMLElement = MockControl as unknown as typeof HTMLElement
+    const button = new MockControl(env.doc)
+    button.click = () => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, { target: { value: button }, detail: { value: 0 } })
+      env.doc.dispatchEvent(event)
+      if (!event.defaultPrevented) button.clicks += 1
+    }
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const emit_touch = (type: 'touchstart' | 'touchend', touches: unknown[]) => {
+      const event = new Event(type)
+      Object.defineProperty(event, 'changedTouches', { value: touches, configurable: true })
+      env.win.dispatchEvent(event)
+    }
+    const tap = (id: number, type: 'touch' | 'pen', at: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: type, isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at, target: button,
+      })
+      if (type === 'pen') emit_touch('touchstart', [{ identifier: id, touchType: 'stylus' }])
+      env.pointer('pointerup', {
+        pointerId: id, pointerType: type, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at + 10, target: button,
+      })
+    }
+    const click_at = () => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, {
+        detail: { value: 1 }, clientX: { value: 40 }, clientY: { value: 60 },
+      })
+      env.win.dispatchEvent(event)
+    }
+    try {
+      home_press_hold()
+      tap(101, 'touch', 100)
+      tap(102, 'pen', 140)
+      emit_touch('touchend', [{ identifier: 102, touchType: 'stylus' }])
+      click_at()
+      home_press_give()
+      expect(button.clicks).toBe(1)
+      advance(300)
+      expect(button.clicks).toBe(2)
+
+      // A direct finger touchend alongside a stylus still clears the marker and cancels recovery.
+      advance(600)
+      home_press_hold()
+      tap(103, 'touch', 1100)
+      tap(104, 'pen', 1120)
+      emit_touch('touchend', [
+        { identifier: 104, touchType: 'stylus' },
+        { identifier: 103, touchType: 'direct' },
+      ])
+      click_at()
+      home_press_give()
+      expect(button.clicks).toBe(3)
+      advance(300)
+      expect(button.clicks).toBe(3)
+    } finally {
+      home_press_give()
+      stop()
+      globalThis.HTMLElement = prev_html
+    }
+  })
+})
+
 test('mouse and Pencil clicks keep pending touch recovery and ghost guards intact', () => {
   return with_env((env) => {
     const advance = fake_timers(env.win)

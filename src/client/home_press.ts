@@ -51,6 +51,19 @@ function non_touch_pointer(event: PointerEvent): boolean {
   return event.pointerType === 'mouse' || event.pointerType === 'pen'
 }
 
+// iPad Safari emits stylus TouchEvents alongside pen PointerEvents for Apple Pencil. Ignore
+// purely stylus TouchEvents so they never clear a non-touch click marker; any direct finger
+// touch in the event still clears it.
+function stylus_only_touch(event: Event): boolean {
+  const changed = (event as TouchEvent).changedTouches
+  if (!changed || changed.length === 0) return false
+  for (let index = 0; index < changed.length; index += 1) {
+    const touch = changed[index] as { touchType?: string } | undefined
+    if (touch?.touchType !== 'stylus') return false
+  }
+  return true
+}
+
 function non_touch_watch(): { readonly take: () => boolean; readonly stop: () => void } {
   let non_touch_id: number | null = null
   let native_mouse = false
@@ -81,7 +94,8 @@ function non_touch_watch(): { readonly take: () => boolean; readonly stop: () =>
       native_timer = timer_set(clear_native)
     }
   }
-  const on_touch = () => {
+  const on_touch = (event: Event) => {
+    if (stylus_only_touch(event)) return
     non_touch_id = null
     clear_native()
   }
