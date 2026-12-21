@@ -4,7 +4,7 @@
 .jump-scrim {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--layer-pages);
   display: flex;
   justify-content: center;
   align-items: flex-start;
