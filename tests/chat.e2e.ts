@@ -446,6 +446,7 @@ async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   await board_open(other)
   await expect(stage).toHaveURL(new RegExp(`/s/${other}(?:[/?#]|$)`))
   await chat_open(ipad)
+  await ipad.getByRole('button', { name: /^Switch to / }).click()
   await expect(ipad.locator('.chat__standing')).toContainText('No agent linked')
   await expect(field(ipad)).toBeDisabled()
   await field_holds(field(ipad), '')

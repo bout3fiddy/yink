@@ -190,10 +190,12 @@ test('a recording begun on one board stays on it after switching boards', async 
     await microphone_wake(ipad)
     await expect.poll(() => loud(ipad).count()).toBeGreaterThan(10)
 
-    // Switch boards while the recording is still live: stopping saves it to where it began.
+    // Switch boards while the recording is still live: the open chat stays on First board until
+    // explicitly switched, and stopping saves the recording to First board alone.
     await board_switch(ipad, 'Second board', other, async () => {
       await expect(row(ipad)).toHaveAccessibleName('Recording')
     })
+    await ipad.getByRole('button', { name: 'Switch to Second board' }).click()
     await expect(ipad.getByRole('button', { name: 'Record a voice message' })).toBeEnabled()
     await expect.poll(() => draft_voices(ipad, session)).toEqual([session])
     expect(await draft_voices(ipad, other)).toEqual([])
@@ -202,6 +204,7 @@ test('a recording begun on one board stays on it after switching boards', async 
 
     // Back on the board where it began, the recording waits and sends there alone.
     await board_switch(ipad, 'First board', session)
+    await ipad.getByRole('button', { name: 'Switch to First board' }).click()
     await panel_arrived(ipad.getByRole('complementary', { name: 'Chat' }))
     await waits(ipad)
     expect(await loud(ipad).count()).toBeGreaterThan(8)

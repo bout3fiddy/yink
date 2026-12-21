@@ -107,14 +107,8 @@ export type ChatProps = {
   // workflow's panel, which has no board beside it.
   empty?: string
 
-  // Optional current-page context for board-level chats (chat_page_context.ts).
-  page_context?: { name: string; ignored: boolean; toggle: () => void }
-
   // Shown when the open chat belongs to a different board than the canvas beside it.
   other_board?: { name: string; current: string; onSwitch: () => void }
-
-  // Pin this chat open while browsing other boards.
-  pin?: { pinned: boolean; toggle: () => void }
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -404,54 +398,15 @@ function ChatHead(props: HeadProps) {
       ) : (
         standing && <StandingLine standing={standing} />
       )}
-      {props.sheet === null && (
-        <ChatContextStrip
-          other_board={props.other_board}
-          page_context={props.page_context}
-          pin={props.pin}
-        />
+      {props.sheet === null && props.other_board && (
+        <div className="chat__page-context">
+          <span className="chat__page-context-label">{props.other_board.name}</span>
+          <Button kind="quiet" onClick={props.other_board.onSwitch}>
+            {`Switch to ${props.other_board.current}`}
+          </Button>
+        </div>
       )}
     </header>
-  )
-}
-
-function ChatContextStrip({
-  other_board,
-  page_context,
-  pin,
-}: Pick<ViewProps, 'other_board' | 'page_context' | 'pin'>) {
-  if (other_board) {
-    return (
-      <div className="chat__page-context">
-        <span className="chat__page-context-label">{other_board.name}</span>
-        <Button kind="quiet" onClick={other_board.onSwitch}>
-          {`Switch to ${other_board.current}`}
-        </Button>
-      </div>
-    )
-  }
-  if (!page_context) return null
-  return (
-    <div className="chat__page-context">
-      <span className="chat__page-context-label">
-        {page_context.ignored
-          ? 'Page context ignored'
-          : `Looking at ${page_context.name}, optional context`}
-      </span>
-      <div className="chat__page-context-actions">
-        {pin && (
-          <Button kind={pin.pinned ? 'action' : 'quiet'} onClick={pin.toggle}>
-            {pin.pinned ? 'Pinned' : 'Pin'}
-          </Button>
-        )}
-        <Button
-          kind={page_context.ignored ? 'action' : 'quiet'}
-          onClick={page_context.toggle}
-        >
-          {page_context.ignored ? 'Use page' : 'Ignore'}
-        </Button>
-      </div>
-    </div>
   )
 }
 

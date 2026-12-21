@@ -81,12 +81,6 @@ import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import type { Effort, Thinkers, ThinkingShown } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
-import {
-  page_context_ignored,
-  page_context_toggle,
-  use_current_page_name,
-  use_page_context_ignored,
-} from './chat_page_context'
 import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
 import { read_lanes_merge, type FollowReads } from '../shared/follow_state'
 
@@ -687,13 +681,6 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const items = shown.items
   const linked_page = { session, board, editor: props.editor, items, joined, lane_set: lane_keep }
   const lane_set = use_chat_page(linked_page)
-  const page_name = use_current_page_name(board ? props.editor : null)
-  const page_ignored = use_page_context_ignored(session)
-  const page_toggle = useCallback(() => page_context_toggle(session), [session])
-  const page_context =
-    board && page_name !== null
-      ? { name: page_name, ignored: page_ignored, toggle: page_toggle }
-      : undefined
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
@@ -714,7 +701,6 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
     unread,
     lane,
     lane_set,
-    page_context,
     composer,
     composer_props,
     stop,
@@ -1026,8 +1012,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
     const { text, selection, crop, voice, crops, video } = current
     const said = lead === undefined ? text : words_join(lead, text.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
-    const page = page_context_ignored(session) ? undefined : request_page(props.editor)
-    request = send_prepare(words, selection, crop, voice, crops, video, page)
+    request = send_prepare(words, selection, crop, voice, crops, video, request_page(props.editor))
   } catch (error) {
     if (!(error instanceof SendError)) throw error
 
@@ -1155,8 +1140,15 @@ async function composer_aside(
   let request: Send
 
   try {
-    const page = page_context_ignored(props.session) ? undefined : request_page(props.editor)
-    request = send_prepare(text, selection, crop, undefined, undefined, undefined, page)
+    request = send_prepare(
+      text,
+      selection,
+      crop,
+      undefined,
+      undefined,
+      undefined,
+      request_page(props.editor),
+    )
   } catch (error) {
     if (error instanceof SendError) return { kind: 'refused', message: error.message }
 
