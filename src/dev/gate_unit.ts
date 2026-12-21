@@ -119,9 +119,7 @@ if (import.meta.main) {
   const order = [3, 9, 4, 5, 7, 8, 0, 1, 6, 2, 10]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
   const cpus = availableParallelism()
-  const workers = process.platform === 'darwin'
-    ? Math.max(1, Math.min(4, cpus + 1))
-    : Math.max(1, Math.min(6, cpus + 2))
+  const workers = Math.max(1, Math.min(process.platform === 'darwin' ? 4 : 5, cpus + 1))
   const results = await run_pool(queue, workers, run)
   if (timed.length) results.push(await run(timed))
   if (results.some((status) => status !== 0)) process.exit(1)

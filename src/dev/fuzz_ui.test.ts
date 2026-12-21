@@ -58,4 +58,4 @@ test('fuzz_ui fails on trace error or zero states and passes with explored state
   const ok = run_fuzzer("printf '{\"violations\":[]}\\n'\nexit 0")
   expect(ok.status).toBe(0)
   expect(ok.stdout).toContain('1 states, 0 violation types')
-})
+}, 30_000)
