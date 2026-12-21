@@ -27,6 +27,7 @@ function Home() {
     <>
       <main className="home">
         <HomeLines
+          scope="home"
           waiting={shown}
           working={[]}
           list={[]}

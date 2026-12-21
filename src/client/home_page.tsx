@@ -32,24 +32,27 @@ type Props = {
   onGo: (to: Place) => void
 }
 
-function HomeOverview(props: {
+// Home and a project's Overview differ only in which boards they cover and whether
+// opening them counts as a visit to Home.
+export function HomeOverview(props: {
+  scope: 'home' | 'project'
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
-  agents: ReturnType<typeof agents_shown>
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
-  const { latest, list, agents, asks } = props
+  const { latest, list, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
 
   if (latest === null) return null
 
   return (
     <HomeLines
+      scope={props.scope}
       waiting={asks_now(asks).check}
-      working={agents.working}
+      working={agents_shown(latest.agents, latest.entries, list).working}
       list={list}
       visits={visits}
       agents={latest.agents}
@@ -73,7 +76,6 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   use_home_timed(latest !== null)
   use_follow_reads_tick()
   const list = sessions.list ?? []
-  const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
   const { tick, ticked, untickable } = use_ticks()
   const flags = use_features()
   const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
@@ -81,7 +83,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const views = use_page_views(flags, all_todos, 'home')
   const { todo, flow, ask_set: open_set } = views
   const workflows = workflows_shown(flow.snapshot.state, null)
-  const overview = { latest, list, agents, asks }
+  const overview = { latest, list, asks, onOpen: open_set, onChoose, onCheck: tick }
   return (
     <>
       <main className="home" aria-label="Home">
@@ -109,7 +111,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
               onOpen={todo.open_item}
             />
           ) : (
-            <HomeOverview {...overview} onOpen={open_set} onChoose={onChoose} onCheck={tick} />
+            <HomeOverview scope="home" {...overview} />
           )}
         </TabView>
       </main>

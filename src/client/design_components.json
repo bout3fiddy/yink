@@ -3,12 +3,6 @@
   "paper_file": "01M9PCQ7RNPXTEJVHSH4F56VW2",
   "components": [
     {
-      "name": "AgentCard",
-      "paper": "Ca3F",
-      "file": "home_work.tsx",
-      "draws": ["AgentCard"]
-    },
-    {
       "name": "AgentDisc",
       "paper": "CaL",
       "file": "agent_disc.tsx",
@@ -111,18 +105,6 @@
       "draws": ["AnswerTrack"]
     },
     {
-      "name": "AskCard",
-      "paper": "Ca34",
-      "file": "home_work.tsx",
-      "draws": ["AskCard"]
-    },
-    {
-      "name": "AskCounts",
-      "paper": "Ca44",
-      "file": "home_work.tsx",
-      "draws": ["AskCounts"]
-    },
-    {
       "name": "AskedLine",
       "paper": "Ca5S",
       "file": "chat_asked.tsx",
@@ -157,18 +139,6 @@
       "paper": "Ca75",
       "file": "ask_sheet.tsx",
       "draws": ["AskSheet"]
-    },
-    {
-      "name": "AskSquare",
-      "paper": "Ca42",
-      "file": "home_work.css",
-      "draws": [".work__square"]
-    },
-    {
-      "name": "AskSquares",
-      "paper": "Ca43",
-      "file": "home_work.tsx",
-      "draws": ["AskSquares"]
     },
     {
       "name": "AskWords",
@@ -361,12 +331,6 @@
       "paper": "Cb21",
       "file": "chat_message.tsx",
       "draws": ["CodeBlock", "CodeCopy"]
-    },
-    {
-      "name": "ColumnHead",
-      "paper": "Ca2X",
-      "file": "home_work.tsx",
-      "draws": ["ColumnHead"]
     },
     {
       "name": "ConfirmDelete",
@@ -579,18 +543,6 @@
       "draws": ["Headline", "Title"]
     },
     {
-      "name": "HomeCard",
-      "paper": "CaQ",
-      "file": "home_page.css",
-      "draws": [".home__card-link"]
-    },
-    {
-      "name": "HomePart",
-      "paper": "Ca3R",
-      "file": "home_page.css",
-      "draws": [".home__part"]
-    },
-    {
       "name": "HomeTop",
       "paper": "Ca4Q",
       "file": "home_page.tsx",
@@ -795,12 +747,6 @@
       "draws": ["Notice"]
     },
     {
-      "name": "NowPart",
-      "paper": "Ca3V",
-      "file": "home_work.tsx",
-      "draws": ["NowPart"]
-    },
-    {
       "name": "OpenFailure",
       "paper": "Ca5A",
       "file": "stage_preview.tsx",
@@ -945,22 +891,10 @@
       "draws": ["PlayOrStop"]
     },
     {
-      "name": "ProjectNow",
-      "paper": "Ca3X",
-      "file": "project_page.tsx",
-      "draws": ["ProjectNow"]
-    },
-    {
       "name": "ProjectPicker",
       "paper": "Ca6I",
       "file": "todo_sheet.tsx",
       "draws": ["ProjectPicker"]
-    },
-    {
-      "name": "ProjectRow",
-      "paper": "Ca47",
-      "file": "home_work.css",
-      "draws": [".work__project"]
     },
     {
       "name": "ProjectSection",
@@ -1383,12 +1317,6 @@
       "draws": ["ThinkingDial"]
     },
     {
-      "name": "TickRing",
-      "paper": "Ca2V",
-      "file": "home_work.css",
-      "draws": [".work__tick"]
-    },
-    {
       "name": "TimeLeft",
       "paper": "Ca15",
       "file": "multiplayer_owner.tsx",
@@ -1507,12 +1435,6 @@
       "paper": "Ca6K",
       "file": "workflow_when.tsx",
       "draws": ["WhenChoices"]
-    },
-    {
-      "name": "WorkColumn",
-      "paper": "Ca3O",
-      "file": "home_work.tsx",
-      "draws": ["Folded"]
     },
     {
       "name": "WorkDock",

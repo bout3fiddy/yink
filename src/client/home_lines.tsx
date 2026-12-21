@@ -38,8 +38,10 @@ export const ask_unread = (ask: Ask) => {
 }
 
 // When the person was last here, read once as Home opens, and this visit kept for the next.
-function use_seen(): number | null {
+function use_seen(scope: Props['scope']): number | null {
   const [seen] = useState(() => {
+    // A project reports its own totals without advancing the all-boards visit time.
+    if (scope === 'project') return null
     const was = home_seen_read()
     home_seen_keep(Date.now())
     return was
@@ -48,6 +50,8 @@ function use_seen(): number | null {
 }
 
 type Props = {
+  scope: 'home' | 'project'
+
   // The asks that wait on the person, one an agent, questions first.
   waiting: readonly Ask[]
 
@@ -73,6 +77,7 @@ type Props = {
 const undo_ms = 5000
 
 export function HomeLines({
+  scope,
   waiting,
   working,
   list,
@@ -84,7 +89,7 @@ export function HomeLines({
   onVisit,
 }: Props) {
   use_press_forgotten()
-  const seen = use_seen()
+  const seen = use_seen(scope)
   const now_ms = Date.now()
   const named = (id: string) => {
     const board = list.find((one) => one.id === id)

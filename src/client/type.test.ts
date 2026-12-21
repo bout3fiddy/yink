@@ -17,13 +17,9 @@ const roles = [
   ...['body', 'label', 'small', 'count', 'code'],
 ]
 
-// The only places set in the serif: an answer to check and an agent asking first on Home and a
-// project's page, an agent's question in the chat and in an ask's sheet, a board's About line.
 const waits = new Set([
-  ".work__card:is([data-state='check'], [data-state='attention']) .work__title",
   '.chat__question-text',
   '.ask-sheet__question',
-  '.home__card-about',
   '.board-home__about',
 ])
 

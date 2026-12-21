@@ -1,22 +1,16 @@
-// A project's page of work, laid out as Home is: what waits on the person across the project
-// and who is at work there, side by side; then a line for each of its boards, with the boards of
-// the projects inside it: its latest ask, its two weeks in bars and how many it had done this
-// week. The busiest boards come first; the quiet fold into one line at the foot. On a phone the
-// columns stand one under the other and a line leaves out its latest ask. Any ask opens as on
-// Home.
+// A project shares Home's overview, limited to its own boards and those of nested
+// projects. Below it, boards show their latest ask, two weeks of activity and how
+// many asks were done this week. Quiet boards fold into one line.
 
-import { useRef, useState } from 'react'
-import type { AgentNow } from '../shared/board_agents_now'
+import { useMemo, useState } from 'react'
 import { ask_days_count, type Ask } from '../shared/board_asks'
 import { projects_within, type BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { PageSheets } from './page_sheets'
 import type { SessionsState } from './board_sessions'
 import {
-  agent_ask,
   ask_latest,
   asks_listed,
-  asks_now,
   asks_who,
   asks_with_unread,
   boards_asks,
@@ -25,11 +19,11 @@ import {
   type BoardAsks,
 } from './home_asks'
 import { use_follow_reads_tick } from './follow_client'
-import { agents_shown, use_latest } from './home_latest'
+import { use_latest } from './home_latest'
 import { opens } from './home_rows'
-import { AgentCards, AskCards, ColumnHead, DayBars, Discs, use_now } from './home_work'
+import { DayBars, Discs } from './home_work'
 import { Fold } from './motion'
-import { agent_open } from './agent_open'
+import { HomeOverview } from './home_page'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
 import { Button } from './button'
@@ -59,30 +53,22 @@ type BodyProps = {
   list: readonly BoardSession[]
   boards: readonly BoardSession[]
   asks: readonly Ask[]
-  agents: readonly AgentNow[]
   todo: ReturnType<typeof use_todo_page>
   flow: WorkflowPage
   onOpen: (ask: Ask) => void
-  onTick: (ask: Ask) => void
+  onCheck: (ask: Ask, checked: boolean) => void
   onChoose: (id: string) => void
 }
 
 function ProjectBody(props: BodyProps) {
-  const { project, sessions, latest, list, boards, asks, agents, todo, flow } = props
+  const { project, sessions, latest, list, boards, asks, todo, flow } = props
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
-  const { check } = asks_now(asks)
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
   const workflows = workflows_shown(flow.snapshot.state, new Set(boards.map((one) => one.id)))
-  const onAgent = (agent: AgentNow) => {
-    const ask = agent_ask(agent, asks)
-    return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
-  }
   return (
     <>
       <p className="work__sub">
         {boards.length === 1 ? '1 board' : `${boards.length} boards`}
-        {agents.length > 0 &&
-          `, ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} working`}
       </p>
       <PageTabs todo={todo} flow={flow} workflows={workflows} />
       <TabView tab={todo.tab}>
@@ -110,13 +96,16 @@ function ProjectBody(props: BodyProps) {
           />
         ) : (
           <>
-            {latest !== null && (
-              <ProjectNow
-                {...{ check, agents, list, onAgent }}
-                onOpen={props.onOpen}
-                onTick={props.onTick}
-              />
-            )}
+            <HomeOverview
+              key={project.id}
+              scope="project"
+              latest={latest}
+              list={boards}
+              asks={asks}
+              onOpen={props.onOpen}
+              onChoose={props.onChoose}
+              onCheck={props.onCheck}
+            />
             {latest !== null && busy.length > 0 && (
               <Lines busy={busy} asks={asks} days={days} onChoose={props.onChoose} />
             )}
@@ -135,7 +124,10 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   use_follow_reads_tick()
   const list = sessions.list ?? []
   const { tick, ticked, untickable } = use_ticks()
-  const boards = project === null ? [] : boards_in(project, list, sessions.projects)
+  const boards = useMemo(
+    () => project === null ? [] : boards_in(project, list, sessions.projects),
+    [project, list, sessions.projects],
+  )
   const ids = new Set(boards.map((one) => one.id))
   const project_ids = project ? projects_within(sessions.projects, project.id) : new Set<string>()
   const views = use_page_views(
@@ -144,11 +136,8 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     `project-${project?.id ?? 'gone'}`,
   )
   const { todo, flow, ask_set: open_set } = views
-  const listed = ticked(asks_listed(latest?.asks ?? [], list, flow.enabled))
-  const asks = asks_with_unread(listed, latest?.entries ?? [], list).filter((a) => ids.has(a.board))
-  const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
-    (agent) => ids.has(agent.board),
-  )
+  const listed = ticked(asks_listed(latest?.asks ?? [], boards, flow.enabled))
+  const asks = asks_with_unread(listed, latest?.entries ?? [], boards)
   return (
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
@@ -164,9 +153,9 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           sessions.answered && <p className="home__none">This project is gone.</p>
         ) : (
           <ProjectBody
-            {...{ project, sessions, latest, list, boards, asks, agents, todo, flow, onChoose }}
+            {...{ project, sessions, latest, list, boards, asks, todo, flow, onChoose }}
             onOpen={open_set}
-            onTick={(ask) => tick(ask, true)}
+            onCheck={tick}
           />
         )}
       </main>
@@ -178,40 +167,6 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
         />
       )}
     </>
-  )
-}
-
-type NowProps = {
-  check: readonly Ask[]
-  agents: readonly AgentNow[]
-  list: readonly BoardSession[]
-  onOpen: (ask: Ask) => void
-  onAgent: (agent: AgentNow) => void
-  onTick: (ask: Ask) => void
-}
-
-// What waits on the person across the project, each with its tick, and who is at work there,
-// side by side as on Home; one under the other on a phone.
-function ProjectNow({ check: asked, agents: at_work, list, onOpen, onAgent, onTick }: NowProps) {
-  const columns = useRef<HTMLDivElement>(null)
-  const { check, agents } = use_now(asked, at_work, columns)
-  return (
-    <div className="work__now" ref={columns}>
-      <section className="work__column" aria-label="To check">
-        <ColumnHead tone="check" count={check.length} />
-        <AskCards
-          asks={check}
-          list={list}
-          none="Nothing to check"
-          onOpen={onOpen}
-          onTick={onTick}
-        />
-      </section>
-      <section className="work__column" aria-label="Working">
-        <ColumnHead tone="working" count={agents.length} />
-        <AgentCards agents={agents} list={list} none="Nobody at work" onOpen={onAgent} />
-      </section>
-    </div>
   )
 }
 
@@ -227,7 +182,7 @@ function Lines({ busy, asks, days, onChoose }: LinesProps) {
   return (
     <section className="work__boards" aria-label="Boards">
       <div className="work__line work__line-heads">
-        <h3 className="work__column-head">Boards</h3>
+        <h2 className="lines__head">Boards</h2>
         <span className="work__line-latest" aria-hidden="true">
           Latest ask
         </span>

@@ -40,8 +40,7 @@
   padding: 8px 0;
 }
 
-/* Check circle: reuses the exact ring grammar of .work__tick, aligned flush with the page's
-   left edge while keeping the full 44x44 touch target. */
+/* The check circle sits flush left and keeps its full 44x44 touch target. */
 .todo__tick {
   position: relative;
   flex: none;

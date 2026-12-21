@@ -167,11 +167,19 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     // check, nobody at work, then its board a line, with its latest ask, today's bar of two
     // weeks and one done. Its caret only folds it.
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    const seen = () => ipad.evaluate(() => localStorage.getItem('yink.home.seen'))
+    const last_home = await seen()
+    expect(last_home).not.toBeNull()
     await boards.getByRole('link', { name: /^Coast/ }).click()
     await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
     const page = ipad.getByRole('main', { name: 'Coast' })
-    await expect(page.getByRole('region', { name: 'To check' })).toContainText('Nothing to check')
-    await expect(page.getByRole('region', { name: 'Working' })).toContainText('Nobody at work')
+    await expect(page.getByRole('region', { name: 'Waiting for you' })).toContainText(
+      'Questions and answers wait here.',
+    )
+    await expect(page.getByRole('region', { name: 'At work' })).toContainText(
+      'An agent at work shows here.',
+    )
+    expect(await seen()).toBe(last_home)
     const line = page.getByRole('region', { name: 'Boards' }).getByRole('link')
     await expect(line).toContainText('Tide table')
     await expect(line.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
@@ -248,8 +256,8 @@ async function overflows(page: Page): Promise<string[]> {
 
     if (main !== null && main.scrollWidth > main.clientWidth) wide.push('the page pans sideways')
 
-    for (const card of document.querySelectorAll('.work__card, .lines__item')) {
-      const cell = card.closest('.work__column, [role="cell"], .bottom-sheet__body, .lines__part')!
+    for (const card of document.querySelectorAll('.lines__item')) {
+      const cell = card.closest('[role="cell"], .bottom-sheet__body, .lines__part')!
       const [inner, outer] = [card.getBoundingClientRect(), cell.getBoundingClientRect()]
 
       if (inner.right > outer.right + 0.5) wide.push(`a line runs past: ${card.textContent}`)
@@ -400,26 +408,34 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     await sheet.getByRole('button', { name: 'Close' }).click()
     await ipad.setViewportSize(ipad_landscape)
 
-    // A project's page, as Home is: To check and Working side by side, then its board a line,
-    // at every size.
     await ipad.goto(`${origin}/draw?at=project-${made.project.id}`)
     const harbour = ipad.getByRole('main', { name: 'Harbour' })
-    const to_check = harbour.getByRole('region', { name: 'To check' })
+    // A project shares Home's lines, including its fold of answers already opened.
+    await expect(harbour.locator('.lines__weather')).toContainText('Six answers wait for you.')
+    await expect(harbour.getByRole('region', { name: 'At work' })).toBeVisible()
+    await expect(opened).toBeVisible()
+    await expect(card(6)).toBeHidden()
     const lines = harbour.getByRole('region', { name: 'Boards' }).getByRole('link')
     await expect(lines).toHaveCount(1, { timeout: navigation_ms })
-    const working = (await harbour.getByRole('region', { name: 'Working' }).boundingBox())!
-    expect((await to_check.boundingBox())!).toMatchObject({ y: working.y })
     await expect(lines.locator('.work__line-latest')).toBeVisible()
 
-    for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
+    for (const size of [
+      { width: 1440, height: 900 },
+      ipad_landscape,
+      ipad_portrait,
+      { width: 393, height: 852 },
+    ]) {
       await ipad.setViewportSize(size)
       await expect.poll(() => overflows(ipad)).toEqual([])
       await shot(ipad, `project-${size.width}`)
     }
 
-    // On a phone what waits on the person comes first, a tick each, then a line for the board
-    // without its latest ask (design E, 2026-12-10).
-    await expect(to_check.getByRole('button', { name: /^Checked: / }).first()).toBeVisible()
+    // The same folded answers open their sheet on a phone.
+    await opened.click()
+    await card(6).click()
+    await expect(sheet).toContainText('Measured.')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await opened.click()
     await expect(lines).toHaveCount(1)
     await expect(lines.locator('.work__line-latest')).toBeHidden()
 

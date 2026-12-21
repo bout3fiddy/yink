@@ -136,7 +136,7 @@ as soft); `--corner` is round, or squircle where the browser draws one. Circles 
 | `--corner-m` | 12 | A field, a video on the canvas, a chip. |
 | `--corner-l` | 14 | A row, the place you are in the list, a take's thumb. |
 | `--corner-xl` | 16 | A sheet in the middle, every menu, every notice, a picture in the viewer. |
-| `--corner-2xl` | 20 | The person's slip, a tile, Home's cards, an agent's marks. |
+| `--corner-2xl` | 20 | The person's slip, a tile, an agent's marks. |
 | `--corner-3xl` | 22 | A take, a talk card, a draft, the chat's tray. |
 | `--corner-card` | 26 | A card on the canvas, the chat's card, the views' list. |
 | `--corner-sheet` | 28 | A sheet's top corners, risen from the foot. |
@@ -306,6 +306,9 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
 - **Boards and projects**: what a project holds stands one step in from the project's name. A
   new board or project is named in a field where it will stand, before it is made; a board left
   unnamed is a Scratch pad.
+- **Home and project overviews** share `HomeOverview` for recent pages, waiting answers
+  and agents at work. A project shows only its boards, including nested projects, with the
+  board list below. Only Home advances the last visit across all boards.
 - **A board's home** (`BoardHome`): the board's name in the top row opens it, over the drawing
   on the vellum, and shuts it again, as Escape does; the chat steps aside while it is open. On an
   iPad two columns: the name, About, Waiting for you, At work, and the two newest files with All

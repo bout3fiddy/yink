@@ -10,13 +10,11 @@ import {
   ask_latest,
   asks_at_work,
   asks_now,
-  asks_squares,
   asks_who,
   asks_with_unread,
-  squares_scaled,
   boards_asks,
   day_words,
-  project_rows,
+  boards_in,
   review_phase,
   tick_refused,
   took_words,
@@ -74,43 +72,11 @@ test('now holds the asks at work, and those to check with the ones needing atten
   expect(now.check.map((one) => one.state)).toEqual(['attention', 'check'])
 })
 
-test('a line of squares fills as a bar, a square an ask while they fit', () => {
-  const asks = [ask(board_a, 'working', 3), ask(board_a, 'done', 2), ask(board_a, 'check', 1)]
-  expect(asks_squares(asks, 10)).toEqual(['done', 'check', 'working'])
-})
-
-// As the person asked on 2026-12-10: 147 done beside 13 to check read as mostly waiting, when
-// every waiting ask had its square and the done ones only what was left of the line.
-test('more asks than a line holds are drawn to scale, each state there kept', () => {
-  const many = (state: AskState, count: number) =>
-    Array.from({ length: count }, (_, at) => ask(board_a, state, at))
-  const asks = [...many('done', 147), ...many('check', 13), ...many('working', 3)]
-  const squares = asks_squares(asks, 24)
-  expect(squares).toHaveLength(24)
-  expect(squares.filter((state) => state === 'done')).toHaveLength(21)
-  expect(squares.filter((state) => state === 'check')).toHaveLength(2)
-  expect(squares.at(-1)).toBe('working')
-  expect(squares_scaled([30, 1, 0, 1], 10)).toEqual([8, 1, 0, 1])
-  expect(squares_scaled([5, 5, 5, 5], 4)).toEqual([1, 1, 1, 1])
-
-  for (let seed = 1; seed < 200; seed++) {
-    const counts = [seed % 7, (seed * 13) % 50, seed % 3, (seed * 7) % 90]
-    const shares = squares_scaled(counts, 24)
-    const total = counts.reduce((sum, n) => sum + n, 0)
-    expect(shares.reduce((sum, n) => sum + n, 0)).toBe(Math.min(total, 24))
-  }
-})
-
-test('a row for each project at the top holds the boards within it; the rest are apart', () => {
+test('a project overview includes nested boards and excludes unrelated boards', () => {
   const top: BoardProject = { id: 'a'.repeat(16), name: 'Top', created_at_ms: 0, boards: [board_a] }
   const inner = { ...top, id: 'b'.repeat(16), name: 'Inner', parent: top.id, boards: [board_b] }
-  const asks = [ask(board_b, 'working', 3), ask(board_c, 'done', 2)]
-  const rows = project_rows(asks, list, [top, inner], [])
-  expect(rows.map((row) => [row.project?.name ?? null, row.boards.map((one) => one.id)])).toEqual([
-    ['Top', [board_a, board_b]],
-    [null, [board_c]],
-  ])
-  expect(rows.map((row) => row.asks.length)).toEqual([1, 1])
+  expect(boards_in(top, list, [top, inner]).map((board) => board.id)).toEqual([board_a, board_b])
+  expect(boards_in(inner, list, [top, inner]).map((board) => board.id)).toEqual([board_b])
 })
 
 // Home said 7 working on a project's row while its page said 2 agents working: Thistle and
@@ -135,14 +101,11 @@ test('an agent sent more messages while it works counts as one at work, as its p
   const waiting = [by(null, 'working', 40), by(null, 'working', 41)]
   const done = [by('Thistle', 'done', 5), by('Thistle', 'check', 6)]
   const asks = [...thistle, ...juniper, elsewhere, ...waiting, ...done]
-  const boards = [board_a, board_b]
-  const top: BoardProject = { id: 'a'.repeat(16), name: 'Top', created_at_ms: 0, boards }
-  const [row] = project_rows(asks, list, [top], [board_c])
   const at_work = (some: readonly Ask[]) =>
     some.filter((one) => one.state === 'working' || one.state === 'attention')
   // Thistle on each board, Juniper asking something, and the two no agent has taken yet.
-  expect(at_work(row!.asks)).toEqual([thistle[3]!, juniper[1]!, elsewhere, ...waiting])
-  expect(row!.asks.filter((one) => !at_work([one]).length)).toEqual(done)
+  expect(at_work(asks_at_work(asks))).toEqual([thistle[3]!, juniper[1]!, elsewhere, ...waiting])
+  expect(asks_at_work(asks).filter((one) => !at_work([one]).length)).toEqual(done)
   const now = asks_now(asks)
   expect(now.working).toEqual([thistle[3]!, elsewhere, ...waiting])
   expect(now.check).toEqual([juniper[1]!, done[1]!])

@@ -20,8 +20,6 @@ const buttons_css = readFileSync(join(dir, 'buttons.css'), 'utf8')
 // opens whole, a marker on the canvas, and the white stones floating over the drawing, each in
 // its own frame.
 const apart = new Set([
-  // Cards and tiles: the whole card opens.
-  'work__open',
   // Home's lines: the whole line opens, and an answer's swipes; Undo stands in line with the
   // words that say what was checked.
   'lines__row',

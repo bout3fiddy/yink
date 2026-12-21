@@ -63,134 +63,15 @@
   display: none;
 }
 
-.home__part {
-  margin-bottom: 36px;
-}
-
-.home__head,
 .settings__head {
   margin: 0 0 12px;
   font: var(--text-heading);
   letter-spacing: -0.005em;
 }
 
-.home__cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* A board to carry on with, as a card of words: lifted a little off the page, every card
-   the same height whatever it says. */
-.home__card-link {
-  -webkit-touch-callout: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 100%;
-  min-height: 168px;
-  padding: 20px 20px 16px;
-  border-radius: var(--corner-2xl);
-  corner-shape: var(--corner);
-  background: var(--sheet);
-  box-shadow: var(--lift-near);
-  color: inherit;
-  text-decoration: none;
-}
-
-.home__card-name {
-  overflow: hidden;
-  font: var(--text-heading);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* What the board is about, in the serif: two lines at most, the rest is on the board. */
-.home__card-about {
-  display: -webkit-box;
-  overflow: hidden;
-  color: color-mix(in srgb, var(--ink) 82%, var(--sheet));
-  font: var(--text-waits);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.home__card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-.home__card-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.home__card-meta > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.home__card-meta[data-working] {
-  color: var(--green);
-  font-weight: 600;
-}
-
-.home__card-meta[data-working]::before {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--round);
-  background: var(--sprout);
-  content: '';
-}
-
-.home__card-meta[data-finished] {
-  color: var(--green);
-  font-weight: 600;
-}
-
-.home__card-meta[data-finished] svg {
-  flex: none;
-}
-
-.home__card-pages {
-  flex: none;
-}
-
-/* On a narrow screen the boards to carry on with pass sideways. */
 .shell[data-narrow] :is(.home, .settings) {
   padding-right: calc(env(safe-area-inset-right) + 20px);
   padding-left: calc(env(safe-area-inset-left) + 20px);
-}
-
-.shell[data-narrow] .home__cards {
-  grid-auto-columns: 62%;
-  grid-auto-flow: column;
-  grid-template-columns: none;
-  gap: 14px;
-  margin: 0 -20px;
-  padding: 4px 20px 8px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.shell[data-narrow] .home__card {
-  scroll-snap-align: center;
 }
 
 /* Home and Settings, as rows of the list of boards: an icon in the slot, the name on the lane. */

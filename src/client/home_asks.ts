@@ -1,27 +1,17 @@
-// What Home makes of the person's asks (board_asks.ts): what is going on now, how far each
-// project has come this week, and each board of a project by where its asks stand. A tick is
-// shown at once, ahead of the Mac's next word, and marks the answer read in its chat too.
+// Home and project activity. A tick is shown at once, ahead of the Mac's next word,
+// and marks the answer read in its chat too.
 
 import { useCallback, useState } from 'react'
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
 import { asks_week_ms, type Ask, type AskState } from '../shared/board_asks'
-import {
-  boards_loose,
-  boards_within,
-  project_boards,
-  projects_in,
-  type BoardProject,
-} from '../shared/board_project'
+import { boards_within, project_boards, type BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import type { LatestEntry } from '../shared/board_latest'
 import { event_check } from './chat_delivery'
 import { answer_seen } from './chat_state'
 import { entry_unread } from './home_latest'
-
-// A column of Now shows this many cards before the rest fold into one line.
-export const now_shown_max = 5
 
 const day_ms = 24 * 60 * 60_000
 
@@ -96,7 +86,7 @@ export function asks_listed(
   return asks.filter((ask) => listed.has(ask.board) && (workflows || ask.workflow !== true))
 }
 
-// One open card per echoed turn. A pending question takes priority over newer
+// One open ask per echoed turn. A pending question takes priority over newer
 // messages. Older hosts and requests awaiting an echo still group by agent.
 function work_key(ask: Ask): string {
   return ask.turn ? `${ask.board} turn ${ask.turn.id}` : `${ask.board} agent ${ask.who}`
@@ -130,7 +120,7 @@ export function asks_at_work(asks: readonly Ask[]): Ask[] {
 
 export type Now = { readonly working: readonly Ask[]; readonly check: readonly Ask[] }
 
-// One entry per agent in the To check column: when an agent on a board has several waiting
+// One entry per agent in Waiting for you: when an agent on a board has several waiting
 // responses, show only its latest one (with a pending question ahead of completed answers).
 function check_latest(asks: readonly Ask[]): Ask[] {
   const best = new Map<string, Ask>()
@@ -173,58 +163,6 @@ export function asks_now(asks_all: readonly Ask[]): Now {
   return now
 }
 
-// The order of an ask's square: those done first, as a bar fills, and those at work last.
-const square_order: Readonly<Record<AskState, number>> = {
-  done: 0,
-  check: 1,
-  attention: 2,
-  working: 3,
-}
-
-// A square for each ask, in the order a bar fills: those done first, those at work last. More
-// than one line holds are drawn to scale, each state its share of the line, and a state with
-// any asks keeps a square. How many in all is said beside them.
-export function asks_squares(asks: readonly Ask[], max: number): AskState[] {
-  assert(Number.isSafeInteger(max) && max >= squares_states.length, 'a line holds every state')
-  const counts = squares_states.map((state) => asks.filter((ask) => ask.state === state).length)
-  const shares = squares_scaled(counts, max)
-  const squares = squares_states.flatMap((state, at) => Array<AskState>(shares[at]!).fill(state))
-  assert(squares.length === Math.min(asks.length, max), 'a line holds as many as it can')
-  return squares
-}
-
-const squares_states = (Object.keys(square_order) as AskState[]).sort(
-  (a, b) => square_order[a] - square_order[b],
-)
-
-// Counts drawn to scale on a line of max squares, when they are more than it holds: each its
-// share, the line made up by the largest remainders, and a count of any at least one square.
-export function squares_scaled(counts: readonly number[], max: number): number[] {
-  const total = counts.reduce((sum, n) => sum + n, 0)
-
-  if (total <= max) return [...counts]
-
-  const quotas = counts.map((n) => (n / total) * max)
-  const shares = quotas.map((quota, at) => (counts[at]! > 0 ? Math.max(1, Math.floor(quota)) : 0))
-  const sum = () => shares.reduce((all, n) => all + n, 0)
-  const most = (pick: (at: number) => number, can: (at: number) => boolean) =>
-    shares.reduce((best, _, at) => (can(at) && (best < 0 || pick(at) > pick(best)) ? at : best), -1)
-
-  // Each count kept at one square may run the line over: the share furthest past its due
-  // gives one back. Each floor lost under one square: the share furthest short takes one.
-  for (let step = 0; step < counts.length && sum() > max; step++) {
-    shares[most((at) => shares[at]! - quotas[at]!, (at) => shares[at]! > 1)]! -= 1
-  }
-
-  for (let step = 0; step < counts.length && sum() < max; step++) {
-    shares[most((at) => quotas[at]! - shares[at]!, (at) => counts[at]! > 0)]! += 1
-  }
-
-  assert(sum() === max, 'the line is full')
-  assert(shares.every((n, at) => (n > 0) === (counts[at]! > 0)), 'every state there is shown')
-  return shares
-}
-
 // Who worked on these asks, by name, the one who worked latest first.
 export function asks_who(asks: readonly Ask[]) {
   // Names belong to a board. Two agents called Pip can be awake and asleep independently.
@@ -233,40 +171,6 @@ export function asks_who(asks: readonly Ask[]) {
     if (who !== null) agents.set(`${board} ${who}`, { board, who })
   }
   return [...agents.values()]
-}
-
-export const done_count = (asks: readonly Ask[]) =>
-  asks.filter((ask) => ask.state === 'done').length
-
-export type ProjectRow = {
-  // The project, or null for the boards in no project.
-  readonly project: BoardProject | null
-  readonly boards: readonly BoardSession[]
-  readonly asks: readonly Ask[]
-}
-
-// A row for each project at the top, with the boards of the projects inside it, and one for the
-// boards in no project when there are any.
-export function project_rows(
-  asks: readonly Ask[],
-  list: readonly BoardSession[],
-  projects: readonly BoardProject[],
-  arranged: readonly string[],
-): ProjectRow[] {
-  const of = (boards: readonly BoardSession[]) => {
-    const ids = new Set(boards.map((one) => one.id))
-    return asks_at_work(asks.filter((ask) => ids.has(ask.board)))
-  }
-  const rows: ProjectRow[] = projects_in(projects, null).map((project) => {
-    const boards = boards_in(project, list, projects)
-    return { project, boards, asks: of(boards) }
-  })
-  const loose = boards_loose(projects, list, arranged)
-
-  if (loose.length > 0) rows.push({ project: null, boards: loose, asks: of(loose) })
-
-  assert(rows.length <= projects.length + 1, 'a row for each project at the top, and the rest')
-  return rows
 }
 
 // The boards of a project and of every project inside it, as a page lists them.
@@ -280,11 +184,6 @@ export function boards_in(
   assert(boards.length <= ids.length, 'only listed boards')
   assert(project_boards(project, list).every((one) => boards.includes(one)), 'its own are in')
   return boards
-}
-
-// Since when a place has been quiet, when nothing was asked there this week.
-export function quiet_words(touched_ms: number | null, now_ms: number): string {
-  return touched_ms === null ? 'Quiet' : `Quiet since ${day_words(touched_ms, now_ms)}`
 }
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
