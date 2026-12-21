@@ -205,3 +205,19 @@ test('a minute caps batches carrying only malformed or dropped records', async (
   expect(statuses.at(-1)).toBe(429)
   await store.settled()
 })
+
+test('mixed valid and malformed batches stay within the per-minute line bound', async () => {
+  const directory = folder()
+  const { store } = store_at(directory, { now: noon })
+  const mixed = JSON.stringify({ records: [tap(noon), { ev: 'nonsense' }] })
+  const statuses: number[] = []
+
+  for (let i = 0; i < telemetry_records_per_minute_max / 2; i++) {
+    statuses.push((await telemetry_route(posted(mixed), store, () => noon)).status)
+  }
+
+  expect(statuses.every((status) => status === 204)).toBe(true)
+  expect((await telemetry_route(posted(mixed), store, () => noon)).status).toBe(429)
+  await store.settled()
+  expect(lines(directory)).toHaveLength(telemetry_records_per_minute_max)
+})

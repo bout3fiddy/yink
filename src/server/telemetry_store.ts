@@ -66,16 +66,19 @@ export class TelemetryStore {
     }
 
     const room = telemetry_records_per_minute_max - this.minute_records
+    if (room === 0 && records.length + dropped > 0) return { kind: 'busy' }
     const taken = records.slice(0, Math.max(0, room))
-    // A batch with no accepted records still writes a dropped line, taking one slot of the minute.
-    const counted = taken.length === 0 && records.length + dropped > 0 ? 1 : taken.length
     const refused = records.length - taken.length
+    const told = dropped + refused
+    // A dropped note takes a minute slot and is written only when a slot remains beside taken.
+    const noted = told > 0 && room > taken.length
+    const counted = taken.length + (noted ? 1 : 0)
 
     if (counted > room) return { kind: 'busy' }
 
-    const told = dropped + refused
     const lines = taken.map((record) => `${JSON.stringify(record)}\n`)
-    const note = told > 0 ? [`${JSON.stringify({ t: now, ev: 'dropped', n: told })}\n`] : []
+    const note = noted ? [`${JSON.stringify({ t: now, ev: 'dropped', n: told })}\n`] : []
+    assert(lines.length + note.length === counted, 'every written line takes a minute slot')
     const text = [...lines, ...note].join('')
     const bytes = Buffer.byteLength(text)
 
