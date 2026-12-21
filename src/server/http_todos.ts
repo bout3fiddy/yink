@@ -123,24 +123,35 @@ const refusal_status: Record<TodoRefusalCode, number> = {
   invalid_state: 400,
 }
 
-function mutation_response(result: TodoMutation): Response {
+function mutation_response(result: TodoMutation, agent_board: string | null = null): Response {
+  assert(agent_board === null || board_id_pattern.test(agent_board), 'agent board is valid')
   if (!result.ok) {
+    assert(result.code in refusal_status, 'refusal code maps to an HTTP status')
+    const existing =
+      result.existing === undefined
+        ? undefined
+        : agent_board === null
+          ? result.existing
+          : result.existing.filter((one) => one.board === agent_board)
     return Response.json(
       {
         error: result.code,
         message: result.message,
-        ...(result.existing !== undefined ? { existing: result.existing } : {}),
+        ...(existing !== undefined && (agent_board === null || existing.length > 0)
+          ? { existing }
+          : {}),
       },
       { status: refusal_status[result.code], headers: { 'cache-control': 'no-store' } },
     )
   }
+  assert(result.state.version >= 0, 'mutation state version is non-negative')
   return json_no_store({
     version: result.state.version,
     changed: result.changed,
     ...(result.item !== undefined ? { item: result.item } : {}),
     ...(result.deduped === true ? { deduped: true } : {}),
     ...(result.offer_mute === true ? { offer_mute: true } : {}),
-    state: result.state,
+    ...(agent_board === null ? { state: result.state } : {}),
   })
 }
 
@@ -273,6 +284,7 @@ function post_suggest(
       },
       now_ms,
     ),
+    agent.board,
   )
 }
 
@@ -340,6 +352,7 @@ function post_add(
         },
         now_ms,
       ),
+      agent.board,
     )
   }
 

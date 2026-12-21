@@ -171,6 +171,71 @@ test('refuses GET /api/todos for bound agents while keeping owner reads', async 
   expect(((await owner.json()) as { items: unknown[] }).items).toHaveLength(1)
 })
 
+test('bound agent POST /api/todos omits owner state and other boards existing items', async () => {
+  const { origin, project_id, board, agent_headers } = await setup_agent_board()
+  expect((await post(origin, { action: 'add', title: 'Personal secret task' })).status).toBe(200)
+
+  const others: string[] = []
+  for (let i = 0; i < 3; i++) {
+    const made = registry!.create(`Private ${i}`, undefined, project_id)
+    if (made.kind !== 'created') throw Error(made.kind)
+    const id = made.session.id
+    others.push(id)
+    const joined = registry!.change_members(machine_key, id, `Agent${i}`)
+    if (typeof joined !== 'object' || !joined.member) throw Error('join')
+    const headers = {
+      'x-board-owner': joined.member.id,
+      authorization: `Bearer ${registry!.credential(machine_key, id, joined.member.id)}`,
+    }
+    for (let j = 0; j < 2; j++) {
+      const r = await post(
+        origin,
+        { action: 'suggest', title: `Secret ${i}-${j}` },
+        `?session=${id}`,
+        headers,
+      )
+      expect(r.status).toBe(200)
+    }
+  }
+  expect(
+    (await post(origin, { action: 'mute_board', board: others[0], muted: true })).status,
+  ).toBe(200)
+
+  const full = await post(
+    origin,
+    { action: 'suggest', title: 'Blocked by home cap' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(full.status).toBe(409)
+  const full_body = (await full.json()) as { error: string; existing?: unknown[] }
+  expect(full_body.error).toBe('home_slots_full')
+  expect(full_body.existing).toBeUndefined()
+  expect(JSON.stringify(full_body)).not.toContain('Secret')
+
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const queued = room.board.queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000044',
+    text: 'Add my reminder',
+    include_sketch: false,
+  })
+  if (typeof queued === 'string') throw Error(queued)
+
+  const added = await post(
+    origin,
+    { action: 'add', title: 'Board reminder', requested_by: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(added.status).toBe(200)
+  const added_body = (await added.json()) as { state?: unknown; item?: { title: string } }
+  expect(added_body.item?.title).toBe('Board reminder')
+  expect(added_body.state).toBeUndefined()
+  expect(JSON.stringify(added_body)).not.toContain('Personal secret task')
+  expect(JSON.stringify(added_body)).not.toContain(others[0]!)
+})
+
 test('refuses a non-string to-do key instead of dropping it', async () => {
   const { origin } = await setup(true)
   const response = await post(origin, { action: 'add', title: 'Keyed item', key: 123 })

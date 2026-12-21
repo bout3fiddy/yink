@@ -268,6 +268,59 @@ async function agent_get_refused_check(
   assert(bearer_body.code === 'unauthorized_agent', 'bearer-only GET reports unauthorized_agent')
 }
 
+async function agent_post_scope_check(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  actor: TodoActor,
+): Promise<void> {
+  const other = registry.create('PrivateSimBoard')
+  assert(other.kind === 'created', 'private sim board creates')
+  const other_board = other.session.id
+  const other_joined = registry.change_members(machine_key, other_board, 'OtherAgent')
+  assert(
+    typeof other_joined === 'object' &&
+      other_joined.member !== null &&
+      other_joined.member !== undefined,
+    'other board agent joins',
+  )
+  const other_grant = grant_open({
+    kind: 'agent',
+    id: other_joined.member.id,
+    time,
+    board: other_board,
+  })
+  try {
+    const secret = await post_json(
+      registry,
+      { action: 'suggest', title: 'Private cross-board secret' },
+      { member_id: other_joined.member.id, grant: other_grant },
+    )
+    assert(secret.status === 200, 'other board secret suggestion succeeds')
+    assert(secret.body.state === undefined, 'bound agent suggest omits owner state')
+    assert(
+      !JSON.stringify(secret.body).includes('Final durable task'),
+      'bound agent suggest leaks no personal to-dos',
+    )
+  } finally {
+    other_grant.end()
+  }
+  const grant = grant_open({ kind: 'agent', id: actor.member_id, time, board: actor.board })
+  try {
+    const res = await post_json(
+      registry,
+      { action: 'suggest', title: 'Actor scoped suggestion' },
+      { member_id: actor.member_id, grant },
+    )
+    assert(res.status === 200 || res.status === 409, 'actor suggest completes')
+    assert(res.body.state === undefined, 'bound agent POST omits owner state')
+    const raw = JSON.stringify(res.body)
+    assert(!raw.includes('Private cross-board secret'), 'POST response leaks no other board title')
+    assert(!raw.includes(other_board), 'POST response leaks no other board id')
+  } finally {
+    grant.end()
+  }
+}
+
 async function malformed_fields_check(
   registry: BoardRegistry,
   time: VirtualTime,
@@ -599,6 +652,7 @@ export async function todos_simulate(prng: Prng, trace: (event: string) => void)
       return registry
     })
     await open_intact_check(registry, time, actor)
+    await agent_post_scope_check(registry, time, actor)
     await state_matches_get(registry, time)
   } finally {
     registry.destroy()
