@@ -683,6 +683,7 @@ mutate Release LeaveOnChildExit UpdatingRuns
 mutate Release RewriteHandoffAt UpdatingRuns
 mutate Release SystemdSimple UpdatingRuns
 mutate Release UnwatchedSystemd UpdatingRuns
+mutate Release ForgetLockHandoff UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

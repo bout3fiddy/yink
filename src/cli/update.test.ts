@@ -491,3 +491,71 @@ test.skipIf(process.platform !== 'linux' || !fs.existsSync('/run/systemd/system'
       ),
     ),
 )
+
+test('a crashed aged updater settles the newer handoff it adopted', () =>
+  with_root((root) => {
+    const crash = path.join(root, 'crash')
+    const install = [
+      '#!/bin/sh',
+      `echo start >> '__LOG__'`,
+      `while [ ! -f '${crash}' ]; do sleep 0.02; done`,
+      'kill -9 $PPID',
+    ].join('\n')
+    return with_update_env(root, install, async ({ data, starts }) => {
+      const bin = path.join(root, 'no-systemd-adopt')
+      fs.mkdirSync(bin, { recursive: true })
+      fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+      let release_old!: () => void
+      const held = new Promise<void>((resolve) => { release_old = resolve })
+      let requests = 0
+      const server = Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        async fetch() {
+          requests += 1
+          if (requests === 1) await held
+          return new Response(null, { status: 302, headers: { location: '/releases/tag/v99.0.0' } })
+        },
+      })
+      const saved_path = process.env.PATH
+      process.env.PATH = `${bin}:${saved_path ?? '/usr/bin:/bin'}`
+      process.env.TLDRAW_SYNC_RELEASES_URL = `${server.url}releases/latest`
+      try {
+        const old_at = Date.now() - updating_ms_max - 1000
+        update_record_write(
+          { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: old_at },
+          data,
+        )
+        update_launch(old_at)
+        for (let w = 0; w < 4000 && requests === 0; w += 20) await Bun.sleep(20)
+        expect(requests).toBe(1)
+
+        const retry_at = Date.now()
+        update_record_write(
+          { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: retry_at },
+          data,
+        )
+        release_old()
+        for (let w = 0; w < 4000 && starts() === 0; w += 20) await Bun.sleep(20)
+        expect(starts()).toBe(1)
+        expect(update_record_read(data)?.at_ms).toBe(retry_at)
+
+        update_launch(retry_at)
+        await Bun.sleep(250)
+        fs.writeFileSync(crash, 'now')
+
+        let record = update_record_read(data)
+        for (let w = 0; w < 4000 && record?.state !== 'failed'; w += 25) {
+          await Bun.sleep(25)
+          record = update_record_read(data)
+        }
+        expect(record).toMatchObject({ state: 'failed', to: '99.0.0' })
+        expect(fs.readFileSync(path.join(data, 'settings.json'), 'utf8')).not.toContain('HANDOFF')
+      } finally {
+        release_old()
+        server.stop(true)
+        if (saved_path === undefined) delete process.env.PATH
+        else process.env.PATH = saved_path
+      }
+    })
+  }))

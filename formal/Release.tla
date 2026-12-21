@@ -5,7 +5,7 @@ EXTENDS Naturals
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
 CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid,
-          LeaveOnChildExit, RewriteHandoffAt, SystemdSimple, UnwatchedSystemd
+          LeaveOnChildExit, RewriteHandoffAt, SystemdSimple, UnwatchedSystemd, ForgetLockHandoff
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
 VARIABLES active, boardWait, boardActive, handoffKept, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
@@ -101,6 +101,18 @@ BoardCrash ==
     /\ boardActive' = FALSE /\ handoffKept' = FALSE
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
+\* An aged board updater that wins the lock after a retry rewrote the handoff adopts the
+\* retry's timestamp; if it crashes, its observer settles the handoff via the lock's owner
+\* timestamp instead of leaving install updating.
+BoardAdoptCrash ==
+    /\ install = "updating" /\ active > 0 /\ boardActive /\ ~boardWait
+    /\ active' = active - 1
+    /\ aged' = IF active = 1 THEN FALSE ELSE aged
+    /\ install' = IF active = 1 /\ handoffKept /\ ~UnwatchedSystemd /\ ~ForgetLockHandoff
+                  THEN "failed" ELSE install
+    /\ boardActive' = FALSE /\ handoffKept' = FALSE
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 \* A slow install can run past updating_ms_max while its process remains alive.
 LongRun ==
     /\ active > 0 /\ ~aged /\ aged' = TRUE
@@ -154,8 +166,9 @@ CrashReuse ==
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ BoardExitEarly \/ BoardExecFail \/ BoardCrash \/ LongRun \/ Fetch
-        \/ Check \/ Switch \/ Complete \/ CrashReuse \/ Restart \/ UNCHANGED vars
+        \/ BoardClaim \/ BoardExitEarly \/ BoardExecFail \/ BoardCrash \/ BoardAdoptCrash
+        \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete \/ CrashReuse \/ Restart
+        \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0

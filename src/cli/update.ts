@@ -160,6 +160,7 @@ type UpdateLock = {
   readonly token: string
   readonly to: string
   readonly at_ms: number
+  readonly handoff_at_ms?: number
 }
 
 type LockClaim =
@@ -186,7 +187,8 @@ function lock_read(file: string): UpdateLock | null {
       value.token.length > 0 &&
       typeof value.to === 'string' &&
       version_valid(value.to) &&
-      Number.isSafeInteger(value.at_ms)
+      Number.isSafeInteger(value.at_ms) &&
+      (value.handoff_at_ms === undefined || Number.isSafeInteger(value.handoff_at_ms))
     return valid ? (value as UpdateLock) : null
   } catch {
     return null
@@ -276,7 +278,12 @@ function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): b
   }
 }
 
-function update_lock_claim(directory: string, to: string, now_ms = Date.now()): LockClaim {
+function update_lock_claim(
+  directory: string,
+  to: string,
+  handoff_at_ms?: number,
+  now_ms = Date.now(),
+): LockClaim {
   assert(version_valid(to), 'a claimed update names a valid version')
   fs.mkdirSync(directory, { recursive: true })
   const file = lock_path(directory)
@@ -288,6 +295,7 @@ function update_lock_claim(directory: string, to: string, now_ms = Date.now()): 
     token,
     to,
     at_ms: now_ms,
+    ...(handoff_at_ms !== undefined ? { handoff_at_ms } : {}),
   }
 
   for (let attempt = 0; attempt < lock_claim_attempts_max; attempt += 1) {
@@ -405,13 +413,14 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   const directory = data_directory() ?? path.join(home, 'data')
   const watch = quiet ? handoff_watch_parse() : null
   if (watch !== null) return update_handoff_watch(home, directory, watch.at_ms)
+  const handoff_at_ms = quiet ? handoff_at_parse() : undefined
   const kept = `Your boards are untouched in ${directory}.`
   const refused = update_refused()
 
   if (refused !== null) {
     say(refused)
     if (named) say(kept)
-    if (quiet) update_handoff_fail(directory, refused)
+    if (quiet) update_handoff_fail(directory, refused, handoff_at_ms)
     return 1
   }
 
@@ -430,13 +439,15 @@ export async function update_main(rest: readonly string[]): Promise<number> {
 
   if (latest === null) {
     say('The latest release did not answer. Check the internet connection, then run this again.')
-    if (quiet) update_handoff_fail(directory, 'The latest release did not answer. Try again.')
+    if (quiet) {
+      update_handoff_fail(directory, 'The latest release did not answer. Try again.', handoff_at_ms)
+    }
     return 1
   }
 
   if (latest === version_here) {
     say(named ? `Already on ${named}.` : `On ${version_here}, the latest. Nothing to do.`)
-    if (quiet) update_handoff_fail(directory, `On ${version_here}, the latest.`)
+    if (quiet) update_handoff_fail(directory, `On ${version_here}, the latest.`, handoff_at_ms)
     return 0
   }
 
@@ -446,7 +457,7 @@ export async function update_main(rest: readonly string[]): Promise<number> {
     return 1
   }
 
-  const claim = update_lock_claim(directory, latest)
+  const claim = update_lock_claim(directory, latest, handoff_at_ms)
   if (!claim.claimed) {
     say(busy_words(claim.to))
     return 1
@@ -591,7 +602,12 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
   if (update_lock_active(directory) !== null) return
   const record = update_record_read(directory)
   if (record?.state !== 'updating' || record.from !== version_here) return
-  if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) return
+  if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) {
+    // A stale lock claimed at or after this record proves this launch adopted a newer handoff,
+    // so its observer may still settle the crash without disturbing any later retry.
+    const stale = lock_read(lock_path(directory))
+    if (stale?.handoff_at_ms !== handoff_at_ms || stale.at_ms < record.at_ms) return
+  }
   try {
     update_record_write(
       { ...record, state: 'failed', at_ms: Date.now(), words: words.slice(0, words_chars_max) },
@@ -603,6 +619,14 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
 }
 
 const handoff_watch_key = 'UPDATE_HANDOFF_MS'
+const handoff_at_key = 'UPDATE_HANDOFF_AT_MS'
+
+function handoff_at_parse(): number | undefined {
+  const raw = process.env[handoff_at_key]
+  if (raw === undefined || !/^\d+$/.test(raw)) return undefined
+  const at_ms = Number(raw)
+  return Number.isSafeInteger(at_ms) ? at_ms : undefined
+}
 
 function handoff_watch_parse(): { readonly at_ms?: number } | null {
   const raw = process.env[handoff_watch_key]
@@ -621,9 +645,11 @@ async function update_handoff_watch(
   handoff_at_ms?: number,
 ): Promise<number> {
   const settings_file = process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+  const env = launch_env(settings_file)
+  if (handoff_at_ms !== undefined) env[handoff_at_key] = String(handoff_at_ms)
   const child = spawn(process.execPath, [cli_entry, 'update', '--from-board'], {
     cwd: home,
-    env: launch_env(settings_file),
+    env,
     stdio: 'ignore',
   })
   const code = await new Promise<number>((resolve) => {
@@ -650,20 +676,24 @@ export function update_launch(handoff_at_ms?: number): void {
   const home = install_home(repo_root)
   const directory = data_directory() ?? path.join(home, 'data')
   const settings_file = settings_prepare(home, directory)
-  const env = launch_env(settings_file)
+  const base_env = launch_env(settings_file)
+  const direct_env: NodeJS.ProcessEnv =
+    handoff_at_ms === undefined
+      ? base_env
+      : { ...base_env, [handoff_at_key]: String(handoff_at_ms) }
   const argv = [process.execPath, cli_entry, 'update', '--from-board']
   const scoped = process.platform === 'linux' && fs.existsSync('/run/systemd/system')
   const failed = () => update_handoff_fail(directory, 'The update did not start.', handoff_at_ms)
 
   if (!scoped) {
-    apart(argv, env, home, failed)
+    apart(argv, direct_env, home, failed)
     return
   }
 
   // Where systemd will not start a scope for this user, the update starts as on a Mac.
   // A unit starts with systemd's environment, so carry only the session basics and file path.
   const handoff_env = handoff_at_ms === undefined ? 'any' : String(handoff_at_ms)
-  const unit_env: NodeJS.ProcessEnv = { ...env, [handoff_watch_key]: handoff_env }
+  const unit_env: NodeJS.ProcessEnv = { ...base_env, [handoff_watch_key]: handoff_env }
   const unit_keys = [
     'PATH',
     'HOME',
@@ -678,7 +708,7 @@ export function update_launch(handoff_at_ms?: number): void {
     'systemd-run', '--user', '--quiet', '--collect', '--property=Type=exec',
     ...carried, '--', ...argv,
   ]
-  apart(unit, unit_env, home, () => apart(argv, env, home, failed))
+  apart(unit, unit_env, home, () => apart(argv, direct_env, home, failed))
 }
 
 function apart(
