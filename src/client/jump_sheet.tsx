@@ -168,12 +168,6 @@ function JumpDialog(props: Props) {
           chosen={chosen}
           onPick={pick}
         />
-        <div className="jump-sheet__foot">
-          <span className="jump-sheet__hint">Opens directly to your last view</span>
-          <Button kind="quiet" onClick={jump_close}>
-            Done
-          </Button>
-        </div>
       </div>
     </div>
   )

@@ -2,8 +2,8 @@
    board or agent chat without unfolding folders or crossing Board Home. It pops in under a
    flat tint of the dark, as a sheet in the middle does; on a phone it stands at the top, under
    the status bar, so the keyboard leaves its results in view. Inside, an 8px frame: the search
-   icon, a group's name, a row's mark and the hint all stand on one line, 20px in. Space
-   separates the field, the rows and the hint, with no rule and no second fill. */
+   icon, a group's name and a row's mark all stand on one line, 20px in. Space separates the
+   field and the rows, with no rule and no second fill. */
 
 .jump-scrim {
   position: fixed;
@@ -98,7 +98,7 @@
   gap: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px 0 8px;
+  padding: 16px 0 0;
 }
 
 .jump-sheet__group {
@@ -174,20 +174,6 @@
 .jump-sheet__empty {
   margin: 0;
   padding: 12px;
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-.jump-sheet__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-left: 12px;
-}
-
-.jump-sheet__hint {
-  min-width: 0;
   color: var(--lead);
   font: var(--text-small);
 }
