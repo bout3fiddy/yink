@@ -72,25 +72,39 @@ export async function workflows_route(
 }
 
 async function workflows_get(request: Request, url: URL, registry: BoardRegistry) {
+  const agent = bound_agent(request, registry)
+
+  if (request.headers.has('x-board-owner') && agent === null) {
+    return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+  }
+
   const after = url.searchParams.get('after')
 
-  if (after === null) return workflows_list(request, url, registry)
+  if (after === null) return workflows_list(request, url, registry, agent?.board ?? null)
 
   if (!/^\d{1,15}$/u.test(after)) {
     return json_error(400, 'invalid_after', 'Name the last entry read by its number.')
   }
 
-  const read = registry.stream.after(Number(after), stream_read_max)
+  registry.workflows()
+  const read = registry.stream.after(Number(after), stream_read_max, agent?.board)
   assert(read.entries.length <= stream_read_max, 'a read of the stream is bounded')
   assert(
-    read.entries.every((e) => e.seq > Number(after)),
-    'only what is past is read',
+    read.entries.every(
+      (entry) => entry.seq > Number(after) && (agent === null || entry.board === agent.board),
+    ),
+    'only what is past and allowed is read',
   )
   return json_no_store(read)
 }
 
 // Held, like the to-dos, while the version named is the one there is.
-async function workflows_list(request: Request, url: URL, registry: BoardRegistry) {
+async function workflows_list(
+  request: Request,
+  url: URL,
+  registry: BoardRegistry,
+  board: string | null,
+) {
   const since = url.searchParams.get('since')
 
   if (since !== null && !/^\d{1,15}$/u.test(since)) {
@@ -101,7 +115,15 @@ async function workflows_list(request: Request, url: URL, registry: BoardRegistr
   assert(version === null || Number.isSafeInteger(version), 'a version named is a number')
   const look = async () => {
     const state = registry.workflows().read()
-    return state.version === version ? null : json_no_store(state)
+    if (state.version === version) return null
+    if (board === null) return json_no_store(state)
+    const workflows = state.workflows.filter((w) => w.board === board)
+    const runs = state.runs.filter((r) => r.board === board)
+    assert(
+      workflows.every((w) => w.board === board) && runs.every((r) => r.board === board),
+      'a bound agent reads its own board workflows only',
+    )
+    return json_no_store({ ...state, workflows, runs })
   }
   const answer = await held_look(request, registry.news, look)
   assert(answer !== null || version !== null, 'a read that names no version is answered')

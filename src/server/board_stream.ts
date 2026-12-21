@@ -101,10 +101,10 @@ export class BoardStream {
     assert(this.state.noted[board] === undefined, 'a removed board is forgotten')
   }
 
-  after(cursor: number, count: number): StreamRead {
+  after(cursor: number, count: number, board?: string): StreamRead {
     assert(Number.isSafeInteger(cursor) && cursor >= 0, 'a cursor is a number')
     assert(this.state !== null, 'the stream is read once open')
-    return stream_after(this.state, cursor, count)
+    return stream_after(this.state, cursor, count, board)
   }
 
   // Told each time entries are added. Null when as many listen as the stream holds.

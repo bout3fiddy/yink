@@ -137,12 +137,20 @@ export type StreamRead = {
   readonly next_seq: number
 }
 
-// What comes after a cursor, at most `count`. A cursor of 0 has seen nothing.
-export function stream_after(state: StreamState, cursor: number, count: number): StreamRead {
+// What comes after a cursor, at most `count`, optionally scoped to one board.
+export function stream_after(
+  state: StreamState,
+  cursor: number,
+  count: number,
+  board?: string,
+): StreamRead {
   assert(Number.isSafeInteger(cursor) && cursor >= 0, 'a cursor is a number')
   assert(Number.isSafeInteger(count) && count > 0, 'a read asks for some')
+  assert(board === undefined || board_id_pattern.test(board), 'a board filter names a board')
   const oldest = state.entries[0]?.seq ?? state.next_seq
-  const entries = state.entries.filter((entry) => entry.seq > cursor).slice(0, count)
+  const entries = state.entries
+    .filter((entry) => entry.seq > cursor && (board === undefined || entry.board === board))
+    .slice(0, count)
   assert(entries.length <= count, 'a read is bounded')
   assert(cursor < state.next_seq || entries.length === 0, 'nothing comes after the newest')
   return { entries, gap: cursor + 1 < oldest, next_seq: state.next_seq }

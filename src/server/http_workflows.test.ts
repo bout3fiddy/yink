@@ -347,3 +347,61 @@ test('an Antigravity model is offered, and a run of it starts agy at that level'
   const second = (await (await post(origin, unnamed)).json()).workflow
   expect(second.thinking).toEqual({ agent: 'Gemini', model: 'gemini-4-neon-high', effort: null })
 })
+
+test('a board-bound agent reads only its own board workflows and stream entries', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const made_a = registry!.create('A')
+  const made_b = registry!.create('B')
+  if (made_a.kind !== 'created' || made_b.kind !== 'created') throw Error('boards')
+  const a = made_a.session.id
+  const b = made_b.session.id
+  const machine = 'a'.repeat(64)
+  const joined = registry!.change_members(machine, a, 'Wren')
+  if (typeof joined === 'string' || joined.member === null) throw Error('member')
+  const member = joined.member
+  const headers = {
+    'x-board-owner': member.id,
+    authorization: `Bearer ${registry!.credential(machine, a, member.id)}`,
+  }
+
+  await post(origin, { action: 'add', name: 'On A', board: a, recipe: 'Work on A.' })
+  await post(origin, { action: 'add', name: 'On B', board: b, recipe: 'Secret on B.' })
+  for (const [board, suffix] of [
+    [a, '000000000001'],
+    [b, '000000000002'],
+  ] as const) {
+    const room = registry!.board(board)
+    if (room.kind !== 'board') throw Error('board')
+    room.board.queue_event(null, {
+      request_id: `00000000-0000-7000-8000-${suffix}`,
+      text: `note on ${board}`,
+      include_sketch: false,
+    })
+  }
+
+  const stream = await fetch(`${origin}${path_workflows}?after=0&session=${a}`, { headers })
+  expect(stream.status).toBe(200)
+  const stream_body = (await stream.json()) as { entries: { board: string }[] }
+  expect(stream_body.entries.map((one) => one.board)).toEqual([a])
+
+  const listed = await fetch(`${origin}${path_workflows}?session=${a}`, { headers })
+  expect(listed.status).toBe(200)
+  const list_body = (await listed.json()) as { workflows: { board: string }[] }
+  expect(list_body.workflows.map((one) => one.board)).toEqual([a])
+
+  const bad_headers = { 'x-board-owner': member.id, authorization: `Bearer ${'0'.repeat(64)}` }
+  expect(
+    (await fetch(`${origin}${path_workflows}?after=0&session=${a}`, { headers: bad_headers }))
+      .status,
+  ).toBe(403)
+  expect(
+    (await fetch(`${origin}${path_workflows}?session=${a}`, { headers: bad_headers })).status,
+  ).toBe(403)
+
+  // Unbound local reads still return the full host-wide stream and workflow list.
+  const host_stream = (await (await fetch(`${origin}${path_workflows}?after=0`)).json()) as {
+    entries: { board: string }[]
+  }
+  expect(host_stream.entries.map((one) => one.board)).toEqual([a, b])
+})
