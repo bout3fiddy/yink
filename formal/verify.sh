@@ -718,6 +718,7 @@ check Composers Composers pass
 mutate Composers CrossChat Separate
 mutate Composers RemoteOverwrites Protected
 mutate Composers LoseLater Restored
+mutate Composers DropPending Kept
 
 check Pending Pending pass
 mutate Pending DropOnReconnect NoLostInk

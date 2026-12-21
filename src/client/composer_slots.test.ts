@@ -16,6 +16,7 @@ import {
   slot_phase,
   slot_release,
   slot_set,
+  slot_text_append,
 } from './composer_slots'
 
 const session = 'abcdabcdabcdabcd'
@@ -276,4 +277,31 @@ test('a storage-full device keeps volatile drafts and still opens another chat',
       slot_release(slot)
     }
   }
+})
+
+test('slot_text_append keeps waiting requests, words, attachments, and unreadable drafts', () => {
+  const waiting = send_prepare('Already waiting')
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ' +
+    'AAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='
+  const crop = { session, png, width: 1, height: 1 }
+  slot_keep(slot_get(session, undefined), { ...draft_empty, crop, pending: waiting })
+  slot_release(slot_get(session, undefined))
+
+  slot_text_append(session, undefined, 'From Home')
+  expect(stored()).toMatchObject({ text: 'From Home', crop, pending: waiting })
+
+  slot_text_append(session, undefined, 'Second note')
+  expect(stored()).toMatchObject({
+    text: 'From Home\n\nSecond note',
+    crop,
+    pending: waiting,
+  })
+
+  // Unreadable drafts are left untouched instead of throwing or overwriting.
+  const name = draft_key(session)
+  local.set(name, '{ broken')
+  slot_release(slot_get(session, undefined))
+  slot_text_append(session, undefined, 'Ignored')
+  expect(local.get(name)).toBe('{ broken')
 })

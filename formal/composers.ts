@@ -1,7 +1,12 @@
 import { strict as assert } from 'node:assert'
 import { send_prepare } from '../src/client/chat_delivery'
 import {
-  draft_remote_apply, request_returned, slot_get, slot_keep, slot_release,
+  draft_remote_apply,
+  request_returned,
+  slot_get,
+  slot_keep,
+  slot_release,
+  slot_text_append,
 } from '../src/client/composer_slots'
 import { compare, type Machine } from './edges'
 
@@ -58,6 +63,7 @@ function composers(words: string): Machine {
       Send: send,
       SendOther: send,
       Later: () => type(1, words),
+      QuickFail: () => slot_text_append(board, 'Moss', words),
       Remote: () => draft_remote_apply(board, 'Moss', 'remote'),
       Confirm: () => confirm(1),
       ConfirmOther: () => confirm(2),

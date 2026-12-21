@@ -7,8 +7,9 @@ import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { board_home_hold } from './board_home_open'
 import { Button } from './button'
-import { draft_empty, draft_save, send_event, send_prepare } from './chat_delivery'
+import { send_event, send_prepare } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
+import { slot_text_append } from './composer_slots'
 import { icon_fold, icon_fold_up, icon_send } from './icons'
 import { board_folder_path } from './jump_search'
 import type { HomePageVisit } from './page_visits'
@@ -71,12 +72,15 @@ function BoardPicker({
   )
 }
 
-async function quick_send(board_id: string, trimmed: string, onChoose: (id: string) => void) {
+export async function quick_send(
+  board_id: string,
+  trimmed: string,
+  onChoose: (id: string) => void,
+) {
   const request = send_prepare(trimmed)
   const outcome = await send_event(board_id, request).catch(() => null)
   if (!outcome || !outcome.ok) {
-    const stores = { local: window.localStorage, tab: window.sessionStorage }
-    draft_save(board_id, stores, { ...draft_empty, text: trimmed })
+    slot_text_append(board_id, undefined, trimmed)
   }
   board_home_hold(board_id)
   chat_open_keep('draw', true)

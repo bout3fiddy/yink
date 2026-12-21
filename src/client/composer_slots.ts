@@ -191,6 +191,26 @@ export function slot_update(
   slot_release(slot)
 }
 
+// Words kept for a chat when a send from outside its composer (such as Home quick chat) did not
+// reach the board: appended after any unsent words while keeping any waiting request and
+// attachments intact.
+export function slot_text_append(
+  session: string,
+  chat: string | undefined,
+  words: string,
+): void {
+  if (words === '') return
+
+  slot_update(session, chat, (draft) => {
+    const between = draft.text === '' ? '' : '\n\n'
+    const text = `${draft.text}${between}${words}`
+
+    if (text.length > draft_length_max) return null
+
+    return { ...draft, text }
+  })
+}
+
 // A pending request and a new field may have exactly the same words. Loading
 // never infers which one was sent from the text. Leave unreadable drafts alone.
 function draft_initial(session: string, chat: string | undefined) {
