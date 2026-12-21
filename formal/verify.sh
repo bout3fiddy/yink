@@ -500,6 +500,7 @@ mutate Asleep SkipCloseWake QueuedWoken
 mutate Asleep CountHeldListener QueuedWoken
 mutate Asleep SkipRetireDispatch QueuedWoken
 mutate Asleep ResetExpiredOnChurn NoChurnReset
+mutate Asleep KeepListeningOnOpen TrackedAsleep
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead

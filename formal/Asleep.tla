@@ -9,7 +9,7 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
           DisplaceOnRestart, SkipCloseWake, CountHeldListener, SkipRetireDispatch,
-          ResetExpiredOnChurn
+          ResetExpiredOnChurn, KeepListeningOnOpen
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -344,9 +344,10 @@ CorruptSleep ==
 \* previously-tracked sleepers ahead of budget-refused ones, sweeps stale removed/displaced/
 \* invalid records, refills remaining slots, and dispatches durably queued unpolled requests.
 ServerRestart ==
-    /\ \A m \in Members : socket[m] = "none" /\ host[m] \notin {"lost", "retrying"}
+    /\ \A m \in Members : socket[m] # "detached" /\ host[m] \notin {"lost", "retrying"}
     /\ displaced_sock = "none"
-    /\ LET LiveDisk == { m \in Members : member[m] = "present" /\ disk[m] }
+    /\ LET LiveDisk == { m \in Members :
+             member[m] = "present" /\ disk[m] /\ (KeepListeningOnOpen \/ socket[m] = "none") }
            KeptDisk == { m \in LiveDisk : ~refused[m] }
            RefusedDisk == { m \in LiveDisk : refused[m] }
            Limit == IF Cardinality(LiveDisk) <= Cap THEN Cardinality(LiveDisk) ELSE Cap
@@ -474,6 +475,7 @@ Spec == Init /\ [][Next]_vars
 
 Bounded == TrackedCount <= Cap
 TrackedPresent == \A m \in Members : tracked[m] # "none" => member[m] = "present"
+TrackedAsleep == \A m \in Members : tracked[m] # "none" => socket[m] = "none"
 RemovedClean ==
     /\ \A m \in Members :
         (member[m] = "removed" /\ socket[m] = "none" /\ ~pending_sweep[m]) => ~disk[m]

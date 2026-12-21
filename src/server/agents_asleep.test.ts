@@ -1342,3 +1342,54 @@ test('unrelated listener churn does not extend a dead woken host’s capacity wi
     registry.close()
   }
 })
+
+test('a host listening before open frees budget for a cap-refused sleeper and wakes its ask',
+  async () => {
+    const time = new VirtualTime()
+    const environment = registry_environment_simulated(time)
+    let registry = BoardRegistry.open(environment)
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    try {
+      const boards: { session: string; first: string }[] = []
+      for (let b = 0; b < 32; b++) {
+        const made = registry.create(`Cap ${b}`)
+        if (made.kind !== 'created') throw Error('expected board')
+        let first = ''
+        for (let a = 0; a < 16; a++) {
+          const joined = registry.change_members(key, made.session.id, `Agent ${a}`)
+          if (typeof joined === 'string' || !joined.member) throw Error('expected member')
+          sleep_write(binding_for(made.session.id), record(made.session.id, joined.member.id, 1))
+          if (a === 0) first = joined.member.id
+        }
+        boards.push({ session: made.session.id, first })
+      }
+
+      new AgentsAsleep(directory, registry, key, () => {}, time).open()
+
+      const busy = boards[0]!
+      const extra_joined = registry.change_members(key, busy.session, 'Extra')
+      if (typeof extra_joined === 'string' || !extra_joined.member) throw Error('expected Extra')
+      const extra = extra_joined.member.id
+      const extra_binding = binding_for(busy.session)
+      const stop_extra = registry.subscribe(busy.session, () => {}, extra)!
+      sleep_write(extra_binding, record(busy.session, extra, time.now_ms()))
+      stop_extra()
+      await queue_request(registry, busy.session, '@Extra continue', time)
+      expect(registry.sleeping(busy.session, extra)).toBe(false)
+
+      // Restart with one of the 512 already listening before AgentsAsleep.open().
+      registry.close()
+      registry = BoardRegistry.open(environment)
+      const reconnecting = boards[1]!
+      const stop = registry.subscribe(reconnecting.session, () => {}, reconnecting.first)!
+      const woken: string[] = []
+      new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time).open()
+
+      expect(registry.sleeping(reconnecting.session, reconnecting.first)).toBe(false)
+      expect(registry.sleeping(busy.session, extra)).toBe(true)
+      expect(woken).toContain(sleep_file(extra_binding))
+      stop()
+    } finally {
+      registry.close()
+    }
+  })

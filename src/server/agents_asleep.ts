@@ -85,6 +85,7 @@ export class AgentsAsleep {
       this.directory,
       (file, record) => {
         if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
+        else if (this.registry.listening(record.session, record.member)) return
         else if (record.budget_refused) this.overflowed = true
         else this.keep(file, record)
       },
@@ -381,7 +382,7 @@ export class AgentsAsleep {
     this.asleep.delete(id)
     this.registry.asleep_set(session, member, false)
     assert(!this.asleep.has(id), 'a forgotten sleeper leaves the map')
-    this.refill()
+    for (const refilled of this.refill()) this.dispatch_ready(refilled)
   }
 
   // A claimed record cannot connect while all 64 listener slots are full, and retires once it
