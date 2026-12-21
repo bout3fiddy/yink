@@ -16,7 +16,6 @@ import {
   tap_shape,
   type Json,
 } from './script_board'
-import { board_linked } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off', contextOptions: { reducedMotion: 'no-preference' } })
@@ -49,10 +48,11 @@ fetch('http://127.0.0.1:${port}/').then(
 test('a script runs where it is started, cut off from the network, and edits undoably', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   // A finger's tap is told apart from the Pencil's stroke by Chromium's touch input.
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad, stage, origin } = board
     const cli = seed(board, counter(new URL(origin).port))
     const scene = cli.read()
@@ -127,9 +127,10 @@ test('a script runs where it is started, cut off from the network, and edits und
 test('a changed script must be started again, and a broken or runaway one is contained', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, 'board.on("scene", () => {})')
     const scene = cli.read()
@@ -210,9 +211,10 @@ async function blend_watch(page: Page, id: string) {
 test('a script that hides its own shape has its stop in that place, and can end itself', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad, stage } = board
     const cli = seed(board, toggle)
     const scene = cli.read()
@@ -309,9 +311,10 @@ board.on('tap', ({ id }) => {
 test('a script sounds tones where it was started, and is silenced when stopped', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad, stage } = board
     const cli = seed(board, chime)
     const scene = cli.read()
@@ -364,9 +367,10 @@ board.on('tap', async ({ id }) => {
 test('a script keeps a colour and a size with props, and one tldraw refuses changes nothing', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, restyle)
     const scene = cli.read()

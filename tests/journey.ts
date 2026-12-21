@@ -6,6 +6,7 @@ import {
   exception_check, held_questions, limits, network_events, requests,
   type Check, type Exception, type Report,
 } from './guards'
+import { shared_board_start, type SharedBoard } from './whiteboard_board'
 
 export * from '@playwright/test'
 
@@ -74,8 +75,17 @@ function observe(page: Page, report: Report) {
 // before returning. Install before the first navigation, without requesting a default page
 // or context. Restore the worker's browser even when a test times out.
 type Fixtures = { except?: Exception; guards: void }
-export const test = base.extend<Fixtures>({
+type WorkerFixtures = { shared_board: SharedBoard }
+export const test = base.extend<Fixtures, WorkerFixtures>({
   except: [undefined, { option: true }],
+  shared_board: [async ({}, use) => {
+    const shared = await shared_board_start()
+    try {
+      await use(shared.board)
+    } finally {
+      shared.close()
+    }
+  }, { scope: 'worker' }],
   guards: [async ({ browser, except, contextOptions }, use, info) => {
     exception_check(except)
     if (except) info.annotations.push({ type: 'except ' + except.check, description: except.reason })

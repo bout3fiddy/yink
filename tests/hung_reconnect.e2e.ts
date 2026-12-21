@@ -12,7 +12,7 @@ import { segment_points, segments_free } from '../src/shared/ink_points'
 import { canvas_editor, canvas_only } from './canvas_editor'
 import { held_watch } from './held_watch'
 import { sync_gate } from './sync_gate'
-import { action_ms, board_host, chat_open, ipad_portrait, navigation_ms } from './whiteboard_board'
+import { action_ms, chat_open, ipad_portrait, navigation_ms } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -89,8 +89,11 @@ async function sight_set(page: Page, seen: boolean) {
   }, seen)
 }
 
-test('a reconnect that hangs is made again by the page, with no reload', async ({ browser }) => {
-  await board_host(async ({ origin, session }) => {
+test('a reconnect that hangs is made again by the page, with no reload', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.host(async ({ origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
 
@@ -124,11 +127,12 @@ test('a reconnect that hangs is made again by the page, with no reload', async (
 
 test('a connection that opens and is never answered is made again, with what was drawn', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ bound, root, origin, session }) => {
+  await shared_board.host(async ({ bound, file: binding, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
-    const file = path.join(root, 'few.ts')
+    const file = path.join(path.dirname(binding), 'few.ts')
     fs.writeFileSync(file, 'export const one = 1')
 
     try {
@@ -173,11 +177,12 @@ test('a connection that opens and is never answered is made again, with what was
 
 test('a connection that died while the page was out of sight is made again on return', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ bound, root, origin, session }) => {
+  await shared_board.host(async ({ bound, file: binding, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
-    const file = path.join(root, 'few.ts')
+    const file = path.join(path.dirname(binding), 'few.ts')
     fs.writeFileSync(file, 'export const one = 1')
 
     try {
@@ -204,8 +209,9 @@ test('a connection that died while the page was out of sight is made again on re
 
 test('a question the chat was waiting on when the page went out of sight is asked again', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ bound, origin, session }) => {
+  await shared_board.host(async ({ bound, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
 
@@ -315,8 +321,11 @@ async function open_pad(browser: Browser) {
   return { profile, pad }
 }
 
-test('a lost push answer keeps offline edits and undos once on reconnect', async ({ browser }) => {
-  await board_host(async ({ origin, session }) => {
+test('a lost push answer keeps offline edits and undos once on reconnect', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.host(async ({ origin, session }) => {
     const { profile, pad } = await open_pad(browser)
     try {
       let loads = 0
@@ -408,8 +417,8 @@ test('a lost push answer keeps offline edits and undos once on reconnect', async
 
 test(
   'after a lost push answer, another page’s edits stay unless an offline edit touched them',
-  async ({ browser }) => {
-  await board_host(async ({ origin, session }) => {
+  async ({ browser, shared_board }) => {
+  await shared_board.host(async ({ origin, session }) => {
     const first = await open_pad(browser)
     const second = await open_pad(browser)
     try {

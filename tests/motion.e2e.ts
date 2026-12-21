@@ -115,8 +115,11 @@ async function edge_pull(page: Page, by: number, step_ms: number) {
   }
 }
 
-test('the chat slides away when closed, and its edge pulls it away', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('the chat slides away when closed, and its edge pulls it away', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     // It comes in from its edge over the drawing, which gives it the room only once it is in.
     const opening = await open_with_motion(ipad, '.drawer', () => chat_button(ipad).click())
     expect(opening).toEqual({ motions: ['from-right'], room: '0px' })
@@ -155,8 +158,11 @@ test('the chat slides away when closed, and its edge pulls it away', async ({ br
   })
 })
 
-test('the list of boards is pulled away to the left, and slides away', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('the list of boards is pulled away to the left, and slides away', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const open = ipad.getByRole('button', { name: 'Boards', exact: true })
     await strip_open(ipad)
@@ -207,8 +213,9 @@ test('the list of boards is pulled away to the left, and slides away', async ({ 
 
 test('a row of work glides into its answer, and steps fold open and shut', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     await ipad.addInitScript(glides_record)
     await ipad.reload()
     await chat_send(ipad, 'Smooth the board.')
@@ -263,8 +270,11 @@ test('turned to another tab or page, the place stands and what it holds rises in
   })
 })
 
-test('where the reader asks for stillness, nothing moves or waits', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('where the reader asks for stillness, nothing moves or waits', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.emulateMedia({ reducedMotion: 'reduce' })
     await chat_open(ipad)
     await chat_button(ipad).click()

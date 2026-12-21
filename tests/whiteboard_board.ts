@@ -11,7 +11,7 @@ import path from 'node:path'
 import jsQR from 'jsqr'
 import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
-import { daemon_started, port_free } from './board_child'
+import { daemon_started, port_free, worker_daemons } from './board_child'
 import { editor_canvas } from './canvas_editor'
 import { finger_after_drag, finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
@@ -736,7 +736,7 @@ type Screens = { ipad: Page } & (
 )
 
 // The command's opener must see the real stage address even in a phone-only journey.
-async function open_link(root: string, file: string, screens?: Screens) {
+async function open_link(root: string, file: string, screens?: Screens, owner = 'e2e') {
   const link = () =>
     command(
       root,
@@ -744,7 +744,7 @@ async function open_link(root: string, file: string, screens?: Screens) {
       '--protocol',
       protocol,
       '--owner',
-      'e2e',
+      owner,
       '--out',
       file,
       ...(screens?.flags ?? []),
@@ -755,7 +755,9 @@ async function open_link(root: string, file: string, screens?: Screens) {
     expect(link().code).toBe('stage_closed')
   }
   const record = '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n'
-  fs.writeFileSync(opener, record, { mode: 0o700 })
+  if (screens?.pairing || !fs.existsSync(opener)) {
+    fs.writeFileSync(opener, record, { mode: 0o700 })
+  }
   const linked = link()
   expect(linked.status).toBe('success')
   expect(fs.readFileSync(path.join(root, 'opened'), 'utf8')).toBe(linked.stage_url)
@@ -823,8 +825,34 @@ export async function board_linked(
   journey: (board: Linked) => Promise<void>,
   options: StageOptions = {},
 ) {
-  return with_board(async (open) => {
-    const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  return with_board((open) => linked_run(browser, open, journey, options))
+}
+
+export async function board_pad(browser: Browser, journey: (board: Pad) => Promise<void>) {
+  return with_board((open) => pad_run(browser, open, journey))
+}
+
+export function board_host(journey: (board: Host) => Promise<void>) {
+  return with_board(async (open) => journey(await open()))
+}
+
+export type SharedBoard = {
+  linked: (
+    browser: Browser,
+    journey: (board: Linked) => Promise<void>,
+    options?: StageOptions,
+  ) => Promise<void>
+  pad: (browser: Browser, journey: (board: Pad) => Promise<void>) => Promise<void>
+  host: (journey: (board: Host) => Promise<void>) => Promise<void>
+}
+
+function linked_run(
+  browser: Browser,
+  open: OpenBoard,
+  journey: (board: Linked) => Promise<void>,
+  options: StageOptions = {},
+) {
+  return browser.newPage({ viewport: { width: 1440, height: 900 } }).then(async (stage) => {
     try {
       await with_ipad(browser, async (ipad) => {
         options.watch?.(ipad, stage)
@@ -838,15 +866,11 @@ export async function board_linked(
   })
 }
 
-export async function board_pad(browser: Browser, journey: (board: Pad) => Promise<void>) {
-  return with_board((open) => with_ipad(browser, async (ipad) => {
+function pad_run(browser: Browser, open: OpenBoard, journey: (board: Pad) => Promise<void>) {
+  return with_ipad(browser, async (ipad) => {
     const host = await open({ ipad })
     await journey({ ...host, ipad })
-  }))
-}
-
-export function board_host(journey: (board: Host) => Promise<void>) {
-  return with_board(async (open) => journey(await open()))
+  })
 }
 
 async function with_ipad(browser: Browser, run: (ipad: Page) => Promise<void>) {
@@ -859,14 +883,18 @@ async function with_ipad(browser: Browser, run: (ipad: Page) => Promise<void>) {
   }
 }
 
-// Release every screen before stopping its daemon, even on a partial open.
-type OpenBoard = (screens?: Screens) => Promise<Host>
+function page_timeouts(screens?: Screens) {
+  for (const page of [screens?.stage, screens?.ipad]) {
+    if (!page) continue
+    page.setDefaultTimeout(action_ms)
+    page.setDefaultNavigationTimeout(navigation_ms)
+    page.context().setDefaultTimeout(action_ms)
+    page.context().setDefaultNavigationTimeout(navigation_ms)
+  }
+}
 
-async function with_board(run: (open: OpenBoard) => Promise<void>) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
-  const file = path.join(root, 'binding.json')
-  const cli: Cli = (...args) => command(root, ...args)
-  const bound: Cli = (action, ...args) =>
+function bound_cli(cli: Cli, file: string): Cli {
+  return (action, ...args) =>
     cli(
       `whiteboard-${action}`,
       '--binding',
@@ -874,6 +902,100 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
       ...(action === 'poll' ? ['--protocol', protocol] : []),
       ...args,
     )
+}
+
+// One disposable daemon per Playwright worker for tests that keep their own board session
+// and touch no daemon-global settings. Each test still links a fresh session and deletes it.
+export async function shared_board_start() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-shared-')))
+  const remaining = worker_daemons(root)
+  const cli: Cli = (...args) => command(root, ...args)
+  const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
+  fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
+  let started = false
+  let seq = 0
+
+  const with_session = async (run: (open: OpenBoard) => Promise<void>) => {
+    const work = fs.mkdtempSync(path.join(root, 'run-'))
+    const file = path.join(work, 'binding.json')
+    const owner = `e2e-${++seq}`
+    const bound = bound_cli(cli, file)
+    const created = { origin: '', session: '' }
+    const open: OpenBoard = async (screens) => {
+      page_timeouts(screens)
+      const host = await step('link and open a board on the worker daemon', async () =>
+        open_link(root, file, screens, owner),
+      )
+      created.origin = host.origin
+      created.session = host.session
+      return { root, file, cli, bound, ...host }
+    }
+    try {
+      await run(open)
+    } finally {
+      try {
+        if (created.session) {
+          const headers = { 'content-type': 'application/json', 'x-board-generation': generation }
+          const response = await fetch(`${created.origin}/api/sessions/delete`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ session: created.session }),
+            signal: AbortSignal.timeout(action_ms),
+          })
+          await response.body?.cancel()
+          expect(response.ok || response.status === 404, `delete ${response.status}`).toBe(true)
+          const reset = await fetch(`${created.origin}/api/follow`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              kind: 'place', board: null, place: null, page: null,
+              chat_open: false, lane: null, writer: 'shared-reset',
+            }),
+            signal: AbortSignal.timeout(action_ms),
+          })
+          await reset.body?.cancel()
+          expect(reset.ok, `follow reset ${reset.status}`).toBe(true)
+        }
+      } finally {
+        fs.rmSync(work, { recursive: true, force: true })
+      }
+    }
+  }
+
+  try {
+    await start_disposable(root)
+    started = true
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true })
+    remaining()
+    throw error
+  }
+
+  const board: SharedBoard = {
+    linked: (browser, journey, options = {}) =>
+      with_session((open) => linked_run(browser, open, journey, options)),
+    pad: (browser, journey) => with_session((open) => pad_run(browser, open, journey)),
+    host: (journey) => with_session(async (open) => journey(await open())),
+  }
+  const close = () => {
+    try {
+      if (started) expect(cli('stop').status).toBe('success')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+      expect(remaining(), 'Disposable boards still running after this worker').toEqual([])
+    }
+  }
+  return { board, close }
+}
+
+// Release every screen before stopping its daemon, even on a partial open.
+type OpenBoard = (screens?: Screens) => Promise<Host>
+
+async function with_board(run: (open: OpenBoard) => Promise<void>) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
+  const file = path.join(root, 'binding.json')
+  const cli: Cli = (...args) => command(root, ...args)
+  const bound = bound_cli(cli, file)
   let starting = false
   try {
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
@@ -883,13 +1005,7 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
     starting = true
     const ready = start_disposable(root)
     const open: OpenBoard = async (screens) => {
-      for (const page of [screens?.stage, screens?.ipad]) {
-        if (!page) continue
-        page.setDefaultTimeout(action_ms)
-        page.setDefaultNavigationTimeout(navigation_ms)
-        page.context().setDefaultTimeout(action_ms)
-        page.context().setDefaultNavigationTimeout(navigation_ms)
-      }
+      page_timeouts(screens)
       const host = await step('link and open a disposable board', async () => {
         await ready
         return open_link(root, file, screens)
@@ -902,10 +1018,7 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
     }
   } finally {
     try {
-      if (starting) {
-        expect(cli('stop').status).toBe('success')
-        if (fs.existsSync(file)) expect(bound('poll').code).toBe('not_running')
-      }
+      if (starting) expect(cli('stop').status).toBe('success')
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

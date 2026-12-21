@@ -14,7 +14,7 @@ import {
   microphones_silent,
   say,
 } from './microphone_fake'
-import { board_pad, chat_open, messages, read_event } from './whiteboard_board'
+import { chat_open, messages, read_event } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -45,8 +45,9 @@ async function voice_to_bar() {
 // and the strip moves with what the recorder alone hears.
 test('a sound context deaf to the microphone loses nothing of the message', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, root, file, bound }) => {
+  await shared_board.pad(browser, async ({ ipad, root, file, bound }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
       AudioContext.prototype.createMediaStreamSource = function deaf(this: AudioContext) {
@@ -90,7 +91,7 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
     await ipad.getByRole('button', { name: 'Send recording' }).click()
 
     const event = await read_event(root, file)
-    const saved = path.join(root, 'message')
+    const saved = path.join(path.dirname(file), 'message')
     expect(bound('voice', '--event', event.id, '--out', saved).code).toBe('voice_saved')
     const audio = execFileSync(ffmpeg, [
       '-v', 'error', '-xerror', '-i', saved, '-ac', '1', '-ar', '8000', '-f', 'u8', '-',
@@ -110,8 +111,9 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
 // clips are read back silent.
 test('a deaf sound context whose first clips hear nothing shows the voice once one does', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       // Nor does this browser read the microphone for a call.
       Object.assign(window, { RTCPeerConnection: undefined })
@@ -160,8 +162,11 @@ test('a deaf sound context whose first clips hear nothing shows the voice once o
 
 // Back from another app, the next press opens a microphone of its own and is heard. None is open
 // between recordings.
-test('back on screen, the next press opens a new microphone', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('back on screen, the next press opens a new microphone', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
       let state: DocumentVisibilityState = 'visible'
@@ -223,8 +228,11 @@ const row_of = (page: Page) => page.locator('.chat__take:not(.chat__take--pictur
 // Back from Photos, where a video had played or been recorded, an iPad gave the page microphones
 // that said they were live and gave nothing, until the app was shut down and opened again
 // (2026-12-17). The recording opens another by itself, and the one press is heard.
-test('a microphone that gives nothing makes way for one that is heard', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, root, file, bound }) => {
+test('a microphone that gives nothing makes way for one that is heard', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, root, file, bound }) => {
     await microphone_fake(ipad)
     await chat_open(ipad)
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
@@ -253,7 +261,7 @@ test('a microphone that gives nothing makes way for one that is heard', async ({
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
     const event = await read_event(root, file)
-    const saved = path.join(root, 'mended')
+    const saved = path.join(path.dirname(file), 'mended')
     expect(bound('voice', '--event', event.id, '--out', saved).code).toBe('voice_saved')
     const audio = execFileSync(ffmpeg, [
       '-v', 'error', '-i', saved, '-ac', '1', '-ar', '8000', '-f', 'u8', '-',
@@ -269,8 +277,9 @@ test('a microphone that gives nothing makes way for one that is heard', async ({
 // what was said before is still there.
 test('with no microphone heard, Reload stands by the words and keeps what was said', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await microphone_fake(ipad)
     await chat_open(ipad)
     await ipad.getByRole('button', { name: 'Record a voice message' }).click()
@@ -297,8 +306,11 @@ test('with no microphone heard, Reload stands by the words and keeps what was sa
 // A microphone that gives nothing, to the page's sound context and to the recorder alone: the
 // page tells the Mac what it saw, and what two other ways of hearing that microphone heard, so
 // a phone that goes silent can say which part went quiet (2026-12-13).
-test('a microphone that stays silent is reported to the Mac', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('a microphone that stays silent is reported to the Mac', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         value: {

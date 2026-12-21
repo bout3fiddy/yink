@@ -12,8 +12,6 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import {
   answers,
-  board_linked,
-  board_pad,
   chat_button,
   chat_open,
   field,
@@ -41,8 +39,11 @@ import { shot_checked } from './layout_faults'
 test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', permissions: ['microphone'] })
 
-test('what is said is recorded, sent, and saved by the agent that answers', async ({ browser }) => {
-  await board_pad(browser, async ({ root, cli, file, ipad }) => {
+test('what is said is recorded, sent, and saved by the agent that answers', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, cli, file, ipad }) => {
     await chat_open(ipad)
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
     const pause = ipad.getByRole('button', { name: 'Pause recording' })
@@ -139,7 +140,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     const event = await read_event(root, file)
     expect(event.text).toBe('and one typed line')
     expect(event.crop).toMatchObject({ width: 400, height: 300 })
-    const shown = path.join(root, 'shown.png')
+    const shown = path.join(path.dirname(file), 'shown.png')
     const fetched = cli('whiteboard-crop', '--binding', file, '--event', event.id, '--out', shown)
     expect(fetched.code).toBe('crop_saved')
     expect(createHash('sha256').update(fs.readFileSync(shown)).digest('hex')).toBe(
@@ -149,7 +150,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     expect(event.voice.seconds).toBeGreaterThan(2)
     expect(event.voice.seconds).toBeLessThan(6)
     expect(event.voice.peaks.length).toBeGreaterThan(8)
-    const saved = path.join(root, 'said.webm')
+    const saved = path.join(path.dirname(file), 'said.webm')
     const bound = ['--binding', file, '--event', event.id]
     const result = cli('whiteboard-voice', ...bound, '--out', saved)
     expect(result.code).toBe('voice_saved')
@@ -223,8 +224,9 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
 
 test('where the page may not use the microphone, the button says what would let it', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.addInitScript(() =>
       Object.defineProperty(window, 'isSecureContext', { get: () => false }),
     )
@@ -238,8 +240,11 @@ test('where the page may not use the microphone, the button says what would let 
 
 // Typing first never takes the microphone away: not on one line, and not once the words
 // have grown past it.
-test('the microphone stays beside words typed first, long ones too', async ({ browser }) => {
-  await board_linked(browser, async ({ stage: ipad }) => {
+test('the microphone stays beside words typed first, long ones too', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async ({ stage: ipad }) => {
     await chat_open(ipad)
     await microphone_fake(ipad)
     const field = ipad.getByRole('textbox')
@@ -253,8 +258,11 @@ test('the microphone stays beside words typed first, long ones too', async ({ br
   })
 })
 
-test('the recording row opens with the press, before a slow microphone has', async ({ browser }) => {
-  await board_linked(browser, async ({ stage: ipad }) => {
+test('the recording row opens with the press, before a slow microphone has', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async ({ stage: ipad }) => {
     await chat_open(ipad)
     await microphone_fake(ipad)
     await microphone_slow(ipad, 'held')
@@ -351,8 +359,11 @@ test('the recording row opens with the press, before a slow microphone has', asy
 
 // A microphone silent from the first press makes way for another before the person is told.
 // Discarded meanwhile, nothing stays open, no other is opened, and nothing is said.
-test('discard while a silent microphone is being checked', async ({ browser }) => {
-  await board_linked(browser, async ({ stage }) => {
+test('discard while a silent microphone is being checked', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async ({ stage }) => {
     await chat_open(stage)
     await microphone_fake(stage)
     await microphone_dead(stage, true)
@@ -374,8 +385,11 @@ test('discard while a silent microphone is being checked', async ({ browser }) =
 // records, on a touch screen too: not while the chat is open, nor between two recordings, nor
 // while one is paused, nor back from another app. One the device has muted is let go at the
 // press, and one that never opens holds nothing up.
-test('on a touch screen the microphone is open only while it records', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('on a touch screen the microphone is open only while it records', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await ipad.addInitScript(() => {
       const query = navigator.permissions.query.bind(navigator.permissions)
       navigator.permissions.query = (descriptor) =>
@@ -474,8 +488,11 @@ test('on a touch screen the microphone is open only while it records', async ({ 
 // On slow Wi-Fi the microphone's button went away until the last message had gone, over two
 // seconds (2026-12-16). The next may be recorded meanwhile, from a button that does not move,
 // and goes once the last has.
-test('the next message is recorded while the last is still on its way', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('the next message is recorded while the last is still on its way', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await microphone_fake(ipad)
     await chat_open(ipad)
     await microphone_wake(ipad)
@@ -537,8 +554,9 @@ done
 `
 
 function ear_start(root: string, file: string) {
-  const given = path.join(root, 'given')
-  const program = path.join(root, 'stand-in-ear')
+  const work = path.dirname(file)
+  const given = path.join(work, 'given')
+  const program = path.join(work, 'stand-in-ear')
   fs.writeFileSync(program, ear_stand_in(given), { mode: 0o755 })
   const hearing = ['--transcriber', program, '--transcriber-stays']
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl', ...hearing]
@@ -554,8 +572,9 @@ function ear_start(root: string, file: string) {
 
 test('a voice message reaches the ear while it is said, and names it when sent', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const { ear, lines, files } = ear_start(root, file)
 
     try {
@@ -588,8 +607,11 @@ test('a voice message reaches the ear while it is said, and names it when sent',
 
 // Paused and gone on with, a message was heard only once it was sent: 89 seconds of one took 15
 // (2026-12-17). The ear is handed what was said before the pause ahead of what is said now.
-test('a recording gone on with reaches the ear from its beginning', async ({ browser }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+test('a recording gone on with reaches the ear from its beginning', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const { ear, lines, files, bytes } = ear_start(root, file)
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
     const starts = (sound: Buffer) => sound.toString('latin1').split('\x1a\x45\xdf\xa3').length - 1

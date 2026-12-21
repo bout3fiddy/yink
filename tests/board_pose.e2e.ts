@@ -20,7 +20,7 @@ import {
   tap_shape,
   type Json,
 } from './script_board'
-import { board_linked, board_pad, stroke, type Pad } from './whiteboard_board'
+import { stroke, type Pad } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -100,9 +100,10 @@ async function fingers(page: Page) {
 test('a finger drags a shape on one screen, and where it is let go is kept', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad, stage } = board
     const cli = seed(board, slider)
     const scene = cli.read()
@@ -173,9 +174,10 @@ test('a finger drags a shape on one screen, and where it is let go is kept', asy
 test('the Pencil writes on a shape a finger can drag, and two fingers move the canvas', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_pad(browser, async (board) => {
+  await shared_board.pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, slider)
     const scene = cli.read()
@@ -290,8 +292,9 @@ function script_start_probe() {
 
 test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothing", async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { stage } = board
     const cli = seed(board, slider)
     const scene = cli.read()
@@ -377,9 +380,10 @@ for (const on_ipad of [true, false]) {
   test(`a shape stretched and faded is touched where and as it is shown, on ${screen}`, async ({
     browser,
     browserName,
+    shared_board,
   }) => {
     test.skip(on_ipad && browserName === 'webkit', 'a finger beside the Pencil needs Chromium')
-    await board_linked(browser, async (board) => {
+    await shared_board.linked(browser, async (board) => {
       const page = on_ipad ? board.ipad : board.stage
       const cli = seed(board, stretch)
       const scene = cli.read()
@@ -521,9 +525,10 @@ for (const on_ipad of [true, false]) {
   test(`a line turned by the drawing is stretched along itself as posed, on ${screen}`, async ({
     browser,
     browserName,
+    shared_board,
   }) => {
     test.skip(on_ipad && browserName === 'webkit', 'a finger beside the Pencil needs Chromium')
-    await board_linked(browser, async (board) => {
+    await shared_board.linked(browser, async (board) => {
       const page = on_ipad ? board.ipad : board.stage
       const cli = seed(board, pulled)
       const seeded = cli.read()
@@ -603,9 +608,10 @@ board.on('tap', ({ id }) => {
 test('what a script moves is painted as it goes, and is put back however it ends', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_pad(browser, async (board) => {
+  await shared_board.pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, orbit('board.end()'))
     const scene = cli.read()
@@ -718,9 +724,10 @@ board.on('drag', ({ phase, x, y }) => {
 test('a group is moved with all that is in it, and taken hold of by any of it', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_pad(browser, async (board) => {
+  await shared_board.pad(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, carrier)
     const scene = cli.read()
@@ -765,9 +772,10 @@ board.on('tap', ({ id }) => {
 test('a tap is on what is in front, moved there by a script or not', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
-  await board_pad(browser, async (board) => {
+  await shared_board.pad(browser, async (board) => {
     const { ipad } = board
     const scene = seed(board, layers).read()
     await fit(ipad, scene)
@@ -848,9 +856,10 @@ async function sounds_watch(page: Page) {
 test('the first touch on any part of a drawing starts it, and a drag is answered whole', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { ipad, stage } = board
     const cli = sleeper_seed(board)
     const scene = cli.read()
@@ -966,8 +975,9 @@ test('the first touch on any part of a drawing starts it, and a drag is answered
 
 test("the Mac's hand pans from a drawing that is still, and a click starts it", async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async (board) => {
+  await shared_board.linked(browser, async (board) => {
     const { stage } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(stage, scene, 'Extra')).toBeVisible()
@@ -998,9 +1008,10 @@ test("the Mac's hand pans from a drawing that is still, and a click starts it", 
 test('a running drawing shows no button, and a tap on the paper stops all that run', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
   test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
-  await board_pad(browser, async (board) => {
+  await shared_board.pad(browser, async (board) => {
     const { ipad } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()
@@ -1088,8 +1099,11 @@ test('a running drawing shows no button, and a tap on the paper stops all that r
   })
 })
 
-test('a click on the paper that puts a sheet away stops nothing', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+test('a click on the paper that puts a sheet away stops nothing', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async (board) => {
     const { stage } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(stage, scene, 'Extra')).toBeVisible()

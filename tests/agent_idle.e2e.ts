@@ -84,12 +84,12 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '1'
-  process.env.TLDRAW_SYNC_IDLE_HELPER_MS = '1200'
-  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '2200'
+  process.env.TLDRAW_SYNC_IDLE_HELPER_MS = '800'
+  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '1200'
   process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '60000'
-  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '300'
+  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '200'
   process.env.TLDRAW_SYNC_JOB_GRACE_MS = '0'
-  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '1200'
+  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '800'
 
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const page = await context.newPage()
@@ -135,7 +135,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(1)
 
     // 2. Board-open guard: while the page is open, thinker stays awake past hibernate_idle_ms.
-    await page.waitForTimeout(2800)
+    await page.waitForTimeout(1700)
     expect(fake_procs()).toBe(1)
 
     // 3. Close the board tab -> it sleeps with no process, thinker or host, and stays on board.
@@ -172,7 +172,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await send_button(page).click()
     await expect(answers(page, 'Started background job.')).toBeVisible({ timeout: joined_ms })
     await page.goto('about:blank')
-    await page.waitForTimeout(3000)
+    await page.waitForTimeout(1700)
     expect(fake_procs()).toBe(1)
 
     // 6. Even after a long clean stop, the same conversation wakes on the next message.
@@ -229,9 +229,9 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '1'
-  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '900'
-  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '1800'
-  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '300'
+  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '600'
+  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '1200'
+  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '200'
   process.env.TLDRAW_SYNC_JOB_GRACE_MS = '0'
 
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
@@ -263,7 +263,7 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
 
     // Older agent (rank 2 > kept_min 1) retires cleanly; newer agent (rank 1 <= kept_min 1) stays.
     await expect.poll(() => members_of(s1), { timeout: joined_ms }).toBe(0)
-    await page.waitForTimeout(1000)
+    await page.waitForTimeout(700)
     expect(members_of(s2)).toBe(1)
   } finally {
     await context.close()
@@ -308,11 +308,11 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '1'
-  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '900'
+  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '600'
   process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '600000'
-  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '300'
+  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '200'
   process.env.TLDRAW_SYNC_JOB_GRACE_MS = '0'
-  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '1200'
+  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '800'
 
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const page = await context.newPage()

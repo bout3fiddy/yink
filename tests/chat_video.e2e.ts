@@ -11,7 +11,6 @@ import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
 import {
   answers,
-  board_pad,
   chat_open,
   field,
   mine,
@@ -81,9 +80,13 @@ async function videos_held(page: Page) {
   }
 }
 
-test('a chosen video goes ahead, is sent with words, and is saved whole', async ({ browser }) => {
-  await board_pad(browser, async ({ root, cli, file, ipad }) => {
-    const film = film_made(root)
+test('a chosen video goes ahead, is sent with words, and is saved whole', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, cli, file, ipad }) => {
+    const work = path.dirname(file)
+    const film = film_made(work)
     const bytes = fs.readFileSync(film)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     await chat_open(ipad)
@@ -155,7 +158,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     expect(event.text).toBe('Why does the hinge stick here?')
     expect(event.video).toMatchObject({ type: 'video/webm', bytes: bytes.length, sha256 })
     expect(event.video.seconds === undefined ? 'Video' : 'Video, 0:02').toBe(label)
-    const saved = path.join(root, 'saved.webm')
+    const saved = path.join(work, 'saved.webm')
     const bound = ['--binding', file, '--event', event.id]
     expect(cli('whiteboard-video', ...bound, '--out', saved)).toMatchObject({
       code: 'video_saved',
@@ -200,9 +203,10 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
 // board: the board's chat ended, and its video with it. The page holds it now.
 test('a video on its way goes on while Home is open, and is held on return', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad, session }) => {
-    const film = film_made(root)
+  await shared_board.pad(browser, async ({ root, file, ipad, session }) => {
+    const film = film_made(path.dirname(file))
     const sha256 = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
     await chat_open(ipad)
     const held = await videos_held(ipad)
@@ -255,10 +259,13 @@ async function film_opened(page: Page, play: Locator, bytes: number) {
 }
 
 test('a video opened while sending stays open when the board confirms the message', async ({
-  browser, browserName,
+  browser,
+  browserName,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad, cli }) => {
-    const film = film_made(root)
+  await shared_board.pad(browser, async ({ root, file, ipad, cli }) => {
+    const work = path.dirname(file)
+    const film = film_made(work)
     const words = 'Watch while the board catches up'
     await chat_open(ipad)
     await ipad.locator('input.attachment__file').setInputFiles(film)
@@ -292,7 +299,7 @@ test('a video opened while sending stays open when the board confirms the messag
     // A phone records H.264. WebKit can play that even on Macs without
     // this WebM decoder. Reading a paused video here blocked input for 1 s.
     if (browserName === 'webkit') {
-      await ipad.locator('input.attachment__file').setInputFiles(film_made(root, 'mp4'))
+      await ipad.locator('input.attachment__file').setInputFiles(film_made(work, 'mp4'))
       const tile = ipad.getByRole('group', { name: 'Video' })
       await expect(tile).toHaveAttribute('data-state', 'kept')
       await expect(tile.locator('.chat__take-label')).toHaveText('Video, 0:02')

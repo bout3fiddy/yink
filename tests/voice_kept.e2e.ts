@@ -63,8 +63,9 @@ function seconds_of(file: string) {
 
 test('a paused recording outlives the chat and the page, and is gone on with', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, root, file, bound }) => {
+  await shared_board.pad(browser, async ({ ipad, root, file, bound }) => {
     await chat_open(ipad)
     await speaker(ipad)
     await said(ipad, 'Record a voice message')
@@ -98,7 +99,7 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
     await press(ipad, 'Send recording')
     const event = await read_event(root, file)
     expect(event.voice.seconds).toBeGreaterThan((3 * spoken_ms) / 1000)
-    const saved = path.join(root, 'message')
+    const saved = path.join(path.dirname(file), 'message')
     expect(bound('voice', '--event', event.id, '--out', saved).code).toBe('voice_saved')
     expect(Math.abs(seconds_of(saved) - event.voice.seconds)).toBeLessThan(1)
     await expect(row(ipad)).toHaveCount(0)
@@ -112,9 +113,9 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
   })
 })
 
-test('each agent’s chat keeps its own recording', async ({ browser }) => {
-  await board_pad(browser, async ({ root, cli, session, ipad }) => {
-    const second = path.join(root, 'second.json')
+test('each agent’s chat keeps its own recording', async ({ browser, shared_board }) => {
+  await shared_board.pad(browser, async ({ file, cli, session, ipad }) => {
+    const second = path.join(path.dirname(file), 'second.json')
     cli('whiteboard-join', '--session', session, '--label', 'Second', '--out', second)
     await ipad.reload()
     await chat_open(ipad)

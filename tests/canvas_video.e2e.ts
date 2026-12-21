@@ -11,8 +11,7 @@ import { png_decode } from '../src/server/png_scale'
 import { finger_hold } from './finger'
 import { canvas_editor } from './canvas_editor'
 import {
-  board_host, board_linked, board_pad, chat_button,
-  phone_after_play, phone_open, sketch_open, type Cli,
+  chat_button, phone_after_play, phone_open, sketch_open, type Cli,
 } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -58,14 +57,16 @@ const film = (page: Page) =>
 test('an agent places a video, both screens show it, and a touch plays it', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
-  await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
-    const file = film_made(root)
+  await shared_board.linked(browser, async ({ ipad, stage, bound, file: binding, session, origin }) => {
+    const work = path.dirname(binding)
+    const file = film_made(work)
     const kept = bound('picture', '--file', file)
     expect(kept).toMatchObject({ code: 'video_kept', width: 320, height: 240, type: 'video/mp4' })
     expect(kept.shape).toMatchObject({ type: 'video', props: { autoplay: false } })
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
-    const edit = path.join(root, 'place.json')
+    const edit = path.join(work, 'place.json')
     // It shows the frame a second in while still, as a video that opens on blank paper would.
     const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 1 } }]
     const body = { base_sequence: scene.base_sequence, adds, updates: [], deletes: [] }
@@ -97,7 +98,7 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     const video_id = await canvas_editor(ipad).then((editor) =>
       editor.evaluate((editor) => editor.getCurrentPageShapes()[0]!.id),
     )
-    expect(play_mark_rendered(bound, video_id, root)).toBe(true)
+    expect(play_mark_rendered(bound, video_id, work)).toBe(true)
 
     // A tap on it opens the viewer and plays it with its sound: a finger beside the Pencil in
     // Chromium. Playwright's WebKit is no touch screen, so there a tap is free for the drawing
@@ -223,9 +224,11 @@ async function player_return(ipad: Page, at: { x: number; y: number }) {
 test('a video whose media fetch fails falls back to fetching a blob URL on tap', async ({
   browser,
   browserName,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, bound, root }) => {
-    const file = film_made(root)
+  await shared_board.pad(browser, async ({ ipad, bound, file: binding }) => {
+    const work = path.dirname(binding)
+    const file = film_made(work)
     const kept = bound('picture', '--file', file)
     expect(kept.code).toBe('video_kept')
 
@@ -239,7 +242,7 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
     })
 
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
-    const edit = path.join(root, 'place_fallback.json')
+    const edit = path.join(work, 'place_fallback.json')
     const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
     const body = { base_sequence: scene.base_sequence, adds, updates: [], deletes: [] }
     fs.writeFileSync(edit, JSON.stringify(body))
@@ -313,23 +316,28 @@ function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
   return Math.abs(r - 0x2f) < 12 && Math.abs(g - 0x5d) < 12 && Math.abs(b - 0x46) < 12
 }
 
-test('hold a board file to save the complete original on the paired screen', async ({ browser, browserName }) => {
-  await board_pad(browser, async ({ ipad, bound, root, origin, session }) => {
+test('hold a board file to save the complete original on the paired screen', async ({
+  browser,
+  browserName,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, bound, file: binding, origin, session }) => {
+    const work = path.dirname(binding)
     const { screen_quarters } = await import('./picture_file')
-    const pdf = path.join(root, 'SurveyResultsNorthernNetherlandsForTheDecemberReview2026.pdf')
-    const png = path.join(root, 'Diagram.png')
+    const pdf = path.join(work, 'SurveyResultsNorthernNetherlandsForTheDecemberReview2026.pdf')
+    const png = path.join(work, 'Diagram.png')
     fs.writeFileSync(png, screen_quarters(240, 160))
     const bytes = Buffer.alloc((browserName === 'chromium' ? 32 : 10) * 1024 * 1024, 32)
     bytes.write('%PDF-1.6\n')
     bytes.write('%%EOF', bytes.length - 5)
     fs.writeFileSync(pdf, bytes)
-    const files = [pdf, png, film_made(root)]
+    const files = [pdf, png, film_made(work)]
     const kept = files.map((name) => bound('picture', '--file', name))
     expect(kept[0]).toMatchObject({ code: 'pdf_kept' })
     const url = origin + '/api/pdf?session=' + session + '&hash=' + kept[0]!.hash
     expect((await fetch(url)).status).toBe(404)
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
-    const edit = path.join(root, 'place.json')
+    const edit = path.join(work, 'place.json')
     const adds = kept.map(({ shape }, i) => ({ ...shape, x: 40, y: 120 + 200 * i }))
     fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
@@ -373,12 +381,14 @@ test('hold a board file to save the complete original on the paired screen', asy
 // movie are HTML: the canvas used to cancel touchend there, preventing the click that closes it.
 test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ draw_url, bound, root }) => {
-    const file = film_made(root)
+  await shared_board.host(async ({ draw_url, bound, file: binding }) => {
+    const work = path.dirname(binding)
+    const file = film_made(work)
     const kept = bound('picture', '--file', file)
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
-    const edit = path.join(root, 'place_exit.json')
+    const edit = path.join(work, 'place_exit.json')
     const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
     fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
@@ -425,12 +435,14 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
 // controls and Close working, and closing restores every app button.
 test('a failed video play exits fullscreen instead of hiding controls while stuck fullscreen', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ draw_url, bound, root }) => {
-    const file = film_made(root)
+  await shared_board.host(async ({ draw_url, bound, file: binding }) => {
+    const work = path.dirname(binding)
+    const file = film_made(work)
     const kept = bound('picture', '--file', file)
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
-    const edit = path.join(root, 'place_fail.json')
+    const edit = path.join(work, 'place_fail.json')
     const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
     fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
@@ -467,8 +479,9 @@ test('a failed video play exits fullscreen instead of hiding controls while stuc
 // keeps the stale pointer ID in `kept` forever and swallows every later touch on the canvas.
 test('canvas touch recovers after a press is interrupted by blur or visibility change', async ({
   browser,
+  shared_board,
 }) => {
-  await board_host(async ({ draw_url }) => {
+  await shared_board.host(async ({ draw_url }) => {
     const { context, page: phone } = await phone_open(browser, draw_url)
     try {
       const editor = await canvas_editor(phone)

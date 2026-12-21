@@ -27,8 +27,6 @@ import {
 } from './microphone_fake'
 import {
   answers,
-  board_linked,
-  board_pad,
   chat_button,
   chat_open,
   field,
@@ -67,7 +65,7 @@ async function shape_ids(page: Page): Promise<string[]> {
 
 // The agent's listener, hearing with the stand-in, and its lines as they are written.
 function listener(root: string, file: string) {
-  const program = path.join(root, 'stand-in-transcriber')
+  const program = path.join(path.dirname(file), 'stand-in-transcriber')
   fs.writeFileSync(program, transcriber, { mode: 0o755 })
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', [...args, '--transcriber', program], {
@@ -100,8 +98,9 @@ const talk_hold = (ipad: Page, rail: Locator) => finger_hold(ipad, pen_of(rail),
 
 test('what is said while sketching is seen as it is said, and sent tied to its strokes', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, cli, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, cli, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -271,7 +270,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       expect(earlier[1]).toBeLessThan(later[0])
 
       // The shapes themselves are saved by the agent, and only those the phrases name.
-      const saved = path.join(root, 'take.json')
+      const saved = path.join(path.dirname(file), 'take.json')
       const taken = cli('whiteboard-take', '--binding', file, '--take', event.take.id, '--out', saved)
       expect(taken).toMatchObject({ code: 'take_saved', phrases_count: 2, shapes_count: 3 })
       const kept = JSON.parse(fs.readFileSync(saved, 'utf8'))
@@ -311,8 +310,9 @@ const press_quietly = (rail: Locator, name: string) =>
 
 test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     const rail = ipad.locator('.strip')
     const now = green(ipad)
     const rows = ipad.locator('.talk-draft li')
@@ -393,8 +393,11 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
 
 // The pen's microphone makes way for another as the chat's does (`voice_recovery.e2e.ts`): the
 // take goes on, and what is drawn meanwhile is the next phrase's.
-test('a take whose microphone gives nothing goes on with another', async ({ browser }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+test('a take whose microphone gives nothing goes on with another', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -421,8 +424,9 @@ test('a take whose microphone gives nothing goes on with another', async ({ brow
 
 test('a finger tap on a drawing gives it what is said next, until the paper is tapped', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -525,8 +529,9 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
 
 test('a press shows at once, and several takes held are sent as one message', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -674,8 +679,11 @@ test('a press shows at once, and several takes held are sent as one message', as
 // A take and a voice message are one message, as the person tried: the microphone stays
 // beside the take that waits, and Send ends the recording still open and sends them together,
 // with the line typed under them.
-test('a take and a voice message beside it are sent as one message', async ({ browser }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+test('a take and a voice message beside it are sent as one message', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -733,8 +741,11 @@ test('a take and a voice message beside it are sent as one message', async ({ br
 // for each phrase, with its stroke or a voice where nothing was drawn. Words said with nothing
 // drawn are written there, and not hung from the Chat button that the open chat covers. The
 // chat's microphone stays its own, and Send ends the take and sends it with the line typed.
-test('the open chat writes along with the pen’s take, and Send sends it', async ({ browser }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+test('the open chat writes along with the pen’s take, and Send sends it', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -838,8 +849,9 @@ async function pen_path(ipad: Page, points: readonly { x: number; y: number }[])
 // for comments pinned on the canvas, sent only from a plate of their own. Now Send sends it.
 test('the lasso’s take waits in the chat, and Send sends it with what was circled', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -917,8 +929,9 @@ test('the lasso’s take waits in the chat, and Send sends it with what was circ
 
 test('the Mac shows the words said while sketching on the iPad, and only watches', async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, stage }) => {
+  await shared_board.linked(browser, async ({ root, file, ipad, stage }) => {
     const heard = listener(root, file)
 
     try {
@@ -979,8 +992,9 @@ test('the Mac shows the words said while sketching on the iPad, and only watches
 
 test('lasso sends each visit, crossing, image region and empty destination in pen order', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, ipad }) => {
+  await shared_board.pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
     try {
       await microphone_fake(ipad)

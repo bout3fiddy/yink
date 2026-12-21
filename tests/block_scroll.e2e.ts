@@ -8,7 +8,7 @@ import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor, canvas_only } from './canvas_editor'
-import { board_linked, stroke } from './whiteboard_board'
+import { stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -132,10 +132,12 @@ async function settled(page: Page) {
 
 test('a long block is seen through a window that a finger and the wheel scroll', async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
-    const brief = path.join(root, 'few.ts')
-    const long = path.join(root, 'long.ts')
+  await shared_board.linked(browser, async ({ ipad, stage, bound, file, session, origin }) => {
+    const work = path.dirname(file)
+    const brief = path.join(work, 'few.ts')
+    const long = path.join(work, 'long.ts')
     fs.writeFileSync(brief, short)
     fs.writeFileSync(long, source(60))
     expect(bound('show', '--file', brief)).toMatchObject({ code: 'block_shown', rows: null })
@@ -318,9 +320,12 @@ async function stage_scrolls(stage: Page) {
 
 // A file of a thousand lines is one block. A finger scrolls it to its last line, and only the
 // lines near the window are ever painted.
-test('a thousand lines are one block that scrolls to its last line', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, bound, root, session, origin }) => {
-    const file = path.join(root, 'long.ts')
+test('a thousand lines are one block that scrolls to its last line', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, bound, file: binding, session, origin }) => {
+    const file = path.join(path.dirname(binding), 'long.ts')
     fs.writeFileSync(file, source(1000))
     const block = bound('show', '--file', file)
     expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 1000, rows: 24 })
@@ -364,9 +369,13 @@ const wide = (count: number) =>
 
 // The most a block holds: two thousand lines, or as many long ones as fit one record. Past
 // that the command refuses with the lines that do fit, and the board takes those.
-test('the longest blocks are shown, scroll smoothly, and more is refused', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
-    const file = path.join(root, 'long.ts')
+test('the longest blocks are shown, scroll smoothly, and more is refused', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async ({ ipad, stage, bound, file: binding, session, origin }) => {
+    const work = path.dirname(binding)
+    const file = path.join(work, 'long.ts')
     fs.writeFileSync(file, source(2001))
     expect(String(bound('show', '--file', file).message)).toContain('at most 2000 lines')
     expect(await held(origin, session)).toEqual([])
@@ -413,7 +422,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     await shot_checked(stage, 'stage_longest_end.png')
 
     // Lines too long for one record are refused with those that fit, and those are a block.
-    const long = path.join(root, 'wide.ts')
+    const long = path.join(work, 'wide.ts')
     fs.writeFileSync(long, wide(1800))
     const refused = bound('show', '--file', long)
     expect(refused).toMatchObject({ status: 'failure', code: 'usage_error' })

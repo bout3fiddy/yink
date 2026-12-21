@@ -12,8 +12,6 @@ import path from 'node:path'
 import { chat_wait_ms } from '../src/shared/constants'
 import {
   action_ms,
-  board_linked,
-  board_pad,
   chat_button,
   chat_open,
   chat_pill,
@@ -66,8 +64,9 @@ async function shown(page: Page, present: boolean) {
 
 test('Chat says whether an agent is connected, as one comes and goes', async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async ({ root, file, cli, session, ipad, stage }) => {
+  await shared_board.linked(browser, async ({ root, file, cli, session, ipad, stage }) => {
     const pill = chat_pill(ipad)
     await shown(ipad, false)
     await shown(stage, false)
@@ -105,9 +104,10 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
 
 test('on a board with several agents, the list of chats says whose agent is connected', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ root, file, cli, session, ipad }) => {
-    const second = path.join(root, 'second.json')
+  await shared_board.pad(browser, async ({ root, file, cli, session, ipad }) => {
+    const second = path.join(path.dirname(file), 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
     expect(cli('whiteboard-join', ...join).code).toBe('joined')
     const chat = (name: string) => room(ipad, name)

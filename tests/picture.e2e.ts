@@ -10,8 +10,6 @@ import { png_decode } from '../src/server/png_scale'
 import { crop_bytes_max } from '../src/shared/chat_crop'
 import { screen_noise, screen_quarters } from './picture_file'
 import {
-  board_linked,
-  board_pad,
   chat_open,
   field,
   field_holds,
@@ -103,8 +101,9 @@ function quarters(png: Uint8Array) {
 
 test('a screenshot attached on the iPad reaches the agent whole, fitted and exact', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, bound, root }) => {
+  await shared_board.pad(browser, async ({ ipad, bound, file }) => {
     await chat_open(ipad)
     await field(ipad).fill('What is wrong on this screen?')
     await selection_button(ipad).click()
@@ -168,7 +167,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     expect(event).toMatchObject({ include_sketch: false, crop: fitted })
     expect(event.crop.bytes).toBeLessThanOrEqual(crop_bytes_max)
     expect(event.selection).toBeUndefined()
-    const out = path.join(root, 'screenshot.png')
+    const out = path.join(path.dirname(file), 'screenshot.png')
     const saved = bound('crop', '--event', event.id, '--out', out)
     expect(saved).toMatchObject({ status: 'success', sha256: event.crop.sha256 })
     const png = fs.readFileSync(out)
@@ -186,8 +185,9 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
 
 test('a picture too detailed for its bytes is made smaller, and a file that is none is refused', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     await chat_open(ipad)
     const finish = await watch_pictures(ipad)
     await choose(ipad, 'noise.png', screen_noise(1400, 1000), true)
@@ -215,8 +215,9 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
 
 test('a picture is pasted into the field, and attached from the Mac’s chat', async ({
   browser,
+  shared_board,
 }) => {
-  await board_linked(browser, async ({ ipad, stage, bound }) => {
+  await shared_board.linked(browser, async ({ ipad, stage, bound }) => {
     await chat_open(ipad)
     // Chromium covers the native fallback. Exercise the worker after a
     // paste in WebKit, where drawing in the page can stall the next tap.
@@ -279,8 +280,11 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
 
 // The library's picker takes several at once: they come in the order chosen, as many as the
 // message has room for, and it says why the rest did not.
-test('several pictures chosen at once are attached together', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+test('several pictures chosen at once are attached together', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad }) => {
     await chat_open(ipad)
     const rows = ipad.locator('.chat__take--picture')
     const row = (name: string) => ipad.getByRole('group', { name, exact: true })
@@ -332,8 +336,11 @@ async function paste(page: Page, bytes: Buffer) {
 
 // Several pictures on one message: each attach adds a row, a row lets only itself go, the
 // eleventh is refused with the reason, and the agent saves every one that was sent, exactly.
-test('ten pictures go with one message and the agent saves each of them', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, stage, bound, root }) => {
+test('ten pictures go with one message and the agent saves each of them', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.linked(browser, async ({ ipad, stage, bound, file }) => {
     await chat_open(ipad)
     const words = 'Compare these ten.'
     await field(ipad).fill(words)
@@ -461,7 +468,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
     ])
 
     for (const [index, crop] of pictures.entries()) {
-      const out = path.join(root, `picture-${index + 1}.png`)
+      const out = path.join(path.dirname(file), `picture-${index + 1}.png`)
       const place = index === 0 ? [] : ['--picture', String(index + 1)]
       const saved = bound('crop', '--event', event.id, ...place, '--out', out)
       expect(saved).toMatchObject({ status: 'success', picture: index + 1, sha256: crop.sha256 })
@@ -475,7 +482,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
 
     // There is no eleventh, and no place a message could not have.
     for (const place of ['11', '12', '0']) {
-      const out = path.join(root, `none-${place}.png`)
+      const out = path.join(path.dirname(file), `none-${place}.png`)
       const none = bound('crop', '--event', event.id, '--picture', place, '--out', out)
       expect(none).toMatchObject({ status: 'failure', code: 'crop_unavailable' })
       expect(fs.existsSync(out)).toBe(false)

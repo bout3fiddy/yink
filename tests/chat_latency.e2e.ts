@@ -4,9 +4,7 @@
 
 import { expect, test, type Locator, type Page } from './journey'
 import { held_watch, type Held } from './held_watch'
-import {
-  answer_given, answers, board_linked, board_pad, chat_open, chat_send, mine,
-} from './whiteboard_board'
+import { answer_given, answers, chat_open, chat_send, mine } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
 
@@ -22,13 +20,16 @@ const held_chat = (path: string) => path.includes('wait=1') && path.includes('/c
 // answers at once with nothing, and brings the answer with a question asked afterwards, a
 // second and a half later. Which question brought it does not depend on the machine's speed,
 // as a count of milliseconds did: a busy Mac of GitHub's once took 663 of an allowed 600.
-test('an agent’s receipt and answer reach both chats as they are given', async ({ browser }) => {
+test('an agent’s receipt and answer reach both chats as they are given', async ({
+  browser,
+  shared_board,
+}) => {
   // Both pages make their held connections during navigation.
   const watched: { page: Page; held: Held[] }[] = []
   const watch = (ipad: Page, stage: Page) => {
     for (const page of [ipad, stage]) watched.push({ page, held: held_watch(page, held_chat) })
   }
-  await board_linked(browser, async ({ ipad, stage, bound, root, file, session }) => {
+  await shared_board.linked(browser, async ({ ipad, stage, bound, root, file, session }) => {
     expect(watched[0]?.page).toBe(ipad)
     expect(watched[1]?.page).toBe(stage)
     await chat_open(stage)
@@ -68,8 +69,11 @@ test('an agent’s receipt and answer reach both chats as they are given', async
   }, { watch })
 })
 
-test('an agent’s steps are one row in the tray that opens into the list', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+test('an agent’s steps are one row in the tray that opens into the list', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Fix the paste while recording.')
     const [event] = bound('poll').events
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
@@ -151,8 +155,9 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
 // The fades stand for its scroll bar: the person saw the bar run into the tray's round ends.
 test('a tray that scrolls fades at an end that holds more, not cutting its lines', async ({
   browser,
+  shared_board,
 }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Tidy the tray.')
     const [event] = bound('poll').events
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
@@ -214,8 +219,11 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
 // A tray of one row holds all it has, so it does not fade: the person saw the row's second
 // line, the agent and its status, fade into the composer, now and then, after sending a message.
 // The row rises 10px into place as it arrives, and was measured while still below its rest.
-test('a tray of one row that fits does not fade once the row has arrived', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+test('a tray of one row that fits does not fade once the row has arrived', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Check the fade.')
     const [event] = bound('poll').events
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
@@ -235,8 +243,11 @@ test('a tray of one row that fits does not fade once the row has arrived', async
 // Four requests in the hands of one agent at once, as when the person steers it while it works:
 // one row in the tray, saying what the agent did last, with one Stop; opened, it lists the
 // messages oldest first and then its steps, from all four, in the order they were taken.
-test('several requests to one agent stand as one row in the tray', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, bound }) => {
+test('several requests to one agent stand as one row in the tray', async ({
+  browser,
+  shared_board,
+}) => {
+  await shared_board.pad(browser, async ({ ipad, bound }) => {
     const words = ['Add videos', 'Tidy the rail', 'Rename the stage', 'Check the paste']
 
     for (const one of words) await chat_send(ipad, one)
@@ -277,7 +288,9 @@ test('several requests to one agent stand as one row in the tray', async ({ brow
 
 // Waits for what is moving there, such as steps growing open, to come to rest.
 async function settled(moving: Locator) {
-  await moving.evaluate((one) => Promise.all(one.getAnimations().map((motion) => motion.finished)))
+  await moving.evaluate((one) =>
+    Promise.allSettled(one.getAnimations().map((motion) => motion.finished)),
+  )
 }
 
 // A control inside the tray turns as a squircle, or a corner well short of a circle where the

@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from './journey'
-import { answer_given, board_pad, chat_open, chat_send } from './whiteboard_board'
+import { answer_given, chat_open, chat_send } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -22,9 +22,12 @@ const answer = (n: number) =>
     'When nothing is waiting, a worker makes up a new hunt in the part of the code that has been searched least, and it looks again when a worker finishes, or after five seconds.',
   ].join('\n\n')
 
-test('the line read holds still while the chat edge is drawn', async ({ browser }) => {
+test('the line read holds still while the chat edge is drawn', async ({
+  browser,
+  shared_board,
+}) => {
   if (out) fs.mkdirSync(out, { recursive: true })
-  await board_pad(browser, async ({ ipad, bound, root, file }) => {
+  await shared_board.pad(browser, async ({ ipad, bound, root, file }) => {
     const size = { width: 1180, height: 820 }
     await ipad.setViewportSize(size)
 
@@ -61,7 +64,7 @@ test('the line read holds still while the chat edge is drawn', async ({ browser 
     const page = await filmed.newPage()
     await page.goto(ipad.url())
     await chat_open(page)
-    await page.waitForTimeout(1500)
+    if (out) await page.waitForTimeout(1500)
 
     // Read from the middle: the second answer's list at the top of the thread.
     const thread = page.locator('.chat__scroll')
@@ -72,7 +75,7 @@ test('the line read holds still while the chat edge is drawn', async ({ browser 
       const top = element.getBoundingClientRect().top
       element.scrollTop += target.getBoundingClientRect().top - top - 8
     })
-    await page.waitForTimeout(1200)
+    if (out) await page.waitForTimeout(1200)
 
     // Where the line read is, each frame, from the top of the thread.
     await page.evaluate(() => {
@@ -91,18 +94,19 @@ test('the line read holds still while the chat edge is drawn', async ({ browser 
 
     const grip = (await page.getByRole('separator', { name: 'Chat width' }).boundingBox())!
     let x = grip.x + grip.width / 2
+    const step = out ? 5 : 10
     await page.mouse.move(x, 400)
     await page.mouse.down()
     for (const to of [x - 280, x + 110, x - 120]) {
       while (Math.abs(to - x) > 0.5) {
-        x += Math.sign(to - x) * Math.min(5, Math.abs(to - x))
+        x += Math.sign(to - x) * Math.min(step, Math.abs(to - x))
         await page.mouse.move(x, 400)
         await page.waitForTimeout(16)
       }
-      await page.waitForTimeout(300)
+      if (out) await page.waitForTimeout(300)
     }
     await page.mouse.up()
-    await page.waitForTimeout(1500)
+    if (out) await page.waitForTimeout(1500)
 
     const seen: number[] = await page.evaluate(() => (window as any).finch_seen)
     const drift = Math.max(...seen.map((top) => Math.abs(top - seen[0])))
