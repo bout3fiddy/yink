@@ -370,11 +370,73 @@ class HybridRouter:
         )
         return rrf[: self.top_k]
 
+    def _route_threads(
+        self,
+        query: str,
+        threads: list[dict[str, Any]],
+        by_id: dict[str, dict[str, str]],
+    ) -> dict[str, Any] | None:
+        titled = [t for t in threads if t.get("page_name") or t.get("titles")][:12]
+        if not titled:
+            return None
+        t0 = time.perf_counter()
+        options: dict[str, str] = {}
+        key_to_thread: dict[str, dict[str, Any]] = {}
+        for i, t in enumerate(titled, 1):
+            k = f"T{i}"
+            key_to_thread[k] = t
+            bname = by_id.get(t["board_id"], {}).get("name") or t.get("board_name") or ""
+            bits = []
+            if t.get("page_name"):
+                bits.append(f"page '{t['page_name']}'")
+            titles = [str(x) for x in (t.get("titles") or []) if x][:3]
+            if titles:
+                bits.append("topics: " + "; ".join(titles))
+            state = t.get("state") or "idle"
+            options[k] = f"{bname} ({state}) — {', '.join(bits)}"
+        options["__other__"] = "None of these active threads; check all boards instead"
+
+        res = self.engine.decide(
+            state=f"User message from Home: {query}",
+            question="Which existing chat thread should handle this message, or __other__?",
+            options=options,
+            category="intent",
+        )
+        ranked = sorted(res["probabilities"].items(), key=lambda x: -x[1])
+        top_k, top_p = ranked[0]
+        second_p = ranked[1][1] if len(ranked) > 1 else 0.0
+        if top_k == "__other__" or top_p < 0.55 or (top_p - second_p) < 0.20:
+            return None
+        chosen = key_to_thread[top_k]
+        bid = chosen["board_id"]
+        return {
+            "action": "route",
+            "board_id": bid,
+            "chat_id": chosen.get("chat_id"),
+            "agent_name": chosen.get("agent_name"),
+            "page": chosen.get("page"),
+            "board_name": by_id.get(bid, {}).get("name") or chosen.get("board_name") or "",
+            "confidence": round(float(top_p), 4),
+            "margin": round(float(top_p - second_p), 4),
+            "concentration": round(float(res["entropy_concentration"]), 4),
+            "alternatives": [],
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "engine": self.name,
+            "via": "thread",
+        }
+
     def route(
-        self, query: str, boards: list[dict[str, str]] | None = None
+        self,
+        query: str,
+        boards: list[dict[str, str]] | None = None,
+        threads: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         active = self.boards if boards is None else boards
         by_id = self.board_by_id if boards is None else {b["id"]: b for b in active}
+        if threads:
+            hit = self._route_threads(query, threads, by_id)
+            if hit is not None:
+                return hit
         t0 = time.perf_counter()
         if not active:
             return {
@@ -386,6 +448,7 @@ class HybridRouter:
                 "alternatives": [],
                 "latency_ms": 0.0,
                 "engine": self.name,
+                "via": "board",
             }
         cands = self._shortlist(query, active)
         key_to_id: dict[str, str] = {}
@@ -413,6 +476,7 @@ class HybridRouter:
         out["head_tokens"] = int(res["head_tokens"])
         out["latency_ms"] = round((time.perf_counter() - t0) * 1000, 2)
         out["engine"] = self.name
+        out["via"] = "board"
         return out
 
 
@@ -583,11 +647,13 @@ def serve(router: Any, port: int) -> None:
                     for b in raw_boards
                     if isinstance(b, dict) and b.get("id")
                 ]
+            raw_threads = body.get("threads")
+            live_threads = raw_threads if isinstance(raw_threads, list) else None
             with lock:
                 last_hit[0] = time.monotonic()
                 res = (
-                    router.route(query, live_boards)
-                    if live_boards is not None and hasattr(router, "_shortlist")
+                    router.route(query, live_boards, live_threads)
+                    if hasattr(router, "_shortlist")
                     else router.route(query)
                 )
             payload = json.dumps(res).encode("utf-8")

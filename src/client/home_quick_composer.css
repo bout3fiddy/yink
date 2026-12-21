@@ -26,17 +26,31 @@
   background: var(--vellum);
 }
 
+.home-composer__status {
+  margin: 0;
+  padding: 0 4px 8px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.home-composer__clarify {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px 8px;
+}
+
+.home-composer__question {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-body);
+}
+
 .home-composer__picks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 0 4px 8px;
-}
-
-.home-composer__picks-label {
-  color: var(--lead);
-  font: var(--text-label);
 }
 
 .home-composer__well {

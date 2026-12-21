@@ -9,6 +9,7 @@ import { repo_root } from '../cli/board_process'
 import { grant_open, type Grant } from './grant'
 import { body_read, body_revoked, body_timeout, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { fast_llm_route, type RoutePayload } from './board_route_llm'
 import { worker_open, type Run as WorkerRun, type Worker } from './supervisor'
 
 export const board_route_path = '/api/route'
@@ -106,25 +107,37 @@ export async function board_route_route(request: Request, time: Time): Promise<R
   const port = worker_port()
   if (port === 0) return json_error(503, 'board_route_away', 'The board router is disabled.')
 
+  const payload = body.value as RoutePayload
+  if (Array.isArray(payload.history) && payload.history.length > 0) {
+    const escalated = await fast_llm_route(payload, time)
+    if (escalated) return json_no_store(escalated)
+    return json_error(503, 'board_route_away', 'The fast router could not answer.')
+  }
+
   const { signal, cancel } = body_timeout(request, worker_timeout_ms, time)
+  let jev: Record<string, unknown> | null = null
   try {
     const answer = await fetch(`http://127.0.0.1:${port}/route`, {
       method: 'POST',
-      body: JSON.stringify(body.value),
+      body: JSON.stringify(payload),
       headers: { 'content-type': 'application/json' },
       signal,
     })
     current_run?.step()
     current_run?.rest()
-    return json_no_store(await answer.json())
+    jev = (await answer.json()) as Record<string, unknown>
   } catch {
-    return (
-      body_revoked(request) ?? (
-        worker_start(time),
-        json_error(503, 'board_route_away', 'The board router is starting, or cannot run here.')
-      )
-    )
+    worker_start(time)
   } finally {
     cancel?.()
   }
+
+  if (jev && jev.action === 'route') return json_no_store(jev)
+  const revoked = body_revoked(request)
+  if (revoked) return revoked
+
+  const escalated = await fast_llm_route(payload, time)
+  if (escalated) return json_no_store(escalated)
+  if (jev) return json_no_store(jev)
+  return json_error(503, 'board_route_away', 'The board router is starting, or cannot run here.')
 }

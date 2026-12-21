@@ -12,7 +12,7 @@ import type { SessionsState } from './board_sessions'
 import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
-import { HomeQuickComposer } from './home_quick_composer'
+import { HomeQuickComposer, type RouteThread } from './home_quick_composer'
 import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
 import { home_page_visits_read, page_visit_open } from './page_visits'
@@ -43,6 +43,32 @@ function board_abouts(latest: ReturnType<typeof use_latest>): Record<string, str
   return map
 }
 
+function active_threads(latest: ReturnType<typeof use_latest>): RouteThread[] {
+  if (!latest) return []
+  const by_chat = new Map<string, string[]>()
+  const asks = [...latest.asks].sort((a, b) => (b.at_ms ?? 0) - (a.at_ms ?? 0))
+  for (const ask of asks) {
+    const chat = (ask as { chat?: string }).chat
+    const title = ask.title?.trim()
+    if (!chat || !title) continue
+    const key = `${ask.board}:${chat}`
+    const list = by_chat.get(key) ?? []
+    if (!list.includes(title) && list.length < 3) {
+      list.push(title)
+      by_chat.set(key, list)
+    }
+  }
+  return latest.agents.map((a) => ({
+    board_id: a.board,
+    chat_id: a.id,
+    agent_name: a.name,
+    state: a.state,
+    page: a.page ?? null,
+    page_name: a.page_name ?? null,
+    titles: by_chat.get(`${a.board}:${a.id}`) ?? [],
+  }))
+}
+
 // Home and a project's Overview differ only in which boards they cover and whether
 // opening them counts as a visit to Home.
 export function HomeOverview(props: {
@@ -59,6 +85,7 @@ export function HomeOverview(props: {
   const { latest, list, projects, sheet_open, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
   const abouts = useMemo(() => board_abouts(latest), [latest])
+  const threads = useMemo(() => active_threads(latest), [latest])
 
   if (latest === null) return null
 
@@ -86,6 +113,7 @@ export function HomeOverview(props: {
           list={list}
           projects={projects ?? []}
           abouts={abouts}
+          threads={threads}
           visits={visits}
           onChoose={props.onChoose}
         />

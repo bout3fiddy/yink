@@ -1,10 +1,11 @@
 // Home quick composer (home_quick_composer.tsx): the chat composer's blotter well, alone at the
-// foot of Home, to start a chat with no page or board to choose first. On submit, POST /api/route
-// picks the matching board locally; if unsure, a quiet inline row offers the top choices, and if
-// the router is away, it falls back to the board this device visited last.
+// foot of Home. On submit, POST /api/route runs local Jev-0.8B (threads-first, then boards) and
+// escalates to a fast model only when unsure. If truly ambiguous, the router asks one short
+// question inline, then hands off to the real board/chat and steps out.
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
+import { agent_place_keep } from './agent_open'
 import { board_home_hold } from './board_home_open'
 import { Button } from './button'
 import { send_event, send_prepare } from './chat_delivery'
@@ -21,20 +22,45 @@ type RouteProject = {
   boards: readonly string[]
 }
 
+export type RouteThread = {
+  board_id: string
+  chat_id: string
+  agent_name: string
+  state: string
+  page: string | null
+  page_name: string | null
+  titles: readonly string[]
+}
+
 type Props = {
   list: readonly BoardSession[]
   projects?: readonly RouteProject[]
   abouts?: Readonly<Record<string, string>>
+  threads?: readonly RouteThread[]
   visits: readonly HomePageVisit[]
   onChoose: (id: string) => void
 }
 
 type RouteBoard = { id: string; name: string; path: string; about: string }
 type RouteAlt = { board_id: string | null; board_name: string; prob: number }
+type RouteTurn = { role: 'user' | 'router'; text: string }
 type RouteReply = {
-  action: 'route' | 'clarify' | 'new_board'
+  action: 'route' | 'clarify' | 'ask' | 'new_board'
   board_id: string | null
+  chat_id?: string | null
+  agent_name?: string | null
+  page?: string | null
+  question?: string | null
+  suggested_name?: string | null
   alternatives?: readonly RouteAlt[]
+}
+
+type ClarifyState = {
+  original: string
+  question: string
+  suggested_name: string | null
+  picks: BoardSession[]
+  history: RouteTurn[]
 }
 
 // The board visited last on this device, else the newest made; null with no boards.
@@ -93,15 +119,35 @@ function route_catalog(
   }))
 }
 
-async function route_ask(query: string, boards: readonly RouteBoard[]): Promise<RouteReply | null> {
+async function route_ask(body: {
+  query: string
+  boards: readonly RouteBoard[]
+  threads: readonly RouteThread[]
+  history?: readonly RouteTurn[]
+}): Promise<RouteReply | null> {
   try {
     const res = await fetch('/api/route', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query, boards }),
+      body: JSON.stringify(body),
     })
     if (!res.ok) return null
     return (await res.json()) as RouteReply
+  } catch {
+    return null
+  }
+}
+
+async function create_board(name: string): Promise<string | null> {
+  try {
+    const res = await fetch('/api/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as { session?: { id?: string } }
+    return data.session?.id ?? null
   } catch {
     return null
   }
@@ -111,11 +157,17 @@ export async function quick_send(
   board_id: string,
   trimmed: string,
   onChoose: (id: string) => void,
+  target?: { agent_name?: string | null; page?: string | null },
 ) {
-  const request = send_prepare(trimmed)
+  const agent = target?.agent_name?.trim() || null
+  const body = agent && !trimmed.startsWith(`@${agent}`) ? `@${agent} ${trimmed}` : trimmed
+  const request = send_prepare(body)
   const outcome = await send_event(board_id, request).catch(() => null)
   if (!outcome || !outcome.ok) {
-    slot_text_append(board_id, undefined, trimmed)
+    slot_text_append(board_id, undefined, body)
+  }
+  if (agent) {
+    agent_place_keep('draw', board_id, target?.page ?? null, agent)
   }
   board_home_hold(board_id)
   chat_open_keep('draw', true)
@@ -134,112 +186,182 @@ function clarify_picks(
     const found = by_id.get(alt.board_id)
     if (found && !picks.some((p) => p.id === found.id)) picks.push(found)
   }
-  if (!picks.some((p) => p.id === fallback.id)) picks.push(fallback)
+  if (picks.length === 0) picks.push(fallback)
   return picks.slice(0, 3)
 }
 
-function ClarifyPicks(props: {
-  picks: readonly BoardSession[]
+function ClarifyRow(props: {
+  clarify: ClarifyState
   sending: boolean
   onPick: (board_id: string) => void
+  onCreate: (name: string) => void
+  onCancel: () => void
 }) {
+  const { clarify, sending } = props
   return (
-    <div className="home-composer__picks" role="group" aria-label="Choose a board">
-      <span className="home-composer__picks-label">Send to</span>
-      {props.picks.map((board) => (
-        <Button
-          key={board.id}
-          kind="quiet"
-          disabled={props.sending}
-          onClick={() => props.onPick(board.id)}
-        >
-          {board_label(board)}
+    <div className="home-composer__clarify" role="status" aria-live="polite">
+      <p className="home-composer__question">{clarify.question}</p>
+      <div className="home-composer__picks" role="group" aria-label="Choose a board">
+        {clarify.picks.map((board) => (
+          <Button
+            key={board.id}
+            kind="quiet"
+            disabled={sending}
+            onClick={() => props.onPick(board.id)}
+          >
+            {board_label(board)}
+          </Button>
+        ))}
+        {clarify.suggested_name && (
+          <Button
+            kind="action"
+            disabled={sending}
+            onClick={() => props.onCreate(clarify.suggested_name!)}
+          >
+            {`New: ${clarify.suggested_name}`}
+          </Button>
+        )}
+        <Button kind="quiet" disabled={sending} onClick={props.onCancel}>
+          Cancel
         </Button>
-      ))}
+      </div>
     </div>
   )
 }
 
-async function route_resolve(
+function clarify_from_reply(
+  reply: RouteReply,
+  original: string,
   trimmed: string,
+  history: readonly RouteTurn[] | undefined,
   list: readonly BoardSession[],
-  projects: readonly RouteProject[],
-  abouts: Readonly<Record<string, string>>,
   fallback: BoardSession,
-): Promise<{ board_id: string } | { picks: BoardSession[] }> {
-  if (list.length <= 1) return { board_id: fallback.id }
-  const reply = await route_ask(trimmed, route_catalog(list, projects, abouts))
-  if (reply && reply.action === 'route' && reply.board_id) {
-    if (list.some((b) => b.id === reply.board_id)) return { board_id: reply.board_id }
+): ClarifyState {
+  const question =
+    reply.question ||
+    (reply.action === 'new_board'
+      ? 'Start a new board for this, or pick one below?'
+      : 'Which board should take this?')
+  return {
+    original,
+    question,
+    suggested_name: reply.suggested_name ?? null,
+    picks: clarify_picks(reply, list, fallback),
+    history: [
+      ...(history ?? []),
+      { role: 'user', text: trimmed },
+      { role: 'router', text: question },
+    ],
   }
-  if (reply && (reply.action === 'clarify' || reply.action === 'new_board')) {
-    return { picks: clarify_picks(reply, list, fallback) }
-  }
-  return { board_id: fallback.id }
 }
 
-export function HomeQuickComposer({ list, projects = [], abouts = {}, visits, onChoose }: Props) {
+function use_home_composer(props: Props, fallback: BoardSession | null) {
+  const { list, projects = [], abouts = {}, threads = [], onChoose } = props
   const [text, text_set] = useState('')
   const [sending, sending_set] = useState(false)
-  const [picks, picks_set] = useState<BoardSession[] | null>(null)
+  const [clarify, clarify_set] = useState<ClarifyState | null>(null)
 
   useEffect(() => {
     if (list.length > 1) void fetch('/api/route').catch(() => {})
   }, [list.length > 1])
 
-  const fallback = recent_board(list, visits)
-  if (fallback === null) return null
-
   const trimmed = text.trim()
-  const send_to = async (board_id: string) => {
+  const handoff = async (
+    board_id: string,
+    message: string,
+    target?: { agent_name?: string | null; page?: string | null },
+  ) => {
     sending_set(true)
     try {
-      await quick_send(board_id, trimmed, onChoose)
+      await quick_send(board_id, message, onChoose, target)
       text_set('')
-      picks_set(null)
+      clarify_set(null)
     } finally {
       sending_set(false)
     }
   }
 
+  const create_and_send = async (name: string) => {
+    if (!fallback) return
+    const message = clarify?.original ?? trimmed
+    sending_set(true)
+    const id = await create_board(name)
+    await handoff(id ?? fallback.id, message)
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (trimmed === '' || sending) return
+    if (!fallback || trimmed === '' || sending) return
+    if (list.length <= 1) return void (await handoff(fallback.id, trimmed))
+    const original = clarify ? clarify.original : trimmed
+    const history = clarify ? clarify.history : undefined
     sending_set(true)
-    const outcome = await route_resolve(trimmed, list, projects, abouts, fallback)
-    if ('picks' in outcome) {
-      picks_set(outcome.picks)
+    const reply = await route_ask({
+      query: trimmed,
+      boards: route_catalog(list, projects, abouts),
+      threads,
+      history,
+    })
+    if (reply?.action === 'route' && reply.board_id && list.some((b) => b.id === reply.board_id)) {
+      await handoff(reply.board_id, original, { agent_name: reply.agent_name, page: reply.page })
+      return
+    }
+    if (reply && reply.action !== 'route') {
+      clarify_set(clarify_from_reply(reply, original, trimmed, history, list, fallback))
+      text_set('')
       sending_set(false)
       return
     }
-    await send_to(outcome.board_id)
+    await handoff(fallback.id, original)
   }
 
+  return {
+    text, text_set, trimmed, sending, clarify, clarify_set,
+    handoff, create_and_send, submit,
+  }
+}
+
+export function HomeQuickComposer(props: Props) {
+  const fallback = recent_board(props.list, props.visits)
+  const state = use_home_composer(props, fallback)
+  if (fallback === null) return null
+
   return (
-    <form className="home-composer" aria-label="Start a chat from Home" onSubmit={submit}>
-      {picks && picks.length > 0 && (
-        <ClarifyPicks picks={picks} sending={sending} onPick={(id) => void send_to(id)} />
+    <form className="home-composer" aria-label="Start a chat from Home" onSubmit={state.submit}>
+      {state.sending && state.clarify === null && (
+        <p className="home-composer__status" role="status" aria-live="polite">
+          Finding the right board…
+        </p>
+      )}
+      {state.clarify && (
+        <ClarifyRow
+          clarify={state.clarify}
+          sending={state.sending}
+          onPick={(id) => void state.handoff(id, state.clarify!.original)}
+          onCreate={(name) => void state.create_and_send(name)}
+          onCancel={() => {
+            state.text_set(state.clarify!.original)
+            state.clarify_set(null)
+          }}
+        />
       )}
       <div className="home-composer__well">
         <input
           type="text"
           className="home-composer__input"
-          value={text}
-          placeholder="Start a chat"
+          value={state.text}
+          placeholder={state.clarify ? 'Reply to pick a board' : 'Start a chat'}
           aria-label="Start a chat"
           autoComplete="off"
           enterKeyHint="send"
-          disabled={sending}
-          onChange={(event) => {
-            text_set(event.target.value)
-            if (picks !== null) picks_set(null)
-          }}
+          disabled={state.sending}
+          onChange={(event) => state.text_set(event.target.value)}
         />
         <Button
           kind="send"
           type="submit"
           aria-label="Start chat"
-          disabled={trimmed === '' || sending}
+          disabled={state.trimmed === '' || state.sending}
         >
           {icon_send}
         </Button>
