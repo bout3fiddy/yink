@@ -281,6 +281,47 @@ type TouchStart = {
   moved: boolean
 }
 
+const chrome_button_selector =
+  '.headline button, .headline a[href], .corner button, .corner a[href]'
+const covering_board_selector =
+  'dialog[open], .rail:not([data-leaving]), .bottom-sheet:not([data-leaving]), ' +
+  '.drawer:not([data-leaving]), .board-home:not([data-leaving])'
+
+function editable_target(target: Element | null): boolean {
+  return (
+    target !== null &&
+    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !==
+      null
+  )
+}
+
+// When iOS WebKit lets a tap fall through top chrome buttons to the canvas underneath, recover
+// the live visible chrome button whose viewport box actually contains (x, y).
+function chrome_fallthrough(
+  page: Document,
+  hit: Element | null,
+  x: number,
+  y: number,
+): HTMLElement | null {
+  if (hit === null || hit.closest('.surface') === null) return null
+  if (typeof page.querySelector === 'function' && page.querySelector(covering_board_selector)) {
+    return null
+  }
+  if (typeof page.querySelectorAll !== 'function') return null
+
+  for (const one of page.querySelectorAll<HTMLElement>(chrome_button_selector)) {
+    if (!control_live(one) || typeof one.getBoundingClientRect !== 'function') continue
+    const box = one.getBoundingClientRect()
+    if (box.width <= 0 || box.height <= 0) continue
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue
+    if (typeof getComputedStyle === 'function' && getComputedStyle(one).visibility === 'hidden') {
+      continue
+    }
+    return one
+  }
+  return null
+}
+
 function in_chrome_edge(y: number): boolean {
   const height = typeof window.innerHeight === 'number' ? window.innerHeight : 0
   return y <= chrome_edge_px || (height > 0 && y >= height - chrome_edge_px)
@@ -355,6 +396,27 @@ function touch_fallback_install(
   }
 }
 
+function handle_target_miss(
+  page: Document,
+  recovery: ClickRecovery,
+  hit: Element | null,
+  x: number,
+  y: number,
+  at_ms: number,
+  last_ms: { value: number },
+): void {
+  const through = chrome_fallthrough(page, hit, x, y)
+  if (through !== null) {
+    recovery.schedule(through, 'recovered:hit', at_ms)
+    return
+  }
+  const now_ms = Date.now()
+  if (in_chrome_edge(y) && !editable_target(hit) && now_ms - last_ms.value >= miss_rate_ms) {
+    last_ms.value = now_ms
+    telemetry_tap_miss('miss:target', hit)
+  }
+}
+
 // Installs the recovery and resume guards on `page`. Returns how to remove them.
 export function touch_wake_install(
   page: Document,
@@ -364,7 +426,7 @@ export function touch_wake_install(
   assert(wait_ms >= 0, 'the click wait is never negative')
   assert(ghost_ms >= 0, 'the ghost click window is never negative')
   const recovery = new ClickRecovery(page, wait_ms, ghost_ms)
-  let last_target_miss_ms = 0
+  const last_miss_ms = { value: 0 }
   const events = new AbortController()
   const { signal } = events
   const touch = touch_fallback_install(page, recovery, signal)
@@ -389,14 +451,8 @@ export function touch_wake_install(
       const check = check_tap_control(page, contact.target, x, y)
       if (check.ok) {
         recovery.schedule(check.control, 'recovered', contact.at_ms)
-        return
-      }
-      if (check.reason === 'miss:target') {
-        const now_ms = Date.now()
-        if (in_chrome_edge(y) && now_ms - last_target_miss_ms >= miss_rate_ms) {
-          last_target_miss_ms = now_ms
-          telemetry_tap_miss(check.reason, check.hit)
-        }
+      } else if (check.reason === 'miss:target') {
+        handle_target_miss(page, recovery, check.hit, x, y, contact.at_ms, last_miss_ms)
       } else if (!['gone', 'skip'].includes(check.reason)) {
         telemetry_tap_miss(check.reason, check.hit)
       }

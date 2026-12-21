@@ -383,6 +383,8 @@ button {
 .surface {
   position: absolute;
   inset: 0;
+  z-index: 0;
+  isolation: isolate;
   overflow: hidden;
 }
 
@@ -661,6 +663,8 @@ button {
   right: calc(env(safe-area-inset-right) + var(--edge) + 112px);
   left: calc(env(safe-area-inset-left) + var(--edge));
   z-index: var(--layer-headline);
+  isolation: isolate;
+  transform: translateZ(0);
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -816,6 +820,8 @@ button.title__board {
   top: calc(env(safe-area-inset-top) + var(--edge));
   right: calc(env(safe-area-inset-right) + var(--edge));
   z-index: var(--layer-corner);
+  isolation: isolate;
+  transform: translateZ(0);
   display: flex;
   align-items: flex-start;
   gap: 8px;

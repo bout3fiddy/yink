@@ -1207,3 +1207,62 @@ test('touch recovery skips non-HTML role=button controls without click()', () =>
     }
   })
 })
+
+test('recovers a chrome button click when WebKit lets a tap fall through to the canvas', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const chat_button = new MockControl(env.doc)
+    Object.assign(chat_button, {
+      getBoundingClientRect: () => ({
+        left: 320, top: 50, right: 364, bottom: 94, width: 44, height: 44,
+      }),
+    })
+    const canvas_bg = new MockControl(env.doc)
+    canvas_bg.closest = (selector: string) => (selector === '.surface' ? canvas_bg : null)
+    let covered = false
+    Object.assign(env.doc, {
+      querySelector: () => (covered ? canvas_bg : null),
+      querySelectorAll: () => [chat_button],
+    })
+    env.point_to(canvas_bg)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      // Tap falls through to canvas at (340, 70), inside chat_button's box -> recovers.
+      env.pointer('pointerdown', {
+        pointerId: 160, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 340, clientY: 70, timeStamp: 100, target: canvas_bg,
+      })
+      env.pointer('pointerup', {
+        pointerId: 160, clientX: 340, clientY: 70, timeStamp: 130, target: canvas_bg,
+      })
+      advance(260)
+      expect(chat_button.clicks).toBe(1)
+
+      // Tap outside button box on canvas -> does not click chat_button.
+      env.pointer('pointerdown', {
+        pointerId: 161, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 150, clientY: 70, timeStamp: 500, target: canvas_bg,
+      })
+      env.pointer('pointerup', {
+        pointerId: 161, clientX: 150, clientY: 70, timeStamp: 530, target: canvas_bg,
+      })
+      advance(260)
+      expect(chat_button.clicks).toBe(1)
+
+      // While a covering dialog/drawer/sheet is open -> does not click through.
+      covered = true
+      env.pointer('pointerdown', {
+        pointerId: 162, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 340, clientY: 70, timeStamp: 900, target: canvas_bg,
+      })
+      env.pointer('pointerup', {
+        pointerId: 162, clientX: 340, clientY: 70, timeStamp: 930, target: canvas_bg,
+      })
+      advance(260)
+      expect(chat_button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})
