@@ -257,6 +257,20 @@ test('same turn cannot suggest again after keep or skip, even across restart', a
   )
   expect(after_skip.status).toBe(429)
   expect(await after_skip.json()).toMatchObject({ error: 'turn_limit' })
+
+  const forged = await post(
+    origin,
+    {
+      action: 'suggest',
+      title: 'Invented turn',
+      event: 'aaaaaaaa-0000-0000-0000-000000000099',
+      key: 'forged',
+    },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(forged.status).toBe(403)
+  expect(await forged.json()).toMatchObject({ code: 'unknown_event' })
 })
 
 test('agent add refuses non-string requested_by or event instead of falling through', async () => {

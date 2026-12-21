@@ -221,16 +221,16 @@ const is_owner_request = (one: BoardEvent): boolean =>
   one.workflow === undefined &&
   one.guest_name === undefined
 
-function human_event_find(
+function event_find(
   registry: BoardRegistry,
   board: string,
   event: string,
 ): BoardEvent | undefined {
-  assert(board_id_pattern.test(board), 'human event lookup names a valid board')
-  assert(todo_event_pattern.test(event), 'human event lookup names a valid event')
+  assert(board_id_pattern.test(board), 'event lookup names a valid board')
+  assert(todo_event_pattern.test(event), 'event lookup names a valid event')
   const lookup = registry.board(board)
   return lookup.kind === 'board'
-    ? lookup.board.events.chat().events.find((one) => one.id === event && is_owner_request(one))
+    ? lookup.board.events.chat().events.find((one) => one.id === event)
     : undefined
 }
 
@@ -251,6 +251,12 @@ function post_suggest(
   const event = event_raw.value ?? null
   if (event !== null && !todo_event_pattern.test(event)) {
     return json_error(400, 'invalid_event', 'Event id is malformed.')
+  }
+  if (event !== null) {
+    const matched = event_find(registry, agent.board, event)
+    if (matched === undefined || matched.agent_sent === true) {
+      return json_error(403, 'unknown_event', 'No event on this board matches --event.')
+    }
   }
   const replace_raw = parse_opt_string(input.replace)
   if (!replace_raw.ok) return json_error(400, 'invalid_replace', 'Replace id is malformed.')
@@ -302,8 +308,8 @@ function post_add(
         'Agents need --requested-by <event-id> to add directly; otherwise use todo-suggest.',
       )
     }
-    const human_event = human_event_find(registry, agent.board, event)
-    if (human_event === undefined) {
+    const human_event = event_find(registry, agent.board, event)
+    if (human_event === undefined || !is_owner_request(human_event)) {
       return json_error(
         403,
         'unknown_human_event',

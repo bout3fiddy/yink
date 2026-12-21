@@ -218,6 +218,16 @@ async function agent_mint_check(
   )
   assert(self_auth.status === 403, 'agent-sent event requested_by returns 403')
   assert(self_auth.body.code === 'unknown_human_event', 'agent-sent reports unknown_human_event')
+
+  for (const bad_event of ['cccccccc-0000-0000-0000-000000000099', minted.id]) {
+    const forged = await post_json(
+      registry,
+      { action: 'suggest', title: 'Forged turn', event: bad_event, key: 'forged:turn' },
+      agent,
+    )
+    assert(forged.status === 403, 'unknown or agent-sent suggest event returns 403')
+    assert(forged.body.code === 'unknown_event', 'forged suggest event reports unknown_event')
+  }
 }
 
 async function agent_get_refused_check(
