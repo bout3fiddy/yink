@@ -189,3 +189,19 @@ test('the route says busy past the minute; a Mac with no store keeps nothing', a
   expect((await telemetry_route(posted(batch), undefined, () => noon)).status).toBe(204)
   await store.settled()
 })
+
+test('a minute caps batches carrying only malformed or dropped records', async () => {
+  const { store } = store_at(folder(), { now: noon })
+  const bad = JSON.stringify({ records: [{ ev: 'nonsense' }], dropped: 1 })
+  const statuses: number[] = []
+
+  for (let i = 0; i <= telemetry_records_per_minute_max; i++) {
+    statuses.push((await telemetry_route(posted(bad), store, () => noon)).status)
+  }
+
+  expect(statuses.filter((status) => status === 204)).toHaveLength(
+    telemetry_records_per_minute_max,
+  )
+  expect(statuses.at(-1)).toBe(429)
+  await store.settled()
+})

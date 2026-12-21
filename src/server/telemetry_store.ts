@@ -67,9 +67,11 @@ export class TelemetryStore {
 
     const room = telemetry_records_per_minute_max - this.minute_records
     const taken = records.slice(0, Math.max(0, room))
+    // A batch with no accepted records still writes a dropped line, taking one slot of the minute.
+    const counted = taken.length === 0 && records.length + dropped > 0 ? 1 : taken.length
     const refused = records.length - taken.length
 
-    if (taken.length === 0 && records.length > 0) return { kind: 'busy' }
+    if (counted > room) return { kind: 'busy' }
 
     const told = dropped + refused
     const lines = taken.map((record) => `${JSON.stringify(record)}\n`)
@@ -79,7 +81,7 @@ export class TelemetryStore {
 
     if (this.queued_bytes + bytes > telemetry_queued_bytes_max) return { kind: 'busy' }
 
-    this.minute_records += taken.length
+    this.minute_records += counted
     assert(this.minute_records <= telemetry_records_per_minute_max, 'a minute is bounded')
     if (bytes > 0) this.queue(telemetry_day(now), text, bytes)
     return { kind: 'kept', kept: taken.length, refused }
