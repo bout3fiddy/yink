@@ -113,7 +113,6 @@ type Timed = { timer: number; control: HTMLElement; order: number; from?: string
 type NativeClick = { timer: number; control: HTMLElement }
 type TapSource = 'pointer' | 'touch'
 type SeenTap = {
-  timer: number
   control: HTMLElement
   source: TapSource
   at_ms: number
@@ -163,7 +162,6 @@ class ClickRecovery {
     this.clear_pending()
     this.clear_suppressed()
     this.clear_native_click()
-    for (const one of this.seen_taps) window.clearTimeout(one.timer)
     this.seen_taps = []
   }
 
@@ -191,8 +189,7 @@ class ClickRecovery {
         one.at_ms <= end,
     )
     if (seen_at >= 0) {
-      const [hit] = this.seen_taps.splice(seen_at, 1)
-      if (hit !== undefined) window.clearTimeout(hit.timer)
+      this.seen_taps.splice(seen_at, 1)
       return
     }
 
@@ -208,18 +205,10 @@ class ClickRecovery {
   }
 
   private remember_tap(control: HTMLElement, source: TapSource, at_ms: number, end_ms: number) {
-    if (this.seen_taps.length >= suppressed_max) {
-      const oldest = this.seen_taps.shift()
-      if (oldest !== undefined) window.clearTimeout(oldest.timer)
-    }
-    const entry: SeenTap = { timer: 0, control, source, at_ms, end_ms }
-    // Keep the dedupe guard past the recovery and ghost-click windows so a delayed opposite-source
-    // lift for the same physical tap never schedules a second recovery after the first fires.
-    const ttl_ms = this.wait_ms + Math.max(this.ghost_ms, same_tap_ms)
-    entry.timer = window.setTimeout(() => {
-      this.seen_taps = this.seen_taps.filter((one) => one !== entry)
-    }, ttl_ms)
-    this.seen_taps.push(entry)
+    this.seen_taps = this.seen_taps.filter((one) => one.control.isConnected)
+    if (this.seen_taps.length >= suppressed_max) this.seen_taps.shift()
+    // Event timelines, not delivery time, identify a pair: either lift may be stalled arbitrarily.
+    this.seen_taps.push({ control, source, at_ms, end_ms })
     assert(this.seen_taps.length <= suppressed_max, 'recent tap guards are bounded')
   }
 

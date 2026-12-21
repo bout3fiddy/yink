@@ -11,7 +11,7 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
           DropSecondFallback, DropRapidSameSource, DropRapidCrossSource, IgnoreHomeReplay,
           CancelPendingOnHomeMouse, CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
-          RecoverBesidePointer, KeepTouchOnHide, ExpireSeenBeforeLift
+          RecoverBesidePointer, KeepTouchOnHide, ExpireSeenBeforeLift, ExpireSeenAfterGhost
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           last_source, swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
@@ -235,6 +235,17 @@ LateLift(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
+\* Even after the ghost-click window expires, a stalled opposite-source lift from that same
+\* physical tap still matches by event timeline and must not schedule a second recovery.
+LateLiftAfterGhost(c) ==
+    /\ ~hidden
+    /\ suppressed[c] = 0
+    /\ expired[c]
+    /\ PendingTotal < Cap
+    /\ pending' = IF ExpireSeenAfterGhost THEN [pending EXCEPT ![c] = @ + 1] ELSE pending
+    /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
 Drag(c) ==
     /\ ~hidden
@@ -279,6 +290,7 @@ Next ==
         \/ TapBesidePointer(c)
         \/ StaleLiftAfterHide(c)
         \/ LateLift(c)
+        \/ LateLiftAfterGhost(c)
     \/ BlankTouch
     \/ Hide
 

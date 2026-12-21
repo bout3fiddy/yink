@@ -1381,3 +1381,54 @@ test('disjoint rapid taps across pointer and touch fallback paths each recover',
     }
   })
 })
+
+test('a pointer lift delayed past the ghost window still deduplicates one physical tap', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 180, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 1000, target: button,
+      })
+      touch('touchstart', 1, 1000)
+      touch('touchend', 1, 1040)
+
+      // Advance past wait_ms + ghost_ms (750 ms) before the stalled pointerup arrives.
+      advance(800)
+      expect(button.clicks).toBe(1)
+      env.pointer('pointerup', {
+        pointerId: 180, clientX: 40, clientY: 60, timeStamp: 1040, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(1)
+
+      // A later distinct tap still recovers cleanly.
+      env.pointer('pointerdown', {
+        pointerId: 181, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 2000, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: 181, clientX: 40, clientY: 60, timeStamp: 2040, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})
