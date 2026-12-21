@@ -106,6 +106,9 @@ export type ChatProps = {
   // What an empty chat says to begin, where the role's own words are not about it, as on a
   // workflow's panel, which has no board beside it.
   empty?: string
+
+  // Optional current-page context for board-level chats (chat_page_context.ts).
+  page_context?: { name: string; ignored: boolean; toggle: () => void }
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -394,6 +397,21 @@ function ChatHead(props: HeadProps) {
         </AgentsCrew>
       ) : (
         standing && <StandingLine standing={standing} />
+      )}
+      {props.page_context && (
+        <div className="chat__page-context">
+          <span className="chat__page-context-label">
+            {props.page_context.ignored
+              ? 'Page context ignored'
+              : `Looking at ${props.page_context.name} · optional context`}
+          </span>
+          <Button
+            kind={props.page_context.ignored ? 'action' : 'quiet'}
+            onClick={props.page_context.toggle}
+          >
+            {props.page_context.ignored ? 'Use page' : 'Ignore'}
+          </Button>
+        </div>
       )}
     </header>
   )

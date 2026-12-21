@@ -1,0 +1,124 @@
+/* Quick composer at the foot of Home (home_quick_composer.tsx): start talking to any board
+   without choosing a page first. Matches the chat composer's blotter well and evergreen Send. */
+
+.home-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+}
+
+.home-composer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 4px;
+}
+
+.home-composer__note {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.home-composer__picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--corner-l);
+  background: var(--vellum);
+  border: var(--stroke-hair) solid var(--rule);
+}
+
+.home-composer__board {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--control);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--corner-m);
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-composer__board:hover {
+  background: var(--wash);
+}
+
+.home-composer__board[data-selected='true'] {
+  background: var(--moss);
+}
+
+.home-composer__path {
+  color: var(--lead);
+  font: var(--text-small);
+  white-space: nowrap;
+}
+
+.home-composer__well {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--corner-card);
+  background: var(--blotter);
+}
+
+.home-composer__well:focus-within {
+  box-shadow: 0 0 0 var(--stroke-firm) var(--green);
+}
+
+.home-composer__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-body);
+  outline: none;
+}
+
+.home-composer__well input.home-composer__input:focus,
+.home-composer__well input.home-composer__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.home-composer__input::placeholder {
+  color: var(--lead);
+}
+
+/* Optional page-context strip under ChatHead (chat_pane.tsx). */
+.chat__page-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 0;
+  border-top: var(--stroke-hair) solid var(--rule);
+}
+
+.chat__page-context-label {
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

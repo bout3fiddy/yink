@@ -1,5 +1,5 @@
-// Fast jumper (Command-K and touch Jump button): jumps directly to a nested board without
-// unfolding folders or stopping at Board Home.
+// Fast jumper (Command-K and touch Jump button), board-level chat page-context toggle,
+// and Home quick composer.
 
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
@@ -49,7 +49,7 @@ async function post(page: Page, pathname: string, data: object): Promise<any> {
   return response.json()
 }
 
-test('fast jumper reaches a nested board via Command-K and Jump button, skipping Board Home', async ({
+test('fast jumper, optional page context, and Home quick composer work end to end', async ({
   page,
   browser,
 }) => {
@@ -68,7 +68,15 @@ test('fast jumper reaches a nested board via Command-K and Jump button, skipping
   await page.goto(`${origin}/s/${ux}/draw`)
   await expect(page.getByRole('button', { name: 'Jump' })).toBeVisible()
 
-  // Open via Command-K / Control-K from a board.
+  // Open Chat on iPad and verify optional page context toggle.
+  await page.locator('.chat-toggle__button').click()
+  await expect(page.getByText(/optional context/)).toBeVisible()
+  await page.getByRole('button', { name: 'Ignore' }).click()
+  await expect(page.getByText('Page context ignored')).toBeVisible()
+  await page.getByRole('button', { name: 'Use page' }).click()
+  await expect(page.getByText(/optional context/)).toBeVisible()
+
+  // Open Fast Jumper via Command-K / Control-K from the board.
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
   const dialog = page.getByRole('dialog', { name: 'Jump to a board or chat' })
   await expect(dialog).toBeVisible()
@@ -85,15 +93,20 @@ test('fast jumper reaches a nested board via Command-K and Jump button, skipping
   await expect(page).toHaveURL(new RegExp(`/s/${issues}/draw`))
   await expect(page.locator('.board-home')).toHaveCount(0)
 
-  // On a phone at Home, the Jump button opens the same sheet.
+  // On a phone at Home, verify Quick Composer picks a board and opens straight into its chat.
   const phone_ctx = await browser.newContext({ viewport: phone, hasTouch: true })
   const mobile = await phone_ctx.newPage()
   await mobile.goto(`${origin}/draw`)
-  await expect(mobile.getByRole('button', { name: 'Jump' })).toBeVisible()
-  await mobile.getByRole('button', { name: 'Jump' }).click()
-  const phone_dialog = mobile.getByRole('dialog', { name: 'Jump to a board or chat' })
-  await expect(phone_dialog).toBeVisible()
-  await expect(phone_dialog.getByRole('button', { name: /Issues/ })).toBeVisible()
-  await shot_checked(mobile, 'fast-jump-phone.png')
+  const composer = mobile.getByRole('form', { name: 'Start a chat from Home' })
+  await expect(composer).toBeVisible()
+  await composer.getByRole('button', { name: /^In / }).click()
+  await composer.getByRole('option', { name: /Issues/ }).click()
+  await shot_checked(mobile, 'home-quick-composer-phone.png')
+
+  await composer.getByRole('textbox', { name: 'Start a chat' }).fill('Check retry backoff')
+  await composer.getByRole('button', { name: 'Send' }).click()
+  await expect(mobile).toHaveURL(new RegExp(`/s/${issues}/draw`))
+  await expect(mobile.locator('.board-home')).toHaveCount(0)
+  await expect(mobile.locator('#board-chat')).toBeVisible()
   await phone_ctx.close()
 })

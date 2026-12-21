@@ -12,6 +12,7 @@ import type { SessionsState } from './board_sessions'
 import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
+import { HomeQuickComposer } from './home_quick_composer'
 import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
 import { home_page_visits_read, page_visit_open } from './page_visits'
@@ -39,34 +40,45 @@ export function HomeOverview(props: {
   scope: 'home' | 'project'
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
+  projects?: SessionsState['projects']
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
-  const { latest, list, asks } = props
+  const { latest, list, projects, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
 
   if (latest === null) return null
 
   return (
-    <HomeLines
-      scope={props.scope}
-      waiting={asks_now(asks).check}
-      working={agents_shown(latest.agents, latest.entries, list).working}
-      list={list}
-      visits={visits}
-      agents={latest.agents}
-      onAsk={props.onOpen}
-      onCheck={props.onCheck}
-      onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
-      onAgent={(agent) => {
-        // Working on an ask, its panel opens, as a line that waits does; else the board, on the
-        // page the agent last worked on, with its chat open.
-        const ask = agent_ask(agent, asks)
-        return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
-      }}
-    />
+    <>
+      <HomeLines
+        scope={props.scope}
+        waiting={asks_now(asks).check}
+        working={agents_shown(latest.agents, latest.entries, list).working}
+        list={list}
+        visits={visits}
+        agents={latest.agents}
+        onAsk={props.onOpen}
+        onCheck={props.onCheck}
+        onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
+        onAgent={(agent) => {
+          // Working on an ask, its panel opens, as a line that waits does; else the board, on the
+          // page the agent last worked on, with its chat open.
+          const ask = agent_ask(agent, asks)
+          return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
+        }}
+      />
+      {props.scope === 'home' && (
+        <HomeQuickComposer
+          list={list}
+          projects={projects ?? []}
+          visits={visits}
+          onChoose={props.onChoose}
+        />
+      )}
+    </>
   )
 }
 
@@ -84,7 +96,15 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const views = use_page_views(flags, all_todos, 'home')
   const { todo, flow, ask_set: open_set } = views
   const workflows = workflows_shown(flow.snapshot.state, null)
-  const overview = { latest, list, asks, onOpen: open_set, onChoose, onCheck: tick }
+  const overview = {
+    latest,
+    list,
+    projects: sessions.projects,
+    asks,
+    onOpen: open_set,
+    onChoose,
+    onCheck: tick,
+  }
   return (
     <>
       <main className="home" aria-label="Home">
