@@ -111,7 +111,15 @@ function wake_root(page: Document): void {
 
 type Timed = { timer: number; control: HTMLElement; order: number; from?: string }
 type NativeClick = { timer: number; control: HTMLElement }
-type SeenTap = { timer: number; control: HTMLElement; from: string; at_ms: number }
+type TapSource = 'pointer' | 'touch'
+type SeenTap = {
+  timer: number
+  control: HTMLElement
+  source: TapSource
+  at_ms: number
+  end_ms: number
+}
+const tap_source = (from: string): TapSource => (from === 'recovered:touch' ? 'touch' : 'pointer')
 const pending_max = 8
 const suppressed_max = 64
 // Both the touchend fallback and the pointer contacts listener can observe one physical tap.
@@ -171,12 +179,16 @@ class ClickRecovery {
     }
   }
 
-  schedule(control: HTMLElement, from: string, at_ms: number): void {
+  schedule(control: HTMLElement, from: string, at_ms: number, end_ms: number): void {
+    const source = tap_source(from)
+    const end = Math.max(at_ms, end_ms)
     const seen_at = this.seen_taps.findIndex(
       (one) =>
         one.control === control &&
-        one.from !== from &&
-        Math.abs(one.at_ms - at_ms) <= same_tap_ms,
+        one.source !== source &&
+        Math.abs(one.at_ms - at_ms) <= same_tap_ms &&
+        at_ms <= one.end_ms &&
+        one.at_ms <= end,
     )
     if (seen_at >= 0) {
       const [hit] = this.seen_taps.splice(seen_at, 1)
@@ -184,7 +196,7 @@ class ClickRecovery {
       return
     }
 
-    this.remember_tap(control, from, at_ms)
+    this.remember_tap(control, source, at_ms, end)
     if (this.pending.length >= pending_max) {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
@@ -195,12 +207,12 @@ class ClickRecovery {
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
   }
 
-  private remember_tap(control: HTMLElement, from: string, at_ms: number): void {
+  private remember_tap(control: HTMLElement, source: TapSource, at_ms: number, end_ms: number) {
     if (this.seen_taps.length >= suppressed_max) {
       const oldest = this.seen_taps.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: SeenTap = { timer: 0, control, from, at_ms }
+    const entry: SeenTap = { timer: 0, control, source, at_ms, end_ms }
     // Keep the dedupe guard past the recovery and ghost-click windows so a delayed opposite-source
     // lift for the same physical tap never schedules a second recovery after the first fires.
     const ttl_ms = this.wait_ms + Math.max(this.ghost_ms, same_tap_ms)
@@ -371,7 +383,7 @@ function touch_fallback_install(
     const dist = Math.hypot(touch.clientX - press.x, touch.clientY - press.y)
     if (dist > tap_slop_px || event.timeStamp - press.at_ms > tap_duration_ms_max) return
     const check = check_tap_control(page, press.target, touch.clientX, touch.clientY)
-    if (check.ok) recovery.schedule(check.control, 'recovered:touch', press.at_ms)
+    if (check.ok) recovery.schedule(check.control, 'recovered:touch', press.at_ms, event.timeStamp)
   }
 
   const cancel = () => {
@@ -403,11 +415,12 @@ function handle_target_miss(
   x: number,
   y: number,
   at_ms: number,
+  end_ms: number,
   last_ms: { value: number },
 ): void {
   const through = chrome_fallthrough(page, hit, x, y)
   if (through !== null) {
-    recovery.schedule(through, 'recovered:hit', at_ms)
+    recovery.schedule(through, 'recovered:hit', at_ms, end_ms)
     return
   }
   const now_ms = Date.now()
@@ -436,7 +449,7 @@ export function touch_wake_install(
       recovery.clear_native_click()
       touch.disturb(contact)
     },
-    ended: ({ contact, reason, tap, x, y, target }) => {
+    ended: ({ contact, reason, tap, x, y, target, end_ms }) => {
       if (contact.type !== 'touch') {
         recovery.native_ended(contact, reason, target)
         return
@@ -448,11 +461,12 @@ export function touch_wake_install(
         return
       }
       if (!tap) return
+      const lift_ms = end_ms ?? contact.at_ms
       const check = check_tap_control(page, contact.target, x, y)
       if (check.ok) {
-        recovery.schedule(check.control, 'recovered', contact.at_ms)
+        recovery.schedule(check.control, 'recovered', contact.at_ms, lift_ms)
       } else if (check.reason === 'miss:target') {
-        handle_target_miss(page, recovery, check.hit, x, y, contact.at_ms, last_miss_ms)
+        handle_target_miss(page, recovery, check.hit, x, y, contact.at_ms, lift_ms, last_miss_ms)
       } else if (!['gone', 'skip'].includes(check.reason)) {
         telemetry_tap_miss(check.reason, check.hit)
       }

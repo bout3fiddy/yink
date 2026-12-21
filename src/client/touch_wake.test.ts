@@ -1266,3 +1266,59 @@ test('recovers a chrome button click when WebKit lets a tap fall through to the 
     }
   })
 })
+
+test('disjoint rapid taps across pointer and touch fallback paths each recover', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+    const pointer_tap = (id: number, start_ms: number, end_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: start_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: end_ms, target: button,
+      })
+    }
+
+    try {
+      // 1. Pointer-only tap [100, 110] followed by touch-only tap [115, 125] both recover.
+      pointer_tap(170, 100, 110)
+      touch('touchstart', 1, 115)
+      touch('touchend', 1, 125)
+      advance(300)
+      expect(button.clicks).toBe(2)
+
+      // 2. Touch-only tap [1000, 1010] followed by pointer-only tap [1015, 1025] both recover.
+      advance(600)
+      touch('touchstart', 2, 1000)
+      touch('touchend', 2, 1010)
+      pointer_tap(171, 1015, 1025)
+      advance(300)
+      expect(button.clicks).toBe(4)
+
+      // 3. Out-of-order arrival: later tap [2015, 2025] lifts before delayed earlier [2000, 2010].
+      advance(600)
+      touch('touchstart', 3, 2015)
+      touch('touchend', 3, 2025)
+      pointer_tap(172, 2000, 2010)
+      advance(300)
+      expect(button.clicks).toBe(6)
+    } finally {
+      stop()
+    }
+  })
+})

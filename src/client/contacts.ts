@@ -71,11 +71,12 @@ export type Ending = {
   readonly contact: Contact
   readonly reason: EndReason
 
-  // Lifted as a tap. Where and on what it lifted, when it lifted at all.
+  // Lifted as a tap. Where, on what, and when it lifted, when it lifted at all.
   readonly tap: boolean
   readonly x: number
   readonly y: number
   readonly target: unknown
+  readonly end_ms?: number
 }
 
 export type ContactsStep = {
@@ -131,7 +132,7 @@ function up(state: ContactsState, event: ContactEvent & { kind: 'up' }): Contact
   const tap = contact.alone && !contact.moved && !far(contact, x, y) && brief
   const live = state.live.filter((candidate) => candidate !== contact)
   assert(live.length === state.live.length - 1, 'a lift ends one contact')
-  const ended: Ending[] = [{ contact, reason: 'up', tap, x, y, target }]
+  const ended: Ending[] = [{ contact, reason: 'up', tap, x, y, target, end_ms: event.at_ms }]
   return { state: { ...state, live }, began: null, ended }
 }
 
