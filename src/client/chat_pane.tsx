@@ -109,6 +109,9 @@ export type ChatProps = {
 
   // Optional current-page context for board-level chats (chat_page_context.ts).
   page_context?: { name: string; ignored: boolean; toggle: () => void }
+
+  // Shown when the open chat belongs to a different board than the canvas beside it.
+  other_board?: { name: string; current: string; onSwitch: () => void }
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -398,22 +401,42 @@ function ChatHead(props: HeadProps) {
       ) : (
         standing && <StandingLine standing={standing} />
       )}
-      {props.page_context && props.sheet === null && (
-        <div className="chat__page-context">
-          <span className="chat__page-context-label">
-            {props.page_context.ignored
-              ? 'Page context ignored'
-              : `Looking at ${props.page_context.name}, optional context`}
-          </span>
-          <Button
-            kind={props.page_context.ignored ? 'action' : 'quiet'}
-            onClick={props.page_context.toggle}
-          >
-            {props.page_context.ignored ? 'Use page' : 'Ignore'}
-          </Button>
-        </div>
+      {props.sheet === null && (
+        <ChatContextStrip other_board={props.other_board} page_context={props.page_context} />
       )}
     </header>
+  )
+}
+
+function ChatContextStrip({
+  other_board,
+  page_context,
+}: Pick<ViewProps, 'other_board' | 'page_context'>) {
+  if (other_board) {
+    return (
+      <div className="chat__page-context">
+        <span className="chat__page-context-label">{other_board.name}</span>
+        <Button kind="quiet" onClick={other_board.onSwitch}>
+          {`Switch to ${other_board.current}`}
+        </Button>
+      </div>
+    )
+  }
+  if (!page_context) return null
+  return (
+    <div className="chat__page-context">
+      <span className="chat__page-context-label">
+        {page_context.ignored
+          ? 'Page context ignored'
+          : `Looking at ${page_context.name}, optional context`}
+      </span>
+      <Button
+        kind={page_context.ignored ? 'action' : 'quiet'}
+        onClick={page_context.toggle}
+      >
+        {page_context.ignored ? 'Use page' : 'Ignore'}
+      </Button>
+    </div>
   )
 }
 

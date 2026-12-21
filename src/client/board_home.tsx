@@ -19,6 +19,7 @@ import type { Ask } from '../shared/board_asks'
 import { folder_of, type FolderTree } from '../shared/page_folders'
 import { pages_max } from '../shared/page_name'
 import { lane_ask, page_turned_by_hand } from './agent_open'
+import { chat_pin_clear } from './chat_pin'
 import { board_home_close, board_home_set, use_board_home } from './board_home_open'
 import { page_title, pages_listed, type PageListed } from './board_pages'
 import { page_new } from './board_pages_view'
@@ -225,8 +226,8 @@ function use_goes(editor: Editor, session: string, onChat: () => void) {
       if (turn(page)) page_turned_by_hand(session, page)
       away()
     },
-    chat: (lane: string | null, page: string | null) => {
-      turn(page)
+    chat: (lane: string | null, _page: string | null) => {
+      chat_pin_clear()
 
       if (lane !== null) lane_ask(session, lane)
 

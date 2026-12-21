@@ -16,6 +16,7 @@ import { PlaceGo } from './place_context'
 import { PlaceWash, use_place_go } from './place_go'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
+import { chat_pin_clear, chat_pin_set, use_chat_pin } from './chat_pin'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { Lasso, LassoTool } from './lasso'
@@ -63,6 +64,42 @@ import type { PeopleRoom } from './chat_rooms'
 
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
+function use_draw_chat_target(
+  session: string,
+  title: string,
+  online: boolean,
+  editor: Editor | null,
+) {
+  const [chat_open, chat_open_raw] = use_chat_open('draw', session)
+  const pinned = use_chat_pin()
+  const chat_open_set = useCallback(
+    (open: boolean) => {
+      if (!open) chat_pin_clear()
+      else if (pinned === null) chat_pin_set(session, title)
+      chat_open_raw(open)
+    },
+    [chat_open_raw, pinned, session, title],
+  )
+  useEffect(() => {
+    if (chat_open && pinned === null) chat_pin_set(session, title)
+  }, [chat_open, pinned, session, title])
+  const chat_session = chat_open && pinned !== null ? pinned.board : session
+  const chat_title = chat_open && pinned !== null ? pinned.title : title
+  const same_board = chat_session === session
+  const chat_linked = use_linked(chat_session)
+  const chat = {
+    session: chat_session,
+    linked: chat_linked,
+    online,
+    editor: same_board ? editor : null,
+    viewing: chat_open,
+  }
+  const other_board = !same_board
+    ? { name: chat_title, current: title, onSwitch: () => chat_pin_set(session, title) }
+    : undefined
+  return { chat_open, chat_open_set, chat, chat_title, same_board, other_board }
+}
+
 export function DrawPage({ session, title, started_ms }: DrawProps) {
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
@@ -70,17 +107,15 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const synced = board.status === 'synced-remote'
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const blocked = use_line_blocked() !== null
-  const [chat_open, chat_open_set] = use_chat_open('draw', session)
+  const dc = use_draw_chat_target(session, title, online, editor)
+  const { chat_open, chat_open_set: set_open } = dc
   use_follow_page(session, editor)
-  const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
   const { views, log, lasso, marks, scripts } = use_draw_stores(session)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
-  const { take, talk_board } = use_board_talk(
-    session, editor, chat_open, notice_show, chat_open_set,
-  )
-  const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
+  const { take, talk_board } = use_board_talk(session, editor, chat_open, notice_show, set_open)
+  const open_canvas = use_canvas_open(session, editor, chat_open, set_open)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
   if (board.status === 'loading') return <Notice text="Opening the board" />
@@ -90,9 +125,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   view_render_expect(board.store, views)
 
   const pages = { session, title, started_ms }
-  const paste = async () => {
-    if (editor) await picture_paste(editor, session, notice_show)
-  }
+  const paste = async () => { if (editor) await picture_paste(editor, session, notice_show) }
   const lasso_press = () => { if (editor) lasso.toggle(editor) }
   return (
     <TalkBoard.Provider value={talk_board}>
@@ -113,17 +146,19 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
             views={views}
           />
         </LiveProvider>
-        {editor && <BoardPlaces {...pages} editor={editor} onChat={chat_open_set} />}
+        {editor && <BoardPlaces {...pages} editor={editor} onChat={set_open} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
         <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
         {logging && <UndoLogPanel log={log} />}
         <DrawChat
-          chat={chat}
+          chat={dc.chat}
           marks={marks}
-          title={title}
-          setOpen={chat_open_set}
-          extra={mp.chat_extra}
-          people={mp.people}
+          title={dc.chat_title}
+          same_board={dc.same_board}
+          other_board={dc.other_board}
+          setOpen={set_open}
+          extra={dc.same_board ? mp.chat_extra : undefined}
+          people={dc.same_board ? mp.people : undefined}
           onOpenCanvas={open_canvas}
         />
         {mp.overlay}
@@ -294,6 +329,8 @@ type DrawChatProps = {
   chat: Parameters<typeof use_board_chat>[0]
   marks: AgentMarks
   title: string
+  same_board: boolean
+  other_board?: { name: string; current: string; onSwitch: () => void }
   setOpen: (open: boolean) => void
   extra?: (agents: readonly string[]) => import('react').ReactNode
   people?: PeopleRoom
@@ -304,6 +341,8 @@ function DrawChat({
   chat,
   marks,
   title,
+  same_board,
+  other_board,
   setOpen,
   extra,
   people,
@@ -312,10 +351,9 @@ function DrawChat({
   const talk = use_board_chat(chat, 'board')
   const auto = useContext(TalkBoard)?.auto ?? null
   use_auto_chat(auto, { ...talk, linked: chat.linked, online: chat.online })
-  useEffect(
-    () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
-    [marks, talk.chat],
-  )
+  useEffect(() => {
+    if (same_board) marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? [])
+  }, [marks, same_board, talk.chat])
   useLayoutEffect(() => {
     if (!chat.editor || !chat.viewing) return
 
@@ -355,6 +393,7 @@ function DrawChat({
           linked={chat.linked}
           online={chat.online}
           {...talk}
+          other_board={other_board}
           extra={extra?.(talk.chat.crew)}
           people={people}
           onOpenCanvas={(page) => {

@@ -7,20 +7,20 @@
 // chat and a page turned by hand tell each other here.
 
 import { board_home_set } from './board_home_open'
+import { chat_pin_clear } from './chat_pin'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import { member_label_valid } from '../shared/board_member'
 import { page_id_pattern } from '../shared/take'
 import type { AgentNow } from '../shared/board_agents_now'
-import { page_key } from './board_pages'
 
 type Store = Pick<Storage, 'setItem'>
 
 export const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 export const chat_view_key = (role: Role) => `tldraw-sync.view.${role}`
 
-// Kept for the board about to open: its page, when the agent worked on one, its chat, and the
-// chat open. Storage that refuses leaves the board to open as it would have.
+// Kept for the board about to open: its chat and that the chat is open. The board's current
+// page is left untouched so opening a chat never yanks the canvas away.
 export function agent_place_keep(
   role: Role,
   board: string,
@@ -33,8 +33,6 @@ export function agent_place_keep(
 
   try {
     const store = storage()
-
-    if (page !== null) store?.setItem(page_key(board), page)
 
     store?.setItem(lane_key(board), lane)
     store?.setItem(chat_view_key(role), 'chat')
@@ -72,10 +70,11 @@ export function on_page_turned(listener: PageTurned): () => void {
   return () => pages_turned.delete(listener)
 }
 
-// An agent with no ask pressed on Home or a project's page: its board opens on its page, its
-// chat open.
+// An agent pressed on Home, a project's page, or Fast Jumper: opens its board and its chat
+// without forcing a page switch.
 export function agent_open(agent: AgentNow, choose: (board: string) => void): void {
   assert(agent.name.length > 0, 'an agent has a name')
+  chat_pin_clear()
   agent_place_keep('draw', agent.board, agent.page, agent.name)
   choose(agent.board)
   board_home_set(null)
