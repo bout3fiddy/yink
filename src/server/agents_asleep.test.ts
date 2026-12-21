@@ -1131,3 +1131,57 @@ test('a cap-refused sleeper preserves tracked sleepers across restart and refill
     registry.close()
   }
 })
+
+test('a request exposed to a listener announcing sleep wakes the sleeper on close and replays',
+  async () => {
+    const time = new VirtualTime()
+    const registry = BoardRegistry.open(registry_environment_simulated(time))
+    const created = registry.create('SleepWindow')
+    if (created.kind !== 'created') throw Error('expected board')
+    const session = created.session.id
+    const joined = registry.change_members(key, session, 'Quill')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected Quill')
+    const member = joined.member.id
+
+    try {
+      const binding = binding_for(session)
+      const rec = { ...record(session, member, 1), owner: member }
+      const file = sleep_file(binding)
+      const woken: string[] = []
+      const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time)
+      asleep.open()
+
+      // Live hibernated listener announces sleep and still receives a request when it stays open.
+      const open_listener = listener_admitted(registry, session, member)
+      const delivered: string[] = []
+      const peer = { send: (frame: string) => (delivered.push(frame), 1), close: () => {} }
+      open_listener.open(peer)
+      open_listener.next(peer, 'sleep')
+      expect(registry.sleeping(session, member)).toBe(true)
+
+      // Host writes its sleep record and exits; a request arrives in the sleep/close window.
+      sleep_write(binding, rec)
+      await queue_request(registry, session, '@Quill draw it', time)
+      expect(delivered).toHaveLength(1)
+      expect(woken).toEqual([])
+
+      // Closing the dying listener tracks the record and wakes Quill for its held work.
+      open_listener.close()
+      expect(registry.sleeping(session, member)).toBe(true)
+      expect(woken).toEqual([file])
+
+      // Later requests_ready does not double-wake; a fresh host claims and receives it.
+      registry.requests_ready(session)
+      expect(woken).toEqual([file])
+      expect(sleep_claim(file)).toEqual(rec)
+
+      const replayed: string[] = []
+      const fresh = listener_admitted(registry, session, member)
+      fresh.open({ send: (frame: string) => (replayed.push(frame), 1), close: () => {} })
+      expect(replayed).toHaveLength(1)
+      expect(JSON.parse(replayed[0]!).text).toBe('@Quill draw it')
+      fresh.close()
+    } finally {
+      registry.close()
+    }
+  })

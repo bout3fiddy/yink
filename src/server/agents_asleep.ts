@@ -192,6 +192,10 @@ export class AgentsAsleep {
     for (const [file, record] of records) {
       if (this.member(session, member, record.owner) !== null) this.keep(file, record)
     }
+
+    // A request exposed to this listener in its sleep/close window (or waiting for a free
+    // listener) must wake its sleeper as soon as the socket closes.
+    this.ready(session)
   }
 
   private removed(session: string, member: string): void {
@@ -238,14 +242,13 @@ export class AgentsAsleep {
 
     const members = this.registry.members(session)
     const labels = members.map((m) => m.label)
-    const waiting = journal
-      .outstanding()
-      .filter((e) => e.unpolled && !event_kind_retired(e.kind))
+    const active = journal.outstanding().filter((e) => !event_kind_retired(e.kind))
     assert(this.registry.find(session) !== null, 'a board wakes its own')
     assert(here.length <= members.length, 'only a board’s members sleep on it')
 
-    if (waiting.length === 0) return
+    if (active.length === 0) return
 
+    const waiting = active.filter((e) => e.unpolled)
     const free = members.some(
       (m) => this.registry.listening(session, m.id) && journal.outstanding(m.id).length === 0,
     )
@@ -257,7 +260,8 @@ export class AgentsAsleep {
 
       if (label === undefined) continue
 
-      const named = waiting.some((e) => named_to(e, member, label, labels))
+      const owned = journal.outstanding(member).some((e) => !event_kind_retired(e.kind))
+      const named = owned || waiting.some((e) => named_to(e, member, label, labels))
       const open = waiting.some(
         (e) => !e.asked && !e.held_for && addressed_to(e.text, labels) === null,
       )

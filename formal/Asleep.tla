@@ -8,7 +8,7 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
-          DisplaceOnRestart
+          DisplaceOnRestart, SkipCloseWake
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -143,14 +143,16 @@ HostClaimSleeping(m) ==
     /\ UNCHANGED <<member, socket, host, tracked, expired, pending_sweep, retired_waking,
                    queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
-\* Server closes the listener: normal left() tracks sleepers up to Cap;
+\* Server closes the listener: normal left() tracks sleepers up to Cap (and wakes any
+\* sleeper that already owns an unresolved request exposed in the sleep/close window);
 \* late close of a detached listener sweeps any sleep record of a removed member.
 SocketClose(m) ==
     /\ socket[m] \in {"open", "detached"}
     /\ socket' = [socket EXCEPT ![m] = "none"]
     /\ IF socket[m] = "open" THEN
          /\ IF member[m] = "present" /\ disk[m] /\ (OverCap \/ TrackedCount < Cap) THEN
-              /\ tracked' = [tracked EXCEPT ![m] = "sleeping"]
+              /\ tracked' = [tracked EXCEPT ![m] =
+                   IF ~SkipCloseWake /\ queued[m] THEN "waking" ELSE "sleeping"]
               /\ refused' = [refused EXCEPT ![m] = FALSE]
             ELSE IF member[m] = "present" /\ disk[m] /\ tracked[m] = "none" THEN
               /\ UNCHANGED tracked
@@ -165,6 +167,17 @@ SocketClose(m) ==
             ELSE UNCHANGED disk
     /\ UNCHANGED <<member, host, expired, pending_sweep, retired_waking, queued, listeners_full,
                    displaced_vars, invalid_vars>>
+
+\* A request exposed to a dying listener in its sleep/close window stays owned by m
+\* and must wake m as soon as SocketClose tracks its sleep record.
+RequestWhileSleeping(m) ==
+    /\ member[m] = "present"
+    /\ socket[m] = "open"
+    /\ host[m] \in {"sleeping", "asleep"}
+    /\ ~queued[m]
+    /\ queued' = [queued EXCEPT ![m] = TRUE]
+    /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
+                   refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Removing a member detaches its socket, drops tracking, and scans disk for its records.
 RemoveMember(m) ==
@@ -422,6 +435,7 @@ Next ==
         \/ HostClaimRetrying(m)
         \/ HostClaimSleeping(m)
         \/ SocketClose(m)
+        \/ RequestWhileSleeping(m)
         \/ RemoveMember(m)
         \/ Wake(m)
         \/ WakeExpire(m)
