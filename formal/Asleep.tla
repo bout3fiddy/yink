@@ -7,16 +7,19 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
-          SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep
+          SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
+          DisplaceOnRestart
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
+          displaced_on_restart,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live
 vars == <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
+          displaced_on_restart,
           handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending, wiped_live>>
 displaced_vars == <<handoff, displaced_sock, displaced_host, displaced_disk, displaced_pending,
                     wiped_live>>
-invalid_vars == <<invalid_disk, invalid_pending>>
+invalid_vars == <<invalid_disk, invalid_pending, displaced_on_restart>>
 
 Members == {1, 2}
 Cap == 1
@@ -47,6 +50,7 @@ Init ==
     /\ listeners_full = FALSE
     /\ invalid_disk = FALSE
     /\ invalid_pending = FALSE
+    /\ displaced_on_restart = FALSE
     /\ handoff = FALSE
     /\ displaced_sock = "none"
     /\ displaced_host = "none"
@@ -312,16 +316,26 @@ CorruptSleep ==
     /\ invalid_disk' = TRUE
     /\ invalid_pending' = TRUE
     /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
-                   queued, refused, listeners_full, displaced_vars>>
+                   queued, refused, listeners_full, displaced_on_restart, displaced_vars>>
 
-\* Server restart: AgentsAsleep.open scans on-disk sleep records up to Cap, sweeps stale
-\* removed/displaced/invalid records, and dispatches any durably queued unpolled requests.
+\* Server restart: AgentsAsleep.open scans on-disk sleep records up to Cap, preferring
+\* previously-tracked sleepers ahead of budget-refused ones, sweeps stale removed/displaced/
+\* invalid records, refills remaining slots, and dispatches durably queued unpolled requests.
 ServerRestart ==
     /\ \A m \in Members : socket[m] = "none" /\ host[m] \notin {"lost", "retrying"}
     /\ displaced_sock = "none"
     /\ LET LiveDisk == { m \in Members : member[m] = "present" /\ disk[m] }
+           KeptDisk == { m \in LiveDisk : ~refused[m] }
+           RefusedDisk == { m \in LiveDisk : refused[m] }
            Limit == IF Cardinality(LiveDisk) <= Cap THEN Cardinality(LiveDisk) ELSE Cap
-           ChosenSets == { S \in SUBSET LiveDisk : Cardinality(S) = Limit }
+           ChosenSets ==
+             IF DisplaceOnRestart \/ Cardinality(KeptDisk) = 0 THEN
+               { S \in SUBSET LiveDisk : Cardinality(S) = Limit }
+             ELSE IF Cardinality(KeptDisk) >= Cap THEN
+               { S \in SUBSET KeptDisk : Cardinality(S) = Cap }
+             ELSE
+               { KeptDisk \cup R : R \in { Q \in SUBSET RefusedDisk :
+                   Cardinality(KeptDisk) + Cardinality(Q) = Limit } }
        IN \E chosen \in ChosenSets :
             /\ tracked' = [m \in Members |->
                  IF m \in chosen
@@ -336,6 +350,9 @@ ServerRestart ==
             /\ displaced_pending' = FALSE
             /\ invalid_disk' = IF SkipInvalidSweep THEN invalid_disk ELSE FALSE
             /\ invalid_pending' = FALSE
+            /\ displaced_on_restart' =
+                 (displaced_on_restart \/
+                   (\E m \in KeptDisk : m \notin chosen /\ \E r \in RefusedDisk : r \in chosen))
             /\ UNCHANGED <<member, socket, host, queued, retired_waking, listeners_full,
                            handoff, displaced_sock, displaced_host, wiped_live>>
 
@@ -393,7 +410,8 @@ RetireTick ==
          /\ displaced_pending' = FALSE
          /\ invalid_disk' = IF ~SkipInvalidSweep /\ ~HiddenDisplaced THEN FALSE ELSE invalid_disk
          /\ invalid_pending' = FALSE
-         /\ UNCHANGED <<host, listeners_full, handoff, displaced_sock, displaced_host, wiped_live>>
+         /\ UNCHANGED <<host, listeners_full, displaced_on_restart,
+                        handoff, displaced_sock, displaced_host, wiped_live>>
 
 Next ==
     \/ \E m \in Members :
@@ -432,4 +450,5 @@ ReplacementKept == ~wiped_live
 QueuedWoken == \A m \in Members : (queued[m] /\ tracked[m] # "none" /\ socket[m] = "none") => tracked[m] = "waking"
 CapacityUsed ==
     TrackedCount < Cap => ~\E m \in Members : Waiting(m, tracked, member, socket, disk, refused)
+RestartPreservesTracked == ~displaced_on_restart
 =============================================================================

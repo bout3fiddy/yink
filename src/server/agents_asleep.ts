@@ -12,9 +12,11 @@ import { member_id_valid, type BoardMember } from '../shared/board_member'
 import { event_kind_retired, type BoardEvent } from '../shared/whiteboard'
 import {
   asleep_max,
+  binding_file_of,
   idle_policy_from_env,
   idle_tick_from_env,
   sleep_drop,
+  sleep_write,
   sleepers,
   sleepers_sweep,
   type SleepRecord,
@@ -72,12 +74,14 @@ export class AgentsAsleep {
       this.directory,
       (file, record) => {
         if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
+        else if (record.budget_refused) this.overflowed = true
         else this.keep(file, record)
       },
       undefined,
       undefined,
       file_remove,
     )
+    this.refill()
 
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
     assert(this.timer === null, 'opened once')
@@ -110,7 +114,16 @@ export class AgentsAsleep {
 
     if (!this.asleep.has(id) && this.asleep.size >= asleep_max) {
       this.overflowed = true
+      if (!record.budget_refused && record_exists(file)) {
+        sleep_write(binding_file_of(file), { ...record, budget_refused: true })
+      }
       return
+    }
+
+    if (record.budget_refused) {
+      const { budget_refused: _, ...admitted } = record
+      record = admitted
+      if (record_exists(file)) sleep_write(binding_file_of(file), record)
     }
 
     const age_ms = Math.max(0, this.time.now_ms() - record.last_active_ms)

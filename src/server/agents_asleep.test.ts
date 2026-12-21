@@ -1067,3 +1067,67 @@ test('open and retire sweep malformed sleep files without touching companion bin
     registry.close()
   }
 })
+
+test('a cap-refused sleeper preserves tracked sleepers across restart and refills when open',
+  () => {
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(environment)
+  environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  let seq = 0
+  const ordered_binding = (session: string) => {
+    const id = (seq++).toString(16).padStart(36, '0')
+    const file = path.join(directory, `${session}-${id}.binding`)
+    fs.writeFileSync(file, '{}', { mode: 0o600 })
+    return file
+  }
+  const join = (session: string, label: string) => {
+    const joined = registry.change_members(key, session, label)
+    if (typeof joined === 'string' || !joined.member) throw Error('expected member')
+    return joined.member.id
+  }
+
+  try {
+    const first = registry.create('B0')
+    if (first.kind !== 'created') throw Error('expected board')
+    const extra = join(first.session.id, 'Extra')
+    const extra_binding = ordered_binding(first.session.id)
+    const tracked: { session: string; member: string }[] = []
+    for (let b = 0; b < 32; b++) {
+      const created = b === 0 ? first : registry.create(`B${b}`)
+      if (created.kind !== 'created') throw Error('expected board')
+      for (let a = 0; a < 16; a++) {
+        const member = join(created.session.id, `A${b}-${a}`)
+        sleep_write(ordered_binding(created.session.id), record(created.session.id, member, 1))
+        tracked.push({ session: created.session.id, member })
+      }
+    }
+
+    new AgentsAsleep(directory, registry, key, () => {}, time).open()
+    sleep_write(extra_binding, record(first.session.id, extra, 2))
+    registry.subscribe(first.session.id, () => {}, extra)!()
+    expect(registry.sleeping(first.session.id, extra)).toBe(false)
+    expect(sleep_read(sleep_file(extra_binding))?.budget_refused).toBe(true)
+
+    // Restart with full 512 tracked: Extra sorts first in readdir, yet must not displace any.
+    registry.close()
+    registry = BoardRegistry.open(environment)
+    new AgentsAsleep(directory, registry, key, () => {}, time).open()
+    expect(tracked.every(({ session, member }) => registry.present(session, member))).toBe(true)
+    expect(registry.sleeping(first.session.id, extra)).toBe(false)
+
+    // Removing one tracked sleeper before a restart admits Extra on open and clears its marker.
+    const victim = tracked[0]!
+    const rev = registry.membership_revision(key, victim.session)
+    expect(typeof registry.change_members(key, victim.session, null, victim.member, rev)).toBe(
+      'object',
+    )
+    registry.close()
+    registry = BoardRegistry.open(environment)
+    new AgentsAsleep(directory, registry, key, () => {}, time).open()
+    expect(registry.sleeping(first.session.id, extra)).toBe(true)
+    expect(sleep_read(sleep_file(extra_binding))?.budget_refused).toBeUndefined()
+  } finally {
+    registry.close()
+  }
+})
