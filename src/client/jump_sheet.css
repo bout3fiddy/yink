@@ -164,3 +164,10 @@
   color: var(--lead);
   font: var(--text-small);
 }
+
+/* On an upright phone, keep TopStrip to its compact 40px height; Jump stays on Home. */
+@media (max-width: 600px) {
+  .title--strip .title__jump {
+    display: none;
+  }
+}
