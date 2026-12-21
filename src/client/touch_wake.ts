@@ -344,8 +344,8 @@ const chrome_button_selector =
   '.headline button, .headline a[href], .corner button, .corner a[href]'
 const covering_board_selector =
   'dialog[open], .rail-scrim:not([data-leaving]), .bottom-sheet:not([data-leaving]), ' +
-  '.drawer:not([data-leaving]), .board-home:not([data-leaving])'
-const side_panel_selector = '.rail:not([data-leaving])'
+  '.board-home:not([data-leaving])'
+const side_panel_selector = '.rail:not([data-leaving]), .drawer:not([data-leaving])'
 
 function editable_target(target: Element | null): boolean {
   return (

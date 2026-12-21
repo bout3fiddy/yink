@@ -1631,6 +1631,74 @@ test('docked rail allows chrome fall-through outside its box while scrim and mod
     })
   })
 
+test(
+  'open right drawer blocks chrome fall-through inside its box while keeping outside chrome active',
+  () => with_env((env) => {
+    const advance = fake_timers(env.win)
+    const box_of = (left: number, top: number, width: number, height: number) => () => ({
+      left, top, right: left + width, bottom: top + height, width, height,
+    })
+    const headline_btn = Object.assign(new MockControl(env.doc), {
+      getBoundingClientRect: box_of(72, 50, 44, 44),
+    })
+    const covered_btn = Object.assign(new MockControl(env.doc), {
+      getBoundingClientRect: box_of(720, 50, 44, 44),
+    })
+    const drawer = Object.assign(new MockControl(env.doc), {
+      getBoundingClientRect: box_of(700, 0, 300, 800),
+    })
+    const canvas = new MockControl(env.doc)
+    canvas.closest = (selector: string) => (selector === '.surface' ? canvas : null)
+    Object.assign(env.doc, {
+      querySelector: () => null,
+      querySelectorAll: (selector: string) => {
+        if (selector.includes('.headline button')) return [headline_btn, covered_btn]
+        if (selector.includes('.drawer:not([data-leaving])')) return [drawer]
+        return []
+      },
+    })
+    env.point_to(canvas)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch_tap = (id: number, x: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: x, clientY: 70 }
+      for (const [type, ts] of [['touchstart', at_ms], ['touchend', at_ms + 30]] as const) {
+        const event = new Event(type)
+        Object.defineProperties(event, {
+          target: { value: canvas, configurable: true },
+          touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+          changedTouches: { value: [finger], configurable: true },
+          timeStamp: { value: ts, configurable: true },
+        })
+        env.doc.dispatchEvent(event)
+      }
+      advance(260)
+    }
+    const pointer_tap = (id: number, x: number, at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: x, clientY: 70, timeStamp: at_ms, target: canvas,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: x, clientY: 70, timeStamp: at_ms + 30, target: canvas,
+      })
+      advance(260)
+    }
+    try {
+      // Touchend-only and pointer taps on headline outside the open drawer recover.
+      touch_tap(200, 94, 100)
+      expect(headline_btn.clicks).toBe(1)
+      pointer_tap(201, 94, 700)
+      expect(headline_btn.clicks).toBe(2)
+      // Touchend-only and pointer taps inside the drawer box stay blocked.
+      touch_tap(202, 742, 1300)
+      pointer_tap(203, 742, 1900)
+      expect(covered_btn.clicks).toBe(0)
+    } finally {
+      stop()
+    }
+  }),
+)
+
 test('touch fallback ignores taps beside a Pencil held or pressed on a video', () => {
   return with_env((env) => {
     const advance = fake_timers(env.win)
