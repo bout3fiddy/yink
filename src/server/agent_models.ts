@@ -2,7 +2,7 @@
 // offers what Claude Code or Codex offers and nothing written here goes stale: Claude Code
 // answers its initialize with its models, Codex's app server answers model/list. A few are
 // offered, in the program's own order, leaving out its default alias and older models.
-// Include Haiku when available. Choose the agent's own model or the one its
+// Choose the agent's own model or the one its
 // program would use. Each program is asked again an hour on, and at once when its agent or the
 // program's own settings change.
 
@@ -216,7 +216,6 @@ export function thinkers_offered(
     id: chosen, name: chosen.slice(0, thinker_name_max), about: '', apart: true,
   }
   const available = listed.models.filter((model) => !model.apart)
-  const haiku = available.find((model) => model.id === 'haiku')
   let models: Thinker[]
 
   if (thinking && listed.all) {
@@ -226,13 +225,11 @@ export function thinkers_offered(
       : [...grouped.slice(0, offer_max - 1), ...picker_models(listed, [its], chosen, true)]
   } else {
     const offered = available.slice(0, thinkers_max)
-    if (haiku !== undefined && !offered.includes(haiku)) offered.push(haiku)
     const shown = offered.some((model) => model.id === chosen) ? offered : [...offered, its]
     models = picker_models(listed, shown, chosen, thinking)
   }
 
   assert(models.length <= offer_max, 'a few models are offered')
-  assert(!haiku || models.some((one) => one.id === 'haiku'), 'current Haiku is offered')
   assert(thinking || models.every((one) => !one.efforts), 'levels are hidden when off')
   assert(
     models.some((model) => model.id === chosen),

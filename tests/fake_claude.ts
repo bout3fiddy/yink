@@ -68,10 +68,10 @@ const models = [
   { value: 'default', resolvedModel: 'fake-opus', displayName: 'Default', description: 'Opus' },
   { value: 'opus', resolvedModel: 'fake-opus', displayName: 'Opus', description: 'For most',
     supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'fable', resolvedModel: 'fake-fable', displayName: 'Fable', description: 'For hard' },
-  { value: 'sonnet', resolvedModel: 'fake-sonnet', displayName: 'Sonnet', description: 'Quick' },
-  { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest',
+  { value: 'fable', resolvedModel: 'fake-fable', displayName: 'Fable', description: 'For hard',
     supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
+  { value: 'sonnet', resolvedModel: 'fake-sonnet', displayName: 'Sonnet', description: 'Quick' },
+  { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest' },
   { value: 'fake-opus-1', resolvedModel: 'fake-opus-1', displayName: 'Opus 1', overflow: true },
 ]
 say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })

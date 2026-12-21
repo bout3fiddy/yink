@@ -110,7 +110,7 @@ const codex_list = {
 
 const ids = (listed: { models: readonly { id: string }[] }) => listed.models.map((one) => one.id)
 
-test("Claude offers Haiku alongside the first three current models", () => {
+test("Claude offers its first three current models, without Haiku", () => {
   const listed = claude_listed(claude_models)!
   expect(listed.usual).toBe('opus')
   const offered = thinkers_offered(listed, undefined)
@@ -119,7 +119,6 @@ test("Claude offers Haiku alongside the first three current models", () => {
       { id: 'opus', name: 'Opus 5.5', about: 'For complex work and everyday tasks' },
       { id: 'fable', name: 'Fable 5.2', about: 'For your toughest challenges' },
       { id: 'sonnet', name: 'Sonnet 5.5', about: 'Most efficient for simpler tasks' },
-      { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers' },
     ],
     chosen: 'opus',
   })
@@ -129,10 +128,10 @@ test("Claude offers Haiku alongside the first three current models", () => {
   // one its program does not list at all by the name it was given.
   expect(thinkers_offered(listed, 'fable').chosen).toBe('fable')
   const older = thinkers_offered(listed, 'claude-opus-4-8')
-  expect(ids(older)).toEqual(['opus', 'fable', 'sonnet', 'haiku', 'claude-opus-4-8'])
-  expect(older.models[4]).toEqual({ id: 'claude-opus-4-8', name: 'Opus 4.8', about: '' })
+  expect(ids(older)).toEqual(['opus', 'fable', 'sonnet', 'claude-opus-4-8'])
+  expect(older.models[3]).toEqual({ id: 'claude-opus-4-8', name: 'Opus 4.8', about: '' })
   const unknown = thinkers_offered(listed, 'mystery-1')
-  expect(unknown.models[4]).toEqual({ id: 'mystery-1', name: 'mystery-1', about: '' })
+  expect(unknown.models[3]).toEqual({ id: 'mystery-1', name: 'mystery-1', about: '' })
   expect(thinkers_checked({ Claude: unknown }, 8)).not.toBeNull()
 
   expect(claude_listed([{ value: 'default' }, { value: '-x' }])).toBeNull()
@@ -418,7 +417,7 @@ test('each program is asked for its models; a failing program gives none', async
   const fake_claude = `${process.execPath} ${path.resolve('tests/fake_claude.ts')}`
   const asked = await models_ask({ ...claude, start: fake_claude, folder, notes: 'haiku' })
   expect(ids(asked!)).toEqual(['opus', 'fable', 'sonnet', 'haiku', 'fake-opus-1'])
-  expect(ids(thinkers_offered(asked!, undefined))).toEqual(['opus', 'fable', 'sonnet', 'haiku'])
+  expect(ids(thinkers_offered(asked!, undefined))).toEqual(['opus', 'fable', 'sonnet'])
 
   const codex = path.join(folder, 'codex')
   const said = JSON.stringify(codex_list)
