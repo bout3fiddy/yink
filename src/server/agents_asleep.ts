@@ -37,6 +37,7 @@ type Asleep = {
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
+  private listener_freed_ms = 0
   private overflowed = false
   private timer: TimerHandle | null = null
 
@@ -56,6 +57,11 @@ export class AgentsAsleep {
   open(): void {
     this.registry.agents_watch({
       awake: (session, member) => this.awake(session, member),
+      capacity_freed: () => {
+        const elapsed = this.time.elapsed_ms()
+        assert(elapsed >= this.listener_freed_ms, 'capacity release time is monotonic')
+        this.listener_freed_ms = elapsed
+      },
       left: (session, member) => this.left(session, member),
       ready: (session) => this.ready(session),
       removed: (session, member) => this.removed(session, member),
@@ -267,7 +273,7 @@ export class AgentsAsleep {
         asleep.wake = { phase: 'scheduled', at_ms: now }
         return true
       }
-      if (now - at <= wake_wait_ms) return true
+      if (!this.wake_expired(asleep, now)) return true
       if (!this.retire_one(asleep, this.time.now_ms(), now)) {
         this.forget(id, record.session, record.member)
       }
@@ -287,6 +293,27 @@ export class AgentsAsleep {
     this.refill()
   }
 
+  // A claimed record cannot connect while all 64 listener slots are full, and a retrying host
+  // needs a full wake_wait_ms once a slot frees even if no retire tick ran while full.
+  private wake_expired(asleep: Asleep, elapsed: number): boolean {
+    const { file, wake } = asleep
+    assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
+    if (wake.phase !== 'scheduled') return false
+
+    if (!record_exists(file)) {
+      if (this.registry.listener_full()) {
+        asleep.wake = { phase: 'scheduled', at_ms: elapsed }
+        return false
+      }
+      assert(this.listener_freed_ms <= elapsed, 'capacity release is not in the future')
+      const since = Math.max(wake.at_ms, this.listener_freed_ms)
+      assert(since <= elapsed, 'the wake deadline starts in the past')
+      return elapsed - since > wake_wait_ms
+    }
+
+    return elapsed - wake.at_ms > wake_wait_ms
+  }
+
   private retire_one(asleep: Asleep, now: number, elapsed: number): boolean {
     const { file, record, last_active_elapsed_ms, wake } = asleep
     const { session, member } = record
@@ -294,7 +321,7 @@ export class AgentsAsleep {
 
     if (this.registry.listening(session, member)) return false
 
-    if (wake.phase === 'scheduled' && elapsed - wake.at_ms <= wake_wait_ms) return false
+    if (wake.phase === 'scheduled' && !this.wake_expired(asleep, elapsed)) return false
 
     // A restart can scan a record right before its already-starting host claims it; grant the
     // normal startup window before retiring or forgetting it.
@@ -305,8 +332,7 @@ export class AgentsAsleep {
 
     // A claimed record with no listener past wake_wait_ms is a lost host, not an idle agent to
     // keep: retire it regardless of board_open, unread, kept-floor, or idle-time policy.
-    const lost =
-      wake.phase === 'scheduled' && elapsed - wake.at_ms > wake_wait_ms && !record_exists(file)
+    const lost = wake.phase === 'scheduled' && !record_exists(file)
     if (!lost) {
       const verdict = idle_verdict(this.registry, session, member)
       assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
@@ -345,10 +371,13 @@ export class AgentsAsleep {
 
     for (const asleep of [...this.asleep.values()]) {
       if (this.retire_one(asleep, now, elapsed)) continue
-      const { file, record, wake } = asleep
+      const { file, record } = asleep
       const { session, member } = record
-      const lost = wake.phase === 'scheduled' && elapsed - wake.at_ms > wake_wait_ms
-      if (lost && !this.registry.listening(session, member) && !record_exists(file)) {
+      if (
+        this.wake_expired(asleep, elapsed) &&
+        !this.registry.listening(session, member) &&
+        !record_exists(file)
+      ) {
         this.forget(`${session}:${member}`, session, member)
       }
     }

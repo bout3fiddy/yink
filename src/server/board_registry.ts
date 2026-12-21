@@ -186,6 +186,7 @@ function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | n
 // ready, a member removed.
 export type AgentsWatch = {
   readonly awake?: (session: string, member: string) => void
+  readonly capacity_freed?: () => void
   readonly left?: (session: string, member: string) => void
   readonly ready?: (session: string) => void
   readonly removed?: (session: string, member: string) => void
@@ -295,7 +296,7 @@ export class BoardRegistry {
       }
 
       release?.()
-      this.listeners.delete(id)
+      this.listener_drop(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
       // A host that went to sleep left its record before it closed.
@@ -345,9 +346,20 @@ export class BoardRegistry {
     assert(!this.present(session, member), 'one gone is not on the board')
   }
 
+  private listener_drop(id: string): boolean {
+    const full = this.listeners.size >= board_sessions_count_max
+    const had = this.listeners.delete(id)
+
+    if (had && full) this.agents.capacity_freed?.()
+
+    assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
+    assert(!this.listeners.has(id), 'a dropped listener is no longer stored')
+    return had
+  }
+
   private detach(session: string, member = 'initial'): void {
     const id = `${session}:${member}`
-    const had = this.listeners.delete(id)
+    const had = this.listener_drop(id)
     const grant = this.agent_grants.get(id)
     this.agent_grants.delete(id)
     grant?.end()
@@ -640,6 +652,11 @@ export class BoardRegistry {
 
   listening(session: string, member: string) {
     return this.listeners.has(`${session}:${member}`)
+  }
+
+  listener_full(): boolean {
+    assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
+    return this.listeners.size >= board_sessions_count_max
   }
 
   sleeping(session: string, member: string): boolean {

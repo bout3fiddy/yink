@@ -949,3 +949,73 @@ test('a sleeper refused at the 512 cap wakes once removal or reconnect frees a s
   wake_sub()
   registry.close()
 })
+
+test('a woken sleeper blocked by the 64-listener cap is kept until capacity opens', async () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+
+  try {
+    const subs: (() => void)[] = []
+    let first_session = ''
+    for (let b = 0; b < 8; b++) {
+      const board_made = board_with_members(
+        registry,
+        `Full ${b}`,
+        Array.from({ length: 8 }, (_, a) => `Live ${a}`),
+      )
+      if (b === 0) first_session = board_made.session
+      for (const m of board_made.members) {
+        subs.push(registry.subscribe(board_made.session, () => {}, m.id)!)
+      }
+    }
+
+    const joined = registry.change_members(key, first_session, 'Sleeper')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected Sleeper')
+    const sleeper = joined.member.id
+    const binding = binding_for(first_session)
+    fs.writeFileSync(work_kept_file(binding), '{}', { mode: 0o600 })
+    sleep_write(binding, record(first_session, sleeper, 0))
+
+    const asleep = new AgentsAsleep(directory, registry, key, (_, __, file) => {
+      expect(sleep_claim(file)).not.toBeNull()
+    }, time)
+    // Start Sleeper already idle past retire_idle_ms_default, then wake while 64/64 are busy.
+    time.advance(retire_idle_ms_default)
+    asleep.open()
+
+    await queue_request(registry, first_session, '@Sleeper please continue', time)
+    expect(registry.subscribe(first_session, () => {}, sleeper)).toBeNull()
+
+    time.advance(wake_wait_ms + 1)
+    asleep.retire()
+    await queue_request(registry, first_session, '@Sleeper still waiting', time)
+    expect(registry.members(first_session).some((m) => m.id === sleeper)).toBe(true)
+    expect(registry.sleeping(first_session, sleeper)).toBe(true)
+    expect(fs.existsSync(binding)).toBe(true)
+    expect(fs.existsSync(work_kept_file(binding))).toBe(true)
+
+    // Once a listener slot opens (even after wake_wait_ms with no prior retire tick), the host
+    // gets a fresh wake_wait_ms to reconnect before being treated as lost.
+    time.advance(wake_wait_ms + 1)
+    subs[0]!()
+    asleep.retire()
+    expect(registry.members(first_session).some((m) => m.id === sleeper)).toBe(true)
+    time.advance(wake_wait_ms)
+    asleep.retire()
+    expect(registry.members(first_session).some((m) => m.id === sleeper)).toBe(true)
+    time.advance(1)
+    asleep.retire()
+    expect(registry.members(first_session).some((m) => m.id === sleeper)).toBe(false)
+    expect(fs.existsSync(binding)).toBe(false)
+    expect(fs.existsSync(work_kept_file(binding))).toBe(false)
+  } finally {
+    registry.close()
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    else process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+    else process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+  }
+})
