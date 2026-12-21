@@ -202,12 +202,7 @@ function parse_common(input: Record<string, unknown>): CommonFields | Response {
     return json_error(400, 'invalid_key', 'Use lowercase letters, digits, or : . - _ / for key.')
   }
   const key = todo_key_clean(key_raw.value)
-  if (
-    key_raw.value !== undefined &&
-    key_raw.value !== null &&
-    key_raw.value.trim() !== '' &&
-    key === null
-  ) {
+  if (key_raw.value !== undefined && key_raw.value !== null && key === null) {
     return json_error(400, 'invalid_key', 'Use lowercase letters, digits, or : . - _ / for key.')
   }
   assert(title.length > 0, 'parsed title is non-empty')

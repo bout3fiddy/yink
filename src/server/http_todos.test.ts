@@ -178,6 +178,29 @@ test('refuses a non-string to-do key instead of dropping it', async () => {
   expect(await response.json()).toMatchObject({ code: 'invalid_key' })
 })
 
+test('refuses blank or whitespace-only to-do keys while keeping null or omitted keys', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  for (const blank of ['', '   ']) {
+    const suggested = await post(
+      origin,
+      { action: 'suggest', title: 'Bad suggest key', key: blank },
+      `?session=${board}`,
+      agent_headers,
+    )
+    expect(suggested.status).toBe(400)
+    expect(await suggested.json()).toMatchObject({ code: 'invalid_key' })
+
+    const added = await post(origin, { action: 'add', title: 'Bad add key', key: blank })
+    expect(added.status).toBe(400)
+    expect(await added.json()).toMatchObject({ code: 'invalid_key' })
+  }
+  expect(registry!.todos.read(registry!.now_ms()).items).toHaveLength(0)
+
+  const nulled = await post(origin, { action: 'add', title: 'Unkeyed', key: null })
+  expect(nulled.status).toBe(200)
+  expect(((await nulled.json()) as { item: { key: string | null } }).item.key).toBeNull()
+})
+
 test('refuses bidi and control marks in to-do titles and notes', async () => {
   const { origin, board, agent_headers } = await setup_agent_board()
   const bad_title = await post(origin, { action: 'add', title: 'Pay alice (not bob\u202e)' })
