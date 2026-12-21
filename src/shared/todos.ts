@@ -9,6 +9,7 @@ import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { project_id_pattern } from './board_project'
 import { board_id_pattern } from './board_session'
+import { unplain_pattern } from './multiplayer'
 
 export const path_todos = '/api/todos'
 
@@ -126,7 +127,9 @@ export const todos_empty = (): TodoState => ({
 
 export function todo_title_clean(raw: string): string | null {
   assert(typeof raw === 'string', 'title input is a string')
-  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/gu, ' ').replace(/\s+/gu, ' ').trim()
+  const unfolded = raw.replace(/[\r\n\t]+/gu, ' ')
+  if (unplain_pattern.test(unfolded)) return null
+  const cleaned = unfolded.replace(/\s+/gu, ' ').trim()
   if (cleaned.length === 0 || cleaned.length > todo_title_length_max) return null
   assert(cleaned.length <= todo_title_length_max, 'cleaned title fits bound')
   return cleaned
@@ -135,10 +138,9 @@ export function todo_title_clean(raw: string): string | null {
 export function todo_note_clean(raw: string | null | undefined): string | null {
   if (raw === undefined || raw === null) return null
   assert(typeof raw === 'string', 'note input is a string')
-  const cleaned = raw
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/gu, ' ')
-    .replace(/\r\n?/gu, '\n')
-    .trim()
+  const unfolded = raw.replace(/\r\n?/gu, '\n')
+  if (unplain_pattern.test(unfolded)) return null
+  const cleaned = unfolded.trim()
   if (cleaned.length === 0 || cleaned.length > todo_note_length_max) return null
   assert(cleaned.length <= todo_note_length_max, 'cleaned note fits bound')
   return cleaned
@@ -181,9 +183,7 @@ export function todo_item_valid(value: unknown): value is TodoItem {
     typeof item.title === 'string' &&
     todo_title_clean(item.title) === item.title &&
     (item.note === null ||
-      (typeof item.note === 'string' &&
-        item.note.length > 0 &&
-        item.note.length <= todo_note_length_max)) &&
+      (typeof item.note === 'string' && todo_note_clean(item.note) === item.note)) &&
     (item.project === null ||
       (typeof item.project === 'string' && project_id_pattern.test(item.project))) &&
     (item.board === null ||

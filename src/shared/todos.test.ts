@@ -3,8 +3,10 @@ import {
   days_left_label,
   due_label,
   due_tone,
+  todo_note_clean,
   todo_skip_mute_ms,
   todo_suggest_ttl_ms,
+  todo_title_clean,
   todos_add,
   todos_board_mute,
   todos_delete,
@@ -230,4 +232,21 @@ test('keep, add, update, delete, sorting, and due labels', () => {
   expect(due_tone('2026-12-12', '2026-12-11')).toBe('soon')
   expect(due_tone('2026-12-18', '2026-12-11')).toBe('later')
   expect(days_left_label(t0 + 5 * 24 * 60 * 60_000, t0)).toBe('5 days left')
+})
+
+test('to-do titles and notes reject bidi, tag, control, and lone surrogate marks', () => {
+  for (const bad of [
+    'Pay alice (not bob\u202e)',
+    'Isolate\u2066text',
+    'Mark\u200fend',
+    'Tag\u{e0041}hidden',
+    'Escape\x1b[31m',
+    'Null\x00byte',
+    'Lone\ud800surrogate',
+  ]) {
+    expect(todo_title_clean(bad)).toBeNull()
+    expect(todo_note_clean(bad)).toBeNull()
+  }
+  expect(todo_title_clean('Buy\r\nmilk\tnow 👨‍👩‍👧‍👦')).toBe('Buy milk now 👨‍👩‍👧‍👦')
+  expect(todo_note_clean('Line 1\r\nLine 2 👨‍👩‍👧‍👦')).toBe('Line 1\nLine 2 👨‍👩‍👧‍👦')
 })

@@ -178,6 +178,31 @@ test('refuses a non-string to-do key instead of dropping it', async () => {
   expect(await response.json()).toMatchObject({ code: 'invalid_key' })
 })
 
+test('refuses bidi and control marks in to-do titles and notes', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const bad_title = await post(origin, { action: 'add', title: 'Pay alice (not bob\u202e)' })
+  expect(bad_title.status).toBe(400)
+  expect(await bad_title.json()).toMatchObject({ code: 'invalid_title' })
+
+  const bad_suggest = await post(
+    origin,
+    { action: 'suggest', title: 'Approve \u202e transfer' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_suggest.status).toBe(400)
+  expect(await bad_suggest.json()).toMatchObject({ code: 'invalid_title' })
+
+  const bad_note = await post(
+    origin,
+    { action: 'suggest', title: 'Plain title', note: 'Hidden \u202e note' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(bad_note.status).toBe(400)
+  expect(await bad_note.json()).toMatchObject({ code: 'invalid_note' })
+})
+
 test('agent add refuses non-string requested_by or event instead of falling through', async () => {
   const { origin, board, agent_headers } = await setup_agent_board()
   const room = registry!.board(board)

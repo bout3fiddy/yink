@@ -136,6 +136,16 @@ function malformed_cases(prng: Prng, human_event_id: string): readonly Malformed
       code: 'invalid_key',
     },
     {
+      payload: { action: 'add', title: 'Pay alice (not bob\u202e)' },
+      as_agent: false,
+      code: 'invalid_title',
+    },
+    {
+      payload: { action: 'suggest', title: 'Plain title', note: 'Hidden \u202e note' },
+      as_agent: true,
+      code: 'invalid_note',
+    },
+    {
       payload: { action: 'add', title: 'Bad note', note: bad() },
       as_agent: false,
       code: 'invalid_note',
