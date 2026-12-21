@@ -250,12 +250,13 @@ async function main(): Promise<void> {
     )
     if (summary.states === 0) {
       console.error(`No states explored in ${opts.trace}`)
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
     if (summary.violations.length > 0 || run.status !== 0) {
       const exit = run.signal ? `signal ${run.signal}` : `exit ${run.status}`
       console.error('Violations:', summary.violations.join(', ') || exit)
-      process.exit(1)
+      process.exitCode = 1
     }
   } finally {
     board.stop()
