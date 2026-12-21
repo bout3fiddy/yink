@@ -353,6 +353,64 @@ async function state_matches_get(registry: BoardRegistry, time: VirtualTime): Pr
   assert(shown.items.length === expected.items.length, 'GET /api/todos matches item count')
 }
 
+async function turn_limit_persist_check(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  prng: Prng,
+  reopen: () => BoardRegistry,
+): Promise<BoardRegistry> {
+  const created = registry.create('TurnBoard')
+  assert(created.kind === 'created', 'turn-limit board creates')
+  const board = created.session.id
+  const joined = registry.change_members(machine_key, board, 'Rowan')
+  assert(
+    typeof joined === 'object' && joined.member !== null && joined.member !== undefined,
+    'turn-limit agent joins',
+  )
+  const member_id = joined.member.id
+  const room = registry.board(board)
+  assert(room.kind === 'board', 'turn-limit board opens')
+  const stamp = time.now_ms().toString(16).padStart(12, '0')
+  const suffix = prng.between(1, 0xffff_fffe).toString(16).padStart(12, '0')
+  const queued = room.board.queue_event(null, {
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${suffix}`,
+    text: 'Turn limit request',
+    include_sketch: false,
+  })
+  assert(typeof queued !== 'string', 'turn-limit request queues')
+  const ev = queued.id
+  const grant = grant_open({ kind: 'agent', id: member_id, time, board })
+  const agent = { member_id, grant }
+  try {
+    const first = await post_json(
+      registry,
+      { action: 'suggest', title: 'Turn idea one', event: ev, key: 'turn:one' },
+      agent,
+    )
+    assert(first.status === 200, 'first turn suggestion succeeds')
+    const item = first.body.item as { id: string }
+    const kept = await post_json(registry, { action: 'keep', id: item.id })
+    assert(kept.status === 200, 'person keeps first turn suggestion')
+  } finally {
+    grant.end()
+  }
+
+  const next_reg = reopen()
+  const next_grant = grant_open({ kind: 'agent', id: member_id, time, board })
+  try {
+    const second = await post_json(
+      next_reg,
+      { action: 'suggest', title: 'Turn idea two', event: ev, key: 'turn:two' },
+      { member_id, grant: next_grant },
+    )
+    assert(second.status === 429, 'second suggestion from kept turn returns 429')
+    assert(second.body.error === 'turn_limit', 'second suggestion reports turn_limit')
+  } finally {
+    next_grant.end()
+  }
+  return next_reg
+}
+
 export async function todos_simulate(prng: Prng, trace: (event: string) => void): Promise<void> {
   const time = new VirtualTime()
   const disk = new SimulatedDisk()
@@ -398,6 +456,10 @@ export async function todos_simulate(prng: Prng, trace: (event: string) => void)
       after_restart.items.length === before_restart.items.length,
       'todo items survive restart',
     )
+    registry = await turn_limit_persist_check(registry, time, prng, () => {
+      reopen()
+      return registry
+    })
     await state_matches_get(registry, time)
   } finally {
     registry.destroy()

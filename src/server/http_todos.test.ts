@@ -203,6 +203,62 @@ test('refuses bidi and control marks in to-do titles and notes', async () => {
   expect(await bad_note.json()).toMatchObject({ code: 'invalid_note' })
 })
 
+test('same turn cannot suggest again after keep or skip, even across restart', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const stamp = registry!.now_ms().toString(16).padStart(12, '0')
+  const queue = (suffix: string) => {
+    const queued = room.board.queue_event(null, {
+      request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${suffix}`,
+      text: `Turn ${suffix}`,
+      include_sketch: false,
+    })
+    if (typeof queued === 'string') throw Error(queued)
+    return queued.id
+  }
+  const ev1 = queue('000000000011')
+  const ev2 = queue('000000000012')
+
+  const first = await post(
+    origin,
+    { action: 'suggest', title: 'First idea', event: ev1, key: 'first' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(first.status).toBe(200)
+  const first_id = ((await first.json()) as { item: { id: string } }).item.id
+  expect((await post(origin, { action: 'keep', id: first_id })).status).toBe(200)
+
+  const second = await post(
+    origin,
+    { action: 'suggest', title: 'Second from same turn', event: ev1, key: 'second' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(second.status).toBe(429)
+  expect(await second.json()).toMatchObject({ error: 'turn_limit' })
+
+  const skipped_s = await post(
+    origin,
+    { action: 'suggest', title: 'To skip', event: ev2, key: 'third' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(skipped_s.status).toBe(200)
+  const skipped_id = ((await skipped_s.json()) as { item: { id: string } }).item.id
+  expect((await post(origin, { action: 'skip', id: skipped_id })).status).toBe(200)
+
+  const after_skip = await post(
+    origin,
+    { action: 'suggest', title: 'Retry after skip', event: ev2, key: 'fourth' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(after_skip.status).toBe(429)
+  expect(await after_skip.json()).toMatchObject({ error: 'turn_limit' })
+})
+
 test('agent add refuses non-string requested_by or event instead of falling through', async () => {
   const { origin, board, agent_headers } = await setup_agent_board()
   const room = registry!.board(board)

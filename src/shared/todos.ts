@@ -22,6 +22,7 @@ export const todo_key_length_max = 64
 export const todos_count_max = 512
 export const todos_muted_boards_max = 128
 export const todos_skipped_keys_max = 256
+export const todos_suggested_events_max = 1024
 export const todos_state_bytes_max = 512 * 1024
 export const todos_body_bytes_max = 8 * 1024
 
@@ -62,6 +63,7 @@ export type TodoState = {
   readonly muted_boards: readonly string[]
   readonly skip_streaks: Readonly<Record<string, number>>
   readonly skipped_keys: Readonly<Record<string, number>>
+  readonly suggested_events?: readonly string[]
 }
 
 export type TodoAddInput = {
@@ -123,6 +125,7 @@ export const todos_empty = (): TodoState => ({
   muted_boards: [],
   skip_streaks: {},
   skipped_keys: {},
+  suggested_events: [],
 })
 
 export function todo_title_clean(raw: string): string | null {
@@ -239,7 +242,43 @@ export function todos_state_valid(value: unknown): value is TodoState {
   for (const [key, until] of key_entries) {
     if (key.length === 0 || key.length > 96 || !time_valid(until)) return false
   }
+  if (!suggested_events_valid(state.suggested_events)) return false
   return true
+}
+
+function suggested_event_scope(board: string, event: string): string {
+  assert(board_id_pattern.test(board), 'suggested event scope names a board')
+  assert(todo_event_pattern.test(event), 'suggested event scope names an event')
+  return `${board}:${event}`
+}
+
+function suggested_event_scope_valid(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const sep = value.indexOf(':')
+  if (sep <= 0) return false
+  return (
+    board_id_pattern.test(value.slice(0, sep)) && todo_event_pattern.test(value.slice(sep + 1))
+  )
+}
+
+function suggested_events_valid(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!Array.isArray(value) || value.length > todos_suggested_events_max) return false
+  if (!value.every(suggested_event_scope_valid)) return false
+  return new Set(value).size === value.length
+}
+
+function suggested_event_record(
+  existing: readonly string[] | undefined,
+  board: string | null,
+  event: string | null,
+): readonly string[] {
+  const base = existing ?? []
+  if (board === null || event === null) return base
+  const scope = suggested_event_scope(board, event)
+  const next = [...base.filter((one) => one !== scope), scope].slice(-todos_suggested_events_max)
+  assert(next.length <= todos_suggested_events_max, 'suggested events stay bounded')
+  return next
 }
 
 // A topic belongs to its project, or to the individual board when it is loose.
@@ -259,10 +298,19 @@ export function todos_prune_expired(
 ): { readonly state: TodoState; readonly changed: boolean } {
   assert(todos_state_valid(state), 'pruning reads a valid todo state')
   assert(time_valid(now_ms), 'now_ms is a valid timestamp')
-  const items = state.items.filter(
-    (item) =>
-      item.status !== 'suggested' || item.expires_at_ms === null || item.expires_at_ms > now_ms,
-  )
+  let suggested_events = state.suggested_events ?? []
+  const items: TodoItem[] = []
+  for (const item of state.items) {
+    if (
+      item.status === 'suggested' &&
+      item.expires_at_ms !== null &&
+      item.expires_at_ms <= now_ms
+    ) {
+      suggested_events = suggested_event_record(suggested_events, item.board, item.event)
+      continue
+    }
+    items.push(item)
+  }
   const skipped_entries = Object.entries(state.skipped_keys).filter(([, until]) => until > now_ms)
   const changed =
     items.length !== state.items.length ||
@@ -273,6 +321,7 @@ export function todos_prune_expired(
     version: state.version + 1,
     items,
     skipped_keys: Object.fromEntries(skipped_entries),
+    suggested_events,
   }
   assert(todos_state_valid(next), 'pruned todo state stays valid')
   return { state: next, changed: true }
@@ -475,15 +524,17 @@ function suggest_slot_base(
 ): readonly TodoItem[] | TodoMutation {
   assert(board.length > 0, 'suggest slot check names a board')
   if (event !== null) {
+    const scope = suggested_event_scope(board, event)
     const turn_existing = state.items.filter(
       (one) => one.status === 'suggested' && one.event === event && one.board === board,
     )
-    if (turn_existing.length >= todo_suggest_per_turn_max) {
+    const event_used = state.suggested_events?.includes(scope) === true
+    if (turn_existing.length >= todo_suggest_per_turn_max || event_used) {
       return {
         ok: false,
         code: 'turn_limit',
         message: 'Only 1 suggestion per agent turn is allowed.',
-        existing: turn_existing,
+        ...(turn_existing.length > 0 ? { existing: turn_existing } : {}),
       }
     }
   }
@@ -582,7 +633,12 @@ export function todos_suggest(
     expires_at_ms: now_ms + todo_suggest_ttl_ms,
     done_at_ms: null,
   }
-  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept.items] }
+  const next: TodoState = {
+    ...state,
+    version: current.version + 1,
+    items: [item, ...kept.items],
+    suggested_events: suggested_event_record(state.suggested_events, board, event),
+  }
   assert(todos_state_valid(next), 'suggested todo keeps state valid')
   return { ok: true, state: next, changed: true, item }
 }
@@ -611,6 +667,7 @@ export function todos_keep(current: TodoState, id: string, now_ms: number): Todo
     version: current.version + 1,
     items: state.items.map((one) => (one.id === id ? kept_item : one)),
     skip_streaks: streaks,
+    suggested_events: suggested_event_record(state.suggested_events, target.board, target.event),
   }
   assert(kept_item.expires_at_ms === null, 'kept item never expires')
   assert(todos_state_valid(next), 'kept todo state is valid')
@@ -652,6 +709,7 @@ export function todos_skip(current: TodoState, id: string, now_ms: number): Todo
     items: state.items.filter((one) => one.id !== id),
     skip_streaks: streaks,
     skipped_keys,
+    suggested_events: suggested_event_record(state.suggested_events, target.board, target.event),
   }
   assert(next.items.length === state.items.length - 1, 'skip removes one suggestion')
   assert(todos_state_valid(next), 'skipped todo state is valid')
@@ -706,6 +764,15 @@ export function todos_update(
     ...state,
     version: current.version + 1,
     items: state.items.map((one) => (one.id === patch.id ? updated : one)),
+    ...(target.status === 'suggested' && next_status !== 'suggested'
+      ? {
+          suggested_events: suggested_event_record(
+            state.suggested_events,
+            target.board,
+            target.event,
+          ),
+        }
+      : {}),
   }
   assert(todos_state_valid(next), 'updated todo state is valid')
   return { ok: true, state: next, changed: true, item: updated }
@@ -714,13 +781,23 @@ export function todos_update(
 export function todos_delete(current: TodoState, id: string, now_ms: number): TodoMutation {
   assert(todos_state_valid(current), 'delete reads a valid todo state')
   const { state } = todos_prune_expired(current, now_ms)
-  if (!state.items.some((one) => one.id === id)) {
+  const target = state.items.find((one) => one.id === id)
+  if (target === undefined) {
     return { ok: false, code: 'not_found', message: 'That to-do is gone.' }
   }
   const next: TodoState = {
     ...state,
     version: current.version + 1,
     items: state.items.filter((one) => one.id !== id),
+    ...(target.status === 'suggested'
+      ? {
+          suggested_events: suggested_event_record(
+            state.suggested_events,
+            target.board,
+            target.event,
+          ),
+        }
+      : {}),
   }
   assert(todos_state_valid(next), 'deleted todo state is valid')
   return { ok: true, state: next, changed: true }
@@ -764,10 +841,14 @@ export function todos_prune_board(
   const had_streak = board in streaks
   delete streaks[board]
   const items = current.items.filter((one) => !(one.status === 'suggested' && one.board === board))
+  const prefix = `${board}:`
+  const prior_events = current.suggested_events ?? []
+  const suggested_events = prior_events.filter((one) => !one.startsWith(prefix))
   const changed =
     muted_boards.length !== current.muted_boards.length ||
     had_streak ||
-    items.length !== current.items.length
+    items.length !== current.items.length ||
+    suggested_events.length !== prior_events.length
   if (!changed) return { state: current, changed: false }
   const next: TodoState = {
     ...current,
@@ -775,6 +856,7 @@ export function todos_prune_board(
     items,
     muted_boards,
     skip_streaks: streaks,
+    suggested_events,
   }
   assert(todos_state_valid(next), 'pruned board state is valid')
   return { state: next, changed: true }

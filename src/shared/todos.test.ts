@@ -12,6 +12,7 @@ import {
   todos_delete,
   todos_empty,
   todos_keep,
+  todos_prune_board,
   todos_prune_expired,
   todos_skip,
   todos_sort_open,
@@ -249,4 +250,67 @@ test('to-do titles and notes reject bidi, tag, control, and lone surrogate marks
   }
   expect(todo_title_clean('Buy\r\nmilk\tnow 👨‍👩‍👧‍👦')).toBe('Buy milk now 👨‍👩‍👧‍👦')
   expect(todo_note_clean('Line 1\r\nLine 2 👨‍👩‍👧‍👦')).toBe('Line 1\nLine 2 👨‍👩‍👧‍👦')
+})
+
+test('one turn cannot suggest again after keep, skip, or expiry; damaged state fails', () => {
+  let state = todos_empty()
+  const s1 = todos_suggest(
+    state,
+    { id: id(5, 1), title: 'Kept idea', board: b1, project: p1, who: 'Flint', event: ev(1) },
+    t0,
+  )
+  expect(s1.ok).toBe(true)
+  state = s1.ok ? s1.state : state
+  const kept = todos_keep(state, id(5, 1), t0 + 10)
+  expect(kept.ok).toBe(true)
+  state = kept.ok ? kept.state : state
+  const after_keep = todos_suggest(
+    state,
+    { id: id(5, 2), title: 'Second from turn', board: b1, project: p1, who: 'Flint', event: ev(1) },
+    t0 + 20,
+  )
+  expect(after_keep.ok).toBe(false)
+  if (!after_keep.ok) expect(after_keep.code).toBe('turn_limit')
+
+  const s2 = todos_suggest(
+    state,
+    { id: id(5, 3), title: 'Skipped idea', board: b1, project: p1, who: 'Flint', event: ev(2) },
+    t0 + 30,
+  )
+  expect(s2.ok).toBe(true)
+  state = s2.ok ? s2.state : state
+  const skipped = todos_skip(state, id(5, 3), t0 + 40)
+  expect(skipped.ok).toBe(true)
+  state = skipped.ok ? skipped.state : state
+  const after_skip = todos_suggest(
+    state,
+    { id: id(5, 4), title: 'Retry skipped', board: b1, project: p1, who: 'Flint', event: ev(2) },
+    t0 + 50,
+  )
+  expect(after_skip.ok).toBe(false)
+  if (!after_skip.ok) expect(after_skip.code).toBe('turn_limit')
+
+  const s3 = todos_suggest(
+    state,
+    { id: id(5, 5), title: 'Expiring', board: b1, project: p1, who: 'Flint', event: ev(3) },
+    t0 + 60,
+  )
+  expect(s3.ok).toBe(true)
+  state = s3.ok ? s3.state : state
+  const after_expire = todos_suggest(
+    state,
+    { id: id(5, 6), title: 'After expiry', board: b1, project: p1, who: 'Flint', event: ev(3) },
+    t0 + todo_suggest_ttl_ms + 100,
+  )
+  expect(after_expire.ok).toBe(false)
+  if (!after_expire.ok) expect(after_expire.code).toBe('turn_limit')
+
+  const pruned = todos_prune_board(state, b1)
+  expect(pruned.changed).toBe(true)
+  expect(pruned.state.suggested_events).toEqual([])
+  expect(todos_state_valid({ ...todos_empty(), suggested_events: ['no-colon'] })).toBe(false)
+  expect(todos_state_valid({ ...todos_empty(), suggested_events: [`${b1}:${ev(1)}:extra`] })).toBe(
+    false,
+  )
+  expect(todos_state_valid({ ...todos_empty(), suggested_events: 'not-array' })).toBe(false)
 })
