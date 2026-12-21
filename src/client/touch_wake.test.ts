@@ -1144,3 +1144,43 @@ test('a follow-up tap passes its own click while still blocking an earlier ghost
     }
   })
 })
+
+test('a delayed pointerup after touchend recovery does not recover the same tap twice', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type)
+      Object.defineProperties(event, {
+        target: { value: button, configurable: true },
+        touches: { value: type === 'touchstart' ? [finger] : [], configurable: true },
+        changedTouches: { value: [finger], configurable: true },
+        timeStamp: { value: at_ms, configurable: true },
+      })
+      env.doc.dispatchEvent(event)
+    }
+
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 140, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      touch('touchstart', 0, 100)
+      touch('touchend', 0, 140)
+      advance(250)
+      expect(button.clicks).toBe(1)
+
+      // Matching pointerup arrives after the recovery timer fired; it must still dedupe.
+      env.pointer('pointerup', {
+        pointerId: 140, clientX: 41, clientY: 61, timeStamp: 141, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

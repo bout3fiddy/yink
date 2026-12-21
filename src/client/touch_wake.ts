@@ -196,17 +196,19 @@ class ClickRecovery {
   }
 
   private remember_tap(control: HTMLElement, from: string, at_ms: number): void {
-    if (this.seen_taps.length >= pending_max) {
+    if (this.seen_taps.length >= suppressed_max) {
       const oldest = this.seen_taps.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
     const entry: SeenTap = { timer: 0, control, from, at_ms }
-    const ttl_ms = Math.max(this.wait_ms, same_tap_ms)
+    // Keep the dedupe guard past the recovery and ghost-click windows so a delayed opposite-source
+    // lift for the same physical tap never schedules a second recovery after the first fires.
+    const ttl_ms = this.wait_ms + Math.max(this.ghost_ms, same_tap_ms)
     entry.timer = window.setTimeout(() => {
       this.seen_taps = this.seen_taps.filter((one) => one !== entry)
     }, ttl_ms)
     this.seen_taps.push(entry)
-    assert(this.seen_taps.length <= pending_max, 'recent tap guards are bounded')
+    assert(this.seen_taps.length <= suppressed_max, 'recent tap guards are bounded')
   }
 
   private fire(entry: Timed): void {

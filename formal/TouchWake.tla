@@ -11,7 +11,7 @@ CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
           DropSecondFallback, DropRapidSameSource, IgnoreHomeReplay,
           CancelPendingOnMouse, SwallowMouse, EvictSuppressed,
-          RecoverBesidePointer, KeepTouchOnHide
+          RecoverBesidePointer, KeepTouchOnHide, ExpireSeenBeforeLift
 VARIABLES taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
           swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh
 vars == <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
@@ -208,6 +208,16 @@ StaleLiftAfterHide(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
+\* A delayed opposite-source lift for an already-recovered tap stays deduplicated across
+\* the recovery and ghost-click windows instead of scheduling a second recovery.
+LateLift(c) ==
+    /\ ~hidden
+    /\ suppressed[c] > 0
+    /\ PendingTotal < Cap
+    /\ pending' = IF ExpireSeenBeforeLift THEN [pending EXCEPT ![c] = @ + 1] ELSE pending
+    /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden,
+                   swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
+
 \* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
 Drag(c) ==
     /\ ~hidden
@@ -249,6 +259,7 @@ Next ==
         \/ Drag(c)
         \/ TapBesidePointer(c)
         \/ StaleLiftAfterHide(c)
+        \/ LateLift(c)
     \/ BlankTouch
     \/ Hide
 

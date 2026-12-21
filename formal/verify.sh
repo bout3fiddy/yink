@@ -488,6 +488,7 @@ mutate TouchWake SwallowMouse NoSwallowedMouse
 mutate TouchWake EvictSuppressed NoDoubleClick
 mutate TouchWake RecoverBesidePointer NoDoubleClick
 mutate TouchWake KeepTouchOnHide NoDoubleClick
+mutate TouchWake ExpireSeenBeforeLift NoDoubleClick
 
 check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published
