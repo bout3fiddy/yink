@@ -349,7 +349,16 @@ async function update_apply(
 ): Promise<number> {
   say(`Updating ${version_here} to ${latest}`)
   const record = { from: version_here, to: latest }
-  update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
+  // Preserve the board handoff timestamp so update_handoff_fail still matches if this process
+  // dies after claiming the lock, while still keeping `to` current or creating a missing record.
+  const prior = quiet ? update_record_read(directory) : null
+  const handoff = prior?.state === 'updating' && prior.from === version_here ? prior : null
+  if (handoff === null || handoff.to !== latest) {
+    update_record_write(
+      { ...record, state: 'updating', at_ms: handoff?.at_ms ?? Date.now() },
+      directory,
+    )
+  }
   let ran: { code: number; tail: string }
   try {
     // Going back uses the running installation's settings. A shell override must not

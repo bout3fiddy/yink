@@ -11,6 +11,7 @@ import package_json from '../../package.json'
 import {
   process_started,
   update_in_flight,
+  update_launch,
   update_main,
   update_record_or_lock,
   update_record_read,
@@ -390,6 +391,40 @@ test('--from-board settles pre-lock lookup failure without clobbering a live loc
         } finally {
           holder.kill()
           await holder.exited
+        }
+      },
+    ),
+  ))
+
+test('--from-board keeps handoff at_ms so a post-lock crash settles the record to failed', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      '#!/bin/sh\nkill -9 $PPID\n',
+      async ({ data }) => {
+        // Force the direct detached fallback so systemd user-bus hosts still exercise apart().
+        const bin = path.join(root, 'no-systemd')
+        fs.mkdirSync(bin, { recursive: true })
+        fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+        const saved_path = process.env.PATH
+        process.env.PATH = `${bin}:${saved_path ?? '/usr/bin:/bin'}`
+        try {
+          const handoff = Date.now() - 1000
+          update_record_write(
+            { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: handoff },
+            data,
+          )
+          update_launch(handoff)
+
+          let record = update_record_read(data)
+          for (let waited = 0; waited < 4000 && record?.state !== 'failed'; waited += 25) {
+            await Bun.sleep(25)
+            record = update_record_read(data)
+          }
+          expect(record).toMatchObject({ state: 'failed', to: '99.0.0' })
+        } finally {
+          if (saved_path === undefined) delete process.env.PATH
+          else process.env.PATH = saved_path
         }
       },
     ),

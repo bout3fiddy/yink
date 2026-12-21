@@ -5,12 +5,12 @@ EXTENDS Naturals
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
 CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid,
-          LeaveOnChildExit
+          LeaveOnChildExit, RewriteHandoffAt
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
-VARIABLES active, boardWait, aged
+VARIABLES active, boardWait, boardActive, handoffKept, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
 release == <<main,candidate,passed,tagged,published>>
-update == <<install,downloaded,exitOk,active,boardWait,aged>>
+update == <<install,downloaded,exitOk,active,boardWait,boardActive,handoffKept,aged>>
 board == <<running,folder,place,saved>>
 host == <<original,settings,process,staged,pending,live,board>>
 vars == <<release,update,host>>
@@ -21,7 +21,8 @@ History == {"chat","draft","lane draft","reads","version"}
 Values == [data |-> original, key |-> "private"]
 Init == /\ main = 1 /\ candidate = 0 /\ passed = 0 /\ tagged = 0
         /\ published = FALSE /\ install = "idle" /\ downloaded = FALSE /\ exitOk = FALSE
-        /\ active = 0 /\ boardWait = FALSE /\ aged = FALSE
+        /\ active = 0 /\ boardWait = FALSE /\ boardActive = FALSE
+        /\ handoffKept = FALSE /\ aged = FALSE
         /\ original \in {"default","custom"} /\ folder = original
         /\ settings = [data |-> "", key |-> ""] /\ process = {}
         /\ staged = 0 /\ pending = 0 /\ live = Build(1) /\ running = 1
@@ -49,7 +50,7 @@ StartCli ==
          /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
          /\ staged' = 0 /\ pending' = 0
        ELSE UNCHANGED <<downloaded,exitOk,aged,settings,process,staged,pending>>
-    /\ UNCHANGED <<release,boardWait,original,live,board>>
+    /\ UNCHANGED <<release,boardWait,boardActive,handoffKept,original,live,board>>
 BoardLaunch ==
     /\ published /\ ~boardWait /\ live = Build(1)
     /\ (install \in {"idle","failed"} /\ active = 0) \/ (ExpireLiveLock /\ aged)
@@ -59,18 +60,20 @@ BoardLaunch ==
          /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
          /\ staged' = 0 /\ pending' = 0
        ELSE UNCHANGED <<downloaded,exitOk,aged,settings,process,staged,pending>>
-    /\ UNCHANGED <<release,active,original,live,board>>
+    /\ UNCHANGED <<release,active,boardActive,handoffKept,original,live,board>>
 LaunchFail ==
     /\ published /\ install \in {"idle","failed"} /\ active = 0 /\ ~boardWait /\ live = Build(1)
     /\ install' = IF LeaveUpdating THEN "updating" ELSE "failed"
     /\ downloaded' = FALSE /\ exitOk' = FALSE
     /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
     /\ staged' = 0 /\ pending' = 0
-    /\ UNCHANGED <<release,active,boardWait,aged,original,live,board>>
+    /\ UNCHANGED <<release,active,boardWait,boardActive,handoffKept,aged,original,live,board>>
 BoardClaim ==
     /\ boardWait /\ boardWait' = FALSE
-    /\ active' = IF BlockFromBoard /\ install = "updating" THEN active
-                 ELSE IF active < 2 THEN active + 1 ELSE active
+    /\ LET claimed == ~(BlockFromBoard /\ install = "updating")
+       IN /\ active' = IF ~claimed THEN active ELSE IF active < 2 THEN active + 1 ELSE active
+          /\ boardActive' = IF claimed THEN TRUE ELSE boardActive
+          /\ handoffKept' = IF claimed THEN ~RewriteHandoffAt ELSE handoffKept
     /\ UNCHANGED <<release,install,downloaded,exitOk,aged,original,settings,process,staged,pending,live,board>>
 \* A detached board updater that exits before claiming its lock settles the handoff
 \* record to failed when no other updater is active.
@@ -78,16 +81,28 @@ BoardExitEarly ==
     /\ boardWait /\ boardWait' = FALSE
     /\ install' = IF active > 0 THEN install
                   ELSE IF LeaveOnChildExit THEN "updating" ELSE "failed"
-    /\ UNCHANGED <<release,downloaded,exitOk,active,aged,original,settings,process,staged,pending,live,board>>
+    /\ UNCHANGED <<release,downloaded,exitOk,active,boardActive,handoffKept,aged,
+                   original,settings,process,staged,pending,live,board>>
+\* A board updater killed after claiming its lock is settled by the parent's exit callback
+\* only while the updater preserved the handoff timestamp.
+BoardCrash ==
+    /\ install = "updating" /\ active > 0 /\ boardActive /\ ~boardWait
+    /\ active' = active - 1
+    /\ aged' = IF active = 1 THEN FALSE ELSE aged
+    /\ install' = IF active = 1 /\ handoffKept THEN "failed" ELSE install
+    /\ boardActive' = FALSE /\ handoffKept' = FALSE
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 \* A slow install can run past updating_ms_max while its process remains alive.
 LongRun ==
     /\ active > 0 /\ ~aged /\ aged' = TRUE
-    /\ UNCHANGED <<release,install,downloaded,exitOk,active,boardWait,host>>
+    /\ UNCHANGED <<release,install,downloaded,exitOk,active,boardWait,boardActive,handoffKept,host>>
 \* A complete transfer can contain an old build or an incomplete package (4).
 Fetch ==
     /\ install = "updating" /\ active > 0 /\ ~downloaded /\ downloaded' = TRUE
     /\ staged' \in {1,tagged,4}
-    /\ UNCHANGED <<release,install,exitOk,active,boardWait,aged,original,settings,process,pending,live,board>>
+    /\ UNCHANGED <<release,install,exitOk,active,boardWait,boardActive,handoffKept,aged,
+                   original,settings,process,pending,live,board>>
 Check ==
     /\ install = "updating" /\ active > 0 /\ downloaded /\ pending = 0
     /\ (staged = tagged \/ SkipCheck) /\ pending' = staged
@@ -113,6 +128,8 @@ Complete ==
                   THEN "done" ELSE "failed"
     /\ active' = active - 1
     /\ aged' = IF active = 1 THEN FALSE ELSE aged
+    /\ boardActive' = IF active = 1 THEN FALSE ELSE boardActive
+    /\ handoffKept' = IF active = 1 THEN FALSE ELSE handoffKept
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,boardWait,original,settings,process,live,board>>
 
@@ -122,13 +139,15 @@ CrashReuse ==
     /\ install = "updating" /\ active > 0
     /\ active' = active - 1
     /\ aged' = IF active = 1 THEN FALSE ELSE aged
+    /\ boardActive' = IF active = 1 THEN FALSE ELSE boardActive
+    /\ handoffKept' = IF active = 1 THEN FALSE ELSE handoffKept
     /\ install' = IF active = 1 /\ ~TrustReusedPid THEN "failed" ELSE install
     /\ staged' = 0 /\ pending' = 0
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ BoardExitEarly \/ LongRun \/ Fetch \/ Check \/ Switch \/ Complete
-        \/ CrashReuse \/ Restart \/ UNCHANGED vars
+        \/ BoardClaim \/ BoardExitEarly \/ BoardCrash \/ LongRun \/ Fetch \/ Check \/ Switch
+        \/ Complete \/ CrashReuse \/ Restart \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0
