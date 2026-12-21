@@ -10,25 +10,26 @@ type Engine = 'chromium' | 'webkit'
 export const controls = '**/tests/components.e2e.ts'
 const seconds: Record<Engine, Record<string, number>> = {
   chromium: {
-    agent_ask: 7, agent_drawer: 8, agent_host: 33, agent_idle: 27, agent_marks: 4,
-    agent_presence: 5, agent_sheet: 7, ask_reply: 7, attach: 2, auto_send: 53, block_scroll: 41,
-    board_block: 4, board_files: 3, board_home: 7, board_latency: 2, board_open: 4, board_pose: 68,
-    board_script: 22, brief_drop: 8, canvas_editor: 2, canvas_picture: 5, canvas_video: 20,
-    card_geo: 3, chat: 39, chat_edge_hold: 16, chat_ink: 12, chat_latency: 30, chat_newest: 7,
-    chat_return: 2, chat_track: 4, chat_typography: 10, chat_video: 12, components: 3, crop: 6,
-    demo_board: 1, direct: 41, eraser_ink_first: 2, faults: 12, field_hint: 3, finger_draws: 10,
-    finger_hold: 7, focus_ring: 4, follow: 9, generation: 9, guest_sketch: 8, home_icon: 4,
-    home_open: 20, home_settings: 6, home_work: 23, hung_reconnect: 29, ink: 6, ink_cadence: 22,
-    ink_contact: 19, ink_pace: 5, interactive_authoring: 10, link_chat: 14, live_components: 12,
-    living_sketch: 42, motion: 16, multi_member: 22, multiplayer: 11, native_board: 32,
-    native_scene: 6, native_tab_ink: 72, native_view_edit: 19, native_views: 10, one_canvas: 3,
-    pages: 37, paired_open: 5, pairing_long_name: 10, pairing_networks: 4, pencil_selection: 10,
-    phone: 32, phone_agents: 11, picture: 16, picture_copies: 5, place_go: 20, projects_nested: 17,
-    real_setup: 5, remove_attachment: 3, render: 26, scenes: 3, script_look: 5, sessions: 59,
-    showcase: 4, site: 13, stage_camera: 29, stage_open: 14, stage_takeover: 5, staged_open: 7,
-    talk: 108, todos: 4, toolbar_paste: 3, tools: 9, top_bar: 7, tray_steering: 4, view_kept: 2,
-    voice: 83, voice_kept: 19, voice_recovery: 63, waiting_message: 14, webkit_board: 4,
-    whiteboard: 7, workflows: 34,
+    agent_ask: 9, agent_drawer: 9, agent_host: 34, agent_idle: 29, agent_marks: 5,
+    agent_presence: 8, agent_sheet: 7, ask_reply: 8, attach: 5, auto_send: 55, block_scroll: 38,
+    board_block: 3, board_files: 4, board_home: 4, board_latency: 2, board_open: 6,
+    board_pose: 90, board_script: 29, brief_drop: 8, canvas_editor: 2, canvas_picture: 6,
+    canvas_video: 18, card_geo: 4, chat: 53, chat_edge_hold: 18, chat_ink: 17, chat_latency: 30,
+    chat_newest: 9, chat_return: 3, chat_track: 6, chat_typography: 12, chat_video: 10,
+    components: 3, crop: 7, demo_board: 2, direct: 45, eraser_ink_first: 2, faults: 8,
+    field_hint: 3, finger_draws: 11, finger_hold: 9, focus_ring: 4, follow: 8, generation: 9,
+    guest_sketch: 7, home_icon: 4, home_open: 19, home_settings: 6, home_work: 27,
+    hung_reconnect: 31, ink: 9, ink_cadence: 30, ink_contact: 15, ink_pace: 5,
+    interactive_authoring: 14, link_chat: 12, live_components: 9, living_sketch: 57, motion: 19,
+    multi_member: 26, multiplayer: 16, native_board: 46, native_scene: 9, native_tab_ink: 85,
+    native_view_edit: 18, native_views: 11, one_canvas: 2, pages: 50, paired_open: 4,
+    pairing_long_name: 10, pairing_networks: 3, pencil_selection: 9, phone: 29, phone_agents: 14,
+    picture: 26, picture_copies: 6, place_go: 25, projects_nested: 16, real_setup: 6,
+    remove_attachment: 4, render: 24, scenes: 4, script_look: 6, sessions: 62, showcase: 3,
+    site: 13, stage_camera: 32, stage_open: 21, stage_takeover: 7, staged_open: 9, talk: 113,
+    todos: 6, toolbar_paste: 4, tools: 11, top_bar: 9, tray_steering: 4, view_kept: 4, voice: 84,
+    voice_kept: 22, voice_recovery: 64, waiting_message: 10, webkit_board: 8, whiteboard: 11,
+    workflows: 31,
   },
   webkit: {
     agent_ask: 12, agent_host: 35, agent_presence: 6, auto_send: 34, board_latency: 6,
@@ -100,8 +101,8 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
   // Break ties identically even if two runners list their directories in different orders.
   const longest_first = files.slice().sort().sort((a, b) => cost(b) - cost(a))
-  // Past ten machines two with ffmpeg would carry more than any other.
-  const video = shards.slice(0, engine === 'webkit' ? 1 : count > 10 ? 3 : 2)
+  // At ten or more machines two with ffmpeg would carry more than any other.
+  const video = shards.slice(0, engine === 'webkit' ? 1 : count >= 10 ? 3 : 2)
   for (const file of longest_first.filter(needs_ffmpeg)) {
     const next = video.reduce((a, b) => a.seconds <= b.seconds ? a : b)
     if (!next.files.length) next.seconds += engine === 'webkit' ? 23 : 26

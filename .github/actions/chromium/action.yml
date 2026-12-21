@@ -10,6 +10,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: pw
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: echo "ver=$(bun -e "console.log(require('./node_modules/@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-shell-ubuntu-24.04-${{ steps.pw.outputs.ver }}
     # In 49378306678 the Ubuntu mirror took over four minutes for fonts alone.
     # Let apt choose and verify the packages, including on a cache hit.
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

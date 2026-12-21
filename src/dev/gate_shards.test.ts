@@ -6,7 +6,7 @@ import {
 } from './gate_shards'
 
 // Project, machines and installations of ffmpeg.
-const layouts = [['chromium', 6, 2], ['chromium', 12, 3], ['webkit', 4, 1]] as const
+const layouts = [['chromium', 10, 3], ['chromium', 12, 3], ['webkit', 4, 1]] as const
 
 test('preserve case, nesting and literal filenames across the browser shards', () => {
   const files = ['next/Phone.E2E.ts', 'phone.e2e.ts', 'part[1].e2e.ts', 'part1.e2e.ts']
@@ -25,7 +25,7 @@ test('preserve case, nesting and literal filenames across the browser shards', (
   expect(needs_ffmpeg('nested/VOICE.E2E.ts')).toBe(true)
 })
 
-test.each([6, 12])('one of %i Chromium machines runs the controls, then its other files', (n) => {
+test.each([10, 12])('one of %i Chromium machines runs the controls, then its other files', (n) => {
   const first: string[] = []
   for (let i = 1; i <= n; i++) {
     const group = i + '/' + n

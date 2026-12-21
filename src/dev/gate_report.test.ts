@@ -264,7 +264,7 @@ test('an early check is reported once per job and never passes the gate', () => 
 
 test('a first failing file is visible while other tests run and cannot turn green', () => {
   const seen = new Set<string>()
-  const name = 'browser 1 of 6, Linux Chromium'
+  const name = 'browser 1 of 10, Linux Chromium'
   const shard = job(name, null, 'in_progress')
   const first = 'tests/faults.e2e.ts:97'
   const finish = { name: 'Finish after ' + first, status: 'in_progress', conclusion: null }

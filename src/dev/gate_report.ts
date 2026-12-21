@@ -40,7 +40,7 @@ const services = ['Rust peer', 'handshake server', 'simulation 1 of 2', 'simulat
 const web_jobs = [...checks, ...chromium(12)]
 const linux_jobs = [...web_jobs, ...services]
 export const main_jobs = [
-  ...checks, ...chromium(6), ...services, 'unit, macos-latest',
+  ...checks, ...chromium(10), ...services, 'unit, macos-latest',
   ...[1, 2, 3, 4].map((n) => 'browser ' + n + ' of 4, Mac WebKit'),
 ]
 

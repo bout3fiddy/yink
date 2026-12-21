@@ -139,13 +139,20 @@ jobs:
       - name: Check transitions and services
         id: quick
         run: bun run quick
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tmp/ci.tsbuildinfo
+          key: tsc-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            tsc-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'bun.lock') }}-
       # tsc emits nothing. Build alongside it so the first board test still
       # has its full deadline, and require both results before starting tests.
       - name: Typecheck and build
         id: build
         if: ${{ !cancelled() && (steps.quick.outcome == 'success' || steps.quick.outcome == 'failure') }}
         run: |
-          bun run typecheck &
+          mkdir -p tmp
+          bun run typecheck --incremental --tsBuildInfoFile tmp/ci.tsbuildinfo &
           types=$!
           status=0
           bun run build --logLevel warn || status=1
@@ -275,9 +282,12 @@ jobs:
           node-version: 22
       - name: Install each revision's dependencies
         run: |
-          for tree in main candidate; do
-            (cd "$tree" && bun install --frozen-lockfile)
-          done
+          (cd main && bun install --frozen-lockfile) &
+          first=$!
+          status=0
+          (cd candidate && bun install --frozen-lockfile) || status=1
+          wait "$first" || status=1
+          exit "$status"
       - uses: ./candidate/.github/actions/chromium
         with:
           directory: candidate
@@ -292,8 +302,8 @@ jobs:
           bun src/dev/board_speed.ts ../main "${{ matrix.suite }}"
 
   # Branches finish with Chromium. Spread those files over twelve machines,
-  # keeping two workers on each to leave room for frames. On main WebKit
-  # takes longer, so six Linux machines suffice for exactly the same files.
+  # keeping two workers on each to leave room for frames. On main, ten Linux
+  # shards stay within the 20-runner limit alongside the other Linux checks.
   browser:
     name: browser ${{ matrix.shard }} of ${{ strategy.job-total }}, Linux Chromium
     needs: scope
@@ -301,7 +311,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
+        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1,2,3,4,5,6,7,8,9,10]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
     env:
       YINK_JOURNEY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
@@ -437,9 +447,23 @@ jobs:
       - run: bun install --frozen-lockfile
       - id: tools
         run: bun src/dev/gate_shards.ts webkit >> "$GITHUB_OUTPUT"
+      - id: pw
+        run: echo "ver=$(bun -e "console.log(require('./node_modules/@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-webkit-macos-15-${{ steps.pw.outputs.ver }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.tools.outputs.ffmpeg != 'false'
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-ffmpeg-macos-15-v1
       - name: Prepare video tools, browser and app
         env:
           FFMPEG: ${{ steps.tools.outputs.ffmpeg }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
         run: |
           if [[ "$FFMPEG" != false ]]; then
             brew install --quiet ffmpeg &
