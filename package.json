@@ -20,6 +20,7 @@
     "quick:controls": "playwright test tests/components.e2e.ts --project chromium --forbid-only",
     "test:browser": "bun run build && playwright test",
     "test:handshake": "HANDSHAKE_E2E=1 bun test --timeout 30000 src/relay/handshake_e2e.test.ts",
+    "fuzz:ui": "bun src/dev/fuzz_ui.ts",
     "gate": "bun src/dev/gate.ts",
     "latency": "bun tests/latency.ts",
     "release": "bun src/dev/release.ts",
