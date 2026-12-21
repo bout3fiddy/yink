@@ -157,8 +157,9 @@ async function board_start(): Promise<{
 }> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-fuzz-')))
   const port = await free_port()
-  const opener = path.join(root, 'open')
-  fs.writeFileSync(opener, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  for (const name of ['open', 'xdg-open']) {
+    fs.writeFileSync(path.join(root, name), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  }
   fs.writeFileSync(path.join(root, 'native.generation'), `n1-${randomBytes(16).toString('hex')}`)
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -220,6 +221,7 @@ async function main(): Promise<void> {
     'browser', 'test',
     '--chrome-variant', browser.variant,
     ...(browser.variant === 'full' ? ['--headless'] : []),
+    ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
     '--width', '820', '--height', '1180',
     '--time-limit', `${opts.seconds}s`,
     '--output-path', opts.trace,
