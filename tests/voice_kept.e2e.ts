@@ -168,7 +168,17 @@ async function draft_voices(page: Page, id: string): Promise<(string | undefined
   }, id)
 }
 
-test('a recording begun on one board stays on it after switching boards', async ({ browser }) => {
+test.describe('pinned chat across board switches', () => {
+  test.use({
+    except: {
+      check: 'lifetime',
+      reason: 'An open chat stays pinned to its board across board switches until switched.',
+    },
+  })
+
+  test('a recording begun on one board stays on it after switching boards', async ({
+    browser,
+  }) => {
   await board_pad(browser, async ({ ipad, cli, root, file, session }) => {
     const other_file = path.join(root, 'other.json')
     const other_link = cli(
@@ -215,5 +225,6 @@ test('a recording begun on one board stays on it after switching boards', async 
     expect(cli('whiteboard-poll', '--binding', other_file, '--protocol', protocol).events).toEqual(
       [],
     )
+  })
   })
 })
