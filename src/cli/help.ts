@@ -123,7 +123,8 @@ started again. It runs with no network, storage or document, and speaks only thr
 ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
-a second. Locked shapes and script shapes cannot be edited. A script goes on a group or a shape of its own, never on one it is to move or
+a second. Locked shapes and script shapes cannot be edited.
+A script goes on a group or a shape of its own, never on one it is to move or
 rewrite. A group is a shape of type group with empty props, and its x, y is where 0, 0 is for
 the shapes whose parentId it is: x, y are always those an edit sets, in every call.
 To move, turn, stretch or fade a shape as it goes, pose it: that is that screen's alone, and
@@ -392,7 +393,8 @@ Report addresses, connections, shape count, document hash, link status and agent
 When Tailscale is active, also the same board's draw page on this computer's tailnet address
 (JSON tailnet_draw_url, otherwise null).`,
   'session-list': `Usage: yink session-list [--json | --quiet]
-List boards oldest first. Home opens at /. A board opens at /s/<id>. Only the original board is default.`,
+List boards oldest first. Home opens at /. A board opens at /s/<id>.
+Only the original board is default.`,
   'session-create': `Usage: yink session-create [--name <name>] [--project <id>]
     [--json | --quiet]
 Create an empty board. Without --name it starts untitled until renamed.
@@ -999,7 +1001,8 @@ Render shapes you drew or the area you are editing as a PNG to check layout and 
 board screenshot still requires explicit user approval (see fetch).
 
 --shapes renders the listed shapes with ${render_margin_units} page units of padding. --area renders
-that rectangle on --page (or the local editor's current page if omitted). Rendered by the editor at up to
+that rectangle on --page (or the local editor's current page if omitted).
+Rendered by the editor at up to
 ${image_scale_max} px per page unit and ${image_edge_pixels_max} px per side.
 
 JSON returns path, bounds, scale, pixel width/height, and shapes ({id, type, x, y, w, h} in page

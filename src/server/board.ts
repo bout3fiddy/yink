@@ -438,7 +438,8 @@ export class Board {
     if (!grant.live) return false
     const close = () =>
       grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
-    if (!grant_place_take(this.places, grant, session_id, close, { role, socket, renders }).ok) return false
+    const session = { role, socket, renders }
+    if (!grant_place_take(this.places, grant, session_id, close, session).ok) return false
 
     this.room.handleSocketConnect({
       sessionId: session_id,

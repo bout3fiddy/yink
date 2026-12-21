@@ -554,7 +554,7 @@ async function link(options: Options): Promise<Outcome> {
     )
   }
 
-  const opened = `Open this link on a tablet or phone, or scan the QR code on the computer.\n${draw_url}`
+  const opened = `Open this link on a phone or tablet, or scan the QR code.\n${draw_url}`
   return success('linked', opened, draw_url, {
     session,
     owner,

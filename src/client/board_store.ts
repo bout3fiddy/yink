@@ -131,7 +131,7 @@ function use_canvas_media(session: string) {
 }
 
 // A guest has no page picker. Only the owner's draw screen restores a saved page.
-function first_address(address: URL, screen: Role | 'guest', session: string) {
+function first_address(address: URL, screen: 'draw' | 'guest', session: string) {
   const first = new URL(address)
   first.searchParams.set('parts', '1')
   if (screen === 'draw') {
@@ -157,10 +157,9 @@ function board_uri(role: Role, session: string, renders: boolean) {
 }
 
 // One board session's room. The sync library adds its own `sessionId` for this connection.
-export function use_board_store(screen: Role | 'guest', session: string) {
-  const role = screen === 'guest' ? 'draw' : screen
+export function use_board_store(screen: 'draw' | 'guest', session: string) {
   const renders = screen === 'draw' && local_editor
-  const uri = board_uri(role, session, renders)
+  const uri = board_uri('draw', session, renders)
   // With a current user the canvas would write a record of them on every opening.
   const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])

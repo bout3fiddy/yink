@@ -5,7 +5,8 @@ import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useRef } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -77,7 +78,8 @@ export function DrawPage(props: DrawProps) {
   return problem ? <OpenFailure text={problem} /> : <DrawSession {...props} fail={fail} />
 }
 
-function DrawSession({ session, title, started_ms, fail }: DrawProps & { fail: (s: string) => void }) {
+type SessionProps = DrawProps & { fail: (s: string) => void }
+function DrawSession({ session, title, started_ms, fail }: SessionProps) {
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
@@ -89,25 +91,16 @@ function DrawSession({ session, title, started_ms, fail }: DrawProps & { fail: (
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
   const { views, log, lasso, marks, scripts } = use_draw_stores(session)
-  const hash = useRef<string>()
-  const retry = useRef<() => void>(() => undefined)
-  const preview = use_stage_preview(session, editor, hash, fail, local_editor)
-  useEffect(() => {
-    if (local_editor && editor) return exports_start(editor, session, views, hash.current, retry)
-  }, [editor, session, views])
-  useEffect(() => {
-    if (online) retry.current()
-  }, [online])
+  const preview = use_exports(session, editor, views, online, fail)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const { take, talk_board } = use_board_talk(
-    session, editor, chat_open, notice_show, chat_open_set,
-  )
+    session, editor, chat_open, notice_show, chat_open_set)
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
   if (board.status === 'loading') {
-    return local_editor ? <StageOpening url={preview} failed={fail} /> : <Notice text="Opening the board" />
+    return <StageOpening url={preview} failed={fail} />
   }
   if (board.status === 'error') {
     return <Notice text="The board is not answering. Start it on your computer, then reload." />
@@ -115,9 +108,7 @@ function DrawSession({ session, title, started_ms, fail }: DrawProps & { fail: (
   view_render_expect(board.store, views)
 
   const pages = { session, title, started_ms }
-  const paste = async () => {
-    if (editor) await picture_paste(editor, session, notice_show)
-  }
+  const paste = async () => { if (editor) await picture_paste(editor, session, notice_show) }
   const lasso_press = () => { if (editor) lasso.toggle(editor) }
   return (
     <TalkBoard.Provider value={talk_board}>
@@ -524,4 +515,20 @@ function RemoteTake({ session, take }: { session: string; take: TalkTake }) {
   const watch = useMemo(() => new TakeWatch(session), [session])
   const idle = useValue('not recording', () => take.phase.get() === 'idle', [take])
   return idle ? <TakeWatched watch={watch} /> : null
+}
+
+function use_exports(
+  session: string, editor: Editor | null, views: NativeViewChoice,
+  online: boolean, fail: (reason: string) => void,
+) {
+  const hash = useRef<string>()
+  const retry = useRef<() => void>(() => undefined)
+  const preview = use_stage_preview(session, editor, hash, fail, local_editor)
+  useEffect(() => {
+    if (local_editor && editor) return exports_start(editor, session, views, hash.current, retry)
+  }, [editor, session, views])
+  useEffect(() => {
+    if (online) retry.current()
+  }, [online])
+  return preview
 }
