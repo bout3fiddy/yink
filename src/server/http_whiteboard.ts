@@ -657,7 +657,9 @@ async function event_route(
 
   assert(registry.members(session).length > 0, 'a Send is queued only on a linked board')
   assert(lookup.board.session === session, 'attachment lookup stays on the addressed board')
-  return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
+  const agent_sent = body_grant(request)?.kind === 'agent' || request.headers.has('x-board-owner')
+  const fields = body.value as Record<string, unknown> | null
+  return event_submit(fields, lookup.board, registry, agent_sent)
 }
 
 // A request named by its id, and nothing else unless `more` names it: what the person sends to
@@ -928,7 +930,8 @@ async function crop_submit_route(
       ...(video !== undefined && { video }),
       ...(selection !== undefined && { selection }),
     }
-    return event_submit(named, lookup.board, registry, decoded)
+    const agent_sent = body_grant(request)?.kind === 'agent' || request.headers.has('x-board-owner')
+    return event_submit(named, lookup.board, registry, agent_sent, decoded)
   } finally {
     submission = 'free'
   }
@@ -996,11 +999,11 @@ function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
   registry: BoardRegistry,
+  agent_sent: boolean,
   crop?: Carried,
 ) {
   const session = board.session
-  const hash = value?.sketch_hash
-  const include_sketch = value?.include_sketch
+  const { sketch_hash: hash, include_sketch } = value ?? {}
 
   // A page from before the upgrade may still ask for an interpretation. Nothing is queued.
   if (event_kind_retired(value?.kind)) return json_error(409, 'retired', retired_message)
@@ -1014,8 +1017,7 @@ function event_submit(
 
   if (!kind || (sketch ? !hash_valid : hash !== undefined)) return invalid()
 
-  const request_id = value?.request_id
-  const text = value?.text
+  const { request_id, text } = value ?? {}
 
   if (typeof request_id !== 'string' || !request_id_pattern.test(request_id)) return upgrade()
 
@@ -1044,6 +1046,7 @@ function event_submit(
   const page_name = page === undefined ? null : board.page_name(page)
   const fields_sent = {
     request_id,
+    ...(agent_sent && { agent_sent: true as const }),
     crop: crop?.ref,
     ...(crop?.crops && { crops: crop.crops }),
     voice: crop?.voice,

@@ -7,6 +7,7 @@ import { BoardRegistry } from '../server/board_registry'
 import { grant_open, type Grant } from '../server/grant'
 import { body_admit } from '../server/http_body'
 import { todos_route } from '../server/http_todos'
+import { whiteboard_route } from '../server/http_whiteboard'
 import { StorageError } from '../server/storage'
 import { assert } from '../shared/assert'
 import { path_todos, todo_event_pattern, todos_count_max } from '../shared/todos'
@@ -171,6 +172,43 @@ function malformed_cases(prng: Prng, human_event_id: string): readonly Malformed
   ]
 }
 
+async function agent_mint_check(
+  registry: BoardRegistry,
+  time: VirtualTime,
+  prng: Prng,
+  actor: TodoActor,
+  agent: { member_id: string; grant: Grant },
+): Promise<void> {
+  const stamp = time.now_ms().toString(16).padStart(12, '0')
+  const suffix = prng.between(1, 0xffff_fffe).toString(16).padStart(12, '0')
+  const send_body = JSON.stringify({
+    kind: 'sketch_notify',
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${suffix}`,
+    text: 'Agent minted request',
+    include_sketch: false,
+  })
+  const send_req = new Request(`http://127.0.0.1/api/whiteboard/event/v2?session=${actor.board}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(send_body)),
+      'x-board-owner': actor.member_id,
+    },
+    body: send_body,
+  })
+  body_admit(send_req, agent.grant)
+  const sent = await whiteboard_route(send_req, registry, actor.board, machine_key, true)
+  assert(sent.status === 200, 'bound agent Send returns 200')
+  const minted = (await sent.json()) as { id: string }
+  const self_auth = await post_json(
+    registry,
+    { action: 'add', title: 'Agent minted', requested_by: minted.id },
+    agent,
+  )
+  assert(self_auth.status === 403, 'agent-sent event requested_by returns 403')
+  assert(self_auth.body.code === 'unknown_human_event', 'agent-sent reports unknown_human_event')
+}
+
 async function malformed_fields_check(
   registry: BoardRegistry,
   time: VirtualTime,
@@ -196,6 +234,8 @@ async function malformed_fields_check(
     assert(out.status === 403, 'non-owner event requested_by returns 403')
     assert(out.body.code === 'unknown_human_event', 'non-owner event reports unknown_human_event')
   }
+
+  await agent_mint_check(registry, time, prng, actor, agent)
 
   grant.end()
   const revoked = await post_json(

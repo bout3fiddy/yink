@@ -194,6 +194,7 @@ function parse_common(input: Record<string, unknown>): CommonFields | Response {
 
 const is_owner_request = (one: BoardEvent): boolean =>
   one.asked === undefined &&
+  one.agent_sent === undefined &&
   one.held_for === undefined &&
   one.workflow === undefined &&
   one.guest_name === undefined

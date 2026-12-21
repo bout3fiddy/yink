@@ -271,6 +271,48 @@ test('agent add refuses workflow-run and guest events as requested_by', async ()
   expect(registry!.todos.read(now_ms).items).toHaveLength(0)
 })
 
+test('agent add refuses events minted by a bound agent via Send, even after restart', async () => {
+  const { origin, board, agent_headers } = await setup_agent_board()
+  const send = await fetch(`${origin}/api/whiteboard/event/v2?session=${board}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...agent_headers },
+    body: JSON.stringify({
+      kind: 'sketch_notify',
+      request_id: '00000000-0000-7000-8000-000000000004',
+      text: 'Please add this reminder',
+      include_sketch: false,
+    }),
+  })
+  expect(send.status).toBe(200)
+  const minted = (await send.json()) as { id: string }
+
+  const before_restart = await post(
+    origin,
+    { action: 'add', title: 'Self-authorized', requested_by: minted.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(before_restart.status).toBe(403)
+  expect(await before_restart.json()).toMatchObject({ code: 'unknown_human_event' })
+
+  // Reopen the board journal from disk and confirm agent_sent durability.
+  registry!.close()
+  const after_restart = await post(
+    origin,
+    { action: 'add', title: 'Self-authorized after reopen', requested_by: minted.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(after_restart.status).toBe(403)
+  expect(await after_restart.json()).toMatchObject({ code: 'unknown_human_event' })
+  expect(registry!.todos.read(registry!.now_ms()).items).toHaveLength(0)
+  const reopened = registry!.board(board)
+  expect(
+    reopened.kind === 'board' &&
+      reopened.board.events.chat().events.find((one) => one.id === minted.id)?.agent_sent,
+  ).toBe(true)
+})
+
 test('persists keep, skip, and personal add and wakes long-pollers', async () => {
   const { origin, env, board, agent_headers } = await setup_agent_board()
   const s1 = await post(

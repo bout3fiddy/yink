@@ -98,6 +98,9 @@ export type BoardEvent = {
   text?: string
   request_id?: string
 
+  // Queued via Send with a bound-agent credential, so it does not speak for the person.
+  agent_sent?: true
+
   // The guest who wrote it, when the person let a guest's words through to the agent.
   guest_name?: string
 
@@ -208,6 +211,7 @@ export type EventRequest = Pick<
   BoardEvent,
   | 'request_id'
   | 'text'
+  | 'agent_sent'
   | 'guest_name'
   | 'workflow'
   | 'held_for'

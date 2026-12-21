@@ -100,6 +100,7 @@ const event_keys = new Set([
   'said',
   'request_id',
   'text',
+  'agent_sent',
   'guest_name',
   'workflow',
   'approval',
@@ -1390,6 +1391,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(request.text === undefined ? {} : { text: request.text }),
+    ...(request.agent_sent && { agent_sent: true }),
     ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
     ...(request.workflow === undefined ? {} : { workflow: request.workflow }),
@@ -1641,6 +1643,7 @@ function event_valid(value: unknown): value is BoardEvent {
     e.created_at_ms >= 0 &&
     (e.request_id === undefined ||
       (typeof e.request_id === 'string' && request_id_pattern.test(e.request_id))) &&
+    (e.agent_sent === undefined || e.agent_sent === true) &&
     (e.text === undefined ||
       (e.request_id !== undefined && request_text_valid(e.text) && e.text.length > 0)) &&
     (e.turn === undefined || turn_valid(e.turn)) &&
