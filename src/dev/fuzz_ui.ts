@@ -220,6 +220,7 @@ async function main(): Promise<void> {
   const args = [
     'browser', 'test',
     '--chrome-variant', browser.variant,
+    '--chrome-grant-permissions', '',
     ...(browser.variant === 'full' ? ['--headless'] : []),
     ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
     '--width', '820', '--height', '1180',
