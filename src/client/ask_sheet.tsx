@@ -17,7 +17,7 @@ import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { chat_pin_clear } from './chat_pin'
 import { AnswerText, SlipText } from './chat_message'
-import { place_carry } from './place_arrive'
+import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
 import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
@@ -445,7 +445,7 @@ function Said({ item }: { item: ChatItem }) {
 type FootProps = Props & { ask: Ask; page: string | null }
 
 function use_foot(props: FootProps) {
-  const { ask, untickable, onTick, onOpen, onChoose } = props
+  const { ask, page, untickable, onTick, onOpen, onChoose } = props
   const ticked = untickable(ask)
   const open = () => {
     onOpen(null)
@@ -455,6 +455,7 @@ function use_foot(props: FootProps) {
     if (ask.chat !== null) chat_lane_keep(ask.board, ask.chat)
     else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
+    page_carry(ask.board, page)
     board_home_hold(ask.board)
     onChoose(ask.board)
   }

@@ -1884,6 +1884,13 @@ button.title__board {
   white-space: nowrap;
 }
 
+.chat__page-context-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
 .chat__standing {
   display: flex;
   align-items: center;

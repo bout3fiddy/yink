@@ -85,14 +85,10 @@ function use_draw_chat_target(
   const chat_open_set = useCallback(
     (open: boolean) => {
       if (!open) chat_pin_clear()
-      else if (pinned === null) chat_pin_set(session, title)
       chat_open_raw(open)
     },
-    [chat_open_raw, pinned, session, title],
+    [chat_open_raw],
   )
-  useEffect(() => {
-    if (chat_open && pinned === null) chat_pin_set(session, title)
-  }, [chat_open, pinned, session, title])
   const chat_session = chat_open && pinned !== null ? pinned.board : session
   const chat_title = chat_open && pinned !== null ? pinned.title : title
   const same_board = chat_session === session
@@ -104,10 +100,22 @@ function use_draw_chat_target(
     editor: same_board ? editor : null,
     viewing: chat_open,
   }
+  const pin_toggle = () => {
+    if (pinned !== null) chat_pin_clear()
+    else chat_pin_set(session, title)
+  }
   const other_board = !same_board
-    ? { name: chat_title, current: title, onSwitch: () => chat_pin_set(session, title) }
+    ? { name: chat_title, current: title, onSwitch: () => chat_pin_clear() }
     : undefined
-  return { chat_open, chat_open_set, chat, chat_title, same_board, other_board }
+  return {
+    chat_open,
+    chat_open_set,
+    chat,
+    chat_title,
+    same_board,
+    other_board,
+    pin: { pinned: pinned !== null, toggle: pin_toggle },
+  }
 }
 
 export function DrawPage(props: DrawProps) {
@@ -174,6 +182,7 @@ function DrawSession({ session, title, started_ms, fail }: SessionProps) {
           title={dc.chat_title}
           same_board={dc.same_board}
           other_board={dc.other_board}
+          pin={dc.pin}
           setOpen={set_open}
           extra={dc.same_board ? mp.chat_extra : undefined}
           people={dc.same_board ? mp.people : undefined}
@@ -350,23 +359,16 @@ type DrawChatProps = {
   title: string
   same_board: boolean
   other_board?: { name: string; current: string; onSwitch: () => void }
+  pin?: { pinned: boolean; toggle: () => void }
   setOpen: (open: boolean) => void
   extra?: (agents: readonly string[]) => import('react').ReactNode
   people?: PeopleRoom
   onOpenCanvas: (page?: string) => void
 }
 
-function DrawChat({
-  chat,
-  marks,
-  title,
-  same_board,
-  other_board,
-  setOpen,
-  extra,
-  people,
-  onOpenCanvas,
-}: DrawChatProps) {
+function DrawChat(props: DrawChatProps) {
+  const { chat, marks, title, same_board, other_board, pin, setOpen, extra, people, onOpenCanvas } =
+    props
   const talk = use_board_chat(chat, 'board')
   const auto = useContext(TalkBoard)?.auto ?? null
   use_auto_chat(auto, { ...talk, linked: chat.linked, online: chat.online })
@@ -414,6 +416,7 @@ function DrawChat({
           online={chat.online}
           {...talk}
           other_board={other_board}
+          pin={pin}
           extra={extra?.(talk.chat.crew)}
           people={people}
           onOpenCanvas={(page) => {

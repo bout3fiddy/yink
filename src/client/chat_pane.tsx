@@ -112,6 +112,9 @@ export type ChatProps = {
 
   // Shown when the open chat belongs to a different board than the canvas beside it.
   other_board?: { name: string; current: string; onSwitch: () => void }
+
+  // Pin this chat open while browsing other boards.
+  pin?: { pinned: boolean; toggle: () => void }
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -402,7 +405,11 @@ function ChatHead(props: HeadProps) {
         standing && <StandingLine standing={standing} />
       )}
       {props.sheet === null && (
-        <ChatContextStrip other_board={props.other_board} page_context={props.page_context} />
+        <ChatContextStrip
+          other_board={props.other_board}
+          page_context={props.page_context}
+          pin={props.pin}
+        />
       )}
     </header>
   )
@@ -411,7 +418,8 @@ function ChatHead(props: HeadProps) {
 function ChatContextStrip({
   other_board,
   page_context,
-}: Pick<ViewProps, 'other_board' | 'page_context'>) {
+  pin,
+}: Pick<ViewProps, 'other_board' | 'page_context' | 'pin'>) {
   if (other_board) {
     return (
       <div className="chat__page-context">
@@ -430,12 +438,19 @@ function ChatContextStrip({
           ? 'Page context ignored'
           : `Looking at ${page_context.name}, optional context`}
       </span>
-      <Button
-        kind={page_context.ignored ? 'action' : 'quiet'}
-        onClick={page_context.toggle}
-      >
-        {page_context.ignored ? 'Use page' : 'Ignore'}
-      </Button>
+      <div className="chat__page-context-actions">
+        {pin && (
+          <Button kind={pin.pinned ? 'action' : 'quiet'} onClick={pin.toggle}>
+            {pin.pinned ? 'Pinned' : 'Pin'}
+          </Button>
+        )}
+        <Button
+          kind={page_context.ignored ? 'action' : 'quiet'}
+          onClick={page_context.toggle}
+        >
+          {page_context.ignored ? 'Use page' : 'Ignore'}
+        </Button>
+      </div>
     </div>
   )
 }
