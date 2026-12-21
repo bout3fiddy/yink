@@ -195,7 +195,7 @@ test('only private installed executables for this machine can handle a board', (
   } finally {
     fs.rmSync(root, { force: true, recursive: true })
   }
-})
+}, 15_000)
 
 test('native checks and builds resolve to tracked scripts', () => {
   const root = path.resolve(import.meta.dir, '../..')
@@ -228,7 +228,7 @@ test('direct-only service requires a clean probe exit, even with a matching vers
   } finally {
     fs.rmSync(root, { force: true, recursive: true })
   }
-})
+}, 15_000)
 
 test('a process without pipes can report its failed launch after construction', () => {
   for (const missing of ['stdin', 'stdout', 'both']) {

@@ -453,10 +453,12 @@ function DrawChat(props: DrawChatProps) {
   }, [chat_hidden, chat.viewing, setOpen])
   return (
     <PlaceGo.Provider value={go}>
-      <div className="corner">
-        {local_editor && board_ready && <BoardPair session={board_session} />}
-        <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
-      </div>
+      {(board_ready || chat.viewing) && (
+        <div className="corner">
+          {local_editor && board_ready && <BoardPair session={board_session} />}
+          <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
+        </div>
+      )}
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
         <ChatPane
           role="draw"
