@@ -394,9 +394,7 @@ export function touch_wake_install(
         return
       }
 
-      if (check.reason !== 'gone' && check.reason !== 'skip') {
-        telemetry_tap_miss(check.reason, check.hit)
-      }
+      if (!['gone', 'skip'].includes(check.reason)) telemetry_tap_miss(check.reason, check.hit)
     },
   })
 
