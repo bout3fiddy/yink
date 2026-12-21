@@ -23,6 +23,7 @@ export const todos_count_max = 512
 export const todos_muted_boards_max = 128
 export const todos_skipped_keys_max = 256
 export const todos_suggested_events_max = 1024
+export const todos_added_events_max = 1024
 export const todos_state_bytes_max = 512 * 1024
 export const todos_body_bytes_max = 8 * 1024
 
@@ -64,6 +65,7 @@ export type TodoState = {
   readonly skip_streaks: Readonly<Record<string, number>>
   readonly skipped_keys: Readonly<Record<string, number>>
   readonly suggested_events?: readonly string[]
+  readonly added_events?: Readonly<Record<string, number>>
 }
 
 export type TodoAddInput = {
@@ -126,6 +128,7 @@ export const todos_empty = (): TodoState => ({
   skip_streaks: {},
   skipped_keys: {},
   suggested_events: [],
+  added_events: {},
 })
 
 export function todo_title_clean(raw: string): string | null {
@@ -243,6 +246,7 @@ export function todos_state_valid(value: unknown): value is TodoState {
     if (key.length === 0 || key.length > 96 || !time_valid(until)) return false
   }
   if (!suggested_events_valid(state.suggested_events)) return false
+  if (!added_events_valid(state.added_events)) return false
   return true
 }
 
@@ -266,6 +270,72 @@ function suggested_events_valid(value: unknown): boolean {
   if (!Array.isArray(value) || value.length > todos_suggested_events_max) return false
   if (!value.every(suggested_event_scope_valid)) return false
   return new Set(value).size === value.length
+}
+
+function added_events_valid(value: unknown): boolean {
+  if (value === undefined) return true
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value)
+  if (entries.length > todos_added_events_max) return false
+  for (const [scope, count] of entries) {
+    if (!suggested_event_scope_valid(scope) || !time_valid(count) || count < 1) return false
+  }
+  return true
+}
+
+function added_events_of(state: TodoState): Readonly<Record<string, number>> {
+  assert(Array.isArray(state.items), 'added_events_of reads valid items')
+  if (state.added_events !== undefined) return state.added_events
+  const counts: Record<string, number> = {}
+  for (const one of state.items) {
+    if (
+      one.status !== 'suggested' &&
+      one.who !== null &&
+      one.board !== null &&
+      one.event !== null
+    ) {
+      const scope = suggested_event_scope(one.board, one.event)
+      counts[scope] = (counts[scope] ?? 0) + 1
+    }
+  }
+  const entries = Object.entries(counts).slice(-todos_added_events_max)
+  assert(entries.length <= todos_added_events_max, 'derived added events stay bounded')
+  return Object.fromEntries(entries)
+}
+
+function added_event_count(state: TodoState, board: string | null, event: string): number {
+  assert(todo_event_pattern.test(event), 'added_event_count names a valid event')
+  if (board === null) {
+    return state.items.filter(
+      (one) =>
+        one.event === event &&
+        one.board === null &&
+        one.who !== null &&
+        one.status !== 'suggested',
+    ).length
+  }
+  const counts = added_events_of(state)
+  const scope = suggested_event_scope(board, event)
+  const count = Object.hasOwn(counts, scope) ? counts[scope]! : 0
+  assert(count >= 0, 'added event count is non-negative')
+  return count
+}
+
+function added_event_record(
+  existing: Readonly<Record<string, number>>,
+  board: string | null,
+  event: string | null,
+  count: number,
+): Readonly<Record<string, number>> {
+  assert(typeof existing === 'object' && existing !== null, 'added events map is an object')
+  if (board === null || event === null) return existing
+  assert(Number.isSafeInteger(count) && count >= 1, 'added event count is positive')
+  const scope = suggested_event_scope(board, event)
+  const entries = Object.entries(existing).filter(([one]) => one !== scope)
+  entries.push([scope, count])
+  const trimmed = entries.slice(-todos_added_events_max)
+  assert(trimmed.length <= todos_added_events_max, 'added events stay bounded')
+  return Object.fromEntries(trimmed)
 }
 
 function suggested_event_record(
@@ -383,6 +453,38 @@ function dedupe_open(
   return { ok: true, state: next, changed: true, item: updated, deduped: true }
 }
 
+function todo_open_item(
+  id: string,
+  title: string,
+  note: string | null,
+  project: string | null,
+  board: string | null,
+  who: string | null,
+  event: string | null,
+  key: string | null,
+  due_date: string | null,
+  now_ms: number,
+): TodoItem {
+  assert(title.length > 0, 'open todo title is non-empty')
+  assert(time_valid(now_ms), 'open todo timestamp is valid')
+  return {
+    id,
+    status: 'open',
+    title,
+    note,
+    project,
+    board,
+    who,
+    event,
+    key,
+    due_date,
+    created_at_ms: now_ms,
+    updated_at_ms: now_ms,
+    expires_at_ms: null,
+    done_at_ms: null,
+  }
+}
+
 export function todos_add(
   current: TodoState,
   input: TodoAddInput,
@@ -401,19 +503,14 @@ export function todos_add(
   const event = input.event ?? null
   const due_date = input.due_date ?? null
 
-  if (who !== null && event !== null) {
-    const turn_count = state.items.filter(
-      (one) => one.event === event && one.board === board && one.status === 'open',
-    ).length
-    if (turn_count >= todo_add_per_turn_max) {
-      return {
-        ok: false,
-        code: 'turn_limit',
-        message: `At most ${todo_add_per_turn_max} to-dos can be added from one turn.`,
-      }
+  const prior_count = who !== null && event !== null ? added_event_count(state, board, event) : 0
+  if (prior_count >= todo_add_per_turn_max) {
+    return {
+      ok: false,
+      code: 'turn_limit',
+      message: `At most ${todo_add_per_turn_max} to-dos can be added from one turn.`,
     }
   }
-
   if (key !== null) {
     const deduped = dedupe_open(state, current.version + 1, {
       key,
@@ -426,15 +523,12 @@ export function todos_add(
     })
     if (deduped !== null) return deduped
   }
-
   const kept = make_room(state.items)
   if (kept.kind === 'full') {
     return { ok: false, code: 'list_full', message: 'The to-do list is full.' }
   }
-
-  const item: TodoItem = {
-    id: input.id,
-    status: 'open',
+  const item = todo_open_item(
+    input.id,
     title,
     note,
     project,
@@ -443,12 +537,17 @@ export function todos_add(
     event,
     key,
     due_date,
-    created_at_ms: now_ms,
-    updated_at_ms: now_ms,
-    expires_at_ms: null,
-    done_at_ms: null,
+    now_ms,
+  )
+  const prior_added = added_events_of(state)
+  const added_events =
+    who !== null ? added_event_record(prior_added, board, event, prior_count + 1) : prior_added
+  const next: TodoState = {
+    ...state,
+    version: current.version + 1,
+    items: [item, ...kept.items],
+    added_events,
   }
-  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept.items] }
   assert(todos_state_valid(next), 'added todo keeps state valid')
   return { ok: true, state: next, changed: true, item }
 }
@@ -639,6 +738,9 @@ export function todos_suggest(
     version: current.version + 1,
     items: [item, ...kept.items],
     suggested_events: suggested_event_record(state.suggested_events, board, event),
+    ...(state.added_events === undefined && kept.kind === 'reclaimed'
+      ? { added_events: added_events_of(state) }
+      : {}),
   }
   assert(todos_state_valid(next), 'suggested todo keeps state valid')
   return { ok: true, state: next, changed: true, item }
@@ -786,6 +888,12 @@ export function todos_delete(current: TodoState, id: string, now_ms: number): To
   if (target === undefined) {
     return { ok: false, code: 'not_found', message: 'That to-do is gone.' }
   }
+  const keep_added =
+    state.added_events === undefined &&
+    target.status !== 'suggested' &&
+    target.who !== null &&
+    target.board !== null &&
+    target.event !== null
   const next: TodoState = {
     ...state,
     version: current.version + 1,
@@ -799,6 +907,7 @@ export function todos_delete(current: TodoState, id: string, now_ms: number): To
           ),
         }
       : {}),
+    ...(keep_added ? { added_events: added_events_of(state) } : {}),
   }
   assert(todos_state_valid(next), 'deleted todo state is valid')
   return { ok: true, state: next, changed: true }
@@ -845,11 +954,15 @@ export function todos_prune_board(
   const prefix = `${board}:`
   const prior_events = current.suggested_events ?? []
   const suggested_events = prior_events.filter((one) => !one.startsWith(prefix))
+  const prior_added = current.added_events ?? {}
+  const prior_added_entries = Object.entries(prior_added)
+  const added_entries = prior_added_entries.filter(([one]) => !one.startsWith(prefix))
   const changed =
     muted_boards.length !== current.muted_boards.length ||
     had_streak ||
     items.length !== current.items.length ||
-    suggested_events.length !== prior_events.length
+    suggested_events.length !== prior_events.length ||
+    added_entries.length !== prior_added_entries.length
   if (!changed) return { state: current, changed: false }
   const next: TodoState = {
     ...current,
@@ -858,6 +971,9 @@ export function todos_prune_board(
     muted_boards,
     skip_streaks: streaks,
     suggested_events,
+    ...(current.added_events !== undefined
+      ? { added_events: Object.fromEntries(added_entries) }
+      : {}),
   }
   assert(todos_state_valid(next), 'pruned board state is valid')
   return { state: next, changed: true }

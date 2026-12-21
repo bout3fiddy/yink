@@ -296,6 +296,73 @@ test('same turn cannot suggest again after keep or skip, even across restart', a
   expect(await forged.json()).toMatchObject({ code: 'unknown_event' })
 })
 
+test('completing or deleting a follow-up keeps its turn capped for direct adds', async () => {
+  const { origin, env, board, agent_headers } = await setup_agent_board()
+  const room = registry!.board(board)
+  if (room.kind !== 'board') throw Error(room.kind)
+  const stamp = registry!.now_ms().toString(16).padStart(12, '0')
+  const queued = room.board.queue_event(null, {
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-000000000021`,
+    text: 'Please add two reminders',
+    include_sketch: false,
+  })
+  if (typeof queued === 'string') throw Error(queued)
+
+  const add_first = await post(
+    origin,
+    { action: 'add', title: 'First reminder', requested_by: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(add_first.status).toBe(200)
+  const first_id = ((await add_first.json()) as { item: { id: string } }).item.id
+
+  const add_second = await post(
+    origin,
+    { action: 'add', title: 'Second reminder', requested_by: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(add_second.status).toBe(200)
+  const second_id = ((await add_second.json()) as { item: { id: string } }).item.id
+
+  expect((await post(origin, { action: 'update', id: first_id, status: 'done' })).status).toBe(200)
+  const third = await post(
+    origin,
+    { action: 'add', title: 'Third reminder', requested_by: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(third.status).toBe(429)
+  expect(await third.json()).toMatchObject({ error: 'turn_limit' })
+
+  expect((await post(origin, { action: 'delete', id: second_id })).status).toBe(200)
+  const fourth = await post(
+    origin,
+    { action: 'add', title: 'Fourth reminder', requested_by: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(fourth.status).toBe(429)
+  expect(await fourth.json()).toMatchObject({ error: 'turn_limit' })
+
+  // Direct adds do not consume the turn's separate suggestion slot, and added_events persists.
+  const suggested = await post(
+    origin,
+    { action: 'suggest', title: 'Related follow-up', event: queued.id },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(suggested.status).toBe(200)
+
+  const reopened = BoardRegistry.open(env)
+  try {
+    expect(reopened.todos.read(reopened.now_ms()).added_events?.[`${board}:${queued.id}`]).toBe(2)
+  } finally {
+    reopened.destroy()
+  }
+})
+
 test('agent suggest on an open to-do key dedupes without rewriting the open to-do', async () => {
   const { origin, project_id, board, agent_headers } = await setup_agent_board()
   const added = await post(origin, {

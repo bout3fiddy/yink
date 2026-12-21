@@ -145,7 +145,10 @@ function tasks(): Machine {
   let now = 1
   let count = 0
   let rewritten = false
-  const item = () => store.read(now).items.find((entry) => entry.board === board)!
+  let done_next = true
+  const ev_add = 'aaaaaaaa-0000-0000-0000-000000000001'
+  const item = () =>
+    store.read(now).items.find((entry) => entry.board === board && entry.key === 'one')!
   function suggest(target: string) {
     const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
     const result = store.suggest({ id, title: 'work', board: target, who: 'Sage', key: 'one' }, now)
@@ -156,8 +159,13 @@ function tasks(): Machine {
     read() {
       const live = !!registry.find(board)
       const state = store.read(now)
-      const status = (id: string) => state.items.find((one) => one.board === id)?.status ?? 'none'
+      const status = (id: string) =>
+        state.items.find((one) => one.board === id && one.key === 'one')?.status ?? 'none'
       const skipped = Object.keys(state.skipped_keys).length > 0
+      const adds = state.added_events?.[`${board}:${ev_add}`] ?? 0
+      const open_adds = state.items.filter(
+        (one) => one.board === board && one.event === ev_add && one.status === 'open',
+      ).length
       return {
         live,
         a: status(board),
@@ -165,6 +173,8 @@ function tasks(): Machine {
         muted: state.muted_boards.includes(board),
         skipped,
         rewritten,
+        adds,
+        open_adds,
       }
     },
     actions: {
@@ -177,7 +187,9 @@ function tasks(): Machine {
           now,
         )
         assert(result.ok && result.deduped && !result.changed)
-        const matches = store.read(now).items.filter((entry) => entry.board === board)
+        const matches = store
+          .read(now)
+          .items.filter((entry) => entry.board === board && entry.key === 'one')
         assert.equal(matches.length, 1)
         if (matches[0]!.title !== before.title || matches[0]!.note !== before.note) rewritten = true
       },
@@ -186,6 +198,25 @@ function tasks(): Machine {
       Keep: () => assert(store.keep(item().id, now).ok),
       Done: () => assert(store.update({ id: item().id, status: 'done' }, now).ok),
       Reopen: () => assert(store.update({ id: item().id, status: 'open' }, now).ok),
+      AddA() {
+        const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
+        const result = store.add({ id, title: 'asked', board, who: 'Sage', event: ev_add }, now)
+        assert(result.ok)
+      },
+      CompleteAdd() {
+        const open = store
+          .read(now)
+          .items.find((one) => one.board === board && one.event === ev_add && one.status === 'open')!
+        if (done_next) assert(store.update({ id: open.id, status: 'done' }, now).ok)
+        else assert(store.delete(open.id, now).ok)
+        done_next = !done_next
+        const state = store.read(now)
+        if (registry.find(board) && (state.added_events?.[`${board}:${ev_add}`] ?? 0) >= 2) {
+          const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
+          const refused = store.add({ id, title: 'extra', board, who: 'Sage', event: ev_add }, now)
+          assert(!refused.ok && refused.code === 'turn_limit')
+        }
+      },
       Mute: () => store.mute_board(board, !store.read(now).muted_boards.includes(board), now),
       DeleteBoard: () => assert.equal(registry.remove(board), 'removed'),
       async Late() {

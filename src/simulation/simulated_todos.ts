@@ -380,6 +380,61 @@ async function state_matches_get(registry: BoardRegistry, time: VirtualTime): Pr
   assert(shown.items.length === expected.items.length, 'GET /api/todos matches item count')
 }
 
+async function turn_add_exercise(
+  registry: BoardRegistry,
+  agent: { member_id: string; grant: Grant },
+  ev: string,
+): Promise<void> {
+  const add1 = await post_json(
+    registry,
+    { action: 'add', title: 'Asked one', requested_by: ev },
+    agent,
+  )
+  assert(add1.status === 200, 'first direct add succeeds')
+  const add2 = await post_json(
+    registry,
+    { action: 'add', title: 'Asked two', requested_by: ev },
+    agent,
+  )
+  assert(add2.status === 200, 'second direct add succeeds')
+  const add1_id = (add1.body.item as { id: string }).id
+  const add2_id = (add2.body.item as { id: string }).id
+  assert(
+    (await post_json(registry, { action: 'update', id: add1_id, status: 'done' })).status === 200,
+    'person marks first direct add done',
+  )
+  const add3 = await post_json(
+    registry,
+    { action: 'add', title: 'Asked three after done', requested_by: ev },
+    agent,
+  )
+  assert(add3.status === 429, 'third direct add after completion returns 429')
+  assert(add3.body.error === 'turn_limit', 'third direct add reports turn_limit')
+  assert(
+    (await post_json(registry, { action: 'delete', id: add2_id })).status === 200,
+    'person deletes second direct add',
+  )
+}
+
+function queue_turn_event(
+  registry: BoardRegistry,
+  board: string,
+  time: VirtualTime,
+  suffix: string,
+  text: string,
+): string {
+  const room = registry.board(board)
+  assert(room.kind === 'board', 'turn-limit board opens')
+  const stamp = time.now_ms().toString(16).padStart(12, '0')
+  const queued = room.board.queue_event(null, {
+    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${suffix}`,
+    text,
+    include_sketch: false,
+  })
+  assert(typeof queued !== 'string', 'turn-limit request queues')
+  return queued.id
+}
+
 async function turn_limit_persist_check(
   registry: BoardRegistry,
   time: VirtualTime,
@@ -395,17 +450,10 @@ async function turn_limit_persist_check(
     'turn-limit agent joins',
   )
   const member_id = joined.member.id
-  const room = registry.board(board)
-  assert(room.kind === 'board', 'turn-limit board opens')
-  const stamp = time.now_ms().toString(16).padStart(12, '0')
   const suffix = prng.between(1, 0xffff_fffe).toString(16).padStart(12, '0')
-  const queued = room.board.queue_event(null, {
-    request_id: `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${suffix}`,
-    text: 'Turn limit request',
-    include_sketch: false,
-  })
-  assert(typeof queued !== 'string', 'turn-limit request queues')
-  const ev = queued.id
+  const add_suffix = ((parseInt(suffix, 16) + 1) >>> 0).toString(16).padStart(12, '0')
+  const ev = queue_turn_event(registry, board, time, suffix, 'Turn limit request')
+  const ev_add = queue_turn_event(registry, board, time, add_suffix, 'Turn direct add request')
   const grant = grant_open({ kind: 'agent', id: member_id, time, board })
   const agent = { member_id, grant }
   try {
@@ -418,6 +466,7 @@ async function turn_limit_persist_check(
     const item = first.body.item as { id: string }
     const kept = await post_json(registry, { action: 'keep', id: item.id })
     assert(kept.status === 200, 'person keeps first turn suggestion')
+    await turn_add_exercise(registry, agent, ev_add)
   } finally {
     grant.end()
   }
@@ -432,6 +481,13 @@ async function turn_limit_persist_check(
     )
     assert(second.status === 429, 'second suggestion from kept turn returns 429')
     assert(second.body.error === 'turn_limit', 'second suggestion reports turn_limit')
+    const add4 = await post_json(
+      next_reg,
+      { action: 'add', title: 'Asked four after restart', requested_by: ev_add },
+      { member_id, grant: next_grant },
+    )
+    assert(add4.status === 429, 'direct add after completion, deletion, and restart returns 429')
+    assert(add4.body.error === 'turn_limit', 'post-restart direct add reports turn_limit')
   } finally {
     next_grant.end()
   }

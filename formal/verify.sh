@@ -238,6 +238,7 @@ mutate Tasks DropKept Preserved
 mutate Tasks BypassMute Silence
 mutate Tasks AcceptLate Retired
 mutate Tasks RewriteOpen Intact
+mutate Tasks RecountOpen AddsBounded
 
 check History History pass
 mutate History EarlyDrain Both

@@ -362,3 +362,57 @@ test('one turn cannot suggest again after keep, skip, or expiry; damaged state f
   )
   expect(todos_state_valid({ ...todos_empty(), suggested_events: 'not-array' })).toBe(false)
 })
+
+test('one turn adds at most two direct to-dos across completion and deletion', () => {
+  let state = todos_empty()
+  const base = { board: b1, project: p1, who: 'Flint', event: ev(1) }
+  const a1 = todos_add(state, { id: id(6, 1), title: 'First asked', ...base }, t0)
+  expect(a1.ok).toBe(true)
+  state = a1.ok ? a1.state : state
+
+  // A direct add in the turn does not consume the turn's separate suggestion slot.
+  const s1 = todos_suggest(state, { id: id(6, 9), title: 'Turn idea', ...base }, t0 + 5)
+  expect(s1.ok).toBe(true)
+  state = s1.ok ? s1.state : state
+  const kept = todos_keep(state, id(6, 9), t0 + 6)
+  expect(kept.ok).toBe(true)
+  state = kept.ok ? kept.state : state
+
+  const a2 = todos_add(state, { id: id(6, 2), title: 'Second asked', ...base }, t0 + 10)
+  expect(a2.ok).toBe(true)
+  state = a2.ok ? a2.state : state
+
+  const done = todos_update(state, { id: id(6, 1), status: 'done' }, t0 + 20)
+  expect(done.ok).toBe(true)
+  state = done.ok ? done.state : state
+  const after_done = todos_add(state, { id: id(6, 3), title: 'After done', ...base }, t0 + 30)
+  expect(after_done.ok).toBe(false)
+  if (!after_done.ok) expect(after_done.code).toBe('turn_limit')
+
+  const deleted = todos_delete(state, id(6, 2), t0 + 40)
+  expect(deleted.ok).toBe(true)
+  state = deleted.ok ? deleted.state : state
+  const after_del = todos_add(state, { id: id(6, 4), title: 'After delete', ...base }, t0 + 50)
+  expect(after_del.ok).toBe(false)
+  if (!after_del.ok) expect(after_del.code).toBe('turn_limit')
+
+  const { added_events: _legacy, ...without_added } = state
+  const legacy_del = todos_delete(without_added, id(6, 1), t0 + 55)
+  expect(legacy_del.ok).toBe(true)
+  const after_legacy = todos_add(
+    legacy_del.ok ? legacy_del.state : without_added,
+    { id: id(6, 5), title: 'Legacy retry', ...base },
+    t0 + 60,
+  )
+  expect(after_legacy.ok).toBe(false)
+  if (!after_legacy.ok) expect(after_legacy.code).toBe('turn_limit')
+
+  const pruned = todos_prune_board(state, b1)
+  expect(pruned.changed).toBe(true)
+  expect(pruned.state.added_events).toEqual({})
+  expect(todos_state_valid({ ...todos_empty(), added_events: { 'no-colon': 1 } })).toBe(false)
+  expect(todos_state_valid({ ...todos_empty(), added_events: { [`${b1}:${ev(1)}`]: 0 } })).toBe(
+    false,
+  )
+  expect(todos_state_valid({ ...todos_empty(), added_events: [] as never })).toBe(false)
+})
