@@ -285,12 +285,13 @@ export class AgentsAsleep {
     if (active.length === 0) return
 
     const events = journal.chat().events
+    const held_member = (id: string) => events.some((e) => e.held_for?.id === id)
     const waiting = active.filter((e) => e.unpolled)
     const free = members.some(
       (m) =>
         this.registry.listening(session, m.id) &&
         journal.outstanding(m.id).length === 0 &&
-        !events.some((e) => e.held_for?.id === m.id),
+        !held_member(m.id),
     )
     const open_pool: Asleep[] = []
 
@@ -300,14 +301,15 @@ export class AgentsAsleep {
 
       if (label === undefined) continue
 
+      const held = held_member(member)
       const owned = journal.outstanding(member).some((e) => !event_kind_retired(e.kind))
-      const named = owned || waiting.some((e) => named_to(e, member, label, labels))
+      const named = owned || waiting.some((e) => named_to(e, member, label, labels, held))
       const open = waiting.some(
         (e) => !e.asked && !e.held_for && addressed_to(e.text, labels) === null,
       )
 
       if (named) this.wake_one(asleep)
-      else if (open && !free) open_pool.push(asleep)
+      else if (open && !free && !held) open_pool.push(asleep)
     }
 
     open_pool.sort((a, b) => b.record.last_active_ms - a.record.last_active_ms)
@@ -511,12 +513,20 @@ function record_exists(file: string): boolean {
   return fs.existsSync(file)
 }
 
-function named_to(event: BoardEvent, member: string, label: string, labels: string[]): boolean {
+function named_to(
+  event: BoardEvent,
+  member: string,
+  label: string,
+  labels: string[],
+  held: boolean,
+): boolean {
   assert(labels.includes(label), 'a member is named among its board’s')
 
   if (event.asked) return event.asked.to.id === member
 
   if (event.held_for) return event.held_for.id === member
+
+  if (held) return false
 
   return addressed_to(event.text, labels) === label
 }

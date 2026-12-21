@@ -9,7 +9,7 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
           DisplaceOnRestart, SkipCloseWake, CountHeldListener, SkipRetireDispatch,
-          ResetExpiredOnChurn, KeepListeningOnOpen
+          ResetExpiredOnChurn, KeepListeningOnOpen, WakeHeldSleeper
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -262,7 +262,8 @@ Wake(m) ==
     /\ member[m] = "present"
     /\ tracked[m] = "sleeping"
     /\ tracked' = [tracked EXCEPT ![m] =
-         IF CountHeldListener /\ \E k \in Members \ {m} : socket[k] = "open"
+         IF (CountHeldListener /\ \E k \in Members \ {m} : socket[k] = "open") \/
+            (WakeHeldSleeper /\ \E k \in Members \ {m} : member[k] = "present" /\ disk[k])
          THEN "sleeping" ELSE "waking"]
     /\ expired' = [expired EXCEPT ![m] = "none"]
     /\ queued' = [queued EXCEPT ![m] = TRUE]

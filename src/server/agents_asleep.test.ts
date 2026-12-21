@@ -1393,3 +1393,45 @@ test('a host listening before open frees budget for a cap-refused sleeper and wa
       registry.close()
     }
   })
+
+test('an open or @-mentioned request skips a workflow-dedicated sleeper for a generic sleeper',
+  async () => {
+    const time = new VirtualTime()
+    const registry = BoardRegistry.open(registry_environment_simulated(time))
+    try {
+      const { session, members } = board_with_members(registry, 'HeldSleeper', ['Sage', 'Runner'])
+      const sage = members[0]!
+      const runner = members[1]!
+      const lookup = registry.board(session)
+      if (lookup.kind !== 'board') throw Error('expected open board')
+      const held = lookup.board.queue_event(null, {
+        request_id: Bun.randomUUIDv7('hex', time.now_ms()),
+        text: 'run workflow only',
+        include_sketch: false,
+        workflow: { id: 'a'.repeat(16), name: 'Daily' },
+        held_for: runner,
+      })
+      if (typeof held === 'string') throw Error(held)
+      expect(lookup.board.events.poll(runner).map((e) => e.id)).toEqual([held.id])
+      expect(typeof lookup.board.events.ack(held.id, 'received', undefined, undefined, runner.id))
+        .toBe('object')
+      expect(typeof lookup.board.events.ack(held.id, 'updated', 'Done', undefined, runner.id))
+        .toBe('object')
+
+      const sage_binding = binding_for(session)
+      const runner_binding = binding_for(session)
+      sleep_write(sage_binding, record(session, sage.id, 10))
+      sleep_write(runner_binding, record(session, runner.id, 20))
+
+      const woken: string[] = []
+      new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time).open()
+
+      await queue_request(registry, session, '@Runner draw this', time)
+      expect(woken).toEqual([])
+
+      await queue_request(registry, session, 'anyone can take this', time)
+      expect(woken).toEqual([sleep_file(sage_binding)])
+    } finally {
+      registry.close()
+    }
+  })
