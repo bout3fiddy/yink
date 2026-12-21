@@ -5,6 +5,7 @@
 import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
+import { file_read_bounded } from '../cli/proposal_reader'
 import { assert, AssertionError } from '../shared/assert'
 import {
   helper_idle_ms_default,
@@ -97,10 +98,11 @@ export function sleep_read(file: string): SleepRecord | null {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
 
   try {
-    const text = fs.readFileSync(file, 'utf8')
+    const read = file_read_bounded(file, record_bytes_max)
 
-    if (text.length > record_bytes_max) return null
+    if (read.kind !== 'read') return null
 
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes)
     const value: unknown = JSON.parse(text)
     return sleep_record_valid(value) ? value : null
   } catch (error) {

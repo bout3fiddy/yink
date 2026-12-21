@@ -773,3 +773,23 @@ test('a host starting across a restart gets wake_wait_ms on requests and retire'
     if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
   }
 })
+
+test('sleep_read refuses oversized records without reading them wholly into memory', () => {
+  const file = path.join(directory, `${'a'.repeat(16)}-${crypto.randomUUID()}.sleep`)
+  fs.writeFileSync(file, 'x'.repeat(1_000_000))
+  const original = fs.readFileSync
+  let full_read_bytes = 0
+  ;(fs as unknown as { readFileSync: (...args: unknown[]) => unknown }).readFileSync = (
+    ...args: unknown[]
+  ) => {
+    const value = (original as (...a: unknown[]) => unknown)(...args)
+    if (args[0] === file) full_read_bytes = Buffer.byteLength(value as string)
+    return value
+  }
+  try {
+    expect(sleep_read(file)).toBeNull()
+    expect(full_read_bytes).toBeLessThanOrEqual(4097)
+  } finally {
+    fs.readFileSync = original
+  }
+})
