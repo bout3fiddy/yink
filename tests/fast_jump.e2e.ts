@@ -1,5 +1,5 @@
 // Fast jumper (Command-K and touch Jump button), board-level chat page-context toggle,
-// and Home quick composer.
+// and Home's lone quick composer well.
 
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
@@ -62,7 +62,13 @@ test('fast jumper, optional page context, and Home quick composer work end to en
     .session.id as string
   const issues = (await post(page, '/api/sessions', { name: 'Issues', project: tech })).session
     .id as string
-  await post(page, '/api/sessions', { name: 'Liquid Software', project: tech })
+  const liquid = (await post(page, '/api/sessions', { name: 'Liquid Software', project: tech }))
+    .session.id as string
+  const board_ids = new Map([
+    ['Board UX/UI Design', ux],
+    ['Issues', issues],
+    ['Liquid Software', liquid],
+  ])
 
   await page.setViewportSize(ipad)
   await page.goto(`${origin}/s/${ux}/draw`)
@@ -93,19 +99,43 @@ test('fast jumper, optional page context, and Home quick composer work end to en
   await expect(page).toHaveURL(new RegExp(`/s/${issues}/draw`))
   await expect(page.locator('.board-home')).toHaveCount(0)
 
-  // On a phone at Home, verify Quick Composer picks a board and opens straight into its chat.
+  // On an iPad at Home, the well stands on Home's lane, as wide as its top row, at the foot.
+  await page.goto(`${origin}/draw`)
+  const lane = await page.locator('.home__top').boundingBox()
+  const wide = await page.getByRole('form', { name: 'Start a chat from Home' }).boundingBox()
+  expect(lane).not.toBeNull()
+  expect(wide).not.toBeNull()
+  expect(Math.round(wide!.x)).toBe(Math.round(lane!.x))
+  expect(Math.round(wide!.width)).toBe(Math.round(lane!.width))
+  expect(Math.round(wide!.y + wide!.height)).toBe(ipad.height)
+  await shot_checked(page, 'home-quick-composer-ipad.png')
+
+  // On a phone at Home, the lone well has no board to choose: it names the board it will start
+  // the chat in, sends from Home, and opens straight into that board's chat.
   const phone_ctx = await browser.newContext({ viewport: phone, hasTouch: true })
   const mobile = await phone_ctx.newPage()
   await mobile.goto(`${origin}/draw`)
   const composer = mobile.getByRole('form', { name: 'Start a chat from Home' })
   await expect(composer).toBeVisible()
-  await composer.getByRole('button', { name: /^In / }).click()
-  await composer.getByRole('option', { name: /Issues/ }).click()
+  await expect(composer.getByRole('button', { name: /^In / })).toHaveCount(0)
+  await expect(composer.getByRole('listbox')).toHaveCount(0)
+  const field = composer.getByRole('textbox', { name: 'Start a chat' })
+  const hint = (await field.getAttribute('placeholder')) ?? ''
+  const target = board_ids.get(hint.replace(/^Start a chat in /, ''))
+  expect(target).toBeDefined()
+  await expect(composer.getByRole('button', { name: 'Start chat' })).toBeDisabled()
+
+  // The well stands flush on the page's foot, on Home's lane, with nothing boxed round it.
+  const well = await composer.boundingBox()
+  expect(well).not.toBeNull()
+  expect(Math.round(well!.y + well!.height)).toBe(phone.height)
+  expect(Math.round(well!.x)).toBe(20)
+  expect(Math.round(well!.width)).toBe(phone.width - 40)
   await shot_checked(mobile, 'home-quick-composer-phone.png')
 
-  await composer.getByRole('textbox', { name: 'Start a chat' }).fill('Check retry backoff')
+  await field.fill('Check retry backoff')
   await composer.getByRole('button', { name: 'Start chat' }).click()
-  await expect(mobile).toHaveURL(new RegExp(`/s/${issues}/draw`))
+  await expect(mobile).toHaveURL(new RegExp(`/s/${target}/draw`))
   await expect(mobile.locator('.board-home')).toHaveCount(0)
   await expect(mobile.locator('#board-chat')).toBeVisible()
   await phone_ctx.close()

@@ -1,5 +1,9 @@
-/* Fast jumper (jump_sheet.tsx): a single lifted sheet over the current screen for jumping
-   straight to any board or agent chat without unfolding folders or crossing Board Home. */
+/* Fast jumper (jump_sheet.tsx): one sheet over the current screen for jumping straight to any
+   board or agent chat without unfolding folders or crossing Board Home. It pops in under a
+   flat tint of the dark, as a sheet in the middle does; on a phone it stands at the top, under
+   the status bar, so the keyboard leaves its results in view. Inside, an 8px frame: the search
+   icon, a group's name, a row's mark and the hint all stand on one line, 20px in. Space
+   separates the field, the rows and the hint, with no rule and no second fill. */
 
 .jump-scrim {
   position: fixed;
@@ -8,31 +12,44 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: max(48px, calc(env(safe-area-inset-top) + 24px)) 16px
-    max(24px, env(safe-area-inset-bottom));
-  background: color-mix(in srgb, var(--mask) 18%, transparent);
+  padding: max(48px, calc(env(safe-area-inset-top) + 24px))
+    calc(env(safe-area-inset-right) + 16px) max(24px, env(safe-area-inset-bottom))
+    calc(env(safe-area-inset-left) + 16px);
+  background: color-mix(in srgb, var(--dark) 22%, transparent);
+  animation: fade-in var(--quick) var(--ease) backwards;
 }
 
 .jump-sheet {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: min(544px, 100%);
   max-height: min(640px, 100%);
   overflow: hidden;
+  padding: 8px;
   border-radius: var(--corner-xl);
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--ink);
+  animation: pop-in var(--quick) var(--ease) backwards;
+}
+
+.presence[data-leaving] > .jump-scrim {
+  animation: fade-out var(--quick) var(--ease-away) forwards;
+}
+
+.presence[data-leaving] > .jump-scrim > .jump-sheet {
+  animation: pop-out var(--quick) var(--ease-away) forwards;
 }
 
 .jump-sheet__head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 16px 16px 12px;
-  border-bottom: var(--stroke-hair) solid var(--rule);
+  gap: 4px;
 }
 
+/* A field: a well on the blotter, a field's corners, a finger tall. */
 .jump-sheet__well {
   display: flex;
   align-items: center;
@@ -40,24 +57,28 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: var(--control);
-  padding: 0 14px;
-  border-radius: var(--corner-card);
+  padding: 0 12px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--lead);
 }
 
-.jump-sheet__well:focus-within {
+:where(:root:not([data-pressed])) .jump-sheet__well:focus-within {
   box-shadow: 0 0 0 var(--stroke-firm) var(--green);
 }
 
+/* Sixteen pixels or more: Safari on the iPad zooms the page into any smaller field it focuses. */
 .jump-sheet__input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 8px 0;
+  margin: 0;
+  padding: 10px 0;
   border: 0;
   background: transparent;
   color: var(--ink);
   font: var(--text-body);
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -77,7 +98,7 @@
   gap: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px;
+  padding: 16px 0 8px;
 }
 
 .jump-sheet__group {
@@ -98,14 +119,15 @@
   text-align: left;
 }
 
+/* The row Return would open is where you are: pale moss, never a solid fill. */
 .jump-sheet__row[data-chosen='true'] {
   background: var(--moss);
 }
 
 .jump-sheet__dot {
   flex: 0 0 auto;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--round);
   background: var(--sprout);
 }
@@ -137,14 +159,20 @@
   white-space: nowrap;
 }
 
+/* A folder path gives way to the name: it is cut short before the name is. */
 .jump-sheet__meta {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
   color: var(--lead);
   font: var(--text-small);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .jump-sheet__empty {
+  margin: 0;
   padding: 12px;
   color: var(--lead);
   font: var(--text-small);
@@ -155,14 +183,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
-  border-top: var(--stroke-hair) solid var(--rule);
-  background: var(--vellum);
+  padding-left: 12px;
 }
 
 .jump-sheet__hint {
+  min-width: 0;
   color: var(--lead);
   font: var(--text-small);
+}
+
+/* On a phone the sheet stands just under the status bar, so the keyboard covers as little of
+   it as it can. */
+@media (max-width: 719px) {
+  .jump-scrim {
+    padding-top: calc(env(safe-area-inset-top) + 12px);
+  }
 }
 
 /* On an upright phone, keep TopStrip to its compact 40px height; Jump stays on Home. */

@@ -11,6 +11,7 @@ import { Button } from './button'
 import { use_latest } from './home_latest'
 import { icon_search } from './icons'
 import { jump_close, jump_toggle, use_jump_open } from './jump_open'
+import { Presence } from './motion'
 import {
   jump_search,
   type JumpAgent,
@@ -41,9 +42,11 @@ export function JumpSheet({ sessions, active, onChoose }: Props) {
     return () => window.removeEventListener('keydown', on_key)
   }, [])
 
-  if (!open) return null
-
-  return <JumpDialog sessions={sessions} active={active} onChoose={onChoose} />
+  return (
+    <Presence show={open}>
+      <JumpDialog sessions={sessions} active={active} onChoose={onChoose} />
+    </Presence>
+  )
 }
 
 function board_abouts(latest: ReturnType<typeof use_latest>): Record<string, string> {
@@ -145,6 +148,11 @@ function JumpDialog(props: Props) {
               value={query}
               placeholder="Jump to a board or chat"
               aria-label="Jump to a board or chat"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
               onChange={(event) => {
                 query_set(event.target.value)
                 cursor_set(0)
@@ -207,7 +215,7 @@ function JumpBody({
         />
       )}
       {results.flat.length === 0 && (
-        <div className="jump-sheet__empty">No matching boards or chats.</div>
+        <p className="jump-sheet__empty">No matching boards or chats.</p>
       )}
     </div>
   )

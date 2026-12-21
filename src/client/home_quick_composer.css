@@ -1,82 +1,62 @@
-/* Quick composer at the foot of Home (home_quick_composer.tsx): start talking to any board
-   without choosing a page first. Matches the chat composer's blotter well and evergreen Send. */
+/* Quick composer at the foot of Home (home_quick_composer.tsx): the chat composer's blotter
+   well, alone on the vellum, with no card, sheet or shadow round it. It stands on Home's lane at
+   the foot of the screen, above the home indicator, and the page scrolls under it. */
 
+/* Home's column reaches the foot while the well is on it, so the well stands there however
+   little is above it; the well's own room at the foot takes the place of the page's. */
+.home:has(.home-composer) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.home:has(.home-composer) > .home__view {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+/* The strip under the well is the page itself, so what scrolls under it is hidden, not boxed. */
 .home-composer {
   position: sticky;
   bottom: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 24px;
-  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
-  border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
-  background: var(--sheet);
-  box-shadow: var(--lift-near);
-}
-
-.home-composer__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-inline: 4px;
-}
-
-.home-composer__note {
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-.home-composer__picker {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 6px;
-  border-radius: var(--corner-l);
+  z-index: 1;
+  margin-top: auto;
+  padding: 12px 0 max(16px, env(safe-area-inset-bottom));
   background: var(--vellum);
-  border: var(--stroke-hair) solid var(--rule);
-}
-
-.home-composer__board {
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-}
-
-.home-composer__board[data-selected='true'] {
-  background: var(--moss);
-}
-
-.home-composer__path {
-  color: var(--lead);
-  font: var(--text-small);
-  white-space: nowrap;
 }
 
 .home-composer__well {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 16px;
+  align-items: flex-end;
+  padding: 4px;
   border-radius: var(--corner-card);
+  corner-shape: var(--corner);
   background: var(--blotter);
 }
 
-.home-composer__well:focus-within {
+/* The caret says it is being typed in; reached by keys, the well takes the ring, as the chat's. */
+:where(:root:not([data-pressed])) .home-composer__well:focus-within {
   box-shadow: 0 0 0 var(--stroke-firm) var(--green);
 }
 
+.home-composer__well :is(button, a):focus-visible {
+  outline-offset: -2px;
+}
+
+/* Sixteen pixels or more: Safari on the iPad zooms the page into any smaller field it focuses. */
 .home-composer__input {
   flex: 1 1 auto;
+  box-sizing: border-box;
   min-width: 0;
-  padding: 10px 0;
+  min-height: var(--control);
+  margin: 0;
+  padding: 10px 8px 10px 12px;
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: var(--text-body);
+  font: var(--text-yours);
+  text-overflow: ellipsis;
   outline: none;
 }
 
