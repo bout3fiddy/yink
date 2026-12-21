@@ -579,6 +579,7 @@ mutate Release ExpireLiveLock OneUpdater
 mutate Release TrustReusedPid UpdatingRuns
 mutate Release LeaveOnChildExit UpdatingRuns
 mutate Release RewriteHandoffAt UpdatingRuns
+mutate Release SystemdSimple UpdatingRuns
 
 check Rollback Rollback pass
 mutate Rollback DropFlat Kept

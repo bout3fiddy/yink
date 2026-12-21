@@ -5,7 +5,7 @@ EXTENDS Naturals
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
 CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
 CONSTANTS UncheckedCli, BlockFromBoard, LeaveUpdating, ExpireLiveLock, TrustReusedPid,
-          LeaveOnChildExit, RewriteHandoffAt
+          LeaveOnChildExit, RewriteHandoffAt, SystemdSimple
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
 VARIABLES active, boardWait, boardActive, handoffKept, aged
 VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
@@ -83,6 +83,14 @@ BoardExitEarly ==
                   ELSE IF LeaveOnChildExit THEN "updating" ELSE "failed"
     /\ UNCHANGED <<release,downloaded,exitOk,active,boardActive,handoffKept,aged,
                    original,settings,process,staged,pending,live,board>>
+\* On Linux, systemd-run with Type=exec waits until execve succeeds; Type=simple exits 0
+\* before execve so a failed execve leaves install updating with no live updater.
+BoardExecFail ==
+    /\ boardWait /\ boardWait' = FALSE
+    /\ install' = IF active > 0 THEN install
+                  ELSE IF SystemdSimple THEN "updating" ELSE "failed"
+    /\ UNCHANGED <<release,downloaded,exitOk,active,boardActive,handoffKept,aged,
+                   original,settings,process,staged,pending,live,board>>
 \* A board updater killed after claiming its lock is settled by the parent's exit callback
 \* only while the updater preserved the handoff timestamp.
 BoardCrash ==
@@ -146,8 +154,8 @@ CrashReuse ==
     /\ UNCHANGED <<release,downloaded,exitOk,boardWait,original,settings,process,live,board>>
 
 Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ StartCli \/ BoardLaunch \/ LaunchFail
-        \/ BoardClaim \/ BoardExitEarly \/ BoardCrash \/ LongRun \/ Fetch \/ Check \/ Switch
-        \/ Complete \/ CrashReuse \/ Restart \/ UNCHANGED vars
+        \/ BoardClaim \/ BoardExitEarly \/ BoardExecFail \/ BoardCrash \/ LongRun \/ Fetch
+        \/ Check \/ Switch \/ Complete \/ CrashReuse \/ Restart \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0

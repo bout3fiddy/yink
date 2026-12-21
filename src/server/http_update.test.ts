@@ -361,3 +361,74 @@ test('a detached updater exiting before lock settles failed and allows retry', a
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test.skipIf(process.platform !== 'linux' || !fs.existsSync('/run/systemd/system'))(
+  'a systemd handoff whose updater fails execve settles to failed',
+  async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-systemd-exec-'))
+    const data = path.join(root, 'data')
+    const bin = path.join(root, 'bin')
+    const release = path.join(root, 'release')
+    const marker = path.join(root, 'called')
+    fs.mkdirSync(data)
+    fs.mkdirSync(bin)
+    fs.writeFileSync(release, '99.0.0\n')
+    fs.writeFileSync(
+      path.join(bin, 'systemd-run'),
+      [
+        '#!/bin/sh',
+        `printf 'called\\n' > '${marker}'`,
+        'exec_type=0',
+        'while [ "$#" -gt 0 ]; do',
+        '  case "$1" in',
+        '    --wait|*Type=exec*) exec_type=1 ;;',
+        '    --) shift; break ;;',
+        '  esac',
+        '  shift',
+        'done',
+        'if [ "$#" -gt 0 ] && [ -x "$1" ]; then "$@" >/dev/null 2>&1',
+        'elif [ "$exec_type" -eq 1 ]; then exit 127',
+        'fi',
+        'exit 0',
+      ].join('\n'),
+      { mode: 0o700 },
+    )
+
+    const keys = [
+      'HOME', 'YINK_HOME', 'BOARD_DATA_DIR', 'YINK_SETTINGS', 'PATH',
+      'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+    ] as const
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+    const saved_exec = process.execPath
+    try {
+      process.execPath = path.join(root, 'missing-bun')
+      process.env.HOME = root
+      process.env.YINK_HOME = root
+      process.env.BOARD_DATA_DIR = data
+      delete process.env.YINK_SETTINGS
+      process.env.PATH = `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`
+      process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+      process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+
+      const reply = await update_route(
+        new Request('http://local/api/update', { method: 'POST' }),
+        true,
+        'test',
+      )
+      expect(reply.status).toBe(200)
+      for (let waited = 0; waited < 2000; waited += 25) {
+        if (update_record_read(data)?.state === 'failed') break
+        await Bun.sleep(25)
+      }
+      expect(fs.existsSync(marker)).toBe(true)
+      expect(update_record_read(data)).toMatchObject({ state: 'failed', to: '99.0.0' })
+    } finally {
+      process.execPath = saved_exec
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  },
+)

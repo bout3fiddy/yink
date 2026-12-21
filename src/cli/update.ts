@@ -624,7 +624,10 @@ export function update_launch(handoff_at_ms?: number): void {
   const carried = unit_keys
     .filter((name) => env[name] !== undefined)
     .map((name) => `--setenv=${name}=${env[name]}`)
-  const unit = ['systemd-run', '--user', '--quiet', '--collect', ...carried, '--', ...argv]
+  const unit = [
+    'systemd-run', '--user', '--quiet', '--collect', '--property=Type=exec',
+    ...carried, '--', ...argv,
+  ]
   apart(unit, env, home, () => apart(argv, env, home, failed))
 }
 
