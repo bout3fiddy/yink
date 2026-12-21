@@ -194,6 +194,8 @@ async function board_start(): Promise<{
 
 function trace_summary(bin: string, trace: string): { states: number; violations: string[] } {
   const out = spawnSync(bin, ['trace', trace, '--json'], { encoding: 'utf8', maxBuffer: 64e6 })
+  if (out.error) throw new Error(`bombadil trace could not run: ${out.error.message}`)
+  if (out.status !== 0) throw new Error(`bombadil trace exited with status ${out.status}`)
   let states = 0
   const violations = new Set<string>()
   for (const line of out.stdout.split('\n')) {
@@ -240,15 +242,19 @@ async function main(): Promise<void> {
       stdio: 'inherit',
     })
     const took_s = ((Date.now() - started_ms) / 1000).toFixed(1)
-    const summary = fs.existsSync(opts.trace)
-      ? trace_summary(bin, opts.trace)
-      : { states: 0, violations: [] }
+    if (run.error) throw new Error(`bombadil could not run: ${run.error.message}`)
+    const summary = trace_summary(bin, opts.trace)
     console.log(
       `Done in ${took_s}s: ${summary.states} states, ` +
       `${summary.violations.length} violation types (${opts.trace})`,
     )
-    if (summary.violations.length > 0 || (run.status !== 0 && run.status !== null)) {
-      console.error('Violations:', summary.violations.join(', ') || `exit ${run.status}`)
+    if (summary.states === 0) {
+      console.error(`No states explored in ${opts.trace}`)
+      process.exit(1)
+    }
+    if (summary.violations.length > 0 || run.status !== 0) {
+      const exit = run.signal ? `signal ${run.signal}` : `exit ${run.status}`
+      console.error('Violations:', summary.violations.join(', ') || exit)
       process.exit(1)
     }
   } finally {
