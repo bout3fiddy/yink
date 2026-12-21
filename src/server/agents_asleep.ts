@@ -10,6 +10,7 @@ import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
+import { board_sessions_count_max } from '../shared/constants'
 import { event_kind_retired, type BoardEvent } from '../shared/whiteboard'
 import {
   asleep_max,
@@ -44,6 +45,7 @@ export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
   private deferred_ready: Set<string> | null = null
+  private readonly journal_retry = new Set<string>()
   private full_since_ms: number | null = null
   private full_total_ms = 0
   private overflowed = false
@@ -154,6 +156,7 @@ export class AgentsAsleep {
 
     if (!this.asleep.delete(id)) return
 
+    this.retry_prune(session)
     assert(!this.asleep.has(id), 'an awake agent leaves the asleep map')
     for (const refilled of this.refill()) this.dispatch_ready(refilled)
   }
@@ -218,8 +221,10 @@ export class AgentsAsleep {
     if (asleep !== undefined && this.member(session, member, asleep.record.owner) === null) {
       sleep_drop(asleep.file)
       this.asleep.delete(id)
+      this.retry_prune(session)
       this.registry.asleep_set(session, member, false)
     }
+    if (this.registry.find(session) === null) this.journal_retry.delete(session)
 
     // Also clear any stale sleep record on disk not held in memory (such as rejected at
     // asleep_max or written late by a displaced initial owner after handoff).
@@ -270,11 +275,22 @@ export class AgentsAsleep {
     this.refill()
     const here = [...this.asleep.values()].filter(({ record }) => record.session === session)
 
-    if (here.length === 0) return
+    if (here.length === 0) {
+      this.journal_retry.delete(session)
+      return
+    }
 
     const journal = this.registry.events_read(session)
 
-    if (journal === null) return
+    if (journal === null) {
+      this.journal_retry.add(session)
+      assert(
+        this.journal_retry.size <= board_sessions_count_max,
+        'journal retries fit the board budget',
+      )
+      return
+    }
+    this.journal_retry.delete(session)
 
     const members = this.registry.members(session)
     const labels = members.map((m) => m.label)
@@ -382,9 +398,18 @@ export class AgentsAsleep {
   private forget(id: string, session: string, member: string): void {
     assert(id === `${session}:${member}`, 'a forgotten sleeper names its lane')
     this.asleep.delete(id)
+    this.retry_prune(session)
     this.registry.asleep_set(session, member, false)
     assert(!this.asleep.has(id), 'a forgotten sleeper leaves the map')
     for (const refilled of this.refill()) this.dispatch_ready(refilled)
+  }
+
+  private retry_prune(session: string): void {
+    if (!this.journal_retry.has(session)) return
+    for (const { record } of this.asleep.values()) {
+      if (record.session === session) return
+    }
+    this.journal_retry.delete(session)
   }
 
   // A claimed record cannot connect while all 64 listener slots are full, and retires once it
@@ -473,6 +498,16 @@ export class AgentsAsleep {
       undefined,
       file_remove,
     )
+
+    // Retry boards whose last journal read failed before idle retirement so a recovered durable
+    // request wakes its sleeper rather than letting the tick retire it.
+    for (const session of [...this.journal_retry]) {
+      if (this.registry.find(session) === null) {
+        this.journal_retry.delete(session)
+        continue
+      }
+      this.dispatch_ready(session)
+    }
 
     const sessions = new Set<string>()
     const prior = this.deferred_ready

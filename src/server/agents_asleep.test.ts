@@ -29,6 +29,7 @@ import { BoardRegistry } from './board_registry'
 import { listener_names } from './http_sessions'
 import { whiteboard_route } from './http_whiteboard'
 import { RequestListener } from './request_listener'
+import { StorageError } from './storage'
 
 const key = '2'.repeat(64)
 let directory: string
@@ -1435,3 +1436,117 @@ test('an open or @-mentioned request skips a workflow-dedicated sleeper for a ge
       registry.close()
     }
   })
+
+test('restart dispatch retries a temporarily unreadable journal before idle retirement',
+  async () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(environment)
+
+  try {
+    const { session, members } = board_with_members(registry, 'Recovery', ['Quill', 'Fern'])
+    const quill = members[0]!.id
+    const binding = binding_for(session)
+    sleep_write(binding, record(session, quill, 0))
+    await queue_request(registry, session, '@Quill finish the restart work', time)
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    registry.close()
+
+    const disk = environment.disk_board(session)
+    const read = disk.read.bind(disk)
+    let failures = 1
+    let reads = 0
+    disk.read = (name) => {
+      if (name === 'events.state') {
+        reads++
+        if (failures > 0) {
+          failures--
+          throw new StorageError('Temporary journal read failure.')
+        }
+      }
+      return read(name)
+    }
+
+    // Advance past retire_idle_ms_default before opening so Quill is immediately eligible for
+    // idle retirement on the first retire tick if journal retry does not run first.
+    time.advance(retire_idle_ms_default)
+    registry = BoardRegistry.open(environment)
+    const woken: string[] = []
+    const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time)
+    asleep.open()
+    expect(woken).toEqual([])
+
+    asleep.retire()
+    expect(woken).toEqual([sleep_file(binding)])
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+
+    // Once its sleeper reconnects, later ticks do not re-read the board's journal.
+    const stop = registry.subscribe(session, () => {}, quill)!
+    reads = 0
+    asleep.retire()
+    expect(reads).toBe(0)
+    stop()
+  } finally {
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+    registry.close()
+  }
+})
+
+test('journal retry entries are pruned when sleepers leave or their board is removed', async () => {
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(environment)
+
+  try {
+    const removed_board = board_with_members(registry, 'PrunedMember', ['Quill', 'Fern'])
+    const deleted_board = board_with_members(registry, 'DeletedBoard', ['Ash'])
+    const quill = removed_board.members[0]!.id
+    const ash = deleted_board.members[0]!.id
+    sleep_write(binding_for(removed_board.session), record(removed_board.session, quill, 10))
+    sleep_write(binding_for(deleted_board.session), record(deleted_board.session, ash, 10))
+    await queue_request(registry, removed_board.session, '@Quill work', time)
+    await queue_request(registry, deleted_board.session, '@Ash work', time)
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    registry.close()
+
+    let fail = true
+    const reads = { removed: 0, deleted: 0 }
+    for (const [label, session] of [
+      ['removed', removed_board.session],
+      ['deleted', deleted_board.session],
+    ] as const) {
+      const disk = environment.disk_board(session)
+      const read = disk.read.bind(disk)
+      disk.read = (name) => {
+        if (name === 'events.state') {
+          reads[label]++
+          if (fail) throw new StorageError('Temporary journal read failure.')
+        }
+        return read(name)
+      }
+    }
+
+    registry = BoardRegistry.open(environment)
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    asleep.open()
+    expect(reads).toEqual({ removed: 1, deleted: 1 })
+
+    const stop = registry.subscribe(removed_board.session, () => {}, quill)!
+    expect(registry.remove(deleted_board.session)).toBe('removed')
+
+    fail = false
+    reads.removed = 0
+    reads.deleted = 0
+    asleep.retire()
+    expect(reads).toEqual({ removed: 0, deleted: 0 })
+    stop()
+  } finally {
+    registry.close()
+  }
+})
