@@ -1709,3 +1709,46 @@ test('touchend recovers chrome fall-through and deduplicates against pointerup',
     }
   })
 })
+
+test('resets drifted root viewport on focusout, dialog/video close, and visualViewport', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const view = Object.assign(new EventTarget(), {
+      offsetTop: 0, offsetLeft: 0, height: 844, width: 390, scale: 1,
+    })
+    Object.assign(env.win, { innerHeight: 844, scrollY: 0, scrollX: 0, visualViewport: view })
+    const field = new MockControl(env.doc)
+    field.closest = (selector: string) => (selector.includes('contenteditable') ? field : null)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+
+    try {
+      // 1. Blurring an editable field snaps root scroll immediately and again after settle.
+      const out = new Event('focusout')
+      Object.defineProperty(out, 'target', { value: field, configurable: true })
+      env.doc.dispatchEvent(out)
+      expect(env.scrolled.length).toBe(1)
+      advance(360)
+      expect(env.scrolled.length).toBe(2)
+
+      // 2. Dialog close and webkitendfullscreen snap root scroll back to (0, 0).
+      env.doc.dispatchEvent(new Event('close'))
+      expect(env.scrolled.length).toBe(3)
+      env.doc.dispatchEvent(new Event('webkitendfullscreen'))
+      expect(env.scrolled.length).toBe(4)
+
+      // 3. visualViewport scroll with keyboard open does NOT fight the keyboard.
+      view.height = 500
+      view.offsetTop = 64
+      view.dispatchEvent(new Event('scroll'))
+      expect(env.scrolled.length).toBe(4)
+
+      // 4. Once keyboard closes with leftover offsetTop, visualViewport resize snaps to (0, 0).
+      view.height = 844
+      view.offsetTop = 64
+      view.dispatchEvent(new Event('resize'))
+      expect(env.scrolled.length).toBe(5)
+    } finally {
+      stop()
+    }
+  })
+})

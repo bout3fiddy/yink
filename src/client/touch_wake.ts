@@ -18,10 +18,12 @@ import {
   tap_duration_ms_max,
   tap_slop_px,
 } from './contacts'
+import { keyboard_covered_px } from './screen_keyboard'
 import { telemetry_tap_mark, telemetry_tap_miss } from './telemetry'
 
 export const click_wait_ms = 250
 export const ghost_click_ms = 500
+const keyboard_settle_ms = 350
 const chrome_edge_px = 110
 const miss_rate_ms = 2000
 
@@ -107,7 +109,55 @@ function wake_root(page: Document): void {
 
   if (typeof window.scrollTo === 'function') window.scrollTo(0, 0)
 
+  if (page.documentElement) page.documentElement.scrollTop = 0
+
+  if (page.body) page.body.scrollTop = 0
+
   void page.documentElement.offsetHeight
+}
+
+function viewport_drifted(): boolean {
+  const view = window.visualViewport
+  return (
+    (window.scrollY ?? 0) !== 0 ||
+    (window.scrollX ?? 0) !== 0 ||
+    (view?.offsetTop ?? 0) !== 0 ||
+    (view?.offsetLeft ?? 0) !== 0
+  )
+}
+
+// iOS Safari shifts the layout/visual viewport when the soft keyboard or a video/dialog viewer
+// opens on a `position: fixed` root, and can leave that offset behind after closing — causing
+// every subsequent tap to hit 50-100px below the finger. Snap back to (0, 0) once clear.
+function viewport_reset_install(page: Document, signal: AbortSignal): () => void {
+  let timer: number | null = null
+  const clear = () => {
+    if (timer === null) return
+    window.clearTimeout(timer)
+    timer = null
+  }
+  const settle = () => {
+    wake_root(page)
+    clear()
+    timer = window.setTimeout(() => {
+      timer = null
+      const active = page.activeElement instanceof Element ? page.activeElement : null
+      if (!editable_target(active) && keyboard_covered_px() === 0) wake_root(page)
+    }, keyboard_settle_ms)
+  }
+  const on_focusout = (event: Event) => {
+    if (event.target instanceof Element && editable_target(event.target)) settle()
+  }
+  const on_viewport = () => {
+    if (keyboard_covered_px() === 0 && viewport_drifted()) wake_root(page)
+  }
+  page.addEventListener('focusout', on_focusout, { passive: true, signal })
+  page.addEventListener('close', settle, { capture: true, passive: true, signal })
+  page.addEventListener('webkitendfullscreen', settle, { capture: true, passive: true, signal })
+  window.addEventListener('scroll', on_viewport, { passive: true, signal })
+  window.visualViewport?.addEventListener('resize', on_viewport, { passive: true, signal })
+  window.visualViewport?.addEventListener('scroll', on_viewport, { passive: true, signal })
+  return clear
 }
 
 type Timed = { timer: number; control: HTMLElement; order: number; from?: string }
@@ -477,6 +527,7 @@ export function touch_wake_install(
   const events = new AbortController()
   const { signal } = events
   const touch = touch_fallback_install(page, recovery, signal, last_miss_ms)
+  const clear_viewport = viewport_reset_install(page, signal)
 
   const stop_contacts = contacts_listen({
     began: (contact) => {
@@ -511,6 +562,7 @@ export function touch_wake_install(
   })
 
   const hide = () => {
+    clear_viewport()
     touch.clear()
     recovery.cancel_all()
   }
