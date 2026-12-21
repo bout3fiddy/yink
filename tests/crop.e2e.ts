@@ -211,7 +211,7 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
     await start_disposable(root)
     const status = () => cli('status', '--session', session)
     const hash = status().document_hash
-    await page.goto(`${new URL(status().stage_url).origin}/s/${session}/draw`)
+    await page.goto(`${new URL(status().stage_url).origin}/s/${session}`)
     await chat_open(page)
     await geometry(page)
     await field(page).fill('Just this opening.')

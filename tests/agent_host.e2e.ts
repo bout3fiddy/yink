@@ -158,7 +158,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const port = new URL(String(created.stage_url)).port
     const origin = `http://${address}:${port}`
     // An iPad not paired with the Mac is told how to pair, even at home, and sees no board.
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.goto(`${origin}/s/${session}`)
     await expect(ipad.getByRole('heading', { name: 'Pair this device first' })).toBeVisible()
     await expect(ipad.locator('.tl-canvas')).toHaveCount(0)
     await shot(ipad, '1-pair-first')
@@ -169,10 +169,10 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(paired.status).toBe(0)
     // The address it prints opens Home, on no board: the person asked for that on 2026-12-09,
     // when it led to whichever board came first.
-    const code = /\/draw\?device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
+    const code = /\/\?device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
     expect(code).toBeDefined()
-    expect(paired.stdout).not.toMatch(/\/s\/[^/]+\/draw\?device=/)
-    await ipad.goto(`${origin}/s/${session}/draw?device=${code}`)
+    expect(paired.stdout).not.toMatch(/\/s\/[^/]+\?device=/)
+    await ipad.goto(`${origin}/s/${session}?device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
     // Paired, the board says nothing of it: the person pairs once, and on 2026-12-10 found the
     // notice under the board's buttons on the phone weird and unneeded.
@@ -192,7 +192,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
 
     // A code not good says so, and lets nothing in.
     const stranger = await ipad.context().browser()!.newPage()
-    await stranger.goto(`${origin}/s/${session}/draw?device=${'f'.repeat(32)}`)
+    await stranger.goto(`${origin}/s/${session}?device=${'f'.repeat(32)}`)
     await expect(stranger.getByText('That code was used up or is too old.')).toBeVisible()
     await expect(stranger.locator('.tl-canvas')).toHaveCount(0)
     await stranger.close()
@@ -485,7 +485,7 @@ test('a running agent still replies when the board restarts on a new port', asyn
     const created = command(root, 'session-create', '--name', 'Restart')
     const session = String(created.session.id)
     const open = async (port: number) => {
-      await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+      await page.goto(`http://127.0.0.1:${port}/s/${session}`)
       await chat_open(page)
     }
     const original = Number(new URL(String(created.stage_url)).port)
@@ -537,7 +537,7 @@ test('an agent stays at work on Home while a helper it started works', async ({ 
     const created = command(root, 'session-create', '--name', 'Vision')
     const session = String(created.session.id)
     const port = Number(new URL(String(created.stage_url)).port)
-    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}`)
     await chat_open(page)
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })

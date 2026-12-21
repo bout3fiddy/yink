@@ -61,7 +61,7 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     await start_disposable(root)
     const created = command(root, 'session-create', '--name', 'Steering')
     const session = String(created.session.id)
-    await phone.goto(`${new URL(String(created.stage_url)).origin}/s/${session}/draw`)
+    await phone.goto(`${new URL(String(created.stage_url)).origin}/s/${session}`)
     await chat_open(phone)
 
     // Started from the board on this Mac itself, which needs no pairing.

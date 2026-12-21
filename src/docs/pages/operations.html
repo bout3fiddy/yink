@@ -59,10 +59,10 @@ use your <code>yink.app</code> address, supply your own key (set
 <code>TLDRAW_LICENSE_KEY</code> in the server environment or write it to
 <code>~/.tldraw-sync/data/tldraw_license_key</code>), or use plain HTTP on your tailnet.</p>
 <h3>Board renders time out</h3>
-<p>Snapshots are rendered by the stage, a browser tab on your computer. Browsers throttle background
-tabs; the stage page works around this and automatically closes tabs opened by agents after two
+<p>Snapshots are rendered by the editor in a browser tab on your computer. Browsers throttle background
+tabs; the local editor works around this and automatically closes tabs opened by agents after two
 minutes of render inactivity (unless you interact with the tab). If <code>whiteboard-render</code>
-still times out, bring the stage tab to the foreground and retry.</p>
+still times out, bring the local board tab to the foreground and retry.</p>
 <h3>Remote device cannot connect</h3>
 <p>Inspect <code>~/.tldraw-sync/data/direct_tally.json</code> for aggregate WebRTC connection
 outcomes and <code>direct_log.jsonl</code> beside it for when each line opened and closed, and see <a href="remote-access.html">HTTPS and remote access</a> for network and tab-limit

@@ -115,7 +115,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}`)
     await chat_open(page)
     await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     const first = page.locator('.chat__start-place').first()
@@ -312,7 +312,7 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}`)
     await chat_open(page)
     const rows = page.locator('.chat__start-place')
     const row = rows.first()

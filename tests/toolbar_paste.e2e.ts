@@ -33,7 +33,7 @@ test('Paste at the foot of the tools puts a copied picture in view, and only a p
     const { port } = new URL(command(root, 'status', '--session', session).stage_url)
     const origin = `http://localhost:${port}`
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     const tools = page.getByRole('navigation', { name: 'Drawing tools' })
     const paste = tools.getByRole('button', { name: 'Paste picture' })
     const fit = tools.getByRole('button', { name: 'Fit drawing' })

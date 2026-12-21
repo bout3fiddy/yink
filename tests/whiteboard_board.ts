@@ -762,7 +762,7 @@ async function open_link(root: string, file: string, screens?: Screens, owner = 
   expect(linked.status).toBe('success')
   expect(fs.readFileSync(path.join(root, 'opened'), 'utf8')).toBe(linked.stage_url)
   const printed = new URL(String(linked.draw_url))
-  expect(printed.pathname).toBe(`/s/${linked.session}/draw`)
+  expect(printed.pathname).toBe(`/s/${linked.session}`)
   const origin = new URL(linked.stage_url).origin
   const draw_url = origin + printed.pathname
   const host = { linked, origin, draw_url, session: String(linked.session) }
@@ -785,7 +785,7 @@ async function open_link(root: string, file: string, screens?: Screens, owner = 
   // carries the code that pairs the device that scans it: only loopback is let in unpaired.
   expect(scanned.search).toMatch(/^\?device=[0-9a-f]{32}$/)
   // The QR leads to the pen's Home, on no board; the journey opens the board itself.
-  expect(scanned.href).toBe(`${scanned.origin}/draw${scanned.search}`)
+  expect(scanned.href).toBe(`${scanned.origin}/${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
   expect(scanned.hash + scanned.username).toBe('')
   await ipad.goto(draw_url)

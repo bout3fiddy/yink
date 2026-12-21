@@ -89,7 +89,7 @@ async function phone_paired(
   if (legacy) await page.addInitScript(older_mac)
   await page.addInitScript(landing_probe)
   if (line !== null) await page.addInitScript(phone_line, line)
-  await page.goto(host.handshake + '/draw?device=' + host.code)
+  await page.goto(host.handshake + '/?device=' + host.code)
   await page.waitForFunction(() => window.boardLatency.shell_ms !== undefined, undefined, {
     timeout: 30_000,
   })
@@ -103,7 +103,7 @@ async function board_open(page: Page, board: Board) {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await page.evaluate(visit_probe, { shape: target(board), stage: false, session: board.id })
-  await page.locator(`.rail__link[href="/s/${board.id}/draw"]`).tap()
+  await page.locator(`.rail__link[href="/s/${board.id}"]`).tap()
   await page.waitForFunction(() => window.boardLatency.visit?.done, undefined, { timeout: 60_000 })
   const visit = await page.evaluate(() => window.boardLatency.visit!)
   expect(visit.connections).toBeGreaterThan(0)

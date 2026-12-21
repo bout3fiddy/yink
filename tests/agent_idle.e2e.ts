@@ -105,7 +105,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     const created = command(root, 'session-create', '--name', 'IdleLife')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    const board_url = `http://127.0.0.1:${port}/s/${session}/draw`
+    const board_url = `http://127.0.0.1:${port}/s/${session}`
 
     await page.goto(board_url)
     await chat_open(page)
@@ -141,7 +141,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     // 3. Close the board tab -> it sleeps with no process, thinker or host, and stays on board.
     const project = command(root, 'project-create', '--name', 'Coast').project.id
     command(root, 'session-move', '--session', session, '--project', project)
-    await page.goto(`http://127.0.0.1:${port}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
     await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
     // Its answers, read in the chat, wait on Home in the fold of those opened, each with its
@@ -151,7 +151,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
     await page.getByRole('button', { name: 'Fold Coast' }).click()
     await expect(page.getByTestId('rail-listening')).toHaveAttribute('data-sleeping', 'true')
-    await page.goto(`http://127.0.0.1:${port}/draw?at=project-${project}`)
+    await page.goto(`http://127.0.0.1:${port}/?at=project-${project}`)
     const row = page.locator('a.work__line')
     await expect(row.locator(discs)).toBeVisible()
     await expect(row).toHaveAccessibleName(/Pip, sleeping/)
@@ -181,7 +181,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     expect(fs.existsSync(file)).toBe(true)
     await start_disposable(root)
     const restarted = command(root, 'status')
-    await page.goto(`http://127.0.0.1:${restarted.port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${restarted.port}/s/${session}`)
     await chat_open(page)
     await wake(page)
     await expect(answers(page, `Resumed: ${session_id} (session ${session_id}).`)).toHaveCount(2, {
@@ -245,14 +245,14 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
     const s2 = String(second.session.id)
     const port = new URL(String(first.stage_url)).port
 
-    await page.goto(`http://127.0.0.1:${port}/s/${s1}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${s1}`)
     await chat_open(page)
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
 
     // Give the newer board a strictly later join timestamp, then close the browser tab.
     await page.waitForTimeout(300)
-    await page.goto(`http://127.0.0.1:${port}/s/${s2}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${s2}`)
     await chat_open(page)
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
@@ -326,7 +326,7 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     const created = command(root, 'session-create', '--name', 'Asleep')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    const board_url = `http://127.0.0.1:${port}/s/${session}/draw`
+    const board_url = `http://127.0.0.1:${port}/s/${session}`
 
     await page.goto(board_url)
     await chat_open(page)

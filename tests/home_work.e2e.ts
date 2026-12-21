@@ -68,7 +68,7 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
 
     // At work tells which agents are at work and on what, as the person asked: an agent that
     // is not there is not at work, whatever it said last.
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const home = ipad.getByRole('main', { name: 'Home' })
     const weather = home.locator('.lines__weather')
     const waiting = home.getByRole('region', { name: 'Waiting for you' })
@@ -171,7 +171,7 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     const last_home = await seen()
     expect(last_home).not.toBeNull()
     await boards.getByRole('link', { name: /^Coast/ }).click()
-    await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
+    await expect(ipad).toHaveURL(`${origin}/?at=project-${project}`)
     const page = ipad.getByRole('main', { name: 'Coast' })
     await expect(page.getByRole('region', { name: 'Waiting for you' })).toContainText(
       'Questions and answers wait here.',
@@ -208,7 +208,7 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     const told = (...args: string[]) => bound('ack', '--event', event.id, ...args).status
     expect(told('--state', 'received')).toBe('success')
     await sketch_open(ipad)
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
     await expect(waiting).toBeVisible()
     expect(told('--state', 'updated', '--message', 'Title: Tides\n\nHere are the tides.')).toBe(
@@ -329,7 +329,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     }
 
     // Answered while the person is on Home, not in the chat where they would be read.
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
     await expect(waiting).toBeVisible({ timeout: navigation_ms })
     for (const [at, event] of asked.entries()) {
@@ -408,7 +408,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     await sheet.getByRole('button', { name: 'Close' }).click()
     await ipad.setViewportSize(ipad_landscape)
 
-    await ipad.goto(`${origin}/draw?at=project-${made.project.id}`)
+    await ipad.goto(`${origin}/?at=project-${made.project.id}`)
     const harbour = ipad.getByRole('main', { name: 'Harbour' })
     // A project shares Home's lines, including its fold of answers already opened.
     await expect(harbour.locator('.lines__weather')).toContainText('Six answers wait for you.')
@@ -464,7 +464,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
     // the chat came, and the X went up from under the finger (2026-12-10).
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     await waiting.getByRole('button', { name: /you have opened/ }).click()
     // Hold the real response until the first measurement. A timer could expire
     // during the slide and let us compare two measurements of the loaded sheet.
@@ -526,7 +526,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     // Opened in chat, the board opens on its chat, the answer in it, though the chat was shut.
     await ipad.evaluate(() => localStorage.setItem('tldraw-sync.view.draw', 'sketch'))
     await sheet.getByRole('button', { name: 'Open in chat' }).click()
-    await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     const chat = ipad.getByRole('complementary', { name: 'Chat' })
     await expect(chat).toContainText('Measured.', { timeout: navigation_ms })
     await shot(ipad, 'phone-chat')

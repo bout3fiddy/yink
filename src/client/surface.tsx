@@ -37,13 +37,13 @@ import { FileGeoShapeUtil } from './file_card'
 import { BoardVideoShapeUtil, video_taps_install } from './canvas_video'
 import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
-import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
+import { local_editor, asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
 import { pose_holds } from './script_poses'
 
 type SurfaceProps = {
   store: TLStore
-  initial_tool?: 'hand' | 'select' | 'draw'
+  initial_tool?: 'select' | 'draw'
   onMount: (editor: Editor) => void | (() => void)
   visibility: NativeViewChoice['visibility']
   tools?: React.ComponentProps<typeof Tldraw>['tools']
@@ -91,7 +91,7 @@ export function Surface({
         initialState={initial_tool}
         hideUi
         assetUrls={asset_urls}
-        components={initial_tool === 'hand' ? stage_components : surface_components}
+        components={local_editor ? local_components : surface_components}
         tools={tools}
         onMount={mount}
         getShapeVisibility={visibility}
@@ -242,10 +242,10 @@ const surface_components: TLComponents = {
   ContextMenu: null,
 }
 
-// The stage fits every shape into view. Mounting thousands of React components
+// A local editor can open a dense overview. Mounting thousands of React components
 // in the editor's synchronous first commit froze input. Give React a chance to
 // yield between shapes and commit the drawing whole. Later edits stay immediate.
-function StageCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
+function LocalCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
   const editor = useEditor()
   const [ready, set_ready] = useState(() => editor.getCurrentPageShapeIds().size < 1000)
   useEffect(() => {
@@ -262,7 +262,7 @@ function StageCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
   return <DefaultCanvas {...props} {...pending} className={(props.className ?? '') + state} />
 }
 
-const stage_components: TLComponents = { ...surface_components, Canvas: StageCanvas }
+const local_components: TLComponents = { ...surface_components, Canvas: LocalCanvas }
 
 function menu_refuse(event: MouseEvent<HTMLElement>): void {
   event.preventDefault()

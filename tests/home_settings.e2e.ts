@@ -95,12 +95,12 @@ test('Home shows its lines, a board opens beside it, and Settings keeps the rest
       expect(['localhost', '127.0.0.1']).not.toContain(scanned.hostname)
       cli('session-create', '--name', 'Tides')
       await ipad.setViewportSize(ipad_landscape)
-      await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
+      await ipad.goto(`${origin}/s/${session}${scanned.search}`)
       await chat_open(ipad)
 
       // The pen's own address, with no board, is Home: how things stand in two sentences, then
       // what waits for the person and who is at work.
-      await ipad.goto(`${origin}/draw`)
+      await ipad.goto(`${origin}/`)
       const home = ipad.getByRole('main', { name: 'Home' })
       await expect(home.getByRole('heading', { name: 'Home' })).toBeVisible()
       await expect(ipad.locator('.tl-canvas')).toHaveCount(0)
@@ -112,16 +112,16 @@ test('Home shows its lines, a board opens beside it, and Settings keeps the rest
 
       // A board opens from the list of boards beside Home; Back is Home again.
       const rail = ipad.getByRole('complementary', { name: 'Boards' })
-      await rail.locator(`.rail__link[href="/s/${session}/draw"]`).click()
-      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+      await rail.locator(`.rail__link[href="/s/${session}"]`).click()
+      await expect(ipad).toHaveURL(`${origin}/s/${session}`)
       await expect(ipad.locator('.tl-canvas')).toBeVisible()
       await ipad.goBack()
       await expect(home).toBeVisible()
-      await expect(ipad).toHaveURL(`${origin}/draw`)
+      await expect(ipad).toHaveURL(`${origin}/`)
 
       // Settings is a row of the list of boards, with an address of its own.
       await rail.getByRole('link', { name: 'Settings' }).click()
-      await expect(ipad).toHaveURL(`${origin}/draw?at=settings`)
+      await expect(ipad).toHaveURL(`${origin}/?at=settings`)
       const settings = ipad.getByRole('main', { name: 'Settings' })
       const prompt = settings.getByRole('textbox', { name: 'System prompt' })
       await prompt.fill('Answer in few words.')
@@ -184,7 +184,7 @@ test('Home shows its lines, a board opens beside it, and Settings keeps the rest
       await pair.getByRole('button', { name: 'Copy link' }).click()
       await expect(pair.getByRole('button', { name: 'Copied' })).toBeVisible()
       const link = (await ipad.locator('html').getAttribute('data-copied'))!
-      expect(link).toMatch(/\/draw\?device=[0-9a-f]{32}$/)
+      expect(link).toMatch(/\/\?device=[0-9a-f]{32}$/)
 
       // A phone opens the link, is paired, and lands on Home. Its top left opens the list of
       // boards over Home, as a board's does, and the list closes back to the button.

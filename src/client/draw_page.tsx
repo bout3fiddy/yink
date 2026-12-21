@@ -5,7 +5,7 @@ import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -14,7 +14,11 @@ import { use_canvas_open } from './canvas_open'
 import { use_place_arrive } from './place_arrive'
 import { PlaceGo } from './place_context'
 import { PlaceWash, use_place_go } from './place_go'
-import { use_board_store } from './board_store'
+import { local_editor, use_board_store } from './board_store'
+import { BoardPair } from './board_pair'
+import { hidden_frames_install } from './hidden_frames'
+import { exports_start } from './stage_mount'
+import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
@@ -43,6 +47,7 @@ import { canvas_middle_install } from './canvas_middle'
 import { after_paint } from './after_paint'
 import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
+import { TakeWatch, TakeWatched } from './talk_watch'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
 import type { ChatScope } from './chat_scope'
@@ -61,9 +66,18 @@ import { use_board_multiplayer } from './multiplayer_data'
 import { GuestAsks, GuestsStone, InviteSheet, people_room } from './multiplayer_owner'
 import type { PeopleRoom } from './chat_rooms'
 
+// Hidden local tabs still answer agent image requests. Install only once, when
+// the canvas module arrives, leaving Home's initial bundle free of the editor.
+if (local_editor) hidden_frames_install()
+
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
-export function DrawPage({ session, title, started_ms }: DrawProps) {
+export function DrawPage(props: DrawProps) {
+  const [problem, fail] = useState('')
+  return problem ? <OpenFailure text={problem} /> : <DrawSession {...props} fail={fail} />
+}
+
+function DrawSession({ session, title, started_ms, fail }: DrawProps & { fail: (s: string) => void }) {
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
@@ -75,6 +89,15 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
   const { views, log, lasso, marks, scripts } = use_draw_stores(session)
+  const hash = useRef<string>()
+  const retry = useRef<() => void>(() => undefined)
+  const preview = use_stage_preview(session, editor, hash, fail, local_editor)
+  useEffect(() => {
+    if (local_editor && editor) return exports_start(editor, session, views, hash.current, retry)
+  }, [editor, session, views])
+  useEffect(() => {
+    if (online) retry.current()
+  }, [online])
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const { take, talk_board } = use_board_talk(
@@ -83,7 +106,9 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
-  if (board.status === 'loading') return <Notice text="Opening the board" />
+  if (board.status === 'loading') {
+    return local_editor ? <StageOpening url={preview} failed={fail} /> : <Notice text="Opening the board" />
+  }
   if (board.status === 'error') {
     return <Notice text="The board is not answering. Start it on your computer, then reload." />
   }
@@ -113,6 +138,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
             views={views}
           />
         </LiveProvider>
+        <Presence show={preview !== ''}>{preview && <StagePreview url={preview} />}</Presence>
         {editor && <BoardPlaces {...pages} editor={editor} onChat={chat_open_set} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
         <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
@@ -165,7 +191,7 @@ function BoardPlaces({ editor, session, title, started_ms, onChat }: PlacesProps
   const pages = { editor, session, title, started_ms, onTurn }
   return (
     <>
-      <BoardPages {...pages} stone={false} asked={files_asked} onAsked={files_answered} />
+      <BoardPages {...pages} stone={local_editor} asked={files_asked} onAsked={files_answered} />
       <BoardHome
         editor={editor}
         session={session}
@@ -218,6 +244,7 @@ function DrawSurface(props: {
       {editor && <TalkMarks take={take} />}
       {editor && <TalkThreads take={take} />}
       <TalkStrip take={take} />
+      {local_editor && <RemoteTake session={props.session} take={take} />}
       <AgentMarksLayer store={marks} />
       <PlaceWash />
       <ScriptsLayer store={scripts} />
@@ -346,6 +373,7 @@ function DrawChat({
   return (
     <PlaceGo.Provider value={go}>
       <div className="corner">
+        {local_editor && <BoardPair session={chat.session} />}
         <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
@@ -490,4 +518,10 @@ function use_draw_mount(
     },
     [session, started_ms, views, notice_show, editor_set, log],
   )
+}
+
+function RemoteTake({ session, take }: { session: string; take: TalkTake }) {
+  const watch = useMemo(() => new TakeWatch(session), [session])
+  const idle = useValue('not recording', () => take.phase.get() === 'idle', [take])
+  return idle ? <TakeWatched watch={watch} /> : null
 }

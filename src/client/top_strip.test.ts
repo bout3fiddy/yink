@@ -58,13 +58,13 @@ test('top-strip Home and project links keep the device pairing code in the addre
       value: { location: { search: `?at=settings&device=${code}` } },
     })
     const paired = render()
-    expect(paired).toContain(`href="/draw?device=${code}"`)
-    expect(paired).toContain(`href="/draw?at=project-${project.id}&amp;device=${code}"`)
+    expect(paired).toContain(`href="/?device=${code}"`)
+    expect(paired).toContain(`href="/?at=project-${project.id}&amp;device=${code}"`)
 
     Reflect.deleteProperty(globalThis, 'window')
     const bare = render()
-    expect(bare).toContain('href="/draw"')
-    expect(bare).toContain(`href="/draw?at=project-${project.id}"`)
+    expect(bare).toContain('href="/"')
+    expect(bare).toContain(`href="/?at=project-${project.id}"`)
   } finally {
     if (previous) Object.defineProperty(globalThis, 'window', previous)
     else Reflect.deleteProperty(globalThis, 'window')

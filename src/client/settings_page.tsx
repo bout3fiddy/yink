@@ -272,7 +272,7 @@ function MacSection({ settings, onVoice }: MacProps) {
 
   // The Mac's address as a paired device opens it: at Home. The bare address is the Mac's own
   // screen, which showed the person whichever board came first.
-  const link = settings.link === null ? null : `${settings.link}/draw`
+  const link = settings.link === null ? null : `${settings.link}/`
   const copy = async () => {
     if (link !== null && (await text_copy(link))) copied_set(true)
   }

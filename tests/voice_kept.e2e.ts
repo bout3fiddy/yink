@@ -150,7 +150,7 @@ async function board_switch(
   await panel_arrived(rail(page))
   await before_click?.()
   await rail(page).getByRole('link', { name: new RegExp(`^${name}`) }).click()
-  await expect(page).toHaveURL(new RegExp(`/s/${target}/draw$`))
+  await expect(page).toHaveURL(new RegExp(`/s/${target}$`))
   await expect(rail(page)).toHaveCount(0)
 }
 

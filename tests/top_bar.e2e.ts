@@ -93,7 +93,7 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
 
   // Folded on arrival: one stone of Menu then Home, and the board's name still the page's
   // heading.
-  await page.goto(`http://127.0.0.1:${port}/s/${signup}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/s/${signup}`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Coffee appSign-up')
@@ -151,7 +151,7 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   // The project's name opens its page; back on the board, the row is folded again.
   await strip_open(page)
   await project.click()
-  await expect(page).toHaveURL(new RegExp(`/draw\\?at=project-${coffee}$`))
+  await expect(page).toHaveURL(new RegExp(`/\\?at=project-${coffee}$`))
   await expect(page.getByRole('heading', { level: 1, name: 'Coffee app' })).toBeVisible()
   await page.goBack()
   await expect(canvas(page)).toBeVisible()
@@ -160,17 +160,17 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   // Home goes Home, from the strip open and folded alike.
   await strip_open(page)
   await home(page).click()
-  await expect(page).toHaveURL(/\/draw$/)
+  await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await page.goBack()
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   await home(page).click()
-  await expect(page).toHaveURL(/\/draw$/)
+  await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
 
   // A board in no project: Home, then its name.
-  await page.goto(`http://127.0.0.1:${port}/s/${loose}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/s/${loose}`)
   await strip_open(page)
   await expect(page.locator('.title__project')).toHaveCount(0)
   await expect(page.locator('.title__name')).toHaveText('Kitchen')
@@ -185,7 +185,7 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   const name = 'Onboarding sketches for the second launch of the coffee app'
   const vision = await made(page, 'Product vision and strategy for the quarter')
   const long = await board(page, name, vision)
-  await page.goto(`http://127.0.0.1:${port}/s/${long}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/s/${long}`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   // Folded, Menu and Home are one stone as tall as Chat's, as wide as its two.

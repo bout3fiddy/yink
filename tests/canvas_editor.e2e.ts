@@ -32,7 +32,7 @@ test('the editor is read from its own canvas, never the stand-in before it', asy
       await held
       await route.continue()
     })
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
 
     // A canvas is shown while the letters are held, but it is not the editor's.
     await expect.poll(() => asked).toBe(true)

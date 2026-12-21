@@ -75,7 +75,7 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
       }],
     })
   }
-  await phone.goto(host.handshake + '/draw?device=' + host.code)
+  await phone.goto(host.handshake + '/?device=' + host.code)
   await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
   await phone.evaluate(sync_probe)
 }
@@ -111,7 +111,7 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
     : []
   // Move on as soon as the drawing arrives. The previous board's watches would
   // otherwise finish before the next switch, hiding a leak.
-  await phone.locator(`.rail__link[href="/s/${board.id}/draw"]`).tap()
+  await phone.locator(`.rail__link[href="/s/${board.id}"]`).tap()
   const following = desktop.map(async (page) => {
     const visible = await page.waitForFunction((selector) => {
       const box = document.querySelector(selector)?.getBoundingClientRect()
@@ -224,7 +224,7 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
   try {
     await Promise.all([
       stage.goto(host.local + '/s/default'),
-      board.goto(host.local + '/s/default/draw'),
+      board.goto(host.local + '/s/default'),
       test.step('Pair the phone', () => pair(phone, host, chromium)),
     ])
     await expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()

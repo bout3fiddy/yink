@@ -121,7 +121,7 @@ async function stage_opened(binding: Binding, no_open: boolean): Promise<Outcome
 
   return failure(
     'stage_closed',
-    'The stage that renders the board is closed.',
+    'The tab that renders the board is closed.',
     {
       action: 'ask_human',
       message: `Open ${found.status.stage_url} on the computer, then ask again.`,
@@ -189,8 +189,8 @@ function render_refusal(answer: ApiAnswer): Outcome {
 
   if (code === 'render_not_ready' || code === 'stage_closed') {
     const message = code === 'stage_closed'
-      ? 'The stage that renders the board is closed.'
-      : 'The stage did not render the picture in time.'
+      ? 'The tab that renders the board is closed.'
+      : 'The local tab did not render the picture in time.'
     return failure(code, message, { action: 'retry', command: retry }, exit_codes.not_ready)
   }
 

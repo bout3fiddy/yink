@@ -51,7 +51,7 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
 
     if (!process.env.PRIOR_BOARD_CHECKOUT) {
       await ipad.route(
-        '**/s/*/draw',
+        '**/s/*',
         (route) =>
           route.fulfill({
             contentType: 'text/html',
@@ -61,7 +61,7 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
       )
     }
 
-    await ipad.goto(`${origin}/s/${session}/draw`, { waitUntil: 'domcontentloaded' })
+    await ipad.goto(`${origin}/s/${session}`, { waitUntil: 'domcontentloaded' })
 
     if (!process.env.PRIOR_BOARD_CHECKOUT) {
       const build = spawnSync(process.env.BUN ?? 'bun', [

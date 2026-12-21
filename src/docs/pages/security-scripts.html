@@ -18,7 +18,7 @@ payload. Stopping destroys the iframe and clears all local overlays, poses, and 
 <h2 id="start">Activation and guest isolation</h2>
 <p>Nothing auto-runs before you touch it. On a living sketch, you start it by tapping its caption
 or tapping/dragging an entry control; living sketches <strong>never persist across reloads</strong>,
-run at most one at a time, mount only on draw pages (never stage, demo, or guest pages), and stop
+run at most one at a time, mount only on draw pages (never demo or guest pages), and stop
 automatically after 15 minutes, when the tab hides, or when you turn the page. On legacy
 <code>meta.script</code>, once you start a script on a live board, your browser remembers up to 32
 activated source-code hashes per board in <code>localStorage</code> and restarts them across reloads
@@ -30,7 +30,7 @@ and gathered marks.</p>
 <h2 id="may">Capabilities and move confirmation</h2>
 <dl class="rows">
 <div><dt>Living sketches (<code>meta.sketch</code>)</dt><dd>Read, pose, and label only shapes named in <code>roles</code> (plus live <code>gather</code>ed marks), with no shape <code>meta</code> exposed. Can draw numeric local <code>paths</code> (7 palette tokens and 3 widths, never raw SVG or CSS) and play Web Audio tones. Cannot hide/show shapes, grab arbitrary shapes, pan/zoom the viewport, or switch view controls. Shared writes via <code>board.edit</code> are restricted to <code>x</code>, <code>y</code>, and <code>rotation</code> moves on explicitly listed <code>writable</code> roles (mutually exclusive with <code>gather</code>): the sketch pauses at a local preview until you click <strong>Apply move</strong> (or <strong>Discard</strong>) outside the sandbox, and <code>POST /api/sketches</code> re-checks the SHA-256 <code>document_hash</code> of all inputs (409 on drift) and commits one undoable native revision with CAS read guards. Write-time <code>whiteboard-edit</code> also checks JS syntax without executing it.</dd></div>
-<div><dt>Board scripts (<code>meta.script</code>)</dt><dd>Read page shapes (with <code>meta.script</code> and <code>meta.sketch</code> stripped), update labels, visibility, and transforms locally, grab shapes, pan/zoom the viewport, switch view controls, play tones, and submit direct rate-limited undoable edits on draw pages (refused on the stage). Cannot modify locked shapes, shapes carrying scripts, or shape <code>meta</code>, and can only create <code>geo</code>, <code>text</code>, and <code>note</code> shapes.</dd></div>
+<div><dt>Board scripts (<code>meta.script</code>)</dt><dd>Read page shapes (with <code>meta.script</code> and <code>meta.sketch</code> stripped), update labels, visibility, and transforms locally, grab shapes, pan/zoom the viewport, switch view controls, play tones, and submit direct rate-limited undoable edits on draw pages. Cannot modify locked shapes, shapes carrying scripts, or shape <code>meta</code>, and can only create <code>geo</code>, <code>text</code>, and <code>note</code> shapes.</dd></div>
 <div><dt>View controls (<code>view_controls</code>)</dt><dd>Zero JavaScript; purely local visibility switching. Invalid references are rejected on write and fail open (showing more, never hiding) on render.</dd></div>
 </dl>
 <h2 id="limits">Limits</h2>

@@ -35,7 +35,7 @@ test('the sheet shows only the recommended QR, including after a retry or local 
   browser,
 }) => {
   await board_linked(browser, async ({ stage, session }) => {
-    const path = `/s/${session}/draw`
+    const path = `/s/${session}`
     const recommended = pairing_board(pairing_create('100.64.0.2', 4000), path)
     const local = pairing_board(pairing_create('fixture.local', 4000), path)
     const pair = stage.getByRole('button', { name: 'Open on a phone or tablet' })

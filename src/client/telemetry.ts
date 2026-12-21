@@ -204,8 +204,7 @@ export function where_now(page: Document, at: Location): Where {
   const board_home = board !== null && parsed?.role === 'draw' &&
     page.querySelector('.board-home:not([data-leaving])') !== null
   const scr = board !== null
-    ? (board_home ? 'board_home' : parsed?.role === 'draw' ? 'board' : 'stage')
-    : parsed?.role === 'stage' ? 'stage'
+    ? (board_home ? 'board_home' : 'board')
     : place === 'home' ? `home/${tab_said}`
     : place.startsWith('project-') ? `project/${tab_said}`
     : place

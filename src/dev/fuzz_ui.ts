@@ -183,8 +183,8 @@ async function board_start(): Promise<{
   )
   const origin = `http://127.0.0.1:${port}`
   return {
-    url_draw: `${origin}/s/${String(linked.session)}/draw`,
-    url_home: `${origin}/draw`,
+    url_draw: `${origin}/s/${String(linked.session)}`,
+    url_home: `${origin}/`,
     stop: () => {
       try { cli_run(env, 'stop') } catch { /* ignore shutdown errors */ }
       fs.rmSync(root, { recursive: true, force: true })

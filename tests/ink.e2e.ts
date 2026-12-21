@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { child_start, child_stop, contexts_close } from './board_child'
-import { expect_framed } from './one_canvas'
+import { fit_drawing, expect_framed } from './one_canvas'
 import { pixels_read } from './screen_pixels'
 import { pen_take } from './whiteboard_board'
 
@@ -121,19 +121,21 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
   try {
     const stage = await contexts[0]!.newPage()
     const ipad = await contexts[1]!.newPage()
-    await stage.goto(origin)
-    await ipad.goto(`${origin}/s/default/draw`)
+    await stage.goto(origin + '/s/default')
+    await ipad.goto(`${origin}/s/default`)
     await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
     await expect(ipad.getByRole('tab')).toHaveCount(0)
     await pen_take(ipad)
 
     // Exploring the empty stage cannot lose the first incoming ink, even after a large pan.
-    await stage.mouse.click(300, 240)
+    await stage.mouse.move(300, 240)
     await stage.mouse.wheel(1500, 1600)
 
     // At full size the nib is the nib.
     await stroke_draw(ipad, 500, 400)
     const first_ink = stage.locator('.surface .tl-shape[data-shape-type="draw"]').first()
+    await expect.poll(async () => (await strokes()).length).toBe(1)
+    await fit_drawing(stage)
     await expect_framed(first_ink)
     await expect(stage.getByRole('button', { name: 'Recenter board' })).toHaveCount(0)
     const scales = async () => (await strokes()).map((stroke) => Math.round(stroke.props.scale))
@@ -165,7 +167,8 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     await stroke_draw(ipad, 950, 700)
     await expect.poll(scales).toEqual([1, 1 / zoom_floor_tldraw, 1 / zoom_floor_tldraw])
 
-    // The stage shows the whole board, past tldraw's own zoom floor, and no hairlines either.
+    // Fit on the other editor goes past the normal zoom floor without creating hairlines.
+    await fit_drawing(stage)
     await expect.poll(() => zoom_read(stage)).toBeLessThan(zoom_floor_tldraw)
     expect(await zoom_read(stage)).toBeGreaterThan(0)
     await expect.poll(() => line_width_min_px(stage)).toBeGreaterThanOrEqual(ink_width_min_px)

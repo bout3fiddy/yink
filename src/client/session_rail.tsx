@@ -26,7 +26,6 @@ import {
   board_draw_path,
   board_label,
   board_name_clean,
-  board_stage_path,
   board_unnamed,
   type BoardSession,
 } from '../shared/board_session'
@@ -1247,8 +1246,8 @@ type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement> }
 
 // The board's name, as its link. Its menu is its second thing, asked for by hand: see rail_drag.
 function BoardLink(props: LinkProps) {
-  const { role, session, active, tally, working, listening, link, onChoose } = props
-  const href = role === 'draw' ? board_draw_path(session.id) : board_stage_path(session.id)
+  const { session, active, tally, working, listening, link, onChoose } = props
+  const href = board_draw_path(session.id)
   return (
     <a
       ref={link}

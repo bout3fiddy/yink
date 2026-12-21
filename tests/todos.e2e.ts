@@ -63,8 +63,8 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
     // 1. Switched off: zero tabs, 404 route, refused CLI commands.
     expect(cli('feature-off', '--name', 'todos')).toMatchObject({ code: 'feature_off' })
     await ipad.setViewportSize(ipad_landscape)
-      await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
-      await ipad.goto(`${origin}/draw`)
+      await ipad.goto(`${origin}/s/${session}${scanned.search}`)
+      await ipad.goto(`${origin}/`)
 
       // Another feature's tab may stand; none of the to-dos' does.
       await expect(ipad.getByRole('tab', { name: /^To do/ })).toHaveCount(0)
@@ -200,7 +200,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       expect(deletes).toHaveLength(1)
 
       // Project page (yink): scoped to 1 open item (the cake, deleted, was never in yink).
-      await ipad.goto(`${origin}/draw?at=project-${proj_main_id}`)
+      await ipad.goto(`${origin}/?at=project-${proj_main_id}`)
       const proj_tab = ipad.getByRole('tablist').getByRole('tab', { name: /To do/ })
       await expect(proj_tab).toHaveText('To do1')
       await proj_tab.click()
@@ -214,7 +214,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')
 
       // Empty project (Rowing): no badge at 0, calm empty state.
-      await ipad.goto(`${origin}/draw?at=project-${proj_empty_id}`)
+      await ipad.goto(`${origin}/?at=project-${proj_empty_id}`)
       const empty_tab = ipad.getByRole('tablist').getByRole('tab', { name: 'To do' })
       await empty_tab.click()
       await expect(ipad.getByText('Nothing to do')).toBeVisible()

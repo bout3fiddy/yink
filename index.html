@@ -31,7 +31,7 @@
       try {
         const at = new URLSearchParams(location.search).get('at')
         const kept = localStorage.getItem('yink.kept.home')
-        if (kept && location.pathname === '/draw' && !at && !location.search.includes('guest=')) {
+        if (kept && (location.pathname === '/' || location.pathname === '/draw') && !at && !location.search.includes('guest=')) {
           const links = [...document.querySelectorAll('link[data-app]')]
           const styles = links.map((link) => link.getAttribute('href')).join(' ')
           const fits = (look) => look.width === innerWidth && look.styles === styles

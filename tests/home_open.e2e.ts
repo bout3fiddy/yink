@@ -50,7 +50,7 @@ const it = test.extend<{ run: Run }>({
 // The first visit: paired, Home up to date, and all of it kept.
 async function first_visit({ host, context }: Run): Promise<void> {
   const page = await context.newPage()
-  await page.goto(`${host.handshake}/draw?device=${host.code}`)
+  await page.goto(`${host.handshake}/?device=${host.code}`)
   await expect(weather(page)).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => caches.match('/kept/page').then((kept) => kept !== undefined)), {
@@ -82,7 +82,7 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
     }).observe(document, { childList: true, subtree: true })
   })
   // As the icon opens it: by the address it was saved from, its code with it.
-  await page.goto(`${host.handshake}/draw?device=${host.code}`)
+  await page.goto(`${host.handshake}/?device=${host.code}`)
   expect(await page.evaluate(() => (window as { first_shown?: string }).first_shown)).toBeTruthy()
   await expect(page.locator('html')).toHaveAttribute('data-home-kept', '')
   await expect(weather(page)).toBeVisible()
@@ -110,7 +110,7 @@ it('a board the device has not heard of is looked for, not called missing', asyn
   await first_visit(run)
   const { host, context } = run
   const page = await context.newPage()
-  await page.goto(`${host.handshake}/draw`)
+  await page.goto(`${host.handshake}/`)
   await page.evaluate(() => {
     const kept = JSON.parse(localStorage.getItem('yink.kept.sessions')!)
     for (const list of [kept, ...kept.projects]) {
@@ -127,7 +127,7 @@ it('a board the device has not heard of is looked for, not called missing', asyn
     }
     new MutationObserver(missing).observe(document, { childList: true, subtree: true })
   })
-  await page.goto(`${host.handshake}/s/${host.boards[0]!.id}/draw`)
+  await page.goto(`${host.handshake}/s/${host.boards[0]!.id}`)
   await expect(page.locator('.tl-canvas')).toBeVisible()
   expect(await page.evaluate(() => 'called_missing' in window)).toBe(false)
 })
@@ -137,7 +137,7 @@ const older = (page: Page) =>
   page.evaluate(async () => {
     const cache = await caches.open('yink-app-1')
     const html = await (await cache.match('/kept/page'))!.text()
-    const named = html.replace(' /assets/stage_page', ' /assets/older.js /assets/stage_page')
+    const named = html.replace(' /assets/draw_page', ' /assets/older.js /assets/draw_page')
     const old = named.replace('<title>', '<meta name="older" content="yes"><title>')
     const headers = { 'content-type': 'text/html; charset=utf-8' }
     await cache.put('/kept/page', new Response(old, { headers }))
@@ -147,9 +147,9 @@ it('a newer build takes the place of the kept one', async ({ run }) => {
   await first_visit(run)
   const { host, context } = run
   const page = await context.newPage()
-  await page.goto(`${host.handshake}/draw`)
+  await page.goto(`${host.handshake}/`)
   await older(page)
-  await page.goto(`${host.handshake}/draw`)
+  await page.goto(`${host.handshake}/`)
   await expect(page.locator('meta[name="older"]')).toHaveCount(0)
   await expect(weather(page)).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
@@ -159,7 +159,7 @@ it('a device turned away is emptied and shown how to pair', async ({ run }) => {
   await first_visit(run)
   await run.tell('unpair')
   const page = await run.context.newPage()
-  await page.goto(`${run.host.handshake}/draw`)
+  await page.goto(`${run.host.handshake}/`)
   await expect(page.getByText('Pair this device first')).toBeVisible()
   const left = await page.evaluate(async () => ({
     kept: Object.keys(localStorage).filter((name) => name.startsWith('yink.kept.')),

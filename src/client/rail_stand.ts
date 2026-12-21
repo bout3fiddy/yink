@@ -13,13 +13,13 @@ const stand_param = 'in'
 
 // A project's own link: the page of the role, standing in the project. Keep non-place
 // query parameters such as a device pairing code so a new tab stays paired.
-export function project_href(role: Role, id: string): string {
+export function project_href(_role: Role, id: string): string {
   assert(project_id_pattern.test(id), 'a project id is well formed')
   const search = typeof window === 'undefined' ? '' : window.location.search
   const query = new URLSearchParams(search)
   query.delete('at')
   query.set(stand_param, id)
-  return `${role === 'draw' ? '/draw' : '/'}?${query}`
+  return `/?${query}`
 }
 
 export function use_stand(role: Role): [string | null, (id: string | null) => void] {

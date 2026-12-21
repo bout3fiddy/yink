@@ -69,7 +69,7 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}`)
     await chat_open(page)
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', {

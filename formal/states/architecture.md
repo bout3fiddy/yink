@@ -76,8 +76,6 @@ reads across visits. Board sync still opens separately.
 | --- | --- |
 | R01 | `stage_page` gives up the opening preview when the live board paints. |
 | R02 | `StagePreviewCache` expires candidates by identity and time. The server validates reuse. |
-| R03 | `page_follow_start` changes pages only while following the pen. |
-| R04 | `fit_start` distinguishes opening, following and a camera the user moved. |
 | R05 | `stage_lent` retires a borrowed tab’s timeout when someone keeps it. |
 | R06 | `drawing_uploader` retires an obsolete export on change, including immediate Undo. |
 | R07 | `page_quiet` waits for a quiet drawing and a paint before export. |

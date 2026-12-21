@@ -4,7 +4,7 @@
 
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
-import { board_stage_path, board_label, type BoardSession } from '../shared/board_session'
+import { board_draw_path, board_label, type BoardSession } from '../shared/board_session'
 import {
   board_sessions_count_max as sessions_count_max,
   path_sessions,
@@ -120,7 +120,7 @@ export async function board_port(): Promise<number | Outcome> {
 
 function stage_url(port: number, session: BoardSession): string {
   assert(port > 0, 'a running board has a port')
-  return `http://localhost:${port}${board_stage_path(session.id)}`
+  return `http://localhost:${port}${board_draw_path(session.id)}`
 }
 
 function answer_failure(answer: Extract<ApiAnswer, { kind: 'answer' }>): Outcome {

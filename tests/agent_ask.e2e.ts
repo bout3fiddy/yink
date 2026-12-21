@@ -178,7 +178,7 @@ test('an agent of another board of the project is asked there, and nowhere else'
     expect(ack('received').code).toBe('acknowledged')
 
     // The person on Sorrel's board sees it in Sorrel's conversation, naming the asker's board.
-    await ipad.goto(`${origin}/s/${other}/draw`)
+    await ipad.goto(`${origin}/s/${other}`)
     await chat_open(ipad)
     const line = messages(ipad).locator('.chat__asked')
     await expect(line).toHaveCount(1)
@@ -193,7 +193,7 @@ test('an agent of another board of the project is asked there, and nowhere else'
     await ipad.screenshot({ path: info.outputPath('asked-across-answered.png') })
 
     // The asker's own board shows none of it.
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.goto(`${origin}/s/${session}`)
     await chat_open(ipad)
     await expect(messages(ipad).locator('.chat__asked')).toHaveCount(0)
   })

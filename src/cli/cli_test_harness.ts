@@ -67,7 +67,7 @@ export function cli_harness() {
     }
     const started = await start()
     expect(started).toMatchObject({ code: 'started', port, stage_opened: false })
-    expect(started.draw_url).toEndWith(`:${port}/draw`)
+    expect(started.draw_url).toEndWith(`:${port}/`)
     return { dir, port, run, start, started, origin: `http://127.0.0.1:${port}` }
   }
 

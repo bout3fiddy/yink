@@ -66,7 +66,7 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
 
     // Switched off, the sheet is as it was: Open in chat, and no composer.
     expect(cli('feature-off', '--name', 'ask_reply')).toMatchObject({ code: 'feature_off' })
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const home = ipad.getByRole('main', { name: 'Home' })
     const at_work = home.getByRole('region', { name: 'At work' })
     const card = at_work.getByRole('button', { name: /^Agent/ })

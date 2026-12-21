@@ -114,7 +114,7 @@ test('multiplayer switched off leaves nothing of it on iPad or phone', async ({ 
     const scanned = await scan(stage)
     const origin = network_origin(scanned)
     await ipad.setViewportSize(ipad_landscape)
-    await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
+    await ipad.goto(`${origin}/s/${session}${scanned.search}`)
 
     // Feature is switched off in feature-list and returns 404 on multiplayer routes.
     expect(cli('feature-list').features).toContainEqual(
@@ -133,7 +133,7 @@ test('multiplayer switched off leaves nothing of it on iPad or phone', async ({ 
     await ipad.keyboard.press('Escape')
 
     // Settings has no Your name section on iPad or Phone.
-    await ipad.goto(`${origin}/draw?at=settings`)
+    await ipad.goto(`${origin}/?at=settings`)
     await expect(ipad.getByRole('heading', { name: 'Settings' })).toBeVisible()
     await expect(ipad.getByRole('heading', { name: 'Your name' })).toHaveCount(0)
     await ipad.setViewportSize(phone)
@@ -151,10 +151,10 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
     const origin = network_origin(scanned)
 
     await ipad.setViewportSize(ipad_landscape)
-    await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
+    await ipad.goto(`${origin}/s/${session}${scanned.search}`)
 
     // Owner sets display name in Settings.
-    await ipad.goto(`${origin}/draw?at=settings`)
+    await ipad.goto(`${origin}/?at=settings`)
     const name_field = ipad.getByRole('textbox', { name: 'Your name' })
     await expect(name_field).toBeVisible()
     await name_field.fill('Maya')
@@ -164,7 +164,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
 
     // Owner opens board and opens the Invite sheet from the board menu: an icon and the word the
     // sheet is called by, in line with the menu's other rows.
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.goto(`${origin}/s/${session}`)
     const rail = await open_boards_drawer(ipad)
     await rail
       .getByRole('link', { name: /Scratch pad|Board/ })

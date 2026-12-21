@@ -23,7 +23,6 @@ import {
   board_draw_path,
   board_id_pattern,
   board_page_parse,
-  board_stage_path,
 } from '../shared/board_session'
 import type { SketchBounds } from '../shared/canvas_types'
 import {
@@ -246,6 +245,7 @@ export type DaemonStatus = Pick<
 type DrawingData = {
   session_id: string
   role: Role
+  renders: boolean
   board: string
   parts: boolean
   gzip: boolean
@@ -394,7 +394,7 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
   // How this page takes what the board sends is settled here, with its one socket object.
   const minimal = socket_minimal(socket, data)
   const accepted = lookup.board.session_open(
-    data.session_id, data.role, minimal, data.guest, data.grant,
+    data.session_id, data.role, minimal, data.guest, data.grant, data.renders,
   )
 
   if (!accepted && !data.grant?.signal.aborted) {
@@ -1286,6 +1286,7 @@ function sync_upgrade(
   const data: DrawingData = {
     ...(resume && /^(new|[a-f0-9]{64})$/.test(resume) && { resume }),
     session_id, role, board, parts, gzip, device, guest: stamp,
+    renders: role === 'stage' || (local && !guest && url.searchParams.get('render') === '1'),
     ...(admission && { grant: admission }),
     ...(parts && front && front.length <= 133 && { front }),
   }
@@ -1303,7 +1304,7 @@ function status_read(
   assert(port > 0, 'the port is known once listening')
   const id = board.session
   const state = board.document_state()
-  const stage_path = home ? '' : board_stage_path(id)
+  const stage_path = home ? '' : board_draw_path(id)
   return {
     app: 'tldraw-sync',
     pid: process.pid,

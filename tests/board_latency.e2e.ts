@@ -77,6 +77,7 @@ function target(board: Board) {
 // Only the Mac's stage keeps the list of page pictures; a pen lists pages on the board's home.
 async function pages(page: Page, count: number, bounded = true) {
   if (!bounded) await page.evaluate(shot_probe)
+  await strip_open(page)
   await page.evaluate(picker_probe, count)
   await page.locator('.pages-pill__button').click()
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
@@ -94,7 +95,7 @@ type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean; require_
 async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   const { after_ms, from_home = false, bounded = true } = way
   const stage = screen === 'stage'
-  const href = '/s/' + board.id + (stage ? '' : '/draw')
+  const href = '/s/' + board.id
   const link = page.locator('.rail__link[href="' + href + '"]')
   // From a board the list of boards opens from the strip; from Home, from Home's own button.
   if (from_home) await page.locator('.home__boards').tap()
@@ -138,8 +139,8 @@ async function screen_open(browser: Browser, host: Host, screen: Screen) {
   await page.addInitScript(landing_probe)
   const url =
     screen === 'paired'
-      ? host.handshake + '/draw?device=' + host.code
-      : host.local + (stage ? '/s/default' : '/draw')
+      ? host.handshake + '/?device=' + host.code
+      : host.local + (stage ? '/s/default' : '/')
   await page.goto(url)
   await page.waitForFunction(() => window.boardLatency.shell_ms !== undefined, undefined, {
     timeout: 15_000,
@@ -407,7 +408,7 @@ async function follow(
     await expect(page.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()
     await page.evaluate(frame_gap_probe)
     await phone.addInitScript(landing_probe)
-    await phone.goto(handshake + '/draw?device=' + code)
+    await phone.goto(handshake + '/?device=' + code)
     await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
     await phone.evaluate(sync_probe)
     if (cpu_slowdown) {
@@ -535,7 +536,7 @@ if (real_benchmark) {
   test('plain preview labels share styles and match native export', async ({ page }) => {
     await with_host(async (host) => {
       const board = host.boards.find((one) => one.name === 'atlas')!
-      await page.goto(host.local + '/s/' + board.id + '/draw')
+      await page.goto(host.local + '/s/' + board.id)
       await expect(page.locator(target(board))).toBeVisible()
       const { label_pixels } = await import('./fixtures/latency_pixels')
       const result = await label_pixels(page)

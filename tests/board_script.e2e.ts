@@ -113,13 +113,16 @@ test('a script runs where it is started, cut off from the network, and edits und
     await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
 
-    // The Mac's screen runs it too, and is refused the edit.
+    // The desktop now has the same edit and undo path.
     const before = cli.read()
     await tap_shape(stage, scene, 'Script', false)
     await expect(stop(stage)).toBeVisible()
     await expect(label(stage, 'No network')).toBeVisible()
     await tap_shape(stage, scene, 'Button', false)
-    await expect(label(stage, 'Refused: this screen does not edit')).toBeVisible()
+    await expect(label(stage, 'Taps: 1')).toBeVisible()
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
+    await stage.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(200)
     expect(cli.read().hashes).toEqual(before.hashes)
   })
 })

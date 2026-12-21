@@ -37,13 +37,14 @@ export function use_stage_preview(
   editor: Editor | null,
   hash: MutableRefObject<string | undefined>,
   failed: (reason: string) => void,
+  enabled: boolean,
 ) {
   const painted = use_first_paint(editor)
   type Preview = { phase: 'opening' } | { phase: 'showing'; session: string; url: string }
   const [preview, show] = useState<Preview>({ phase: 'opening' })
 
   useEffect(() => {
-    if (painted) return
+    if (!enabled || painted) return
 
     const abort = new AbortController()
     const deadline = window.setTimeout(() => abort.abort(), 5000)
@@ -92,7 +93,7 @@ export function use_stage_preview(
 
       if (object_url) URL.revokeObjectURL(object_url)
     }
-  }, [session, painted, hash, failed])
+  }, [session, painted, hash, failed, enabled])
 
   if (painted || preview.phase === 'opening' || preview.session !== session) return ''
   return preview.url

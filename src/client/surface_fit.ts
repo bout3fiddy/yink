@@ -1,6 +1,5 @@
 // Bringing something into view on the one canvas, in one glide (`view_glide.ts`). Only a
-// person's explicit action moves the draw page's camera: a new revision never does. The stage
-// keeps the whole board in view by itself (`stage_mount.ts`).
+// person's explicit action moves the draw page's camera: a new revision never does.
 
 import { Box, Vec, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'

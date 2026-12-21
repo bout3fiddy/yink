@@ -70,7 +70,7 @@ test('the same requests, timed', async ({ browser }) => {
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
     await stage.goto(String(created.stage_url))
-    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}`)
     await chat_open(page)
     const started_ms = Date.now()
     await page.getByRole('button', { name: 'Start Claude' }).click()

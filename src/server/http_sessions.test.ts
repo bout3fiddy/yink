@@ -194,8 +194,8 @@ test('every board has its own address, and old addresses are the default board',
   }
 
   // Each board's QR code leads to its own draw page; the default one is unchanged.
-  expect((await get('/api/pairing')).url).toBe('http://test.local:5173/draw')
-  expect((await get(`/api/pairing?session=${id}`)).url).toBe(`http://test.local:5173/s/${id}/draw`)
+  expect((await get('/api/pairing')).url).toBe('http://test.local:5173/')
+  expect((await get(`/api/pairing?session=${id}`)).url).toBe(`http://test.local:5173/s/${id}`)
   expect((await fetch(`${origin}/api/pairing?session=ffffffffffffffff`)).status).toBe(404)
   expect((await fetch(`${origin}/api/status?session=nope`)).status).toBe(400)
   expect(

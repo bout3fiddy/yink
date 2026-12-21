@@ -65,7 +65,7 @@ test('pages go in folders on the board’s home, and every device sees them', as
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
-    await other.goto(`${origin}/s/${session}/draw`)
+    await other.goto(`${origin}/s/${session}`)
     const there = await board_home_open(other)
     await expect(there.getByRole('region', { name: 'Sketches' })).toBeVisible()
     await shot_checked(other, 'board-home-phone.png')

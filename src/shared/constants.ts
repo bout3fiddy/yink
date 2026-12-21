@@ -7,7 +7,7 @@ import { assert } from './assert'
 export const port_default = 7357
 
 // Paths shared by the server and the client.
-export const path_draw = '/draw'
+export const path_draw = '/'
 export const path_sync = '/sync'
 export const path_drawing_png = '/api/drawing.png'
 export const path_stage_preview = '/api/stage-preview.png'

@@ -1,4 +1,4 @@
-// The live connection to the board on the Mac. Both pages use it; only the role differs.
+// The live connection to the board on the Mac.
 
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
@@ -57,7 +57,7 @@ const ClientWebSocketAdapter = gzip_adapter(
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()
 
-// Nobody else's cursor belongs on this board: there is one pen, and the stage only watches.
+// Every editor keeps its own cursor.
 export const components_quiet: TLComponents = { CollaboratorCursor: null }
 
 // The rest of another person's presence is drawn by the canvas's overlays. Each of these takes
@@ -141,10 +141,17 @@ function first_address(address: URL, screen: Role | 'guest', session: string) {
   return first
 }
 
-function board_uri(role: Role, session: string) {
+// Only the computer running the board should spend time exporting pictures.
+// No network device or guest is asked to do it.
+export const local_editor = typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+  !window.matchMedia('(pointer: coarse)').matches
+
+function board_uri(role: Role, session: string, renders: boolean) {
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
   const url = new URL(path_sync, `${protocol}://${window.location.host}`)
   url.search = `role=${role}&${board_query(session)}`
+  if (renders) url.searchParams.set('render', '1')
   if (page_generation) url.searchParams.set('generation', page_generation)
   return gzip_asked(url, gzip).href
 }
@@ -152,7 +159,8 @@ function board_uri(role: Role, session: string) {
 // One board session's room. The sync library adds its own `sessionId` for this connection.
 export function use_board_store(screen: Role | 'guest', session: string) {
   const role = screen === 'guest' ? 'draw' : screen
-  const uri = board_uri(role, session)
+  const renders = screen === 'draw' && local_editor
+  const uri = board_uri(role, session, renders)
   // With a current user the canvas would write a record of them on every opening.
   const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
@@ -175,7 +183,7 @@ export function use_board_store(screen: Role | 'guest', session: string) {
       address.searchParams.set('storeId', query.storeId)
 
       // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
-      if (role !== 'draw') {
+      if (renders) {
         return watched(new ClientWebSocketAdapter(() => road_socket(address.href)))
       }
 
@@ -196,11 +204,11 @@ export function use_board_store(screen: Role | 'guest', session: string) {
       loading.finish = () => staged.finish()
       return staged
     }
-  }, [uri, role, loading, session, screen, schema])
-  // The board speaks to a stage over this connection only to ask it to render something.
+  }, [uri, renders, loading, session, screen, schema])
+  // The board speaks to the local editor over this connection only to ask it to render something.
   const heard = useMemo(
-    () => (data: unknown) => (role === 'stage' ? render_heard(session, data) : undefined),
-    [role, session],
+    () => (data: unknown) => (renders ? render_heard(session, data) : undefined),
+    [renders, session],
   )
   const board = useSync({
     schema, connect, assets: asset_store, users, onCustomMessageReceived: heard,

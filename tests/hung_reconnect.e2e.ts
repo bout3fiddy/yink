@@ -101,7 +101,7 @@ test('a reconnect that hangs is made again by the page, with no reload', async (
       const pad = await profile.newPage()
       let loads = 0
       pad.on('load', () => loads++)
-      await pad.goto(`${way.origin}/s/${session}/draw`)
+      await pad.goto(`${way.origin}/s/${session}`)
       await expect(pad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
       await chat_open(pad)
       const notice = pad.locator('.chat__notice')
@@ -139,7 +139,7 @@ test('a connection that opens and is never answered is made again, with what was
       const pad = await profile.newPage()
       let loads = 0
       pad.on('load', () => loads++)
-      await pad.goto(`${way.origin}/s/${session}/draw`)
+      await pad.goto(`${way.origin}/s/${session}`)
       await expect(pad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
       await chat_open(pad)
       const notice = pad.locator('.chat__notice')
@@ -189,7 +189,7 @@ test('a connection that died while the page was out of sight is made again on re
       const pad = await profile.newPage()
       let loads = 0
       pad.on('load', () => loads++)
-      await pad.goto(`${way.origin}/s/${session}/draw`)
+      await pad.goto(`${way.origin}/s/${session}`)
       await expect(pad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
 
       await sight_set(pad, false)
@@ -221,7 +221,7 @@ test('a question the chat was waiting on when the page went out of sight is aske
       pad.on('load', () => loads++)
       const held = held_watch(pad, (path) =>
         path.startsWith('/api/whiteboard/chat?') && path.includes('wait=1'))
-      await pad.goto(`${way.origin}/s/${session}/draw`)
+      await pad.goto(`${way.origin}/s/${session}`)
       await chat_open(pad)
       await expect.poll(() => held.some((entry) => entry.text === null)).toBe(true)
 
@@ -331,7 +331,7 @@ test('a lost push answer keeps offline edits and undos once on reconnect', async
       let loads = 0
       pad.on('load', () => loads++)
       const gate = await sync_gate(pad)
-      await pad.goto(`${origin}/s/${session}/draw`)
+      await pad.goto(`${origin}/s/${session}`)
       await expect(pad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
       await expect.poll(() => gate.state.connects).toBe(1)
 
@@ -426,8 +426,8 @@ test(
       first.pad.on('load', () => loads++)
       const gate = await sync_gate(first.pad)
       await Promise.all([
-        first.pad.goto(`${origin}/s/${session}/draw`),
-        second.pad.goto(`${origin}/s/${session}/draw`),
+        first.pad.goto(`${origin}/s/${session}`),
+        second.pad.goto(`${origin}/s/${session}`),
       ])
       await Promise.all([
         expect(first.pad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible(),

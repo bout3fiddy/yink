@@ -96,7 +96,7 @@ test('a board with unread answers is marked in the list of boards on another boa
     await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await rail_new(boards, 'New board')
-    await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
+    await expect(ipad).not.toHaveURL(`${origin}/s/${session}`)
     const elsewhere = ipad.url()
     await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -113,7 +113,7 @@ test('a board with unread answers is marked in the list of boards on another boa
 
     // On the board itself the count is on Chat, and read there it is gone from the list too.
     await boards.getByRole('link', { name: /2 new answers/ }).click()
-    await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     await expect(unread(ipad)).toHaveText('2')
     await chat_open(ipad)
     await expect(unread(ipad)).toHaveCount(0)
@@ -148,7 +148,7 @@ test('a dot stands before a board in the list while an agent is there, at work o
     const dots = boards.getByTestId('rail-listening')
     const there = boards.getByRole('link', { name: /, agent listening/ })
     await chat_send(ipad, 'Are you there?')
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.goto(`${origin}/s/${session}`)
     await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await rail_new(boards, 'New project')
@@ -209,7 +209,7 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
 
     try {
       ack(bound, agent.event, 'received')
-      await ipad.goto(`${origin}/s/${session}/draw`)
+      await ipad.goto(`${origin}/s/${session}`)
       await open()
       await expect(at_work).toHaveCount(0)
       ack(bound, agent.event, 'working', '--message', 'Building')
@@ -219,7 +219,7 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(strokes).toHaveCount(1)
       await shot_checked(ipad, 'rail-tally-here.png')
       await rail_new(boards, 'New board')
-      await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
+      await expect(ipad).not.toHaveURL(`${origin}/s/${session}`)
       await open()
       await expect(at_work).toHaveCount(1)
       await ipad.emulateMedia({ reducedMotion: 'no-preference' })
@@ -435,8 +435,8 @@ async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   const board_open = async (id: string) => {
     await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-    await boards.locator(`a[href="/s/${id}/draw"]`).click()
-    await expect(ipad).toHaveURL(new RegExp(`/s/${id}/draw$`))
+    await boards.locator(`a[href="/s/${id}"]`).click()
+    await expect(ipad).toHaveURL(new RegExp(`/s/${id}$`))
   }
   await chat_send(ipad, 'Is the gateway the slow part?')
   const asked = (bound('poll').events as Json[]).at(-1)!
@@ -519,7 +519,7 @@ async function stranger_chats({ ipad, origin, session, bound }: Linked) {
 
   try {
     const stranger = await profile.newPage()
-    await stranger.goto(`${origin}/s/${session}/draw`)
+    await stranger.goto(`${origin}/s/${session}`)
     expect(new URL(stranger.url()).hash).toBe('')
     await chat_open(stranger)
     await expect(standing_trouble(stranger)).toHaveCount(0)

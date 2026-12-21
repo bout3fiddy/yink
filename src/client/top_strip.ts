@@ -1,7 +1,7 @@
 // The pen's top left: one round stone, Menu, that opens sideways into a strip of the list of
 // boards, Home, the board's name after its project's, and the drawing's views and pages. The
 // strip is open on one board at a time, so going anywhere folds it, and a board always opens
-// folded. The stage keeps its row as it was: the Mac's own screen has no Home to go to.
+// folded.
 
 import type { Role } from '../shared/constants'
 

@@ -59,7 +59,7 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
     mac.setDefaultNavigationTimeout(navigation_ms)
 
     try {
-      await mac.goto(`${board.origin}/s/${board.session}/draw`)
+      await mac.goto(`${board.origin}/s/${board.session}`)
       await expect(surface(mac)).toBeVisible()
       await step('the strip floats with its four tools, Fit and Paste', () => strip_only(mac))
       await step('the agent adds a coloured native shape', async () => {

@@ -56,7 +56,7 @@ async function open_board(root: string, sheet: string, page: Page, stage: Page) 
   const { origin } = new URL(url)
   await stage.goto(url)
   await expect(stage.locator('.tl-canvas')).toBeVisible()
-  await page.goto(`${origin}/s/${session}/draw`)
+  await page.goto(`${origin}/s/${session}`)
   await pen_take(page)
   const tabs = !['plain', 'blank'].includes(sheet)
 

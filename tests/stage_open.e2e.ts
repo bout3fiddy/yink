@@ -5,12 +5,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { path_sync } from '../src/shared/constants'
+import { strip_open } from './top_strip'
+import { fit_drawing } from './one_canvas'
 import { stage_open_probe } from './fixtures/stage_open_probe'
 import { command, pen_take, start_disposable, stroke } from './whiteboard_board'
 
 test.use({ trace: 'off', viewport: { width: 1440, height: 900 } })
 
 async function choose(page: Page, id: string) {
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await page.locator(`.rail__link[href="/s/${id}"]`).click()
 }
@@ -82,6 +85,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     })
 
     await page.goto(url, { waitUntil: 'commit' })
+    await fit_drawing(page)
     await expect(house).toBeInViewport()
     await interactive(page, 'cold A')
     await expect.poll(() => puts, { timeout: 30_000 }).toBe(1)
@@ -93,6 +97,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     const validated = page.waitForResponse((r) => r.url().includes('/api/stage-preview.png?'))
     await choose(page, session)
     expect((await validated).status()).toBe(304)
+    await fit_drawing(page)
     await expect(house).toBeInViewport()
     await interactive(page, 'return A')
     console.log('connect message sizes (A, B, A):', connects)
@@ -106,6 +111,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await expect(house).toHaveCount(0)
     await expect(pair).toHaveCount(0)
     await release_connect(page)
+    await fit_drawing(page)
     await expect(house).toBeInViewport()
     await expect(preview).toHaveCount(0)
     await expect(pair).toBeVisible()
@@ -115,8 +121,8 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
 
     await choose(page, empty)
     await expect(pair).toBeVisible()
-    const pen = await page.context().newPage()
-    await pen.goto(`${url}/draw`)
+    const pen = await page.context().browser()!.newPage({ hasTouch: true })
+    await pen.goto(`${url}`)
 
     // While it loads, tldraw shows a placeholder `.tl-canvas` under its loading screen, and a
     // stroke then lands on that screen. The Pen button exists only once the editor is mounted.
@@ -134,6 +140,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await expect(preview).toHaveCount(0)
     await expect(house).toHaveCount(0)
     await release_connect(page)
+    await fit_drawing(page)
     await expect(page.locator('.surface [data-shape-type="draw"]')).toBeInViewport()
 
     // Same-page back while offline: no stale canvas or preview. A new attempt on the same
@@ -151,6 +158,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await expect(house).toHaveCount(0)
     await page.context().setOffline(false)
     await retry.click()
+    await fit_drawing(page)
     await expect(page.locator('.surface [data-shape-type="draw"]')).toBeInViewport()
   } finally {
     await page.close()

@@ -1,12 +1,9 @@
-// The app itself, fetched by main.ts. One build, two pages. The address decides the role and
-// the board: the QR code leads to a board's draw page, and the Mac opens its stage. `/` and
-// `/draw` are role-specific homes.
-
+// Home and board links open the same editor on every device.
 import './app_styles'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { assert } from '../shared/assert'
-import { board_page_parse } from '../shared/board_session'
+import { board_draw_path, board_page_parse } from '../shared/board_session'
 import { App } from './app'
 import { generation_valid } from '../shared/generation'
 import { page_generation } from './page_generation'
@@ -34,7 +31,13 @@ assert(root !== null, 'the page has a root element')
 
 const page = board_page_parse(window.location.pathname) ?? {
   id: null,
-  role: 'stage' as const,
+  role: 'draw' as const,
+}
+
+// Canonicalise saved links in place, keeping pairing, guest and navigation parameters.
+if (location.pathname.endsWith('/draw')) {
+  const path = page.id === null ? '/' : board_draw_path(page.id)
+  history.replaceState(history.state, '', path + location.search + location.hash)
 }
 
 // Older daemons without either signal cannot safely host this client.
@@ -50,7 +53,7 @@ if (native) {
   window.addEventListener('hashchange', device_paired)
 }
 
-// An address from the stage's QR or `yink pair` carries a code: it paired this device
+// An address from a QR or `yink pair` carries a code: it paired this device
 // with the Mac as the page opened (http_gate.ts). The code stays in the address while this page
 // is open: an icon saved to the home screen from here keeps its own storage and cookies, apart
 // from the browser's, and pairs itself with the same code when it first opens. It is kept in the
@@ -88,18 +91,8 @@ touch_wake_install(document)
 // What is pressed, and where, told to the person's own Mac (telemetry.ts): on for everyone.
 if (native) telemetry_install(document)
 
-// Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
-
-// It brings the canvas, so it is fetched with the stage's page.
-async function stage_install(): Promise<void> {
-  const { hidden_frames_install } = await import('./hidden_frames')
-  hidden_frames_install()
-
-  // After the frames: a stage on loan counts its idle time while hidden too.
-  stage_lent_install()
-}
-
-if (page.role === 'stage' || page.id !== null) canvas_fetch(page.role)
+stage_lent_install()
+if (page.id !== null) canvas_fetch()
 
 // Earlier QR codes put a pairing credential in the address, and earlier pages kept one in this
 // browser. Neither grants anything now: the link alone opens the board and its chat. Both are
@@ -130,12 +123,11 @@ const render = () =>
   createRoot(root).render(
     <StrictMode>
       {native ? (
-        <App role={page.role} initial={page.id} />
+        <App initial={page.id} />
       ) : (
         <Notice text="Unsupported board. Open a board on a computer running Yink." />
       )}
     </StrictMode>,
   )
 
-if (native && page.role === 'stage') void stage_install().then(render)
-else render()
+render()

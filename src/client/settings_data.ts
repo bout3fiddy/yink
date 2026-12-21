@@ -127,7 +127,7 @@ export async function pair_code(): Promise<PairCode | null> {
 // the https address this Mac is reached by from anywhere, or else where this page came from.
 export function pair_link(link: string | null, code: string): string {
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
-  return `${link ?? window.location.origin}/draw?device=${code}`
+  return `${link ?? window.location.origin}/?device=${code}`
 }
 
 // Least error correction, as the Mac's own code has: a screen is not torn or smudged.

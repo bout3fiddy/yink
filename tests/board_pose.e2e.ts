@@ -117,6 +117,7 @@ test('a finger drags a shape on one screen, and where it is let go is kept', asy
     // The stage follows the new drawing after the pen rests, independently of
     // Fit on the iPad. Wait for the far edge and the last subpixel of its glide
     // before comparing exact positions across the drag.
+    await fit(stage, scene)
     await expect_framed(painted(stage, scene, 'Script'))
     await steady_box(async () => JSON.stringify(await middle(stage, scene, 'Target')))
     const on_stage = await middle(stage, scene, 'Target')
@@ -296,7 +297,9 @@ test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothin
 }) => {
   await shared_board.linked(browser, async (board) => {
     const { stage } = board
-    const cli = seed(board, slider)
+    // A temporary pose leaves the shared drawing alone until the script requests an edit.
+    const pose_only = slider.replace('await board.edit({ update: [to] })', '{ ok: false }')
+    const cli = seed(board, pose_only)
     const scene = cli.read()
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await stage.waitForTimeout(400)
@@ -402,7 +405,7 @@ async function pose_camera(page: Page, on_ipad: boolean, x: number, y: number) {
     await page.mouse.move(420, 320)
     // As in stage_camera, the SDK can take one wheel event for the end of a gesture.
     for (let tick = 0; tick < 3; tick++) await page.mouse.wheel(12, 16)
-    await expect(page.getByRole('button', { name: 'Recenter board' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Fit drawing' })).toBeVisible()
     // WebKit can deliver the last wheel delta after the button appears.
     await camera_rested(page)
   }

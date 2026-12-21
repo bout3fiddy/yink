@@ -122,7 +122,7 @@ async function board_start(root: string, sheet = 'seasons') {
   const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
   return {
     scene: `${origin}/api/drawing.json?session=${session}`,
-    draw: `${origin}/s/${session}/draw`,
+    draw: `${origin}/s/${session}`,
   }
 }
 

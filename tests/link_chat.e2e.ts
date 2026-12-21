@@ -40,7 +40,7 @@ function link(board: Linked, owner: string) {
 async function choose(page: Page, id: string) {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
-  await page.locator(`a[href="/s/${id}/draw"]`).click()
+  await page.locator(`a[href="/s/${id}"]`).click()
   await chat_open(page)
 }
 
@@ -110,7 +110,7 @@ test('each board link chats on its own board, through a restart and on any host 
       }
 
       const c = link(board, 'new-board')
-      const fresh = await visit(stranger, `${origin}/s/${c.id}/draw`)
+      const fresh = await visit(stranger, `${origin}/s/${c.id}`)
       await chat_send(fresh, 'New board, no scan')
       expect(c.poll().map((e: { text: string }) => e.text)).toEqual(['New board, no scan'])
     } finally {
@@ -136,7 +136,7 @@ test('a retired pairing link or stored credential is dropped and grants nothing'
           enrollments.push(request.url())
         }
       })
-      await page.goto(`${origin}/s/${session}/draw`)
+      await page.goto(`${origin}/s/${session}`)
       await page.evaluate((id) => {
         localStorage.setItem('board.pair.browser', 'a'.repeat(64))
         localStorage.setItem(`board.pair.${id}`, 'b'.repeat(64))
@@ -148,7 +148,7 @@ test('a retired pairing link or stored credential is dropped and grants nothing'
       await page.goto('about:blank')
 
       for (const fragment of [`#enroll=${'d'.repeat(64)}`, `#pair=${'e'.repeat(64)}`]) {
-        await page.goto(`${origin}/s/${session}/draw${fragment}`)
+        await page.goto(`${origin}/s/${session}${fragment}`)
         await chat_open(page)
         expect(new URL(page.url()).hash).toBe('')
         await ready(page)

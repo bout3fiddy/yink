@@ -60,7 +60,7 @@ test('away, the page meets its computer and the handshake server carries nothing
     const root = page.locator('html')
 
     // Paired at the handshake server, as the QR pairs a device: the page is the handshake server's.
-    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    await page.goto(`${handshake}/s/${session}?device=${code}`)
     expect(new URL(page.url()).origin).toBe(handshake)
 
     // The page meets its computer, and its line opens.
@@ -186,7 +186,7 @@ test('away, the page meets its computer and the handshake server carries nothing
     // and closed the second's, without end. Each page keeps its own, and none asks again.
     const others = [await context.newPage(), await context.newPage()]
     for (const other of others) {
-      await other.goto(`${handshake}/s/${session}/draw`)
+      await other.goto(`${handshake}/s/${session}`)
       await expect(other.locator('html')).toHaveAttribute('data-board-line', 'open', {
         timeout: 30_000,
       })
@@ -235,7 +235,7 @@ test('on a network that keeps the two apart, the page says why and the handshake
         }
       }
     })
-    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    await page.goto(`${handshake}/s/${session}?device=${code}`)
 
     await expect(root).toHaveAttribute('data-board-line', 'blocked', { timeout: 40_000 })
     await expect(root).toHaveAttribute('data-board-line-why', 'web_only')
@@ -320,9 +320,9 @@ test('a page back before its network is has its line soon after, and says so mea
         ;(window as unknown as { network_shut: boolean }).network_shut = value!
         if (tell) window.dispatchEvent(new Event('online'))
       }, [value, tell])
-    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    await page.goto(`${handshake}/s/${session}?device=${code}`)
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
-    await page.goto(`${handshake}/draw`)
+    await page.goto(`${handshake}/`)
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
     await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
     const notice = page.getByRole('status').filter({ hasText: 'Reconnecting' })

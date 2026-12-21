@@ -39,8 +39,8 @@ const overview: Diagram = {
     zone('Your devices', [0, 0, 204, 480], [
       card('draw', 'device', [12, 70, 180, 110], 'Draw page',
         'Tablet or phone: the canvas, chat, living sketches, pen and voice.'),
-      card('stage', 'device', [12, 270, 180, 122], 'Stage',
-        'Local read-only view. Renders snapshots on demand; closes after 2 min idle.'),
+      card('stage', 'device', [12, 270, 180, 122], 'Local editor',
+        'The same board on your computer. Also renders snapshots on demand.'),
     ]),
     zone('Your computer', [256, 0, 484, 480], [
       card('server', 'board', [272, 70, 200, 110], 'Board server',

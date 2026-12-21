@@ -86,7 +86,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
 
     await step('the Mac and the iPad both open the drawing at rest', async () => {
       await stage.goto(stage_url)
-      await ipad.goto(`${origin}/s/${session}/draw`)
+      await ipad.goto(`${origin}/s/${session}`)
       await fit_drawing(ipad)
       await view_is(stage, summer)
       await view_is(ipad, summer)
@@ -343,7 +343,7 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     const listed = command(native, 'session-list').sessions as { id: string; stage_url: string }[]
     const origin = new URL(listed.find((board) => board.id === session)!.stage_url).origin
     await interrupt_second_pen_lift(ipad)
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.goto(`${origin}/s/${session}`)
     await fit_drawing(ipad)
     await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
     await pen_take(ipad)

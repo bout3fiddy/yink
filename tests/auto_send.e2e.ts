@@ -152,7 +152,7 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
       const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
       await expect.poll(there, { timeout: navigation_ms }).toBe(1)
       expect(cli('feature-on', '--name', 'auto_send')).toMatchObject({ code: 'feature_on' })
-      await ipad.goto(`${origin}/draw`)
+      await ipad.goto(`${origin}/`)
       await microphone_fake(ipad)
       const sent = messages_sent(ipad)
       const given = sound_given(ipad)

@@ -5,7 +5,6 @@
 
 import { lazy, Suspense, useEffect, useState, type ComponentProps, type ComponentType } from 'react'
 import { canvas_css } from './canvas_css'
-import type { Role } from '../shared/constants'
 
 type Late<P> = {
   (props: P): JSX.Element
@@ -41,7 +40,6 @@ function late<P extends object>(load: () => Promise<ComponentType<P>>): Late<P> 
 }
 
 type Draw = typeof import('./draw_page')
-type Stage = typeof import('./stage_page')
 type Guest = typeof import('./guest_page')
 type Project = typeof import('./project_page')
 type Sheets = typeof import('./page_sheets')
@@ -52,9 +50,6 @@ const canvas_first = () => import('tldraw').then(() => undefined)
 
 export const DrawPage = late<ComponentProps<Draw['DrawPage']>>(() =>
   import('./draw_page').then((all) => all.DrawPage),
-)
-export const StagePage = late<ComponentProps<Stage['StagePage']>>(() =>
-  import('./stage_page').then((all) => all.StagePage),
 )
 export const GuestBoardPage = late<ComponentProps<Guest['GuestBoardPage']>>(() =>
   import('./guest_page').then((all) => all.GuestBoardPage),
@@ -88,8 +83,8 @@ export function PageSheets(props: ComponentProps<Sheets['PageSheets']>) {
   return ready || pressed ? <Sheets {...props} /> : null
 }
 
-export function canvas_fetch(role: Role): void {
-  void (role === 'draw' ? DrawPage : StagePage).fetch()
+export function canvas_fetch(): void {
+  void DrawPage.fetch()
 }
 
 // What a press on Home can open next, the canvas before what stands on it. Running a script holds

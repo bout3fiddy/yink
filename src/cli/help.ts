@@ -123,8 +123,7 @@ started again. It runs with no network, storage or document, and speaks only thr
 ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
-a second. Locked shapes and script shapes cannot be edited, and the computer's stage makes no
-edits: so a script goes on a group or a shape of its own, never on one it is to move or
+a second. Locked shapes and script shapes cannot be edited. A script goes on a group or a shape of its own, never on one it is to move or
 rewrite. A group is a shape of type group with empty props, and its x, y is where 0, 0 is for
 the shapes whose parentId it is: x, y are always those an edit sets, in every call.
 To move, turn, stretch or fade a shape as it goes, pose it: that is that screen's alone, and
@@ -252,7 +251,7 @@ export const help_top = `Yink: draw on a tablet or phone, sync locally, work wit
 
 Usage: yink <command> [options]
 
-  start           Start the board server in the background and open the stage
+  start           Start the board server in the background and open Home
   fetch           Save the current drawing as a PNG and print its path
   status          Show the board's addresses and active connections
   stop            Save state and stop the daemon
@@ -280,7 +279,7 @@ Usage: yink <command> [options]
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
-  whiteboard-link        Start or reopen a bound board and its stage
+  whiteboard-link        Start or reopen a bound board in the browser
   whiteboard-directives  Print the versioned workflow and argv templates
   whiteboard-join        Add an independent participant to a board (no displacement)
   whiteboard-members     List board members and the current roster revision
@@ -372,8 +371,8 @@ as props.richText, which is what the scene shows. A shape that gives richText is
 
 export const help_commands: Record<Command, string> = {
   start: `Usage: yink start [--port <n>] [--no-open] [--json | --quiet]
-Start a background board, or report the one already running. Open its stage unless --no-open.
-Without --port use ${port_default} if available, otherwise a free port. Scan the stage QR to draw.`,
+Start a background board, or report the one already running. Open Home unless --no-open.
+Without --port use ${port_default} if available, otherwise a free port. Scan the QR code to draw.`,
   serve: `Usage: yink serve [--port <n>] [--json]
 Serve the native board in this terminal until Ctrl-C. No marker is required.
 Only a fresh root can start empty. For damaged or legacy storage, stop and restore a native backup.
@@ -385,15 +384,15 @@ as in whiteboard-link --help. Never remove or recycle a pinned marker.`,
   stop: `Usage: yink stop [--json]
 Save and stop the daemon. Stopping an already stopped board succeeds.`,
   fetch: `Usage: yink fetch [--session <id>] [--out <file>] [--no-open] [--json | --quiet]
-Save the current drawing. If its PNG is stale, the stage must render it; --no-open prevents
+Save the current drawing. If its PNG is stale, the local editor must render it; --no-open prevents
 opening that page automatically. JSON reports path, session, document_hash and bytes_count.
-An empty board returns board_empty. A missing stage returns stage_closed with --no-open.`,
+An empty board returns board_empty. A missing tab returns stage_closed with --no-open.`,
   status: `Usage: yink status [--session <id>] [--json | --quiet]
 Report addresses, connections, shape count, document hash, link status and agent revision.
 When Tailscale is active, also the same board's draw page on this computer's tailnet address
 (JSON tailnet_draw_url, otherwise null).`,
   'session-list': `Usage: yink session-list [--json | --quiet]
-List boards oldest first. The first one opens at / and /draw. Only the original board is default.`,
+List boards oldest first. Home opens at /. A board opens at /s/<id>. Only the original board is default.`,
   'session-create': `Usage: yink session-create [--name <name>] [--project <id>]
     [--json | --quiet]
 Create an empty board. Without --name it starts untitled until renamed.
@@ -555,7 +554,7 @@ No other binding moves. Interrupted work is never silently repeated.`,
   --revision <revision from whiteboard-members> --label <name> --out <new-private-file>
 Revokes only the named member and installs a fresh identity. To add someone instead, use join.`,
   'whiteboard-inspect': `Usage: yink whiteboard-inspect --owner <id> --target <board> --json
-Select the exact id from session-list or its local stage URL. The personal default is not linkable.
+Select the exact id from session-list or its local URL. The personal default is not linkable.
 Returns session, revision, leave (current board to release) and displace (owner to replace).
 deliveries lists {session, unpolled, queued, received, working} for the target then leave board.
 queued counts exposed queued messages only. interrupted lists their exact ids, boards and states.
@@ -565,7 +564,7 @@ Cancel here to keep both boards as they are.`,
     --revision <inspected-revision> --leave <current-id|~> --displace <previous-owner|~>
     --interrupt <inspected-recovery-token|~> --out <new-private-file> --json
 Review every consequence, including none (pass a literal '~'). Never reuse an old file.
-A device keeps the board link it has open. To chat on the target, open its link or stage QR.
+A device keeps the board link it has open. To chat on the target, open its link.
 Unpolled work stays queued on its own board. A possibly delivered, unfinished request blocks a move.
 Only pass the recovery token if you intend to interrupt the listed deliveries on both boards.
 It marks exposed unfinished messages interrupted, without answering or replaying them.
@@ -719,7 +718,7 @@ Pair a tablet or phone with this computer. Remote devices must be paired to open
 your local network and remotely via the handshake server. Paired devices can view and edit boards,
 start or end agents, and approve agent actions. Prints a QR code and pairing link valid for ten
 minutes (up to three devices). Adding the opened page to your Home Screen preserves the pairing.
-The stage page also displays a pairing QR code.`,
+The local board also displays a pairing QR code.`,
   unpair: `Usage: yink unpair
 Revoke all paired devices immediately across both your local network and the handshake server. Use
 this if a device is lost or no longer trusted, then re-pair the devices you keep.`,
@@ -1000,7 +999,7 @@ Render shapes you drew or the area you are editing as a PNG to check layout and 
 board screenshot still requires explicit user approval (see fetch).
 
 --shapes renders the listed shapes with ${render_margin_units} page units of padding. --area renders
-that rectangle on --page (or the stage's current page if omitted). Rendered by the stage at up to
+that rectangle on --page (or the local editor's current page if omitted). Rendered by the editor at up to
 ${image_scale_max} px per page unit and ${image_edge_pixels_max} px per side.
 
 JSON returns path, bounds, scale, pixel width/height, and shapes ({id, type, x, y, w, h} in page
@@ -1008,7 +1007,7 @@ units, with wrapped text height). Pixel (px, py) maps to page (bounds.x + px / s
 bounds.y + py / scale). Lists up to ${render_shapes_listed_max} shapes (shapes_count gives total).
 
 Limits: up to ${ids_max} shape IDs; area up to ${extent_max} units per side. Missing IDs fail with
-unknown_shapes; empty areas fail with area_empty (exit 3). Opens a stage tab automatically unless
+unknown_shapes; empty areas fail with area_empty (exit 3). Opens a local tab automatically unless
 --no-open is set (stage_closed, exit 4).`,
   'script-try': `Usage: yink script-try --scene <scene.json> [--edit <edit.json>]
     --shape <id> [--source <file>] [--tap <id-or-role>[@x,y]]

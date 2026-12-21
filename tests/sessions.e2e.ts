@@ -239,12 +239,12 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   const peer = await context.newPage()
   await peer.goto(`${origin}/s/${second}`)
   await expect(peer).toHaveTitle('Review sketch, Yink')
-  await page.goto(`${origin}/s/${first}/draw`)
+  await page.goto(`${origin}/s/${first}`)
   await rail_open(page)
   const list = rail(page)
   await rename_inactive(page, peer)
   const row = (name: string) => list.getByRole('link', { name })
-  await expect(page).toHaveURL(`${origin}/s/${first}/draw`)
+  await expect(page).toHaveURL(`${origin}/s/${first}`)
   await row('Revised sketch').click({ button: 'right' })
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   const confirm = page.getByRole('dialog', { name: 'Delete “Revised sketch”?' })
@@ -301,7 +301,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
     data: { name: 'Loose sketch' },
   })
   const loose = String((await made.json()).session.id)
-  await page.goto(`${origin}/s/${loose}/draw`)
+  await page.goto(`${origin}/s/${loose}`)
   await rail_open(page)
   const list = rail(page)
   await rail_new(list, 'New project')
@@ -347,7 +347,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await fold.click()
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await expect(boards_in(tempo)).toHaveCount(0)
-  await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
+  await expect(page).toHaveURL(`${origin}/s/${inside}`)
   await fold.click()
 
   await page.reload()
@@ -371,7 +371,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 
   await project_end(page, origin)
   await expect(list.locator('.rail__link')).toHaveCount(3)
-  await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
+  await expect(page).toHaveURL(`${origin}/s/${inside}`)
   const listed = await (await page.request.get(`${origin}/api/sessions`)).json()
   expect(listed.projects).toEqual([])
   expect(listed.sessions.map((s: { id: string }) => s.id)).toEqual(['default', loose, inside])
@@ -437,7 +437,7 @@ async function rearrange(page: Page, origin: string, [first, second]: [string, s
   await expect.poll(boards).toEqual([second, first])
 
   // Letting go chose no board, and the keyboard moves one the same way.
-  await expect(page).toHaveURL(`${origin}/s/${second}/draw`)
+  await expect(page).toHaveURL(`${origin}/s/${second}`)
   await links.nth(1).focus()
   await page.keyboard.press('Alt+ArrowUp')
   await expect(links.nth(0)).toContainText('Loose sketch')
@@ -491,11 +491,11 @@ async function delete_current(page: Page, origin: string) {
     .click()
 
   // The pen's own address is Home, which opens no other board in the deleted one's place.
-  await expect(page).toHaveURL(`${origin}/draw`)
+  await expect(page).toHaveURL(`${origin}/`)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(page.locator('.tl-canvas')).toHaveCount(0)
   await expect(list.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-  await expect(list.locator('a[href="/s/default/draw"]')).not.toHaveAttribute('aria-current')
+  await expect(list.locator('a[href="/s/default"]')).not.toHaveAttribute('aria-current')
 }
 
 test('an unlinked board QR retries on request and stays closed when the pen leaves', async ({
@@ -503,7 +503,7 @@ test('an unlinked board QR retries on request and stays closed when the pen leav
   context,
 }) => {
   const origin = `http://127.0.0.1:${port}`
-  await stage.goto(origin)
+  await stage.goto(origin + '/s/default')
   await expect(stage.locator('.surface .tl-canvas')).toBeVisible()
   const pair = stage.getByRole('button', { name: 'Open on a phone or tablet' })
   const qr = stage.locator('.guide__code, .guide__address')
@@ -514,16 +514,16 @@ test('an unlinked board QR retries on request and stays closed when the pen leav
   await pair.click()
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   const address = await scan(stage)
-  expect(address.pathname).toBe('/draw')
+  expect(address.pathname).toBe('/')
   expect(address.hash.length).toBe(0)
   const pen = await context.newPage()
-  await pen.goto(`${origin}/s/default/draw`)
+  await pen.goto(`${origin}/s/default`)
   await pen_take(pen)
   await stroke(pen, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
   await expect(stage.locator('.surface .tl-shape')).toHaveCount(1)
   await pen.close()
-  await expect.poll(async () => (await status()).pen_connected).toBe(false)
+  await expect.poll(async () => (await status()).pen_connected).toBe(true)
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   await expect(qr).toHaveCount(0)
 })
@@ -534,10 +534,10 @@ test('both role homes follow deletion through an empty list and a new first boar
 }) => {
   const origin = `http://127.0.0.1:${port}`
   const stage = await context.newPage()
-  await stage.goto(origin)
+  await stage.goto(origin + '/s/default')
   await expect(stage).toHaveTitle('Scratch pad, Yink')
   await ipad.setViewportSize({ width: 1024, height: 768 })
-  await ipad.goto(`${origin}/s/default/draw`)
+  await ipad.goto(`${origin}/s/default`)
   const creation = await ipad.request.post(`${origin}/api/sessions`, {
     headers,
     data: { name: 'Second' },
@@ -551,52 +551,52 @@ test('both role homes follow deletion through an empty list and a new first boar
   }
   await rail_open(ipad)
   await rail(ipad).getByRole('link', { name: 'Second' }).click()
-  await expect(ipad).toHaveURL(`${origin}/s/${second}/draw`)
+  await expect(ipad).toHaveURL(`${origin}/s/${second}`)
   await ipad.goBack()
   await expect(ipad).toHaveTitle('Scratch pad, Yink')
   await rail_open(ipad)
   await remove('Scratch pad')
 
   // The pen's home is Home, with the list beside it; the stage's is the first board left.
-  await expect(ipad).toHaveURL(`${origin}/draw`)
+  await expect(ipad).toHaveURL(`${origin}/`)
   await expect(ipad).toHaveTitle('Home, Yink')
   await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Second, Yink')
+  await expect(stage).toHaveTitle('Home, Yink')
   await ipad.bringToFront()
   await remove('Second')
   const new_board = (page: Page) => rail(page).getByRole('button', { name: 'New board' })
   await expect(new_board(ipad)).toBeFocused()
   await ipad.goForward()
-  await expect(ipad).toHaveURL(`${origin}/s/${second}/draw`)
+  await expect(ipad).toHaveURL(`${origin}/s/${second}`)
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()
   await ipad.goBack()
-  await expect(ipad).toHaveURL(`${origin}/draw`)
+  await expect(ipad).toHaveURL(`${origin}/`)
   await stage.bringToFront()
   await expect(new_board(stage)).toBeVisible()
   await stage.reload()
-  await expect(stage.getByText('No boards yet.')).toBeVisible()
+  await expect(stage.getByRole('main', { name: 'Home' })).toBeVisible()
   await ipad.bringToFront()
   await new_board(ipad).click()
   await board_name_enter(rail(ipad))
-  await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}\/draw$/)
+  await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}$/)
   const first = board_id_of(ipad)
   expect(first).not.toBe(second)
   await ipad.goBack()
-  await expect(ipad).toHaveURL(`${origin}/draw`)
+  await expect(ipad).toHaveURL(`${origin}/`)
   await expect(ipad).toHaveTitle('Home, Yink')
   await expect(rail(ipad).getByRole('link', { name: 'Scratch pad' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Scratch pad, Yink')
+  await expect(rail(stage).getByRole('link', { name: 'Scratch pad' })).toBeVisible()
   expect(await status(first)).toMatchObject({ shapes_count: 0, session: first })
-  await ipad.goto(`${origin}/s/default/draw`)
+  await ipad.goto(`${origin}/s/default`)
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()
 })
 
 // The default board first, at its own address; then two new boards from the rail and the CLI.
 async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   const origin = `http://127.0.0.1:${port}`
-  await ipad.goto(`${origin}/s/default/draw`)
+  await ipad.goto(`${origin}/s/default`)
   await pen_take(ipad)
   await stroke(ipad, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
@@ -610,7 +610,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
 
   await rail_open(ipad)
   await rail_new(rail(ipad), 'New board')
-  await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}\/draw$/)
+  await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}$/)
   await expect(rail(ipad)).toBeHidden()
   const one = board_id_of(ipad)
   await pen_take(ipad)
@@ -624,8 +624,8 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   const two = String((made.json.session as { id: string }).id)
   await rail_open(ipad)
   await expect(rail(ipad).locator('.rail__link')).toHaveCount(3)
-  await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
-  await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await rail(ipad).locator(`a[href="/s/${two}"]`).click()
+  await expect(ipad).toHaveURL(new RegExp(`/s/${two}$`))
   await home_page_open(ipad)
   await pen_take(ipad)
   await stroke(ipad, -40)
@@ -635,10 +635,10 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
 
   // Back goes to the board before, as it would between pages.
   await ipad.goBack()
-  await expect(ipad).toHaveURL(new RegExp(`/s/${one}/draw$`))
+  await expect(ipad).toHaveURL(new RegExp(`/s/${one}$`))
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
   await ipad.goForward()
-  await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await expect(ipad).toHaveURL(new RegExp(`/s/${two}$`))
   return [one, two]
 }
 
@@ -685,8 +685,8 @@ async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
 
   await rail_open(ipad)
   await expect(board_link(ipad, /Payments/)).toBeVisible()
-  await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
-  await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await rail(ipad).locator(`a[href="/s/${two}"]`).click()
+  await expect(ipad).toHaveURL(new RegExp(`/s/${two}$`))
   await home_page_open(ipad)
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
   await expect(rail(ipad)).toBeHidden()
@@ -723,7 +723,7 @@ async function restart_and_default(
   await server_restart()
   await ipad.reload()
   await stages[0].goto(`http://127.0.0.1:${port}/s/${first.session}`)
-  await expect(ipad).toHaveURL(new RegExp(`/s/${second.session}/draw$`))
+  await expect(ipad).toHaveURL(new RegExp(`/s/${second.session}$`))
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
   expect(await status(one)).toMatchObject({ shapes_count: 1, agent_revision: 0 })
   expect(await status(two)).toMatchObject({ shapes_count: 2, agent_revision: 0 })
@@ -746,9 +746,9 @@ async function restart_and_default(
   await expect.poll(async () => (await status()).stage_connected).toBe(true)
   expect(await status()).toMatchObject({ shapes_count: 1, session: 'default', agent_revision: 0 })
   await rail_open(ipad)
-  await rail(ipad).locator('a[href="/s/default/draw"]').click()
-  await expect(ipad).toHaveURL(/\/draw$/)
-  expect(new URL(ipad.url()).pathname).toBe('/s/default/draw')
+  await rail(ipad).locator('a[href="/s/default"]').click()
+  await expect(ipad).toHaveURL(/\/s\/default$/)
+  expect(new URL(ipad.url()).pathname).toBe('/s/default')
   const fetched = cli('fetch', '--no-open')
   expect(fetched.json).toMatchObject({ code: 'image_saved', session: 'default' })
 
@@ -772,7 +772,7 @@ test('a board held at the foot of a long list stays put, and its menu opens in s
     last = String((await made.json()).session.id)
   }
 
-  await page.goto(`${origin}/s/${last}/draw`)
+  await page.goto(`${origin}/s/${last}`)
   await rail_open(page)
   const list = rail(page)
   const nav = list.locator('.rail__nav')

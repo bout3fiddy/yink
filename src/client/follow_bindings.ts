@@ -92,7 +92,6 @@ function home_screen_opened(): boolean {
 
 export function use_follow_sync(
   role: Role,
-  initial_board: string | null,
   enabled: boolean,
   boards: readonly string[],
   on_board: (id: string) => void,
@@ -131,12 +130,8 @@ export function use_follow_sync(
       draft_remote_apply(board, chat, text, initial)
     })
     const stop_place = follow_hub.on_place((place, initial) => {
-      // On initial load, a bare stage root (`/`) picks up the last board, and so does a page
-      // opened from the Home Screen icon; other explicit URLs (`/draw`, `/draw?at=settings`,
-      // `/?in=<project>`, `/s/<id>`, `/s/<id>/draw`) stay put.
-      const bare_stage =
-        role === 'stage' && initial_board === null && window.location.search === ''
-      if (initial && !bare_stage && !home_screen_opened()) return
+      // An explicit URL, including Home, wins on load. A saved app icon resumes its place.
+      if (initial && !home_screen_opened()) return
       prehydrate_place(role, place)
       if (place.board !== null) {
         on_board(place.board)
@@ -151,5 +146,5 @@ export function use_follow_sync(
       stop_drafts()
       stop_place()
     }
-  }, [enabled, role, initial_board, on_board, on_place])
+  }, [enabled, role, on_board, on_place])
 }

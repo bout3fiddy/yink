@@ -41,7 +41,7 @@ export function styles_named(page: Document): string {
 
 // Home with nothing open over it, as it opens.
 function home_plain(root: HTMLElement): boolean {
-  if (window.location.pathname !== '/draw') return false
+  if (window.location.pathname !== '/') return false
   if (place_named(window.location.search) !== 'home') return false
   if (root.querySelector('main.home .lines') === null) return false
 

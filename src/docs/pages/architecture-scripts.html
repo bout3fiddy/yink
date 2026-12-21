@@ -7,10 +7,10 @@ role-scoped living sketches, and general page-wide board scripts.</p>
 <section class="part"><div>
 <h2 id="layers">Three layers on the canvas</h2>
 <dl class="rows">
-<div><dt>View controls</dt><dd>Declarative <code>view_controls</code> on the document and <code>meta.view</code> (<code>visible_when</code>, <code>on_tap</code>) on shapes. Projected locally through tldraw visibility with no JavaScript; mounted on draw, stage, and demo pages (never guest pages) and reset on reload.</dd></div>
+<div><dt>View controls</dt><dd>Declarative <code>view_controls</code> on the document and <code>meta.view</code> (<code>visible_when</code>, <code>on_tap</code>) on shapes. Projected locally through tldraw visibility with no JavaScript; mounted on draw and demo pages (never guest pages) and reset on reload.</dd></div>
 <div><dt>Living sketches</dt><dd>Role-scoped scripts in <code>meta.sketch</code> on a caption shape (enabled by default under the <code>sketches</code> feature flag; disable with <code>yink feature-off --name sketches</code>). Each caption owns a local worker and preview. Independent sketches run together on draw pages.
 Guests can start read-only sketches from the caption. Reloading clears all runs.</dd></div>
-<div><dt>Board scripts</dt><dd>General page-wide scripts in <code>meta.script</code> on shapes or groups. Mounted on draw, stage, and demo pages (never guest pages). On live boards, each device remembers up to 32 activated script hashes per board in <code>localStorage</code> and restarts them across reloads until stopped or edited.</dd></div>
+<div><dt>Board scripts</dt><dd>General page-wide scripts in <code>meta.script</code> on shapes or groups. Mounted on draw and demo pages (never guest pages). On live boards, each device remembers up to 32 activated script hashes per board in <code>localStorage</code> and restarts them across reloads until stopped or edited.</dd></div>
 </dl>
 <h2 id="runtime">Shared sandbox and runtime</h2>
 <p>Each living sketch or board script runs inside its own hidden

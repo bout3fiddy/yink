@@ -120,7 +120,7 @@ async function models_board(
         (one) => one.label,
       )
     expect(members()).toEqual([])
-    await page.goto(`http://127.0.0.1:${port}/draw`)
+    await page.goto(`http://127.0.0.1:${port}/`)
     await journey({ page, root, session, asked: asker(page), members, cli })
   } finally {
     try {

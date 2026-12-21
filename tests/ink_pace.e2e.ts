@@ -37,7 +37,7 @@ test('a pen alone on the board is heard as it writes', async ({ page }) => {
       const shapes = (await response.json()) as { type: string; props: { isComplete: boolean } }[]
       return shapes.filter((shape) => shape.type === 'draw' && shape.props.isComplete).length
     }
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     await pen_take(page)
     await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
     const before = await finished()

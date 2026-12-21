@@ -72,7 +72,7 @@ test('a finger is the pen until a Pencil touches the board, and the device keeps
     const { session } = JSON.parse(made.stdout)
     await start_disposable(root)
     const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     const pen = page.getByRole('button', { name: 'Pen', exact: true })
 
     // The board opens with nothing held: one finger moves it and draws nothing. With the pen

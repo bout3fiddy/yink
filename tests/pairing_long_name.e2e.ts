@@ -27,7 +27,7 @@ test('the code of a Mac with a very long name is read from the stage each time',
     await stage.route('**/api/pairing?*', async (route) => {
       const code = requests.toString(16).repeat(32).slice(0, 32)
       const port = 49152 + ((requests * 1361) % 16000)
-      const pairing = pairing_device(pairing_option(name_long, port, '/draw').url, code)
+      const pairing = pairing_device(pairing_option(name_long, port, '/').url, code)
       requests += 1
       shown = pairing.url
       await route.fulfill({ json: pairing })

@@ -2,7 +2,7 @@
 export const rendering = {
   // Stage preview versus first paint
   R01: {
-    source: 'src/client/stage_page.tsx',
+    source: 'src/client/draw_page.tsx',
     initial: 'loading',
     states: {
       loading: { cached: 'preview', request: 'fetching', paint: 'live' },
@@ -26,28 +26,6 @@ export const rendering = {
         evict: 'empty',
         hide: 'empty',
       },
-    },
-  },
-  // Stage page following
-  R03: {
-    source: 'src/client/stage_mount.ts',
-    initial: 'following',
-    states: {
-      following: { change: 'following', detach: 'detached' },
-      detached: { change: 'remembered', resume: 'following' },
-      remembered: { change: 'remembered', resume: 'checking' },
-      checking: { exists: 'following', gone: 'following' },
-    },
-  },
-  // Stage camera control
-  R04: {
-    source: 'src/client/stage_mount.ts',
-    initial: 'auto',
-    states: {
-      auto: { user: 'detached', layout: 'fitting', ink: 'fitting' },
-      detached: { outside: 'waiting' },
-      waiting: { move: 'detached', quiet: 'fitting' },
-      fitting: { applied: 'auto', user: 'detached' },
     },
   },
   // Borrowed stage tab

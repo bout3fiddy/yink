@@ -128,7 +128,7 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     }
 
     // The Mac's frame is its reader's own once they have gone somewhere.
-    await expect(stage.getByRole('button', { name: 'Recenter board' })).toBeVisible()
+    await expect(stage.getByRole('button', { name: 'Fit drawing' })).toBeVisible()
 
     // On a narrow screen with the chat drawn down halfway, the view goes to the place in the half
     // of the canvas above it, the chat still open.
@@ -191,7 +191,7 @@ test('a comment in an answer on Home opens its board at the place', async ({ bro
       editor.createPage({ name: 'Elsewhere' })
       editor.setCurrentPage(editor.getPages().find((page) => page.name === 'Elsewhere')!.id)
     })
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     await (await home_line(ipad, /^Where are the few lines/)).click()
     await expect(place(ipad, 'The few lines')).toBeVisible()
     await ipad.waitForTimeout(700)

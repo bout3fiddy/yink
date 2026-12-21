@@ -548,13 +548,13 @@ async function link(options: Options): Promise<Outcome> {
   if (!stage_connected && !browser_open(stage_url)) {
     return failure(
       'stage_closed',
-      'The bound stage could not be opened.',
+      'The linked board could not be opened.',
       { action: 'ask_human', message: `Open ${stage_url} on the computer and link again.` },
       4,
     )
   }
 
-  const opened = `Open this link on a tablet or phone, or scan the stage QR code.\n${draw_url}`
+  const opened = `Open this link on a tablet or phone, or scan the QR code on the computer.\n${draw_url}`
   return success('linked', opened, draw_url, {
     session,
     owner,

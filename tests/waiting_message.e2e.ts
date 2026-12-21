@@ -192,7 +192,7 @@ test('a message that never confirms holds no composer with no way out', async ({
     // On the phone, the first agent's ask: its composer is free, whatever waits in Pip's.
     await ipad.setViewportSize(phone)
     const late_place = await hold_follow(ipad, origin, session)
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     await microphone_tone(ipad)
     // Read in the chat already, its line may wait among those opened.
     await (await home_line(ipad, /^Measure the paired board/)).click()
@@ -298,7 +298,7 @@ test('a tap opens the line pressed, though the lines moved under it', async ({ b
     }
 
     await ipad.setViewportSize(phone)
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const cards = waiting_for_you(ipad).locator('.lines__row .lines__what')
     await expect(cards).toHaveCount(3, { timeout: navigation_ms })
     // The finger finds the lines still.

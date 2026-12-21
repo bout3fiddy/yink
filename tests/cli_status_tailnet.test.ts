@@ -107,8 +107,8 @@ function printed(outcome: Outcome, mode: OutputMode): string {
 
 test('status lists the selected board on the tailnet beside its local draw page', async () => {
   for (const [session, page] of [
-    [null, '/s/default/draw'],
-    [other, `/s/${other}/draw`],
+    [null, '/s/default'],
+    [other, `/s/${other}`],
   ] as const) {
     const outcome = await status(options(session), active())
     expect(outcome.kind).toBe('success')
@@ -135,7 +135,7 @@ test('status keeps the local draw page alone when Tailscale is not active', asyn
   const outcome = await status(options(other), inactive())
   const json = JSON.parse(printed(outcome, 'json'))
   expect(json).toMatchObject({ session: other, tailnet_draw_url: null })
-  expect(json.draw_url).toBe(`http://test.local:5173/s/${other}/draw`)
+  expect(json.draw_url).toBe(`http://test.local:5173/s/${other}`)
 
   const human = printed(outcome, 'human')
   expect(human).toContain(`  Draw      ${json.draw_url}`)
@@ -143,13 +143,13 @@ test('status keeps the local draw page alone when Tailscale is not active', asyn
 })
 
 test('a tailnet draw URL keeps scheme, port and path and never gains a fragment', () => {
-  expect(draw_url_tailnet('http://mac.local:5173/draw', null)).toBeNull()
-  expect(draw_url_tailnet('http://mac.local:5173/s/0123456789abcdef/draw', ip)).toBe(
-    `http://${ip}:5173/s/0123456789abcdef/draw`,
+  expect(draw_url_tailnet('http://mac.local:5173/', null)).toBeNull()
+  expect(draw_url_tailnet('http://mac.local:5173/s/0123456789abcdef', ip)).toBe(
+    `http://${ip}:5173/s/0123456789abcdef`,
   )
-  expect(draw_url_tailnet(`http://${ip}:4000/draw`, ip)).toBe(`http://${ip}:4000/draw`)
-  expect(() => draw_url_tailnet('http://mac.local:5173/draw#enroll=x', ip)).toThrow()
-  expect(() => draw_url_tailnet('http://mac.local:5173/draw', 'mac.local')).toThrow()
+  expect(draw_url_tailnet(`http://${ip}:4000/`, ip)).toBe(`http://${ip}:4000/`)
+  expect(() => draw_url_tailnet('http://mac.local:5173/#enroll=x', ip)).toThrow()
+  expect(() => draw_url_tailnet('http://mac.local:5173/', 'mac.local')).toThrow()
 })
 
 test('the status command always reports tailnet_draw_url in JSON', async () => {
@@ -168,7 +168,7 @@ test('the status command always reports tailnet_draw_url in JSON', async () => {
   // The host's real Tailscale state decides the value; its shape is fixed either way.
   if (json.tailnet_draw_url !== null) {
     const tailnet = new URL(json.tailnet_draw_url)
-    expect(tailnet.pathname).toBe('/s/default/draw')
+    expect(tailnet.pathname).toBe('/s/default')
     expect(tailnet.port).toBe('5173')
   }
 })

@@ -255,7 +255,7 @@ test('turned to another tab or page, the place stands and what it holds rises in
   await board_pad(browser, async ({ ipad, origin }) => {
     await ipad.addInitScript(glides_record)
     await ipad.setViewportSize(ipad_landscape)
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/`)
     const home = ipad.getByRole('main', { name: 'Home' })
     await expect(home).toBeVisible()
     const since = async (before: number) => (await glides(ipad)).slice(before)

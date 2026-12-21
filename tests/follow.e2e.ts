@@ -111,7 +111,7 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     await ipad.getByRole('button', { name: 'Menu' }).click()
     await ipad.getByRole('button', { name: 'Boards' }).click()
     await ipad.getByRole('link', { name: /Second/ }).click()
-    await expect(ipad).toHaveURL(new RegExp(`/s/${second_id}/draw`))
+    await expect(ipad).toHaveURL(new RegExp(`/s/${second_id}`))
     await expect(stage).toHaveURL(new RegExp(`/s/${second_id}$`))
 
     // Open chat on Second and type a draft; stage receives it live.
@@ -124,10 +124,12 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     await sketch_open(ipad)
     await board_home_open(ipad)
     await ipad.getByRole('button', { name: 'New page' }).click()
+    await strip_open(stage)
     await expect(stage.getByRole('button', { name: /^Pages/ })).toHaveAccessibleName(
       'Pages, page 2 of 2',
     )
     await page_turn(ipad, /^Page 1/)
+    await strip_open(stage)
     await expect(stage.getByRole('button', { name: /^Pages/ })).toHaveAccessibleName(
       'Pages, page 1 of 2',
     )
@@ -138,8 +140,10 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
 
     const fresh = await browser.newPage({ viewport: ipad_landscape })
     try {
+      await fresh.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
       await fresh.goto(`${origin}/`)
       await expect(fresh).toHaveURL(new RegExp(`/s/${second_id}$`))
+      await strip_open(fresh)
       await expect(fresh.getByRole('button', { name: /^Pages/ })).toHaveAccessibleName(
         'Pages, page 1 of 2',
       )
@@ -154,13 +158,13 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     const tab = await browser.newPage({ viewport: ipad_landscape })
     const icon = await browser.newPage({ viewport: ipad_landscape })
     try {
-      await tab.goto(`${origin}/s/${session}/draw`)
+      await tab.goto(`${origin}/s/${session}`)
       await icon.addInitScript(() => {
         Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })
       })
-      await icon.goto(`${origin}/s/${session}/draw`)
-      await expect(icon).toHaveURL(new RegExp(`/s/${second_id}/draw$`))
-      await expect(tab).toHaveURL(new RegExp(`/s/${session}/draw$`))
+      await icon.goto(`${origin}/s/${session}`)
+      await expect(icon).toHaveURL(new RegExp(`/s/${second_id}$`))
+      await expect(tab).toHaveURL(new RegExp(`/s/${session}$`))
     } finally {
       await tab.close()
       await icon.close()

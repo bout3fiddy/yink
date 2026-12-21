@@ -821,7 +821,7 @@
     {
       "name": "PairSheet",
       "paper": "Ca4Z",
-      "file": "stage_page.tsx",
+      "file": "board_pair.tsx",
       "draws": ["PairSheet"]
     },
     {
@@ -1157,8 +1157,8 @@
     {
       "name": "StageStone",
       "paper": "Ca4S",
-      "file": "stage_page.tsx",
-      "draws": ["StageFit", "StagePair"]
+      "file": "board_pair.tsx",
+      "draws": ["BoardPair"]
     },
     {
       "name": "StandingLine",

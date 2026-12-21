@@ -199,7 +199,7 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
     ...(pairing === null ? []
       : ['Scan with your phone or tablet camera to draw:', '', code_text, '']),
     `  Draw      ${status.draw_url}`,
-    `  Present   ${status.stage_url}${stage_opened ? '  (opened in your browser)' : ''}`,
+    `  Local     ${status.stage_url}${stage_opened ? '  (opened in your browser)' : ''}`,
     `  Fetch     ${command_fetch}`,
     '',
     `It runs in the background. Stop it with: ${command_stop}`,
@@ -281,7 +281,7 @@ export async function status(
     `  Board     ${board.session} (${name})`,
     `  Draw      ${board.draw_url}  ${board.pen_connected ? 'device connected' : 'no device'}`,
     ...(tailnet_draw_url === null ? [] : [`  Tailnet   ${tailnet_draw_url}`]),
-    `  Present   ${board.stage_url}  ${board.stage_connected ? 'open' : 'not open'}`,
+    `  Local     ${board.stage_url}  ${board.stage_connected ? 'open' : 'not open'}`,
     `  Drawing   ${board.shapes_count} ${board.shapes_count === 1 ? 'shape' : 'shapes'}`,
     `  Agent edits    Revision ${board.agent_revision}`,
   ].join('\n')
@@ -358,7 +358,7 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
       stage_opened = true
     }
   }
-  return failure('image_not_ready', 'The stage did not render the drawing in time.',
+  return failure('image_not_ready', 'The local board did not render the drawing in time.',
     { action: 'retry', command: retry }, exit_codes.not_ready)
 }
 
@@ -373,12 +373,12 @@ export async function stage_open(
   const ask = `Open ${board.stage_url} in a browser on the computer, then ask again.`
   if (no_open) {
     return failure('stage_closed',
-      'The drawing changed, and the stage that renders it is closed.',
+      'The drawing changed, and the local tab that renders it is closed.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
   const { stage_lent_url } = await import('../shared/board_render')
   if (!opened_before && !browser_open(stage_lent_url(board.stage_url))) {
-    return failure('stage_closed', 'The stage that renders the drawing could not be opened.',
+    return failure('stage_closed', 'The local tab that renders the drawing could not be opened.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
   for (let waited_ms = 0; waited_ms < stage_open_wait_ms_max; waited_ms += poll_interval_ms) {
@@ -387,7 +387,7 @@ export async function stage_open(
     if (found.status.stage_connected) return null
     await sleep(poll_interval_ms)
   }
-  return failure('image_not_ready', 'The stage was opened but did not connect in time.',
+  return failure('image_not_ready', 'The local board was opened but did not connect in time.',
     { action: 'ask_human', message: ask }, exit_codes.not_ready)
 }
 
@@ -478,7 +478,7 @@ export async function serve(options: Options): Promise<Outcome> {
     ...(options.terminal ? ['Scan with your phone or tablet camera to draw:', '',
       pairing_terminal(result.pairing), ''] : []),
     `  Draw      ${result.pairing.url}`,
-    `  Present   ${stage_url}`,
+    `  Local     ${stage_url}`,
     `  Fetch     ${command_fetch}`,
     '',
     'Serving until Ctrl-C.',

@@ -54,7 +54,7 @@ test('a dense board opens without laying out the texts its view hides', async ({
     await start_disposable(root)
     const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
     await page.addInitScript(measure_probe)
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
     await expect.poll(async () => (await sample()).shown_at_first_shape).toBeGreaterThan(0)
     expect((await sample()).hidden_at_first_shape).toBe(0)

@@ -67,7 +67,7 @@ test('fast jumper and optional page context work end to end', async ({ page }) =
   ])
 
   await page.setViewportSize(ipad)
-  await page.goto(`${origin}/s/${ux}/draw`)
+  await page.goto(`${origin}/s/${ux}`)
   await expect(page.getByRole('button', { name: 'Jump' })).toBeVisible()
 
   // Open Chat on iPad and verify optional page context toggle.
@@ -92,6 +92,6 @@ test('fast jumper and optional page context work end to end', async ({ page }) =
   // Pressing Enter jumps directly to Issues and skips Board Home.
   await input.press('Enter')
   await expect(dialog).toHaveCount(0)
-  await expect(page).toHaveURL(new RegExp(`/s/${issues}/draw`))
+  await expect(page).toHaveURL(new RegExp(`/s/${issues}`))
   await expect(page.locator('.board-home')).toHaveCount(0)
 })

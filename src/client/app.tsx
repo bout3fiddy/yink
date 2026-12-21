@@ -1,4 +1,4 @@
-// A page is one role, the pen or the stage, on one board at a time. The address names the board,
+// A page opens one board at a time. The address names the board,
 // so a page can be reloaded, bookmarked, or opened beside another on a different board, and the
 // server never has to know which board anyone is looking at. Switching boards changes the
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
@@ -11,10 +11,9 @@ import {
   board_draw_path,
   board_label,
   board_page_parse,
-  board_stage_path,
   type BoardSession,
 } from '../shared/board_session'
-import { boards_within, project_of, type BoardProject } from '../shared/board_project'
+import { project_of, type BoardProject } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions, type SessionsState } from './board_sessions'
 import { feature_of_place } from '../shared/features'
@@ -33,7 +32,6 @@ import {
   GuestKnockPage,
   home_next_fetch,
   ProjectPage,
-  StagePage,
 } from './late_pages'
 import { Notice } from './notice'
 import { JumpSheet } from './jump_sheet'
@@ -42,11 +40,11 @@ import { SessionShell } from './session_rail'
 import { SettingsPage } from './settings_page'
 import { use_multiplayer_me } from './multiplayer_data'
 
-export function App({ role, initial }: { role: Role; initial: string | null }) {
+export function App({ initial }: { initial: string | null }) {
   const flags = use_features()
   const guest_screen = use_guest_screen(flags)
   if (guest_screen !== null) return guest_screen
-  return <OwnerApp role={role} initial={initial} />
+  return <OwnerApp role="draw" initial={initial} />
 }
 
 function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
@@ -55,12 +53,10 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const flags = use_features()
   const sessions = use_sessions(role)
   const board_ids = sessions.list?.map((one) => one.id) ?? []
-  use_follow_sync(role, initial, flags?.follow === true, board_ids, follow_board, follow_go)
+  use_follow_sync(role, flags?.follow === true, board_ids, follow_board, follow_go)
   const { standing, stand_set, active } = use_place(role, board, sessions)
 
-  // The pen on no board is at Home, in its Settings or on a project's page. The stage is the
-  // Mac's own screen, which always shows a board.
-  const apart = role === 'draw' && board === null
+  const apart = board === null
   const shown = place_project(place)
   const screen: Screen = !apart ? 'board' : shown === null ? (place as Screen) : 'project'
   const opened = sessions.projects.find((one) => one.id === shown) ?? null
@@ -77,7 +73,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
 
     if (board_page_parse(window.location.pathname)?.id !== board) return
 
-    window.history.replaceState(null, '', role === 'draw' ? '/draw' : '/')
+    window.history.replaceState(null, '', '/')
     board_set(null)
   }, [board, role, session])
 
@@ -102,7 +98,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
       screen={screen}
       onScreen={go}
     >
-      {screen === 'board' && board_content(role, active, session, sessions)}
+      {screen === 'board' && board_content(active, session, sessions)}
       {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
       <JumpSheet sessions={sessions} active={active} onChoose={choose} />
       <LineNotice lost={screen === 'board' ? null : sessions.failed} />
@@ -235,7 +231,7 @@ function use_address(role: Role, initial: string | null) {
     (source: Navigation, id: string) => {
       if (id === board) return
 
-      address_write(source, role === 'draw' ? board_draw_path(id) : board_stage_path(id))
+      address_write(source, board_draw_path(id))
       board_set(id)
       if (source === 'person') follow_board_chosen(role, id)
     },
@@ -259,7 +255,7 @@ function use_address(role: Role, initial: string | null) {
   // Home, in place of an address that names nowhere: back does not return to it.
   const leave = useCallback(() => follow_go('home'), [follow_go])
 
-  const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
+  const open = use_place_open(board === null ? place : 'home', leave)
   return {
     board, board_set, place, choose, go, open, follow_board, follow_go, settings_entry,
     visit: visit.signal,
@@ -302,34 +298,14 @@ function use_guest_screen(flags: ReturnType<typeof use_features>) {
   return null
 }
 
-// Where the list stands, and the board on screen. Where the list stood as the page opened picks
-// the board at the role's own address; going up or into a project later moves the list, never
-// the board on screen.
+// A project changes the list beside Home, never the board named by the address.
 function use_place(role: Role, board: string | null, sessions: SessionsState) {
   const [stand, stand_set] = use_stand(role)
-  const [opened_in] = useState(stand)
   const standing = sessions.projects.some((one) => one.id === stand) ? stand : null
-  return { standing, stand_set, active: board_shown(role, board, sessions, opened_in) }
-}
-
-// The board the address names. At the stage's own address, where the list stood as the page
-// opened names it: the first board in that project, or the first board of all. The pen's own
-// address names no board: it is Home.
-function board_shown(
-  role: Role,
-  board: string | null,
-  sessions: SessionsState,
-  opened_in: string | null,
-) {
-  if (role === 'draw') return board
-
-  const listed = sessions.projects.some((one) => one.id === opened_in)
-  const first = listed && opened_in !== null ? boards_within(sessions.projects, opened_in) : []
-  return board ?? first[0] ?? sessions.list?.[0]?.id ?? null
+  return { standing, stand_set, active: board }
 }
 
 function board_content(
-  role: Role,
   board: string | null,
   session: BoardSession | null,
   sessions: SessionsState,
@@ -349,16 +325,5 @@ function board_content(
   // Each board is mounted afresh: its sketch, canvas, chat and draft are its own.
   const title = board_label(session)
 
-  if (role === 'draw') {
-    return <DrawPage key={board} session={board} title={title} started_ms={session.created_at_ms} />
-  }
-
-  return (
-    <StagePage
-      key={`${board}:${session.created_at_ms}`}
-      session={board}
-      title={title}
-      started_ms={session.created_at_ms}
-    />
-  )
+  return <DrawPage key={board} session={board} title={title} started_ms={session.created_at_ms} />
 }

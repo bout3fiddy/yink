@@ -110,6 +110,7 @@ function standing_read(editor: Editor, store: BoardScripts): Map<string, Standin
 // a finger while the Pencil holds the tools, or a finger holding nothing where it is the pen.
 const tappable = (editor: Editor) =>
   editor.getCurrentToolId() === 'hand' ||
+  editor.getCurrentToolId() === 'select' ||
   editor.getInstanceState().isPenMode ||
   finger_uses_board(editor)
 

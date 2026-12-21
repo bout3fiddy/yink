@@ -680,7 +680,7 @@ button {
   pointer-events: auto;
 }
 
-[data-role='stage'] .headline {
+.shell:has(.corner .pair) .headline {
   right: calc(env(safe-area-inset-right) + var(--edge) + 232px);
 }
 

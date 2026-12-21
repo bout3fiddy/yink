@@ -82,7 +82,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   const four = await board('Senior four', crew)
 
   // At the top, a project's projects sit under its heading, and one folded counts its boards.
-  await page.goto(`http://127.0.0.1:${port}/s/${bridge}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/s/${bridge}`)
   await strip_open(page)
   const update = await hold_update(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -141,7 +141,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/api/update') checks++
   })
-  await page.goto(`http://127.0.0.1:${port}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/`)
   await expect(page).toHaveTitle('Home, Yink')
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(heading(page)).toHaveText('Rowing club')
@@ -156,10 +156,10 @@ test('projects hold projects, and the list stands in one, remembered and linked'
 
   // A project's name is its own link: opened anywhere, the list stands in the project.
   const crew_link = list.getByRole('region', { name: 'Crew lineups' }).getByRole('link').first()
-  expect(await crew_link.getAttribute('href')).toBe(`/draw?in=${crew}`)
+  expect(await crew_link.getAttribute('href')).toBe(`/?in=${crew}`)
   const elsewhere = await browser.newContext({ viewport: ipad })
   const linked = await elsewhere.newPage()
-  await linked.goto(`http://127.0.0.1:${port}/draw?in=${crew}`)
+  await linked.goto(`http://127.0.0.1:${port}/?in=${crew}`)
   await expect(linked).toHaveTitle('Home, Yink')
   await expect(heading(linked)).toHaveText('Crew lineups')
   await expect(rail(linked).getByRole('link', { name: 'Senior four' })).toBeVisible()
@@ -225,7 +225,7 @@ test('the list stands under one line of name, whole or cut short', async ({ page
     ['Interview Study', true],
     ['The rowing club’s winter training camp in Portugal', false],
   ] as const) {
-    await page.goto(`http://127.0.0.1:${port}/s/default/draw?in=${await named(name)}`)
+    await page.goto(`http://127.0.0.1:${port}/s/default?in=${await named(name)}`)
     await strip_open(page)
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(heading(page)).toHaveText(name)
@@ -261,7 +261,7 @@ test('a project opened at the foot of the list brings its boards into sight', as
   for (let n = 2; n <= 16; n++) await board(`Board ${n}`, await made(`Project ${n}`))
 
   const first = await board('Sketches', await made('Project 1'))
-  await page.goto(`http://127.0.0.1:${port}/s/${first}/draw`)
+  await page.goto(`http://127.0.0.1:${port}/s/${first}`)
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const list = rail(page)

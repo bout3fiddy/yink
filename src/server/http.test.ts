@@ -224,12 +224,12 @@ test('both pages are the built client, and only built files are served', async (
 
 test('the pairing and status endpoints describe the board', async () => {
   const pairing = (await (await fetch(`${origin}/api/pairing`)).json()) as { url: string }
-  expect(pairing.url).toBe('http://test.local:5173/draw')
+  expect(pairing.url).toBe('http://test.local:5173/')
   const status = (await (await fetch(`${origin}/api/status`)).json()) as Record<string, unknown>
   expect(status.app).toBe('tldraw-sync')
   expect(status.pid).toBe(process.pid)
   expect(status.port).toBe(server.port)
-  expect(status.draw_url).toBe('http://test.local:5173/draw')
+  expect(status.draw_url).toBe('http://test.local:5173/')
   expect(status.stage_url).toBe(`http://localhost:${server.port}`)
   expect(status.shapes_count).toBe(1)
   expect(status.document_hash).toBe(board.document_state().hash)

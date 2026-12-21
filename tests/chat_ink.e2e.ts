@@ -10,7 +10,7 @@ import type { TLDrawShape } from 'tldraw'
 import { canvas_editor } from './canvas_editor'
 import { read_scene } from './ink_contact_oracle'
 import { pen, position, top } from './ink_contact_probe'
-import { at_rest, expect_framed, views_close, views_open } from './one_canvas'
+import { at_rest, fit_drawing, expect_framed, views_close, views_open } from './one_canvas'
 import { ink_in, pixels_read } from './screen_pixels'
 import {
   action_ms,
@@ -62,14 +62,8 @@ async function stage_paint(page: Page, shape: TLDrawShape) {
   expect(pixels.dark_count).toBeGreaterThan(12)
 }
 
-// Freeze the stage with its ordinary hand, then align its page coordinates to the writer's
-// so that a missing stroke cannot be mistaken for content outside the viewer's camera.
+// Align both editors to check which pixels are visible before pen-up.
 async function match_cameras(ipad: Page, stage: Page) {
-  await stage.mouse.move(320, 420)
-  await stage.mouse.down()
-  await stage.mouse.move(370, 450, { steps: 4 })
-  await stage.mouse.up()
-  await expect(stage.getByRole('button', { name: 'Recenter board' })).toBeVisible()
   const writer = await canvas_editor(ipad)
   const viewer = await canvas_editor(stage)
 
@@ -83,7 +77,7 @@ async function match_cameras(ipad: Page, stage: Page) {
         e.stopCameraAnimation().setCamera(camera)
         return { ...e.pageToScreen({ x: 420, y: 960 }), read_only: e.getIsReadonly() }
       }, camera),
-    ).toMatchObject({ x: 420, y: 960, read_only: true })
+    ).toMatchObject({ x: 420, y: 960, read_only: false })
   } finally {
     await Promise.all([writer.dispose(), viewer.dispose()])
   }
@@ -202,7 +196,7 @@ for (const interactive of [true, false]) {
       const url = command(root, 'status', '--session', session).stage_url
       const scene = `${new URL(url).origin}/api/drawing.json?session=${session}`
       await stage.setViewportSize({ width: 1440, height: ipad_portrait.height })
-      await Promise.all([ipad.goto(`${url}/draw`), stage.goto(url)])
+      await Promise.all([ipad.goto(`${url}`), stage.goto(url)])
       await pen_take(ipad)
 
       if (interactive) {
@@ -211,14 +205,16 @@ for (const interactive of [true, false]) {
       }
 
       await stroke(ipad, { x: 160, y: 780 }, { x: 18, y: 12 })
-      await stage_paint(stage, await drawn(scene, 780))
+      const first = await drawn(scene, 780)
+      await fit_drawing(stage)
+      await stage_paint(stage, first)
       await chat_open(stage)
       const mark = await write_beside_chat(ipad, stage, scene, interactive)
 
       if (interactive) await other_view(ipad, stage, scene)
 
       // Return to the stage's own fit. Even far from the cards, the stroke is still on screen.
-      await stage.getByRole('button', { name: 'Recenter board' }).click()
+      await fit_drawing(stage)
       await stage_paint(stage, mark)
       await sketch_open(ipad)
       await chat_open(ipad)

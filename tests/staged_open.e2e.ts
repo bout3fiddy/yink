@@ -93,7 +93,7 @@ test('a dense board opens on its view, takes the rest in, and writes nothing', a
   await dense(async (origin, session, shapes) => {
     const before = JSON.stringify(await shapes())
     await page.addInitScript(batches_held)
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
 
     // The board is drawn on its view at rest, and says the rest is still arriving.
@@ -115,7 +115,7 @@ test('a stroke drawn while the rest arrives lies above every shape of every view
   await dense(async (origin, session, shapes) => {
     const before = await shapes()
     await page.addInitScript(batches_held)
-    await page.goto(`${origin}/s/${session}/draw`)
+    await page.goto(`${origin}/s/${session}`)
     await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
     await expect.poll(() => held(page)).toBeGreaterThan(0)
     await stroke(page, { x: 520, y: 420 }, { x: 24, y: 12 })

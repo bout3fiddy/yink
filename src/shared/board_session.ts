@@ -1,9 +1,9 @@
 // What a board session is to every part of the system: an opaque id, a plain-text name, and the
 // page addresses that open it. A deep link names an identity, including the original board.
-// The role homes `/` and `/draw` instead open the first remaining board in registry order.
+// Home is at `/`. Old bookmarks with a trailing /draw still name the same place.
 
 import { assert } from './assert'
-import { path_draw, type Role } from './constants'
+import { path_draw } from './constants'
 
 export const board_default_id = 'default'
 
@@ -21,7 +21,7 @@ export type BoardSession = {
   readonly created_at_ms: number
 }
 
-// A deep link names the board and the role: `/s/<id>` presents it and `/s/<id>/draw` draws.
+// A deep link names one board, on any screen.
 const path_session_pattern = /^\/s\/([^/]{1,64})(\/draw)?$/
 
 // Control characters, line/paragraph breaks, bidi controls, and tags are refused in names,
@@ -46,21 +46,13 @@ export function board_name_clean(value: unknown, length_max: number): string | n
   return name
 }
 
-export function board_stage_path(id: string): string {
+export function board_draw_path(id: string): string {
   assert(board_id_pattern.test(id), 'a board id is well formed')
   return `/s/${id}`
 }
 
-export function board_draw_path(id: string): string {
-  assert(board_id_pattern.test(id), 'a board id is well formed')
-  return `/s/${id}/draw`
-}
-
-// Which board and role a page address names, or null when it names neither.
-export function board_page_parse(pathname: string): { id: string | null; role: Role } | null {
-  if (pathname === '/') return { id: null, role: 'stage' }
-
-  if (pathname === path_draw) return { id: null, role: 'draw' }
+export function board_page_parse(pathname: string): { id: string | null; role: 'draw' } | null {
+  if (pathname === path_draw || pathname === '/draw') return { id: null, role: 'draw' }
 
   const match = path_session_pattern.exec(pathname)
 
@@ -71,7 +63,7 @@ export function board_page_parse(pathname: string): { id: string | null; role: R
   if (!board_id_pattern.test(id)) return null
 
   assert(id.length > 0, 'a parsed id is not empty')
-  return { id, role: match[2] === undefined ? 'stage' : 'draw' }
+  return { id, role: 'draw' }
 }
 
 // The query that names a board on every API route.

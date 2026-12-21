@@ -125,7 +125,7 @@ async function lines_shown(page: Page) {
 test('an unconfirmed voice reply can be removed on Home and the next chat can send', async ({
   host, page,
 }) => {
-  await page.goto(host.origin + '/draw')
+  await page.goto(host.origin + '/')
   await line(page).tap()
   const panel = sheet(page)
   const voice = /\/api\/whiteboard\/event\/voice\?/
@@ -192,7 +192,7 @@ async function hold(page: Page, path: RegExp) {
 
 test('a restart during send leaves a working retry and delivers once', async ({ host, page }) => {
   const { origin, session, cli } = host
-  await page.goto(origin + '/s/' + session + '/draw')
+  await page.goto(origin + '/s/' + session)
   await chat_open(page)
   // Keep the first agent's answers waiting for the Home journey in any test order.
   await chat_choose(page, 'Second')
@@ -284,7 +284,7 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
   const after = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a0', title: older, who: 'Birch' }
   news.asks = [before, ask, after]
   await page.route(path, (route) => route.fulfill({ json: news }))
-  await page.goto(host.origin + '/draw')
+  await page.goto(host.origin + '/')
   await expect(line(page)).toBeVisible()
   const waiting = await follow()
   expect(waiting.request().method()).toBe('GET')

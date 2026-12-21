@@ -42,7 +42,7 @@ const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../inde
 
 test('the code scans to the draw page of the given host', () => {
   const pairing = pairing_create('Swadhins-Mac-mini.local', 5173)
-  expect(pairing.url).toBe('http://Swadhins-Mac-mini.local:5173/draw')
+  expect(pairing.url).toBe('http://Swadhins-Mac-mini.local:5173/')
   expect(decode(pairing)).toBe(pairing.url)
 })
 
@@ -52,7 +52,7 @@ test('codes for many hosts and ports all scan', () => {
   for (const host of hosts) {
     for (const port of [1, 80, 5173, 65535]) {
       const pairing = pairing_create(host, port)
-      expect(decode(pairing)).toBe(`http://${host}:${port}/draw`)
+      expect(decode(pairing)).toBe(`http://${host}:${port}/`)
     }
   }
 })
@@ -236,7 +236,7 @@ test('both QR addresses scan to the board link, and pair the one device that sca
 
     // The QR leads to the pen's Home, on no board: the device pairs with the Mac. Until
     // 2026-12-09 it led to the board on the Mac's screen, and the person asked for Home.
-    const route = '/draw'
+    const route = '/'
     const code = code_of(sheet.url)
 
     for (const [pair, host] of [
@@ -386,7 +386,7 @@ test('an unlinked board shows its plain link too', async () => {
     if (!pair.local) throw new Error('Missing local alternative.')
 
     for (const option of [pair, pair.local]) {
-      expect(new URL(option.url).pathname).toBe('/draw')
+      expect(new URL(option.url).pathname).toBe('/')
       expect(decode(option) === option.url).toBe(true)
     }
   } finally {
@@ -434,7 +434,7 @@ test("a key of the person's own that has ended gives way to ours on the page", a
 
     try {
       const sheet = await board.sheet()
-      const opened = await board.get(`/s/${board.id}/draw?device=${code_of(sheet.url)}`, fronted)
+      const opened = await board.get(`/s/${board.id}?device=${code_of(sheet.url)}`, fronted)
       expect(opened.status).toBe(200)
       expect(await opened.text()).toContain(`data-canvas-license="${carried}"`)
     } finally {
@@ -456,7 +456,7 @@ test('with a licence key the QR is https, and only that page carries the key', a
   try {
     const sheet = await licensed.sheet()
     const code = code_of(sheet.url)
-    expect(sheet.url).toBe(`https://mac-mini.tail1234.ts.net/draw?device=${code}`)
+    expect(sheet.url).toBe(`https://mac-mini.tail1234.ts.net/?device=${code}`)
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
 
@@ -464,7 +464,7 @@ test('with a licence key the QR is https, and only that page carries the key', a
     expect((await bare.sheet()).url.startsWith('http://')).toBe(true)
 
     // Over https the cookie is the __Host- one, which only a secure page can have set.
-    const page = `/s/${licensed.id}/draw`
+    const page = `/s/${licensed.id}`
     const opened = await licensed.get(`${page}?device=${code}`, fronted)
     const cookie = cookie_of(opened)
     expect(cookie.startsWith('__Host-')).toBe(true)
@@ -490,7 +490,7 @@ test('with a licence key the QR is https, and only that page carries the key', a
 
     // A page that has not paired is shown how to, and never the key.
     expect(await (await licensed.get(page, fronted)).text()).not.toContain(key)
-    const unkeyed = await bare.get(`/s/${bare.id}/draw`, { ...fronted, cookie })
+    const unkeyed = await bare.get(`/s/${bare.id}`, { ...fronted, cookie })
     expect(await unkeyed.text()).not.toContain('license')
   } finally {
     licensed.close()
@@ -518,15 +518,15 @@ test('with a handshake server the QR uses it first, and https pages carry the ke
     // The handshake server comes before a Tailscale front: the iPad needs nothing installed.
     const sheet = await plain.sheet()
     const code = code_of(sheet.url)
-    expect(sheet.url).toBe(`${handshake_origin()}/draw?device=${code}`)
+    expect(sheet.url).toBe(`${handshake_origin()}/?device=${code}`)
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
     expect((await keyless.sheet()).url.startsWith('http://')).toBe(true)
 
     // Over https the page carries the key; over plain http it does not.
-    const page = `/s/${secure.id}/draw`
+    const page = `/s/${secure.id}`
     expect(await (await secure.get(page)).text()).toContain(`data-canvas-license="${key}"`)
-    expect(await (await plain.get(`/s/${plain.id}/draw`)).text()).not.toContain(key)
+    expect(await (await plain.get(`/s/${plain.id}`)).text()).not.toContain(key)
     expect(await (await secure.get(`/api/status?session=${secure.id}`)).text()).not.toContain(key)
   } finally {
     plain.close()

@@ -86,7 +86,7 @@ async function page_asked(code) {
   const started = ++answer_started
   let cache = await cache_for(app_name)
   if (!(await cached(cache, app_page))) {
-    cache = await page_keep(await fetch('/draw', { cache: 'no-store' }), started)
+    cache = await page_keep(await fetch('/', { cache: 'no-store' }), started)
   }
   // Keep the code in the very cache that has the page. Never reopen one just for the code.
   if (!cache || turned_away || started < answer_last || typeof code !== 'string') return

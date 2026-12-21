@@ -102,7 +102,7 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       const { session } = JSON.parse(made.stdout)
       await start_disposable(root)
       const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
-      await page.goto(`${origin}/s/${session}/draw`)
+      await page.goto(`${origin}/s/${session}`)
       const pen = page.getByRole('button', { name: 'Pen', exact: true })
       await pen_take(page)
 

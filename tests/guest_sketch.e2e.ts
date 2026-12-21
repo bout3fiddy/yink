@@ -51,7 +51,7 @@ test('a guest plays a living sketch and the marks they draw join it', async ({ b
     const scanned = await scan(stage)
     const origin = network_origin(scanned)
     await ipad.setViewportSize(ipad_landscape)
-    await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
+    await ipad.goto(`${origin}/s/${session}${scanned.search}`)
 
     const h = host(board)
     const source = `

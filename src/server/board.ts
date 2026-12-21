@@ -78,7 +78,7 @@ export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
   | { kind: 'empty' }
   | { kind: 'stale'; reason: 'stage_absent' | 'stage_slow' | 'busy' }
-type Session = { role: Role; socket: WebSocketMinimal }
+type Session = { role: Role; renders: boolean; socket: WebSocketMinimal }
 type SyncMeta = { readonly guest: GuestStamp | null; readonly holder: string }
 type Opening = {
   file: BoardFile
@@ -422,6 +422,7 @@ export class Board {
     socket: WebSocketMinimal,
     guest: GuestStamp | null = null,
     holder?: Grant,
+    renders = role === 'stage',
   ): boolean {
     assert(!this.closed, 'board is open')
     assert(session_id.length > 0, 'session id is not empty')
@@ -437,7 +438,7 @@ export class Board {
     if (!grant.live) return false
     const close = () =>
       grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
-    if (!grant_place_take(this.places, grant, session_id, close, { role, socket }).ok) return false
+    if (!grant_place_take(this.places, grant, session_id, close, { role, socket, renders }).ok) return false
 
     this.room.handleSocketConnect({
       sessionId: session_id,
@@ -507,7 +508,11 @@ export class Board {
   sessions_count(role: Role): number {
     let count = 0
 
-    for (const { data } of this.sessions.values()) if (data.role === role) count += 1
+    // The legacy status field counts available renderers. An editable local
+    // board counts as both a drawing connection and a renderer.
+    for (const { data } of this.sessions.values()) {
+      if (role === 'stage' ? data.renders : data.role === role) count += 1
+    }
 
     assert(count <= this.sessions.size, 'a role is a subset of sessions')
     return count
@@ -648,7 +653,7 @@ export class Board {
       let reached = 0
 
       for (const [session_id, session] of this.sessions) {
-        if (session.data.role !== 'stage') continue
+        if (!session.data.renders) continue
 
         this.room.sendCustomMessage(session_id, message)
         reached += 1

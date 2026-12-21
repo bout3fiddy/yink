@@ -74,7 +74,7 @@ for (const sheet of ['plain', 'tabs', 'study']) {
       started = true
       const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
       const scene = `${origin}/api/drawing.json?session=${session}`
-      await page.goto(`${origin}/s/${session}/draw`)
+      await page.goto(`${origin}/s/${session}`)
       await pen_take(page)
 
       if (sheet !== 'plain') {

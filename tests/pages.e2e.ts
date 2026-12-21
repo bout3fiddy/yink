@@ -92,7 +92,7 @@ test('a page turned on one device stays there, and a request names it', async ({
     const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
-    await other.goto(`${origin}/s/${session}/draw`)
+    await other.goto(`${origin}/s/${session}`)
     await front_is(other, 'Pages, page 2 of 2')
     await page_turn(other, /^Page 1/)
     await front_is(other, 'Pages, page 1 of 2')
@@ -128,7 +128,7 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
-    await other.goto(`${origin}/s/${session}/draw`)
+    await other.goto(`${origin}/s/${session}`)
     await front_is(other, 'Pages, page 3 of 3')
 
     // A page held brings its menu; Delete asks, Cancel keeps it, and the home stays open.
@@ -335,9 +335,8 @@ test('an agent puts work on a named page of its own, and no screen turns', async
 })
 
 // The Mac shows the page being drawn on, and its own pages are a press away beside the board's
-// name: the person found no way to turn the page on the Mac at all. The Mac draws nothing, so it
-// makes and names no page; a page turned to there stays until the board is followed again.
-test('the Mac turns its own page, and following again goes back to the page drawn on', async ({ browser }) => {
+// name: the person found no way to turn the page on the Mac at all. Both editors can change pages.
+test('the Mac turns its own page with follow off and can edit it', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, cli }) => {
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
     await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -346,13 +345,15 @@ test('the Mac turns its own page, and following again goes back to the page draw
     await draw(ipad)
     await page_add(ipad)
     await draw(ipad)
+    await front_is(stage, 'Pages, page 1 of 2')
+    await page_turn(stage, /^Page 2/)
     await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
 
     await (await pill(stage)).click()
     const pages = stage.getByRole('dialog', { name: 'Pages' })
     await expect(pages.getByRole('button', { name: /^Page 2, Today, you are here/ })).toBeVisible()
-    await expect(pages.getByRole('button', { name: 'New page' })).toHaveCount(0)
-    await expect(pages.getByRole('button', { name: /^Name / })).toHaveCount(0)
+    await expect(pages.getByRole('button', { name: 'New page' })).toBeVisible()
+    await expect(pages.getByRole('button', { name: /^Name / })).toHaveCount(2)
     await expect(pages.locator('.pages__shot img')).toHaveCount(2)
     await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
     await shot_checked(stage, 'pages-mac.png')
@@ -370,7 +371,7 @@ test('the Mac turns its own page, and following again goes back to the page draw
     ).toBe(2)
     await expect(await pill(stage)).toHaveAccessibleName('Pages, page 1 of 2')
 
-    await stage.getByRole('button', { name: 'Recenter board', exact: true }).click()
+    await page_turn(stage, /^Page 2/)
     await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
     expect(await shapes()).toBe(2)
   })
@@ -401,9 +402,7 @@ test('Show on canvas turns to the page the answer drew on', async ({ browser }) 
     expect(bound('ack', '--event', id, '--state', 'updated', '--message', 'Ready.').status)
       .toBe('success')
 
-    await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2, Plan')
-    await (await pill(stage)).click()
-    await stage.getByRole('button', { name: /^Page 1, Today/ }).click()
+    await front_is(stage, 'Pages, page 1 of 2')
     for (const [name, screen] of [['ipad', ipad], ['mac', stage], ['phone', ipad]] as const) {
       if (name === 'phone') {
         await screen.setViewportSize({ width: 390, height: 844 })
@@ -450,13 +449,13 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
       await expect.poll(() => page_in_front(ipad)).toBe('page:page')
     }
     const open_from_home = async (title: string) => {
-      await ipad.goto(`${origin}/draw`)
+      await ipad.goto(`${origin}/`)
       // Read on the board as it came, an answer waits among those opened; the line opens it.
       await (await home_line(ipad, new RegExp(`^${title}`))).click()
       const sheet = ipad.getByRole('group', { name: title })
       await expect(sheet).toContainText('Done.')
       await sheet.getByRole('button', { name: 'Open in chat' }).click()
-      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+      await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     }
 
     // Answered in words: the page it was asked from.
