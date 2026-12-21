@@ -6,7 +6,7 @@ import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { useRef } from 'react'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -74,12 +74,19 @@ if (local_editor) hidden_frames_install()
 
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
-function use_draw_chat_target(
-  session: string,
-  title: string,
-  online: boolean,
-  editor: Editor | null,
-) {
+type ActiveCanvas = {
+  session: string
+  editor: Editor | null
+  linked: boolean
+  online: boolean
+  marks: AgentMarks
+  auto: TalkBoardValue['auto']
+  extra?: (agents: readonly string[]) => import('react').ReactNode
+  people?: PeopleRoom
+  open_canvas: (page?: string) => void
+}
+
+function use_draw_chat_target(session: string, title: string, canvas: ActiveCanvas | null) {
   const [chat_open, chat_open_raw] = use_chat_open('draw', session)
   const pinned = use_chat_pin()
   const chat_open_set = useCallback(
@@ -96,35 +103,77 @@ function use_draw_chat_target(
   const chat_session = chat_open && pinned !== null ? pinned.board : session
   const chat_title = chat_open && pinned !== null ? pinned.title : title
   const same_board = chat_session === session
+  const ready_canvas = same_board && canvas?.session === chat_session ? canvas : null
   const chat_linked = use_linked(chat_session)
   const chat = {
     session: chat_session,
     linked: chat_linked,
-    online,
-    editor: same_board ? editor : null,
+    online: same_board ? (ready_canvas?.online ?? true) : true,
+    editor: ready_canvas?.editor ?? null,
     viewing: chat_open,
   }
   const other_board = !same_board
     ? { name: chat_title, current: title, onSwitch: () => chat_pin_set(session, title) }
     : undefined
-  return { chat_open, chat_open_set, chat, chat_title, same_board, other_board }
+  return { chat_open, chat_open_set, chat, chat_title, ready_canvas, other_board }
 }
 
+// Persistent shell for the board screen: DrawBoard remounts per board (key={session}), while
+// DrawChat stays mounted across board switches so an open chat never reloads or loses state.
 export function DrawPage(props: DrawProps) {
+  const [canvas, canvas_set] = useState<ActiveCanvas | null>(null)
+  const dc = use_draw_chat_target(props.session, props.title, canvas)
+  const linked = canvas?.session === props.session ? canvas.linked : false
+  return (
+    <main className="board board--draw" data-linked={linked} data-chat={dc.chat_open}>
+      <DrawBoard
+        key={`board:${props.session}`}
+        {...props}
+        chat_open={dc.chat_open}
+        set_open={dc.chat_open_set}
+        onCanvas={canvas_set}
+      />
+      <DrawChat
+        key={`chat:${dc.chat.session}`}
+        chat={dc.chat}
+        board_session={props.session}
+        canvas={dc.ready_canvas}
+        title={dc.chat_title}
+        other_board={dc.other_board}
+        setOpen={dc.chat_open_set}
+      />
+    </main>
+  )
+}
+
+type BoardProps = DrawProps & {
+  chat_open: boolean
+  set_open: (open: boolean) => void
+  onCanvas: (next: ActiveCanvas | null) => void
+}
+
+function DrawBoard(props: BoardProps) {
   const [problem, fail] = useState('')
   return problem ? <OpenFailure text={problem} /> : <DrawSession {...props} fail={fail} />
 }
 
-type SessionProps = DrawProps & { fail: (s: string) => void }
-function DrawSession({ session, title, started_ms, fail }: SessionProps) {
+function use_report_canvas(onCanvas: BoardProps['onCanvas'], value: ActiveCanvas) {
+  const { session, editor, linked, online, marks, auto, extra, people, open_canvas } = value
+  useEffect(() => {
+    onCanvas({ session, editor, linked, online, marks, auto, extra, people, open_canvas })
+  }, [onCanvas, session, editor, linked, online, marks, auto, extra, people, open_canvas])
+  useEffect(() => () => onCanvas(null), [onCanvas])
+}
+
+type SessionProps = BoardProps & { fail: (s: string) => void }
+function DrawSession(props: SessionProps) {
+  const { session, title, started_ms, chat_open, set_open, onCanvas, fail } = props
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
   const synced = board.status === 'synced-remote'
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const blocked = use_line_blocked() !== null
-  const dc = use_draw_chat_target(session, title, online, editor)
-  const { chat_open, chat_open_set: set_open } = dc
   use_follow_page(session, editor)
   const [notice, notice_show] = use_notice()
   const { views, log, lasso, marks, scripts } = use_draw_stores(session)
@@ -135,6 +184,10 @@ function DrawSession({ session, title, started_ms, fail }: SessionProps) {
   const open_canvas = use_canvas_open(session, editor, chat_open, set_open)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
+  use_report_canvas(onCanvas, {
+    session, editor, linked, online, marks, auto: talk_board.auto,
+    extra: mp.chat_extra, people: mp.people, open_canvas,
+  })
   if (board.status === 'loading') return <StageOpening url={preview} failed={fail} />
   if (board.status === 'error') {
     return <Notice text="The board is not answering. Start it on your computer, then reload." />
@@ -146,42 +199,29 @@ function DrawSession({ session, title, started_ms, fail }: SessionProps) {
   const lasso_press = () => { if (editor) lasso.toggle(editor) }
   return (
     <TalkBoard.Provider value={talk_board}>
-      <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
-        <LiveProvider editor={editor} key={session}>
-          <DrawSurface
-            session={session}
-            notice={notice_show}
-            store={board.store}
-            editor={editor}
-            mount={mount}
-            paste={paste}
-            lasso_press={lasso_press}
-            lasso={lasso}
-            take={take}
-            marks={marks}
-            scripts={scripts}
-            views={views}
-          />
-        </LiveProvider>
-        <Presence show={preview !== ''}>{preview && <StagePreview url={preview} />}</Presence>
-        {editor && <BoardPlaces {...pages} editor={editor} onChat={set_open} />}
-        {editor && <Downloads key={session} editor={editor} session={session} />}
-        <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
-        {logging && <UndoLogPanel log={log} />}
-        <DrawChat
-          chat={dc.chat}
+      <LiveProvider editor={editor} key={session}>
+        <DrawSurface
+          session={session}
+          notice={notice_show}
+          store={board.store}
+          editor={editor}
+          mount={mount}
+          paste={paste}
+          lasso_press={lasso_press}
+          lasso={lasso}
+          take={take}
           marks={marks}
-          title={dc.chat_title}
-          same_board={dc.same_board}
-          other_board={dc.other_board}
-          setOpen={set_open}
-          extra={dc.same_board ? mp.chat_extra : undefined}
-          people={dc.same_board ? mp.people : undefined}
-          onOpenCanvas={open_canvas}
+          scripts={scripts}
+          views={views}
         />
-        {mp.overlay}
-        <Presence show={!linked && !online && !blocked}>{lost_notice}</Presence>
-      </main>
+      </LiveProvider>
+      <Presence show={preview !== ''}>{preview && <StagePreview url={preview} />}</Presence>
+      {editor && <BoardPlaces {...pages} editor={editor} onChat={set_open} />}
+      {editor && <Downloads key={session} editor={editor} session={session} />}
+      <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
+      {logging && <UndoLogPanel log={log} />}
+      {mp.overlay}
+      <Presence show={!linked && !online && !blocked}>{lost_notice}</Presence>
     </TalkBoard.Provider>
   )
 }
@@ -346,25 +386,19 @@ function use_talk_take(
 
 type DrawChatProps = {
   chat: Parameters<typeof use_board_chat>[0]
-  marks: AgentMarks
+  board_session: string
+  canvas: ActiveCanvas | null
   title: string
-  same_board: boolean
   other_board?: { name: string; current: string; onSwitch: () => void }
   setOpen: (open: boolean) => void
-  extra?: (agents: readonly string[]) => import('react').ReactNode
-  people?: PeopleRoom
-  onOpenCanvas: (page?: string) => void
 }
 
-function DrawChat(props: DrawChatProps) {
-  const { chat, marks, title, same_board, other_board, setOpen, extra, people, onOpenCanvas } =
-    props
+function DrawChat({ chat, board_session, canvas, title, other_board, setOpen }: DrawChatProps) {
   const talk = use_board_chat(chat, 'board')
-  const auto = useContext(TalkBoard)?.auto ?? null
-  use_auto_chat(auto, { ...talk, linked: chat.linked, online: chat.online })
+  use_auto_chat(canvas?.auto ?? null, { ...talk, linked: chat.linked, online: chat.online })
   useEffect(() => {
-    if (same_board) marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? [])
-  }, [marks, same_board, talk.chat])
+    if (canvas) canvas.marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? [])
+  }, [canvas, talk.chat])
   useLayoutEffect(() => {
     if (!chat.editor || !chat.viewing) return
 
@@ -376,10 +410,10 @@ function DrawChat(props: DrawChatProps) {
   }, [chat.editor, chat.viewing])
   const close = useCallback(() => setOpen(false), [setOpen])
   // The chat can sit beside Board Home. Reveal the drawing for both kinds of canvas link.
-  const reveal = useCallback(() => board_home_close(chat.session), [chat.session])
+  const reveal = useCallback(() => board_home_close(board_session), [board_session])
   const go = use_place_go(chat.session, chat.editor, chat.viewing, close, reveal)
   const narrow = use_media('(max-width: 720px)')
-  const home = use_board_home(chat.session)
+  const home = use_board_home(board_session)
   // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
   // shows closed there and one tap closes the home and reveals the chat.
   const chat_hidden = narrow && home
@@ -395,7 +429,7 @@ function DrawChat(props: DrawChatProps) {
   return (
     <PlaceGo.Provider value={go}>
       <div className="corner">
-        {local_editor && <BoardPair session={chat.session} />}
+        {local_editor && <BoardPair session={board_session} />}
         <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
@@ -406,11 +440,11 @@ function DrawChat(props: DrawChatProps) {
           online={chat.online}
           {...talk}
           other_board={other_board}
-          extra={extra?.(talk.chat.crew)}
-          people={people}
+          extra={canvas?.extra?.(talk.chat.crew)}
+          people={canvas?.people}
           onOpenCanvas={(page) => {
             reveal()
-            onOpenCanvas(page)
+            canvas?.open_canvas(page)
           }}
         />
       </ChatDrawer>

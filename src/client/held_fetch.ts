@@ -79,35 +79,39 @@ const given_up = () => new DOMException('The question was given up.', 'AbortErro
 export class HeldReads {
   private board: string | null = null
   private chat: string | null = null
-  private readonly pending = new Map<AbortController, string>()
+  private readonly pending = new Map<AbortController, { session: string; path: string }>()
 
-  private allowed(session: string): boolean {
-    return this.board === null || session === this.board || session === this.chat
+  private allowed(session: string, path?: string): boolean {
+    if (this.board === null || session === this.board) return true
+    if (session !== this.chat) return false
+    if (path === undefined) return true
+    const route = path.split('?')[0]
+    return route === '/api/whiteboard/chat' || route === '/api/status'
   }
 
   turn(next: string | null): void {
     this.board = next
-    for (const [run, session] of this.pending) {
-      if (!this.allowed(session)) run.abort()
+    for (const [run, info] of this.pending) {
+      if (!this.allowed(info.session, info.path)) run.abort()
     }
   }
 
   pin(chat: string | null): void {
     this.chat = chat
-    for (const [run, session] of this.pending) {
-      if (!this.allowed(session)) run.abort()
+    for (const [run, info] of this.pending) {
+      if (!this.allowed(info.session, info.path)) run.abort()
     }
   }
 
   async read(path: string, init: RequestInit, send: Fetch): Promise<Response> {
     const session = new URLSearchParams(path.split('?')[1]).get('session')
     if (session === null) return send(path, init)
-    if (!this.allowed(session)) throw given_up()
+    if (!this.allowed(session, path)) throw given_up()
     if (init.signal?.aborted) throw given_up()
 
     const run = new AbortController()
     const stop = () => run.abort()
-    this.pending.set(run, session)
+    this.pending.set(run, { session, path })
     init.signal?.addEventListener('abort', stop, { once: true })
     try {
       const response = await send(path, { ...init, signal: run.signal })

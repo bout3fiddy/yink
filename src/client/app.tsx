@@ -325,5 +325,7 @@ function board_content(
   // Each board is mounted afresh: its sketch, canvas, chat and draft are its own.
   const title = board_label(session)
 
-  return <DrawPage key={board} session={board} title={title} started_ms={session.created_at_ms} />
+  // DrawPage stays mounted across board switches so the open chat never unmounts or reloads;
+  // only the canvas inside DrawPage is keyed by board.
+  return <DrawPage session={board} title={title} started_ms={session.created_at_ms} />
 }

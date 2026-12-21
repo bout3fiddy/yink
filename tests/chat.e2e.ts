@@ -214,10 +214,11 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(at_work).toHaveCount(0)
       ack(bound, agent.event, 'working', '--message', 'Building')
 
-      // On the board itself, and from another one.
+      // On the board itself, and from another one (with chat closed so answers arrive unread).
       await expect(at_work).toHaveCount(1)
       await expect(strokes).toHaveCount(1)
       await shot_checked(ipad, 'rail-tally-here.png')
+      await sketch_open(ipad)
       await rail_new(boards, 'New board')
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}`)
       await open()
@@ -443,8 +444,10 @@ async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   await field(ipad).fill('A draft for this board')
 
   const other = String(cli('session-create').session.id)
+  await ipad.locator('#board-chat').evaluate((el) => el.setAttribute('data-same-chat', 'kept'))
   await board_open(other)
   await expect(stage).toHaveURL(new RegExp(`/s/${other}(?:[/?#]|$)`))
+  await expect(ipad.locator('#board-chat')).toHaveAttribute('data-same-chat', 'kept')
   await chat_open(ipad)
   await ipad.getByRole('button', { name: /^Switch to / }).click()
   await expect(ipad.locator('.chat__standing')).toContainText('No agent linked')

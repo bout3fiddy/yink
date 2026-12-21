@@ -9,6 +9,7 @@ import { follow_place_name_valid, type FollowPlace } from '../shared/follow_stat
 import { page_id_pattern } from '../shared/take'
 import { page_key } from './board_pages'
 import { chat_open_keep, chat_open_stored } from './chat_drawer'
+import { chat_pin_clear } from './chat_pin'
 import {
   chat_lane_keep,
   lane_stored,
@@ -60,6 +61,7 @@ export function follow_page_turned(session: string, editor: Editor): void {
 }
 
 function prehydrate_place(role: Role, place: FollowPlace): void {
+  chat_pin_clear()
   chat_open_keep(role, place.chat_open)
   if (place.board === null) return
   if (place.page !== null) page_store(place.board, place.page)
