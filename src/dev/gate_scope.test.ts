@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { changes_parse, verified_main } from './gate_changes'
 import { main_jobs } from './gate_report'
 import { branch_plan, candidate } from './gate_scope'
-import { quick_files, unit_groups } from './gate_unit'
+import { quick_files, run_pool, unit_groups } from './gate_unit'
 
 const plan = (...paths: string[]) => candidate(paths.map((path) => ({ path, edit: true })))
 
@@ -146,4 +146,18 @@ test('the first result moves tests forward exactly once, including new files in 
   expect(early).toContain('./tests/transitions.test.ts')
   expect(early).toContain('./tests/services.test.ts')
   expect(() => unit_groups(files.slice(1), 'remaining')).toThrow('Missing')
+})
+
+test('run_pool bounds concurrency and preserves order across chunks', async () => {
+  let active = 0
+  let peak = 0
+  const results = await run_pool([1, 2, 3, 4, 5], 2, async (n) => {
+    active += 1
+    peak = Math.max(peak, active)
+    await Bun.sleep(5)
+    active -= 1
+    return n * 10
+  })
+  expect(peak).toBe(2)
+  expect(results).toEqual([10, 20, 30, 40, 50])
 })

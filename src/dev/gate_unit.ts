@@ -1,11 +1,13 @@
 // The two simulations use a core. The CLI, listeners and servers spend much of
-// their time waiting on children and sockets. Give those files their own processes
-// on the same runner (timings from 49698586747 and 49702140931). Tests within each
-// stay serial as some replace the clock or environment. Local discovery is unchanged.
-// A file that bounds a wait by the wall clock runs last, alone: beside the others it
-// measured the runner's queue (macOS, 50275086643: COMMIT p99 0.8 ms, wait p99 23 ms).
+// their time waiting on children and sockets. Pack files into balanced chunks and
+// run them through a bounded worker pool matched to available CPUs, so neither
+// straggler lanes nor 6-on-3 Mac CPU oversubscription slows the unit job. Tests
+// within each file stay serial as some replace the clock or environment. Local
+// discovery is unchanged. A file that bounds a wait by the wall clock runs last,
+// alone: beside the others it measured the runner's queue (macOS, 50275086643).
 import { git } from './gate_github'
 import { existsSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 
 // The same small checks run locally before a build and at the front of each unit job.
 // Everything outside this list still runs in the regular gate, including new files.
@@ -29,26 +31,38 @@ export function unit_file(file: string) {
   return /[._](test|spec)\.[cm]?[jt]sx?$/i.test(file)
 }
 
-function lane(file: string) {
+type Lane =
+  | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'cli_other'
+  | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest' | 'timed'
+
+function lane(file: string, index: number): Lane {
   if (file === 'src/server/canvas_push.test.ts') return 'timed'
   if (file === 'src/cli/cli.test.ts') return 'cli'
+  if (file === 'src/cli/cli_board.test.ts') return 'cli_board'
   if (file.startsWith('tests/')) return 'listeners'
   if (file === 'src/server/direct_simulation.test.ts' ||
     file === 'src/relay/relay_simulation.test.ts') return 'transport'
-  if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) return 'server'
-  if (file.startsWith('src/client/')) return 'client'
+  if (file.startsWith('src/cli/')) return 'cli_other'
+  if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) {
+    return index % 2 === 0 ? 'server_a' : 'server_b'
+  }
+  if (file.startsWith('src/client/')) {
+    return index % 2 === 0 ? 'client_a' : 'client_b'
+  }
   return 'rest'
 }
 
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
-  const groups: Record<ReturnType<typeof lane>, string[]> = {
-    cli: [], listeners: [], transport: [], server: [], client: [], rest: [], timed: [],
+  const groups: Record<Lane, string[]> = {
+    cli: [], listeners: [], transport: [], cli_board: [], cli_other: [],
+    server_a: [], server_b: [], client_a: [], client_b: [], rest: [], timed: [],
   }
   const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
+  let split = 0
   for (const file of files) {
     if (!unit_file(file)) continue
     if (completed.delete(file)) continue
-    groups[lane(file)].push('./' + file)
+    groups[lane(file, split++)].push('./' + file)
   }
   if (completed.size) throw new Error('Missing quick tests ' + [...completed].join(', '))
   return Object.values(groups)
@@ -59,6 +73,24 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
 export function unit_command(files: string[]) {
   if (!files.length) throw new Error('Empty unit test group')
   return { cmd: [process.execPath, 'test', ...files], env: { ...process.env, CI: 'true' } }
+}
+
+export async function run_pool<T>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<number>,
+): Promise<number[]> {
+  const workers = Math.max(1, Math.min(limit, items.length))
+  const results: number[] = []
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await work(items[index]!)
+    }
+  }
+  await Promise.all(Array.from({ length: workers }, worker))
+  return results
 }
 
 async function run(files: string[]) {
@@ -81,7 +113,11 @@ if (import.meta.main) {
   if (phase !== 'all' && phase !== 'remaining') throw new Error('Unknown phase ' + phase)
   const groups = unit_groups(git(['ls-files', '-z']).split('\0'), phase)
   const timed = groups.pop() ?? []
-  const results = await Promise.all(groups.map(run))
+  // Order heaviest chunks first so short chunks pack cleanly into the tail.
+  const order = [1, 4, 0, 3, 5, 6, 2, 7, 8, 9]
+  const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
+  const workers = Math.max(1, Math.min(4, availableParallelism()))
+  const results = await run_pool(queue, workers, run)
   if (timed.length) results.push(await run(timed))
   if (results.some((status) => status !== 0)) process.exit(1)
 }
