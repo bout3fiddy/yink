@@ -499,6 +499,7 @@ mutate Asleep DisplaceOnRestart RestartPreservesTracked
 mutate Asleep SkipCloseWake QueuedWoken
 mutate Asleep CountHeldListener QueuedWoken
 mutate Asleep SkipRetireDispatch QueuedWoken
+mutate Asleep ResetExpiredOnChurn NoChurnReset
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead

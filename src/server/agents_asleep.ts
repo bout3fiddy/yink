@@ -35,14 +35,17 @@ type Asleep = {
   file: string
   record: SleepRecord
   last_active_elapsed_ms: number
-  wake: { phase: 'sleeping' } | { phase: 'scheduled'; at_ms: number }
+  wake:
+    | { phase: 'sleeping' }
+    | { phase: 'scheduled'; at_ms: number; open_at_ms: number; claimed: boolean }
 }
 
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
   private deferred_ready: Set<string> | null = null
-  private listener_freed_ms = 0
+  private full_since_ms: number | null = null
+  private full_total_ms = 0
   private overflowed = false
   private timer: TimerHandle | null = null
 
@@ -60,12 +63,18 @@ export class AgentsAsleep {
   // At start: each record whose member is still on its board sleeps there; any other goes, and
   // any board with durably unpolled requests wakes its waiting sleepers.
   open(): void {
+    this.full_since_ms = this.registry.listener_full() ? this.time.elapsed_ms() : null
     this.registry.agents_watch({
       awake: (session, member) => this.awake(session, member),
+      capacity_filled: () => {
+        if (this.full_since_ms === null) this.full_since_ms = this.time.elapsed_ms()
+      },
       capacity_freed: () => {
+        if (this.full_since_ms === null) return
         const elapsed = this.time.elapsed_ms()
-        assert(elapsed >= this.listener_freed_ms, 'capacity release time is monotonic')
-        this.listener_freed_ms = elapsed
+        assert(elapsed >= this.full_since_ms, 'capacity release time is monotonic')
+        this.full_total_ms += elapsed - this.full_since_ms
+        this.full_since_ms = null
       },
       left: (session, member) => this.left(session, member),
       ready: (session) => this.dispatch_ready(session),
@@ -330,7 +339,12 @@ export class AgentsAsleep {
       // A restart can scan a record right before its already-starting host claims it; grant the
       // normal startup window before treating the host as lost.
       if (at === undefined) {
-        asleep.wake = { phase: 'scheduled', at_ms: now }
+        asleep.wake = {
+          phase: 'scheduled',
+          at_ms: now,
+          open_at_ms: this.open_elapsed_ms(now),
+          claimed: true,
+        }
         return true
       }
       if (!this.wake_expired(asleep, now)) return true
@@ -340,9 +354,26 @@ export class AgentsAsleep {
       return false
     }
 
-    asleep.wake = { phase: 'scheduled', at_ms: now }
+    asleep.wake = {
+      phase: 'scheduled',
+      at_ms: now,
+      open_at_ms: this.open_elapsed_ms(now),
+      claimed: false,
+    }
     this.wake(record.session, record.agent, file)
     return true
+  }
+
+  // Elapsed milliseconds during which the 64-listener table had a free slot.
+  private open_elapsed_ms(elapsed: number): number {
+    assert(
+      this.full_since_ms === null || this.full_since_ms <= elapsed,
+      'full-capacity start is not in the future',
+    )
+    const full_now = this.full_since_ms === null ? 0 : elapsed - this.full_since_ms
+    const open = elapsed - this.full_total_ms - full_now
+    assert(open <= elapsed, 'open-capacity time cannot exceed elapsed time')
+    return open
   }
 
   private forget(id: string, session: string, member: string): void {
@@ -353,22 +384,22 @@ export class AgentsAsleep {
     this.refill()
   }
 
-  // A claimed record cannot connect while all 64 listener slots are full, and a retrying host
-  // needs a full wake_wait_ms once a slot frees even if no retire tick ran while full.
+  // A claimed record cannot connect while all 64 listener slots are full, and retires once it
+  // has accrued wake_wait_ms of open-capacity time without connecting (immune to later churn).
   private wake_expired(asleep: Asleep, elapsed: number): boolean {
     const { file, wake } = asleep
     assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
     if (wake.phase !== 'scheduled') return false
 
     if (!record_exists(file)) {
-      if (this.registry.listener_full()) {
-        asleep.wake = { phase: 'scheduled', at_ms: elapsed }
-        return false
+      const open_ms = this.open_elapsed_ms(elapsed)
+      if (!wake.claimed) {
+        wake.claimed = true
+        if (this.registry.listener_full()) wake.open_at_ms = open_ms
       }
-      assert(this.listener_freed_ms <= elapsed, 'capacity release is not in the future')
-      const since = Math.max(wake.at_ms, this.listener_freed_ms)
-      assert(since <= elapsed, 'the wake deadline starts in the past')
-      return elapsed - since > wake_wait_ms
+      if (this.registry.listener_full()) return false
+      assert(wake.open_at_ms <= open_ms, 'open-capacity time is monotonic')
+      return open_ms - wake.open_at_ms > wake_wait_ms
     }
 
     return elapsed - wake.at_ms > wake_wait_ms
@@ -386,7 +417,12 @@ export class AgentsAsleep {
     // A restart can scan a record right before its already-starting host claims it; grant the
     // normal startup window before retiring or forgetting it.
     if (wake.phase === 'sleeping' && !record_exists(file)) {
-      asleep.wake = { phase: 'scheduled', at_ms: elapsed }
+      asleep.wake = {
+        phase: 'scheduled',
+        at_ms: elapsed,
+        open_at_ms: this.open_elapsed_ms(elapsed),
+        claimed: true,
+      }
       return false
     }
 

@@ -1279,3 +1279,66 @@ test('retiring or removing a woken sleeper hands a waiting open request to anoth
     expect(woken).toHaveLength(3)
     registry.close()
   })
+
+test('unrelated listener churn does not extend a dead woken host’s capacity window', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const subs: (() => void)[] = []
+    const first = board_with_members(
+      registry,
+      'Churn 0',
+      Array.from({ length: 8 }, (_, a) => `Live ${a}`),
+    )
+    for (const m of first.members) subs.push(registry.subscribe(first.session, () => {}, m.id)!)
+    for (let b = 1; b < 8; b++) {
+      const made = board_with_members(
+        registry,
+        `Churn ${b}`,
+        Array.from({ length: 8 }, (_, a) => `Live ${a}`),
+      )
+      for (const m of made.members) subs.push(registry.subscribe(made.session, () => {}, m.id)!)
+    }
+    expect(subs).toHaveLength(64)
+
+    const sleeper_a = registry.change_members(key, first.session, 'SleeperA')
+    const sleeper_b = registry.change_members(key, first.session, 'SleeperB')
+    if (typeof sleeper_a === 'string' || !sleeper_a.member) throw Error('expected SleeperA')
+    if (typeof sleeper_b === 'string' || !sleeper_b.member) throw Error('expected SleeperB')
+    sleep_write(binding_for(first.session), record(first.session, sleeper_a.member.id))
+    sleep_write(binding_for(first.session), record(first.session, sleeper_b.member.id))
+
+    const asleep = new AgentsAsleep(
+      directory,
+      registry,
+      key,
+      (_, __, file) => {
+        expect(sleep_claim(file)).not.toBeNull()
+      },
+      time,
+    )
+    asleep.open()
+
+    // Both wake while 64/64 full, claim their records, and die.
+    await queue_request(registry, first.session, '@SleeperA continue', time)
+    await queue_request(registry, first.session, '@SleeperB continue', time)
+    time.advance(wake_wait_ms + 1)
+    asleep.retire()
+    expect(registry.members(first.session).some((m) => m.id === sleeper_a.member!.id)).toBe(true)
+
+    // Open one slot for a full wake_wait_ms, then churn 63->64->63 with no retire in between
+    // for SleeperB (and after a boundary retire for SleeperA). Both must retire at +1ms.
+    subs[0]!()
+    time.advance(wake_wait_ms)
+    const churn = registry.subscribe(first.session, () => {}, first.members[0]!.id)
+    expect(churn).not.toBeNull()
+    subs[1]!()
+    time.advance(1)
+    asleep.retire()
+    expect(registry.members(first.session).some((m) => m.id === sleeper_a.member!.id)).toBe(false)
+    expect(registry.members(first.session).some((m) => m.id === sleeper_b.member!.id)).toBe(false)
+    churn?.()
+  } finally {
+    registry.close()
+  }
+})

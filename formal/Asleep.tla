@@ -8,7 +8,8 @@ CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
           SkipRestartDispatch, SkipRefill, RetireWhileFull, SkipInvalidSweep,
-          DisplaceOnRestart, SkipCloseWake, CountHeldListener, SkipRetireDispatch
+          DisplaceOnRestart, SkipCloseWake, CountHeldListener, SkipRetireDispatch,
+          ResetExpiredOnChurn
 VARIABLES member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
           queued, refused, listeners_full, invalid_disk, invalid_pending,
           displaced_on_restart,
@@ -42,7 +43,7 @@ Init ==
     /\ host = [m \in Members |-> "none"]
     /\ disk = [m \in Members |-> FALSE]
     /\ tracked = [m \in Members |-> "none"]
-    /\ expired = [m \in Members |-> FALSE]
+    /\ expired = [m \in Members |-> "none"]
     /\ pending_sweep = [m \in Members |-> FALSE]
     /\ retired_waking = FALSE
     /\ queued = [m \in Members |-> FALSE]
@@ -77,7 +78,7 @@ HostConnect(m) ==
           /\ tracked' = next_tr
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
-               IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
+               IF next_tr[k] # tracked[k] THEN "none" ELSE expired[k]]
     /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
 \* Host passes its idle check and begins writing a sleep record.
@@ -117,7 +118,8 @@ HostClaimRetrying(m) ==
     /\ disk[m]
     /\ disk' = [disk EXCEPT ![m] = FALSE]
     /\ host' = [host EXCEPT ![m] = "retrying"]
-    /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking,
+    /\ expired' = [expired EXCEPT ![m] = "none"]
+    /\ UNCHANGED <<member, socket, tracked, pending_sweep, retired_waking,
                    queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
 \* Other boards fill or free the service-wide 64-listener cap.
@@ -127,7 +129,9 @@ ToggleListenersFull ==
     /\ expired' =
          IF listeners_full /\ ~RetireWhileFull THEN
            [m \in Members |->
-             IF tracked[m] = "waking" /\ ~disk[m] THEN FALSE ELSE expired[m]]
+             IF tracked[m] = "waking" /\ ~disk[m] /\
+                (expired[m] = "full" \/ (ResetExpiredOnChurn /\ expired[m] = "open"))
+             THEN "none" ELSE expired[m]]
          ELSE expired
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
                    queued, refused, displaced_vars, invalid_vars>>
@@ -197,7 +201,7 @@ RemoveMember(m) ==
           /\ tracked' = next_tr
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
-               IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
+               IF next_tr[k] # tracked[k] THEN "none" ELSE expired[k]]
     /\ UNCHANGED <<host, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
 \* Ownership handoff on initial member 1: member[1] stays "present" for the replacement
@@ -224,7 +228,7 @@ Handoff ==
           /\ tracked' = next_tr
           /\ refused' = [k \in Members |-> IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
           /\ expired' = [k \in Members |->
-               IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
+               IF next_tr[k] # tracked[k] THEN "none" ELSE expired[k]]
     /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, wiped_live, invalid_vars>>
 
 \* A displaced host that began sleeping before handoff writes its late sleep record after.
@@ -245,7 +249,7 @@ DisplacedClose ==
     /\ IF WipeNewOwner /\ (disk[1] \/ tracked[1] # "none") THEN
          /\ disk' = [disk EXCEPT ![1] = FALSE]
          /\ tracked' = [tracked EXCEPT ![1] = "none"]
-         /\ expired' = [expired EXCEPT ![1] = FALSE]
+         /\ expired' = [expired EXCEPT ![1] = "none"]
          /\ wiped_live' = TRUE
        ELSE
          /\ UNCHANGED <<disk, tracked, expired, wiped_live>>
@@ -260,7 +264,7 @@ Wake(m) ==
     /\ tracked' = [tracked EXCEPT ![m] =
          IF CountHeldListener /\ \E k \in Members \ {m} : socket[k] = "open"
          THEN "sleeping" ELSE "waking"]
-    /\ expired' = [expired EXCEPT ![m] = FALSE]
+    /\ expired' = [expired EXCEPT ![m] = "none"]
     /\ queued' = [queued EXCEPT ![m] = TRUE]
     /\ UNCHANGED <<member, socket, host, disk, pending_sweep, retired_waking, refused,
                    listeners_full, displaced_vars, invalid_vars>>
@@ -269,9 +273,10 @@ Wake(m) ==
 \* reconnects within wake_wait_ms once capacity opens, so it can only time out while full.
 WakeExpire(m) ==
     /\ tracked[m] = "waking"
-    /\ ~expired[m]
+    /\ expired[m] = "none"
     /\ (host[m] # "retrying" \/ listeners_full)
-    /\ expired' = [expired EXCEPT ![m] = TRUE]
+    /\ expired' = [expired EXCEPT ![m] =
+         IF ~disk[m] /\ ~listeners_full THEN "open" ELSE "full"]
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
                    queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
@@ -282,10 +287,11 @@ RequestAfterLost(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
     /\ tracked[m] = "waking"
-    /\ expired[m]
+    /\ expired[m] # "none"
     /\ ~disk[m]
     /\ IF listeners_full /\ ~RetireWhileFull THEN
-         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ expired' = [expired EXCEPT ![m] =
+              IF expired[m] = "open" /\ ~ResetExpiredOnChurn THEN "open" ELSE "none"]
          /\ UNCHANGED <<member, tracked, queued, refused, retired_waking>>
        ELSE
          /\ \E kept \in BOOLEAN :
@@ -302,7 +308,7 @@ RequestAfterLost(m) ==
                  /\ refused' = [k \in Members |->
                       IF next_tr[k] # "none" THEN FALSE ELSE base_ref[k]]
                  /\ expired' = [k \in Members |->
-                      IF next_tr[k] # tracked[k] THEN FALSE ELSE expired[k]]
+                      IF next_tr[k] # tracked[k] THEN "none" ELSE expired[k]]
                  /\ retired_waking' =
                       (retired_waking \/ (next_mem[m] = "removed" /\ host[m] = "retrying"))
     /\ UNCHANGED <<socket, host, disk, pending_sweep, listeners_full, displaced_vars, invalid_vars>>
@@ -317,11 +323,11 @@ RequestClaimed(m) ==
     /\ IF RetireClaimedEarly THEN
          /\ member' = [member EXCEPT ![m] = "removed"]
          /\ tracked' = [tracked EXCEPT ![m] = "none"]
-         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ expired' = [expired EXCEPT ![m] = "none"]
          /\ retired_waking' = TRUE
        ELSE
          /\ tracked' = [tracked EXCEPT ![m] = "waking"]
-         /\ expired' = [expired EXCEPT ![m] = FALSE]
+         /\ expired' = [expired EXCEPT ![m] = "none"]
          /\ UNCHANGED <<member, retired_waking>>
     /\ UNCHANGED <<socket, host, disk, pending_sweep, queued, refused, listeners_full,
                    displaced_vars, invalid_vars>>
@@ -358,7 +364,7 @@ ServerRestart ==
                  THEN IF ~SkipRestartDispatch /\ queued[m] THEN "waking" ELSE "sleeping"
                  ELSE "none"]
             /\ refused' = [m \in Members |-> (m \in LiveDisk /\ m \notin chosen)]
-            /\ expired' = [m \in Members |-> FALSE]
+            /\ expired' = [m \in Members |-> "none"]
             /\ disk' = [m \in Members |->
                  IF member[m] = "removed" THEN FALSE ELSE disk[m]]
             /\ pending_sweep' = [m \in Members |-> FALSE]
@@ -379,17 +385,17 @@ RetireTick ==
     \E kept \in BOOLEAN :
       LET ClaimedSleeping(m) == tracked[m] = "sleeping" /\ ~disk[m]
           BlockedFull(m) == tracked[m] = "waking" /\ ~disk[m] /\ listeners_full /\ ~RetireWhileFull
-          Lost(m) == tracked[m] = "waking" /\ expired[m] /\ ~disk[m] /\ ~BlockedFull(m)
+          Lost(m) == tracked[m] = "waking" /\ expired[m] # "none" /\ ~disk[m] /\ ~BlockedFull(m)
           Retirable(m) ==
               /\ ~BlockedFull(m)
               /\ ( \/ (Lost(m) /\ ~(KeepLostWhenKept /\ kept))
                    \/ (~kept /\ (
                         \/ (tracked[m] = "sleeping" /\ (disk[m] \/ RetireClaimedEarly))
-                        \/ (tracked[m] = "waking" /\ (expired[m] \/ RetireWaking)))))
+                        \/ (tracked[m] = "waking" /\ (expired[m] # "none" \/ RetireWaking)))))
           ForgetLost(m) == Lost(m) /\ ~Retirable(m)
           BadRetire == \E m \in Members :
               Retirable(m) /\
-                ((tracked[m] = "waking" /\ ~expired[m]) \/ ClaimedSleeping(m) \/ host[m] = "retrying")
+                ((tracked[m] = "waking" /\ expired[m] = "none") \/ ClaimedSleeping(m) \/ host[m] = "retrying")
           HiddenByCap(m) ==
               CapRetireSweep /\ Cardinality({ k \in Members \ {m} : disk[k] }) >= Cap
           HiddenDisplaced ==
@@ -422,9 +428,12 @@ RetireTick ==
          /\ tracked' = next_tr
          /\ refused' = [m \in Members |-> IF next_tr[m] # "none" THEN FALSE ELSE base_ref[m]]
          /\ expired' = [m \in Members |->
-              IF Retirable(m) \/ ForgetLost(m) \/ ClaimedSleeping(m) \/ BlockedFull(m) \/
+              IF Retirable(m) \/ ForgetLost(m) \/ ClaimedSleeping(m) \/
                  next_tr[m] # base_tr[m]
-              THEN FALSE ELSE expired[m]]
+              THEN "none"
+              ELSE IF BlockedFull(m) /\ (expired[m] # "open" \/ ResetExpiredOnChurn)
+              THEN "none"
+              ELSE expired[m]]
          /\ disk' = next_disk
          /\ pending_sweep' = [m \in Members |-> FALSE]
          /\ retired_waking' = (retired_waking \/ BadRetire)
@@ -477,4 +486,8 @@ QueuedWoken == \A m \in Members : (queued[m] /\ tracked[m] # "none" /\ socket[m]
 CapacityUsed ==
     TrackedCount < Cap => ~\E m \in Members : Waiting(m, tracked, member, socket, disk, refused)
 RestartPreservesTracked == ~displaced_on_restart
+NoChurnReset ==
+    [][\A m \in Members :
+        (expired[m] = "open" /\ tracked[m] = "waking" /\ ~disk[m]) =>
+        (expired'[m] = "open" \/ tracked'[m] = "none")]_vars
 =============================================================================

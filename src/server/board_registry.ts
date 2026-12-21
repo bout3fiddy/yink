@@ -186,6 +186,7 @@ function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | n
 // ready, a member removed.
 export type AgentsWatch = {
   readonly awake?: (session: string, member: string) => void
+  readonly capacity_filled?: () => void
   readonly capacity_freed?: () => void
   readonly left?: (session: string, member: string) => void
   readonly ready?: (session: string) => void
@@ -287,6 +288,7 @@ export class BoardRegistry {
     this.asleep.delete(id)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     assert(this.listening(session, member), 'a subscriber is listening')
+    if (this.listeners.size >= board_sessions_count_max) this.agents.capacity_filled?.()
     this.listeners_told(session)
     this.agents.awake?.(session, member)
     return () => {
