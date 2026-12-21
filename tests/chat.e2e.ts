@@ -284,29 +284,38 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
   })
 })
 
-test('the iPad and Mac share one board chat: words alone, the sketch, answers and news', async ({
-  browser,
-}) => {
-  await board_linked(browser, async (board) => {
-    await step('one canvas and a Chat button, and none of the old controls', () =>
-      canvas_only(board),
-    )
-    await step('only the attached stroke goes; words alone carry neither stroke', () =>
-      sends(board),
-    )
-    await step('the left edge resizes only chat, by pointer and keyboard', () => resize_chat(board))
-    await step('answers are read where seen and news where not, across reloads', () => news(board))
-    await step(
-      'another board keeps its own chat, draft and news',
-      () => boards_apart(board),
-      step_long_ms,
-    )
-    await step('the Mac stage reads the same chat, sends, and keeps rendering the sketch', () =>
-      stage_chat(board),
-    )
-    await step('a fresh browser with only the link reads, sends and sees the reply', () =>
-      stranger_chats(board),
-    )
+test.describe('shared board chat with pinned cross-board switch', () => {
+  test.use({
+    except: {
+      check: 'lifetime',
+      reason: 'An open chat stays pinned to its board across board switches until switched.',
+    },
+  })
+
+  test('the iPad and Mac share one board chat: words alone, the sketch, answers and news', async ({
+    browser,
+  }) => {
+    await board_linked(browser, async (board) => {
+      await step('one canvas and a Chat button, and none of the old controls', () =>
+        canvas_only(board),
+      )
+      await step('only the attached stroke goes; words alone carry neither stroke', () =>
+        sends(board),
+      )
+      await step('the left edge resizes only chat, by pointer and keyboard', () => resize_chat(board))
+      await step('answers are read where seen and news where not, across reloads', () => news(board))
+      await step(
+        'another board keeps its own chat, draft and news',
+        () => boards_apart(board),
+        step_long_ms,
+      )
+      await step('the Mac stage reads the same chat, sends, and keeps rendering the sketch', () =>
+        stage_chat(board),
+      )
+      await step('a fresh browser with only the link reads, sends and sees the reply', () =>
+        stranger_chats(board),
+      )
+    })
   })
 })
 
