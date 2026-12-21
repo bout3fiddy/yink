@@ -53,9 +53,9 @@ function BoardPicker({
       {boards.map((board) => {
         const path = board_folder_path(projects, board.id)
         return (
-          <button
+          <Button
             key={board.id}
-            type="button"
+            kind="row"
             role="option"
             aria-selected={board.id === target_id}
             data-selected={board.id === target_id}
@@ -64,7 +64,7 @@ function BoardPicker({
           >
             <span>{board_label(board)}</span>
             {path !== '' && <span className="home-composer__path">{path}</span>}
-          </button>
+          </Button>
         )
       })}
     </div>
@@ -91,11 +91,9 @@ export function HomeQuickComposer({ list, projects, visits, onChoose }: Props) {
   const [sending, sending_set] = useState(false)
 
   if (boards.length === 0) return null
-
   const target = boards.find((one) => one.id === picked) ?? boards[0]!
   const target_name = board_label(target)
   const trimmed = text.trim()
-
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (trimmed === '' || sending) return
@@ -108,7 +106,6 @@ export function HomeQuickComposer({ list, projects, visits, onChoose }: Props) {
       sending_set(false)
     }
   }
-
   return (
     <form className="home-composer" aria-label="Start a chat from Home" onSubmit={submit}>
       <div className="home-composer__bar">
@@ -142,7 +139,12 @@ export function HomeQuickComposer({ list, projects, visits, onChoose }: Props) {
           disabled={sending}
           onChange={(event) => text_set(event.target.value)}
         />
-        <Button kind="send" type="submit" aria-label="Send" disabled={trimmed === '' || sending}>
+        <Button
+          kind="send"
+          type="submit"
+          aria-label="Start chat"
+          disabled={trimmed === '' || sending}
+        >
           {icon_send}
         </Button>
       </div>

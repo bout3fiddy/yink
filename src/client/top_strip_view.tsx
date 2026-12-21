@@ -16,6 +16,7 @@ import {
 import type { BoardProject } from '../shared/board_project'
 import { button_taps } from './contacts'
 import { icon_boards, icon_home, icon_search } from './icons'
+import { Button } from './button'
 import { jump_open } from './jump_open'
 import { place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
@@ -158,15 +159,15 @@ type StripProps = {
 
 function StripJump() {
   return (
-    <button
-      type="button"
-      className="rail-toggle title__jump"
+    <Button
+      kind="icon"
+      className="title__jump"
       aria-label="Jump"
       title="Jump (⌘K)"
       onClick={jump_open}
     >
       {icon_search}
-    </button>
+    </Button>
   )
 }
 

@@ -93,22 +93,9 @@
 }
 
 .jump-sheet__row {
-  display: flex;
-  align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: var(--row);
-  padding: 8px 12px;
-  border: 0;
-  border-radius: var(--corner-l);
-  background: transparent;
-  color: var(--ink);
   text-align: left;
-  cursor: pointer;
-}
-
-.jump-sheet__row:hover {
-  background: var(--wash);
 }
 
 .jump-sheet__row[data-chosen='true'] {

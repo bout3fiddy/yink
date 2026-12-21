@@ -104,7 +104,7 @@ test('fast jumper, optional page context, and Home quick composer work end to en
   await shot_checked(mobile, 'home-quick-composer-phone.png')
 
   await composer.getByRole('textbox', { name: 'Start a chat' }).fill('Check retry backoff')
-  await composer.getByRole('button', { name: 'Send' }).click()
+  await composer.getByRole('button', { name: 'Start chat' }).click()
   await expect(mobile).toHaveURL(new RegExp(`/s/${issues}/draw`))
   await expect(mobile.locator('.board-home')).toHaveCount(0)
   await expect(mobile.locator('#board-chat')).toBeVisible()

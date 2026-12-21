@@ -398,7 +398,7 @@ function ChatHead(props: HeadProps) {
       ) : (
         standing && <StandingLine standing={standing} />
       )}
-      {props.page_context && (
+      {props.page_context && props.sheet === null && (
         <div className="chat__page-context">
           <span className="chat__page-context-label">
             {props.page_context.ignored

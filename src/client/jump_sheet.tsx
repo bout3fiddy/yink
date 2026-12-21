@@ -232,9 +232,9 @@ function JumpBoardList({
           ? 'jump-sheet__dot'
           : 'jump-sheet__dot jump-sheet__dot--empty'
         return (
-          <button
+          <Button
             key={item.id}
-            type="button"
+            kind="row"
             className="jump-sheet__row"
             data-chosen={item.id === chosen_id}
             onClick={() => onPick(item)}
@@ -245,7 +245,7 @@ function JumpBoardList({
               {item.about !== '' && <span className="jump-sheet__sub">{item.about}</span>}
             </span>
             {item.path !== '' && <span className="jump-sheet__meta">{item.path}</span>}
-          </button>
+          </Button>
         )
       })}
     </div>
@@ -269,9 +269,9 @@ function JumpAgentList({
     <div className="jump-sheet__group">
       <div className="jump-sheet__label">{label}</div>
       {items.map((item) => (
-        <button
+        <Button
           key={item.key}
-          type="button"
+          kind="row"
           className="jump-sheet__row"
           data-chosen={item.key === chosen_key}
           onClick={() => onPick(item)}
@@ -282,7 +282,7 @@ function JumpAgentList({
             <span className="jump-sheet__sub">{item.detail}</span>
           </span>
           <span className="jump-sheet__meta">{item.board_name}</span>
-        </button>
+        </Button>
       ))}
     </div>
   )

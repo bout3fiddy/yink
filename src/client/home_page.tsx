@@ -41,12 +41,13 @@ export function HomeOverview(props: {
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
   projects?: SessionsState['projects']
+  sheet_open?: boolean
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
-  const { latest, list, projects, asks } = props
+  const { latest, list, projects, sheet_open, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
 
   if (latest === null) return null
@@ -70,7 +71,7 @@ export function HomeOverview(props: {
           return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
         }}
       />
-      {props.scope === 'home' && (
+      {props.scope === 'home' && !sheet_open && (
         <HomeQuickComposer
           list={list}
           projects={projects ?? []}
@@ -100,6 +101,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
     latest,
     list,
     projects: sessions.projects,
+    sheet_open: views.ask !== null,
     asks,
     onOpen: open_set,
     onChoose,
