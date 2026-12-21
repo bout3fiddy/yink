@@ -78,19 +78,31 @@ const given_up = () => new DOMException('The question was given up.', 'AbortErro
 // canvas must not start another read. Home may show any board's chat.
 export class HeldReads {
   private board: string | null = null
+  private chat: string | null = null
   private readonly pending = new Map<AbortController, string>()
+
+  private allowed(session: string): boolean {
+    return this.board === null || session === this.board || session === this.chat
+  }
 
   turn(next: string | null): void {
     this.board = next
     for (const [run, session] of this.pending) {
-      if (session !== next) run.abort()
+      if (!this.allowed(session)) run.abort()
+    }
+  }
+
+  pin(chat: string | null): void {
+    this.chat = chat
+    for (const [run, session] of this.pending) {
+      if (!this.allowed(session)) run.abort()
     }
   }
 
   async read(path: string, init: RequestInit, send: Fetch): Promise<Response> {
     const session = new URLSearchParams(path.split('?')[1]).get('session')
     if (session === null) return send(path, init)
-    if (this.board !== null && session !== this.board) throw given_up()
+    if (!this.allowed(session)) throw given_up()
     if (init.signal?.aborted) throw given_up()
 
     const run = new AbortController()
@@ -389,6 +401,10 @@ let held: HeldSocket | null = null
 
 export function held_turn(next: string | null): void {
   reads.turn(next)
+}
+
+export function held_chat(chat: string | null): void {
+  reads.pin(chat)
 }
 
 // Even a snapshot can wait for a polling slot or stop halfway through its body.

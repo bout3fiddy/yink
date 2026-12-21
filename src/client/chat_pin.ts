@@ -3,6 +3,7 @@
 // conversation. Closing the chat, switching explicitly, or opening another chat clears the pin.
 
 import { useSyncExternalStore } from 'react'
+import { held_chat } from './held_fetch'
 
 export type ChatPin = { readonly board: string; readonly title: string }
 
@@ -20,12 +21,14 @@ export function chat_pin_get(): ChatPin | null {
 export function chat_pin_set(board: string, title: string): void {
   if (pinned !== null && pinned.board === board && pinned.title === title) return
   pinned = { board, title }
+  held_chat(board)
   notify()
 }
 
 export function chat_pin_clear(): void {
   if (pinned === null) return
   pinned = null
+  held_chat(null)
   notify()
 }
 
