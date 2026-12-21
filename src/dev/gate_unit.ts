@@ -116,7 +116,7 @@ if (import.meta.main) {
   const timed = groups.pop() ?? []
   // Order heaviest chunks first so shorter chunks pack cleanly into the tail.
   // Allow modest I/O overlap (children/sockets) without 6-on-3 Mac oversubscription.
-  const order = [3, 4, 8, 5, 6, 7, 1, 0, 2, 10, 11, 9]
+  const order = [3, 4, 8, 5, 11, 6, 7, 1, 0, 2, 9, 10]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
   const cpus = availableParallelism()
   const workers = Math.max(1, Math.min(process.platform === 'darwin' ? 4 : 5, cpus + 1))
