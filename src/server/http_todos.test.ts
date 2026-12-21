@@ -281,6 +281,15 @@ test('refuses bidi and control marks in to-do titles and notes', async () => {
   expect(bad_suggest.status).toBe(400)
   expect(await bad_suggest.json()).toMatchObject({ code: 'invalid_title' })
 
+  const blank_suggest = await post(
+    origin,
+    { action: 'suggest', title: '\u200b\u200c\u200d' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(blank_suggest.status).toBe(400)
+  expect(await blank_suggest.json()).toMatchObject({ code: 'invalid_title' })
+
   const bad_note = await post(
     origin,
     { action: 'suggest', title: 'Plain title', note: 'Hidden \u202e note' },

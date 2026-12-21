@@ -131,72 +131,46 @@ type MalformedCase = {
 
 function malformed_cases(prng: Prng, human_event_id: string): readonly MalformedCase[] {
   const bad = () => bad_values[prng.below(bad_values.length)]
+  const c = (payload: Record<string, unknown>, as_agent: boolean, code: string): MalformedCase => ({
+    payload,
+    as_agent,
+    code,
+  })
   return [
-    {
-      payload: { action: 'add', title: 'Bad key', key: bad() },
-      as_agent: false,
-      code: 'invalid_key',
-    },
-    {
-      payload: { action: 'suggest', title: 'Blank key', key: '   ' },
-      as_agent: true,
-      code: 'invalid_key',
-    },
-    {
-      payload: { action: 'add', title: 'Empty key', key: '' },
-      as_agent: false,
-      code: 'invalid_key',
-    },
-    {
-      payload: { action: 'add', title: 'Pay alice (not bob\u202e)' },
-      as_agent: false,
-      code: 'invalid_title',
-    },
-    {
-      payload: { action: 'suggest', title: 'Plain title', note: 'Hidden \u202e note' },
-      as_agent: true,
-      code: 'invalid_note',
-    },
-    {
-      payload: { action: 'add', title: 'Bad note', note: bad() },
-      as_agent: false,
-      code: 'invalid_note',
-    },
-    {
-      payload: { action: 'suggest', title: 'Bad event', event: bad() },
-      as_agent: true,
-      code: 'invalid_event',
-    },
-    {
-      payload: { action: 'suggest', title: 'Bad replace', replace: bad() },
-      as_agent: true,
-      code: 'invalid_replace',
-    },
-    {
-      payload: { action: 'add', title: 'Bad req', requested_by: bad(), event: human_event_id },
-      as_agent: true,
-      code: 'invalid_requested_by',
-    },
-    {
-      payload: { action: 'add', title: 'Null req', requested_by: null, event: human_event_id },
-      as_agent: true,
-      code: 'invalid_requested_by',
-    },
-    {
-      payload: { action: 'add', title: 'Bad evt', requested_by: human_event_id, event: bad() },
-      as_agent: true,
-      code: 'invalid_event',
-    },
-    {
-      payload: { action: 'add', title: 'Null evt', requested_by: human_event_id, event: null },
-      as_agent: true,
-      code: 'invalid_event',
-    },
-    {
-      payload: { action: 'add', title: 'Bad ev', requested_by: human_event_id, event: 'bad-id' },
-      as_agent: true,
-      code: 'invalid_event',
-    },
+    c({ action: 'add', title: 'Bad key', key: bad() }, false, 'invalid_key'),
+    c({ action: 'suggest', title: 'Blank key', key: '   ' }, true, 'invalid_key'),
+    c({ action: 'add', title: 'Empty key', key: '' }, false, 'invalid_key'),
+    c({ action: 'add', title: 'Pay alice (not bob\u202e)' }, false, 'invalid_title'),
+    c({ action: 'suggest', title: '\u200b\u200c\u200d' }, true, 'invalid_title'),
+    c({ action: 'suggest', title: 'Plain', note: 'Hidden \u202e note' }, true, 'invalid_note'),
+    c({ action: 'add', title: 'Bad note', note: bad() }, false, 'invalid_note'),
+    c({ action: 'suggest', title: 'Bad event', event: bad() }, true, 'invalid_event'),
+    c({ action: 'suggest', title: 'Bad replace', replace: bad() }, true, 'invalid_replace'),
+    c(
+      { action: 'add', title: 'Bad req', requested_by: bad(), event: human_event_id },
+      true,
+      'invalid_requested_by',
+    ),
+    c(
+      { action: 'add', title: 'Null req', requested_by: null, event: human_event_id },
+      true,
+      'invalid_requested_by',
+    ),
+    c(
+      { action: 'add', title: 'Bad evt', requested_by: human_event_id, event: bad() },
+      true,
+      'invalid_event',
+    ),
+    c(
+      { action: 'add', title: 'Null evt', requested_by: human_event_id, event: null },
+      true,
+      'invalid_event',
+    ),
+    c(
+      { action: 'add', title: 'Bad ev', requested_by: human_event_id, event: 'bad-id' },
+      true,
+      'invalid_event',
+    ),
   ]
 }
 

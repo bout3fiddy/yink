@@ -298,6 +298,22 @@ test('to-do titles and notes reject bidi, tag, control, and lone surrogate marks
   }
   expect(todo_title_clean('Buy\r\nmilk\tnow 👨‍👩‍👧‍👦')).toBe('Buy milk now 👨‍👩‍👧‍👦')
   expect(todo_note_clean('Line 1\r\nLine 2 👨‍👩‍👧‍👦')).toBe('Line 1\nLine 2 👨‍👩‍👧‍👦')
+  for (const blank of [
+    '\u200b\u200c\u200d',
+    ' \ufeff ',
+    '\u2060',
+    '\u00ad',
+    '\u3164',
+    '\u2800',
+    '\ufffc',
+    '\u0301',
+    '\ue000',
+    '\u{13441}',
+    '\u{13442}',
+    '\u{1d159}',
+  ]) {
+    expect(todo_title_clean(blank)).toBeNull()
+  }
 })
 
 test('one turn cannot suggest again after keep, skip, or expiry; damaged state fails', () => {

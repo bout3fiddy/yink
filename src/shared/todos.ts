@@ -27,6 +27,11 @@ export const todos_added_events_max = 1024
 export const todos_state_bytes_max = 512 * 1024
 export const todos_body_bytes_max = 8 * 1024
 
+// Format marks, default-ignorables, and blank glyphs alone carry no visible task title.
+const title_invisible_pattern =
+  /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+const title_visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
+
 // Anti-flood bounds enforced by the server on every agent suggestion or turn-scoped add.
 export const todo_suggest_per_turn_max = 1
 export const todo_add_per_turn_max = 2
@@ -137,6 +142,7 @@ export function todo_title_clean(raw: string): string | null {
   if (unplain_pattern.test(unfolded)) return null
   const cleaned = unfolded.replace(/\s+/gu, ' ').trim()
   if (cleaned.length === 0 || cleaned.length > todo_title_length_max) return null
+  if (!title_visible_pattern.test(cleaned.replace(title_invisible_pattern, ''))) return null
   assert(cleaned.length <= todo_title_length_max, 'cleaned title fits bound')
   return cleaned
 }
