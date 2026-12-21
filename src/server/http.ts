@@ -128,7 +128,6 @@ import {
 } from './http_guest_gate'
 import { multiplayer_route } from './http_multiplayer'
 import { auto_send_path, auto_send_route } from './http_auto_send'
-import { board_route_path, board_route_route } from './http_board_route'
 import { todos_route } from './http_todos'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
@@ -700,7 +699,6 @@ function api_route(
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
   if (url.pathname === auto_send_path) return auto_send_route(request, options.registry.clock())
-  if (url.pathname === board_route_path) return board_route_route(request, options.registry.clock())
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === telemetry_path) {

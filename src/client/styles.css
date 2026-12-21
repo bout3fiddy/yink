@@ -1867,6 +1867,23 @@ button.title__board {
     calc(env(safe-area-inset-right) + 24px) 12px 24px;
 }
 
+/* Optional page-context strip under ChatHead (chat_pane.tsx). */
+.chat__page-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 0;
+}
+
+.chat__page-context-label {
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat__standing {
   display: flex;
   align-items: center;

@@ -12,7 +12,6 @@ import type { SessionsState } from './board_sessions'
 import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
-import { HomeQuickComposer, type RouteThread } from './home_quick_composer'
 import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
 import { home_page_visits_read, page_visit_open } from './page_visits'
@@ -34,91 +33,40 @@ type Props = {
   onGo: (to: Place) => void
 }
 
-function board_abouts(latest: ReturnType<typeof use_latest>): Record<string, string> {
-  const map: Record<string, string> = {}
-  for (const one of latest?.boards ?? []) {
-    const told = (one as { told?: { about?: unknown } }).told
-    if (typeof told?.about === 'string' && told.about !== '') map[one.id] = told.about
-  }
-  return map
-}
-
-function active_threads(latest: ReturnType<typeof use_latest>): RouteThread[] {
-  if (!latest) return []
-  const by_chat = new Map<string, string[]>()
-  const asks = [...latest.asks].sort((a, b) => (b.at_ms ?? 0) - (a.at_ms ?? 0))
-  for (const ask of asks) {
-    const chat = (ask as { chat?: string }).chat
-    const title = ask.title?.trim()
-    if (!chat || !title) continue
-    const key = `${ask.board}:${chat}`
-    const list = by_chat.get(key) ?? []
-    if (!list.includes(title) && list.length < 3) {
-      list.push(title)
-      by_chat.set(key, list)
-    }
-  }
-  return latest.agents.map((a) => ({
-    board_id: a.board,
-    chat_id: a.id,
-    agent_name: a.name,
-    state: a.state,
-    page: a.page ?? null,
-    page_name: a.page_name ?? null,
-    titles: by_chat.get(`${a.board}:${a.id}`) ?? [],
-  }))
-}
-
 // Home and a project's Overview differ only in which boards they cover and whether
 // opening them counts as a visit to Home.
 export function HomeOverview(props: {
   scope: 'home' | 'project'
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
-  projects?: SessionsState['projects']
-  sheet_open?: boolean
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
-  const { latest, list, projects, sheet_open, asks } = props
+  const { latest, list, asks } = props
   const visits = useMemo(() => home_page_visits_read(list), [list])
-  const abouts = useMemo(() => board_abouts(latest), [latest])
-  const threads = useMemo(() => active_threads(latest), [latest])
 
   if (latest === null) return null
 
   return (
-    <>
-      <HomeLines
-        scope={props.scope}
-        waiting={asks_now(asks).check}
-        working={agents_shown(latest.agents, latest.entries, list).working}
-        list={list}
-        visits={visits}
-        agents={latest.agents}
-        onAsk={props.onOpen}
-        onCheck={props.onCheck}
-        onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
-        onAgent={(agent) => {
-          // Working on an ask, its panel opens, as a line that waits does; else the board, on the
-          // page the agent last worked on, with its chat open.
-          const ask = agent_ask(agent, asks)
-          return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
-        }}
-      />
-      {props.scope === 'home' && !sheet_open && (
-        <HomeQuickComposer
-          list={list}
-          projects={projects ?? []}
-          abouts={abouts}
-          threads={threads}
-          visits={visits}
-          onChoose={props.onChoose}
-        />
-      )}
-    </>
+    <HomeLines
+      scope={props.scope}
+      waiting={asks_now(asks).check}
+      working={agents_shown(latest.agents, latest.entries, list).working}
+      list={list}
+      visits={visits}
+      agents={latest.agents}
+      onAsk={props.onOpen}
+      onCheck={props.onCheck}
+      onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
+      onAgent={(agent) => {
+        // Working on an ask, its panel opens, as a line that waits does; else the board, on the
+        // page the agent last worked on, with its chat open.
+        const ask = agent_ask(agent, asks)
+        return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
+      }}
+    />
   )
 }
 
@@ -139,8 +87,6 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const overview = {
     latest,
     list,
-    projects: sessions.projects,
-    sheet_open: views.ask !== null,
     asks,
     onOpen: open_set,
     onChoose,
