@@ -1,0 +1,85 @@
+[package]
+edition = "2024"
+name = "rtc-ice"
+version = "0.21.4"
+publish = false
+authors = ["Rain Liu <yliu@webrtc.rs>"]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "RTC ICE in Rust"
+homepage = "https://webrtc.rs"
+documentation = "https://docs.rs/rtc-ice"
+readme = "README.md"
+keywords = [
+    "sansio",
+    "networking",
+    "protocols",
+]
+categories = ["network-programming"]
+license = "MIT/Apache-2.0"
+repository = "https://github.com/webrtc-rs/rtc"
+resolver = "2"
+
+[features]
+crypto-aws-lc-rs = [
+    "crypto/crypto-aws-lc-rs",
+    "stun/crypto-aws-lc-rs",
+]
+crypto-ring = [
+    "crypto/crypto-ring",
+    "stun/crypto-ring",
+]
+default = ["crypto-ring"]
+
+[lib]
+name = "rtc_ice"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies.bytes]
+version = "1.12.0"
+
+[dependencies.crc]
+version = "3.0.1"
+
+[dependencies.crypto]
+version = "0.21.4"
+default-features = false
+package = "rtc-crypto"
+
+[dependencies.log]
+version = "0.4.33"
+
+[dependencies.mdns]
+version = "0.21.4"
+package = "rtc-mdns"
+
+[dependencies.sansio]
+version = "1"
+
+[dependencies.serde]
+version = "1.0.228"
+features = ["derive"]
+
+[dependencies.shared]
+version = "0.21.4"
+features = []
+default-features = false
+package = "rtc-shared"
+
+[dependencies.stun]
+version = "0.21.4"
+default-features = false
+package = "rtc-stun"
+
+[dependencies.url]
+version = "2.5.0"
+
+[dependencies.uuid]
+version = "1"
+features = ["v4"]

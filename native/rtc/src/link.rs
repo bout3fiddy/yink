@@ -2,12 +2,16 @@
 use super::{settings, wire, Result};
 use bytes::BytesMut;
 use rtc::data_channel::{RTCDataChannelInit, RTCDataChannelState};
+use rtc::peer_connection::event::RTCPeerConnectionEvent;
 use rtc::peer_connection::message::RTCMessage;
+use rtc::peer_connection::state::RTCPeerConnectionState;
 use rtc::peer_connection::transport::RTCIceCandidateInit;
 use rtc::peer_connection::{RTCPeerConnection, RTCPeerConnectionBuilder};
 use rtc::sansio::Protocol;
 use rtc::shared::{TaggedBytesMut, TransportContext};
-use rtc::stun::attributes::{ATTR_ICE_CONTROLLING, ATTR_PRIORITY, ATTR_USERNAME};
+use rtc::stun::attributes::{
+    ATTR_ICE_CONTROLLING, ATTR_PRIORITY, ATTR_USERNAME, ATTR_USE_CANDIDATE,
+};
 use rtc::stun::fingerprint::FINGERPRINT;
 use rtc::stun::integrity::MessageIntegrity;
 use rtc::stun::message::{Message, Setter, TransactionId, BINDING_REQUEST, BINDING_SUCCESS};
@@ -114,21 +118,33 @@ fn deliver(from: &mut RTCPeerConnection, to: &mut RTCPeerConnection, now: Instan
 }
 
 fn check(name: &str, password: Option<&str>) -> Result<Message> {
+    signed_check(name, password, false)
+}
+
+fn signed_check(name: &str, password: Option<&str>, nominate: bool) -> Result<Message> {
     let mut request = Message::new();
     request.build(&[Box::new(BINDING_REQUEST), Box::new(TransactionId::new())])?;
+    if nominate {
+        request.add(ATTR_USE_CANDIDATE, &[]);
+    }
     request.add(ATTR_USERNAME, name.as_bytes());
     request.add(ATTR_PRIORITY, &100u32.to_be_bytes());
     request.add(ATTR_ICE_CONTROLLING, &42u64.to_be_bytes());
     if let Some(password) = password {
-        let provider = rtc::crypto::default_provider()?;
-        MessageIntegrity::new_short_term_integrity_with_provider(
-            password.to_owned(),
-            provider.crypto(),
-        )
-        .add_to(&mut request)?;
+        sign(&mut request, password)?;
     }
     FINGERPRINT.add_to(&mut request)?;
     Ok(request)
+}
+
+fn sign(message: &mut Message, password: &str) -> Result<()> {
+    let provider = rtc::crypto::default_provider()?;
+    MessageIntegrity::new_short_term_integrity_with_provider(
+        password.to_owned(),
+        provider.crypto(),
+    )
+    .add_to(message)?;
+    Ok(())
 }
 
 #[test]
@@ -174,6 +190,114 @@ fn check_new_address(mut link: Link) -> Result<()> {
     assert_eq!(response.typ, BINDING_SUCCESS);
     assert_eq!(response.transaction_id, valid.transaction_id);
     Ok(())
+}
+
+// The phone's address on its other network, as its checks reach the Mac.
+struct Phone {
+    name: String,
+    mac_password: String,
+    phone_password: String,
+}
+
+impl Phone {
+    fn of(link: &Link) -> Self {
+        let ice = link.mac.sctp().unwrap().transport().ice_transport();
+        let local = ice.get_local_parameters().unwrap();
+        let remote = ice.get_remote_parameters().unwrap();
+        Self {
+            name: format!("{}:{}", local.username_fragment, remote.username_fragment),
+            mac_password: local.password.clone(),
+            phone_password: remote.password.clone(),
+        }
+    }
+
+    // One check from this port, and the phone's answer to any check the Mac sends back to it.
+    fn check(&self, link: &mut Link, port: u16, password: &str, nominate: bool) -> Result<()> {
+        let request = signed_check(&self.name, Some(password), nominate)?;
+        self.said(link, port, &request)?;
+        while let Some(packet) = link.mac.poll_write() {
+            let mut asked = Message::new();
+            if packet.transport.peer_addr.port() != port
+                || asked.unmarshal_binary(&packet.message).is_err()
+                || asked.typ != BINDING_REQUEST
+            {
+                continue;
+            }
+            let mut answer = Message::new();
+            answer.build(&[Box::new(BINDING_SUCCESS), Box::new(asked.transaction_id)])?;
+            sign(&mut answer, &self.phone_password)?;
+            FINGERPRINT.add_to(&mut answer)?;
+            self.said(link, port, &answer)?;
+        }
+        Ok(())
+    }
+
+    fn said(&self, link: &mut Link, port: u16, message: &Message) -> Result<()> {
+        link.mac.handle_read(TaggedBytesMut {
+            now: link.now,
+            transport: TransportContext {
+                local_addr: "127.0.0.1:5001".parse()?,
+                peer_addr: format!("127.0.0.1:{port}").parse()?,
+                ..Default::default()
+            },
+            message: BytesMut::from(message.raw.as_slice()),
+        })?;
+        Ok(())
+    }
+}
+
+// Where the board's own bytes go now, on each of its two channels.
+fn assert_sends_to(link: &mut Link, port: u16) -> Result<()> {
+    for id in link.ids {
+        link.send(id, b"board")?;
+        let sent = std::iter::from_fn(|| link.mac.poll_write())
+            .find(|packet| packet.message[0] == 23)
+            .expect("missing DTLS application data");
+        assert_eq!(sent.transport.peer_addr.port(), port);
+    }
+    Ok(())
+}
+
+// A phone leaves Wi-Fi for cellular, or IPv6 for IPv4, with the board open: it nominates the
+// new path and stops answering on the old one. The Mac once kept to the first path for good,
+// so the board looked open and heard nothing until the phone gave up 40 seconds later.
+#[test]
+fn the_mac_follows_the_path_the_phone_nominates() -> Result<()> {
+    let mut link = Link::open()?;
+    let phone = Phone::of(&link);
+    let password = phone.mac_password.clone();
+    let (first, second) = (5000, 5002);
+    assert_sends_to(&mut link, first)?;
+
+    // Neither a check that nominates nothing nor a nomination by someone else moves the line.
+    phone.check(&mut link, second, &password, false)?;
+    assert_sends_to(&mut link, first)?;
+    phone.check(&mut link, second, "other", true)?;
+    assert_sends_to(&mut link, first)?;
+
+    phone.check(&mut link, second, &password, true)?;
+    assert_sends_to(&mut link, second)?;
+
+    // The old path stays silent for longer than a path is held without an answer.
+    for _ in 0..40 {
+        link.now += Duration::from_secs(1);
+        link.mac.handle_timeout(link.now)?;
+        phone.check(&mut link, second, &password, true)?;
+        while let Some(event) = link.mac.poll_event() {
+            let lost = matches!(
+                event,
+                RTCPeerConnectionEvent::OnConnectionStateChangeEvent(
+                    RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Failed
+                )
+            );
+            assert!(!lost, "the Mac gave up a line the phone was using");
+        }
+    }
+    assert_sends_to(&mut link, second)?;
+
+    // Home again.
+    phone.check(&mut link, first, &password, true)?;
+    assert_sends_to(&mut link, first)
 }
 
 #[test]

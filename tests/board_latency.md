@@ -814,8 +814,9 @@ compares every page's shape IDs. No measurements run in normal tabs.
 
 ## Rust peer
 
-The host runs the pinned upstream [webrtc-rs crate](https://docs.rs/crate/webrtc/0.21.4)
-with one child per admitted meeting. Rust cuts and rejoins the two channels' messages.
+The host runs the pinned upstream [webrtc-rs crate](https://docs.rs/crate/webrtc/0.21.4),
+with one change to its choice of path (`native/rtc/vendor/rtc-ice/README.md`), as one child
+per admitted meeting. Rust cuts and rejoins the two channels' messages.
 The page still uses browser WebRTC. Pairing, revocation, request admission, sync and
 tldraw stay in TypeScript. The same browser works with a werift host.
 
