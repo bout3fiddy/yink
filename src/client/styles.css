@@ -406,7 +406,7 @@ button {
 }
 
 .board[data-chat='true'] .surface,
-.board[data-chat='true'] .page-turn {
+.board[data-chat='true'] > .page-turn {
   right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
 }
 
@@ -414,7 +414,7 @@ button {
    uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
    keeps the camera's top left, so nothing on it moves either time. */
 .board[data-chat='true'][data-resizing] .surface,
-.board[data-chat='true'][data-resizing] .page-turn {
+.board[data-chat='true'][data-resizing] > .page-turn {
   right: 0;
 }
 
@@ -425,7 +425,7 @@ button {
    size so its camera and, on the stage, its rendering go on. Halfway is 46% down, as
    `sheet_half_top` says. */
 @media (max-width: 720px) and (min-height: 481px) {
-  .board .drawer {
+  .board > .drawer {
     top: 46%;
     width: 100%;
     box-shadow: 0 -1px 0 var(--rule);
@@ -434,19 +434,19 @@ button {
     animation-duration: 0s, var(--open);
   }
 
-  .board .drawer[data-pulling] {
+  .board > .drawer[data-pulling] {
     transition: none;
   }
 
-  .board .drawer[data-leaving] {
+  .board > .drawer[data-leaving] {
     animation-name: to-foot;
   }
 
-  .board[data-sheet='full'] .drawer {
+  .board[data-sheet='full'] > .drawer {
     top: 0;
   }
 
-  .board[data-chat='true'] .page-turn {
+  .board[data-chat='true'] > .page-turn {
     right: 0;
   }
 
@@ -470,14 +470,14 @@ button {
   }
 
   /* Halfway, the head lies under the grip, clear of the Chat button over the canvas. */
-  .board .chat__head {
+  .board > .drawer .chat__head {
     padding-top: 28px;
   }
 
   /* Pulled up, the head shares the top row with the button that takes the chat back down:
      its stones on the same line as that one, a stone's gap before it. */
-  .board[data-sheet='full'] .chat__head,
-  .board:has(.chat[data-cramped='true']) .chat__head {
+  .board[data-sheet='full'] > .drawer .chat__head,
+  .board > .drawer:has(> .chat[data-cramped='true']) .chat__head {
     padding-top: calc(env(safe-area-inset-top) + var(--phone-edge));
     padding-right: calc(
       env(safe-area-inset-right) + var(--phone-edge) + var(--phone-stone) + var(--phone-gap)
@@ -487,36 +487,36 @@ button {
   /* Read down, the head slips up out of the way and the messages take its room; the stone that
      takes the chat back down stays. The first move up brings it back (chat_pane.tsx). The room
      above it glides with the sheet as the sheet rises or settles. */
-  .board .chat__head {
+  .board > .drawer .chat__head {
     transition:
       margin-top var(--standard) var(--ease),
       padding var(--standard) var(--ease);
   }
 
-  .board[data-sheet='full'] .chat[data-reading='true'] .chat__head {
+  .board[data-sheet='full'] > .drawer .chat[data-reading='true'] .chat__head {
     margin-top: calc(-1 * var(--head-h, 0px));
   }
 
-  .board[data-sheet='full'] .chat__standing,
-  .board:has(.chat[data-cramped='true']) .chat__standing {
+  .board[data-sheet='full'] > .drawer .chat__standing,
+  .board > .drawer:has(> .chat[data-cramped='true']) .chat__standing {
     min-height: var(--phone-stone);
   }
 
   /* The plus that starts an agent is a stone of the row: its disc is the row's 40, its press
      reaches the 44 around it. */
-  .board .chat__crew-button {
+  .board > .drawer .chat__crew-button {
     margin: -2px;
   }
 
   /* Up there the row lies along the grip: its stones take their own presses, and the grip
      every other along the top. */
-  .board .chat__head-row {
+  .board > .drawer .chat__head-row {
     position: relative;
     z-index: 2;
     pointer-events: none;
   }
 
-  .board .chat__head-row > * > * {
+  .board > .drawer .chat__head-row > * > * {
     pointer-events: auto;
   }
 
@@ -530,7 +530,7 @@ button {
 /* Beside a short canvas, as a phone's held sideways, the head shares the top row with the Chat
    button, as a sheet pulled up does: two rows would leave too little for the messages. */
 @media (min-width: 721px) and (max-height: 480px) {
-  .board .chat__head {
+  .board > .drawer .chat__head {
     padding-top: calc(env(safe-area-inset-top) + var(--edge) + 6px);
     padding-right: calc(env(safe-area-inset-right) + var(--edge) + 136px);
   }
@@ -577,21 +577,21 @@ button {
 /* Too narrow and too short for either, as a small phone held sideways: the chat takes the
    screen, and the canvas waits behind it, laid out at full size, hidden once the chat is in. */
 @media (max-width: 720px) and (max-height: 480px) {
-  .board .chat-edge {
+  .board > .drawer .chat-edge {
     display: none;
   }
 
-  .board .drawer {
+  .board > .drawer {
     width: 100%;
   }
 
-  .board .chat {
+  .board > .drawer > .chat {
     inset: 0;
     border-radius: 0;
     box-shadow: none;
   }
 
-  .board[data-chat='true'] .page-turn {
+  .board[data-chat='true'] > .page-turn {
     right: 0;
   }
 
@@ -609,7 +609,7 @@ button {
   width: 100%;
 }
 
-.board:has(.chat[data-cramped='true']) .surface {
+.board:has(> .drawer > .chat[data-cramped='true']) .surface {
   right: 0;
   bottom: 0;
   visibility: hidden;
@@ -1394,31 +1394,31 @@ button.title__board {
 
   /* Pulled up, the chat lies over the drawing, and its button is a stone of the chat's own top
      row, as its plus is: the way back down to the drawing. */
-  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+  :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
     background: var(--sheet);
     box-shadow: var(--lift-near);
   }
 
-  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+  :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle__button[aria-expanded='true'] {
     background: transparent;
     color: var(--ink);
   }
 
-  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+  :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle__button[aria-expanded='true']:focus-visible {
     outline-color: var(--green);
     outline-offset: 2px;
   }
 
-  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+  :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle__button[aria-expanded='true']
     :is(.chat-toggle__icon, .chat-toggle__unread) {
     display: none;
   }
 
-  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+  :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle__button[aria-expanded='true']
     .chat-toggle__down {
     display: inline-grid;

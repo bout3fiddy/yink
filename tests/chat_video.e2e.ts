@@ -201,49 +201,65 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
 
 // On 2026-12-10 a video on its way was let go as soon as the person opened Home or another
 // board: the board's chat ended, and its video with it. The page holds it now.
-test('a video on its way goes on while Home is open, and is held on return', async ({
-  browser,
-  shared_board,
-}) => {
-  await shared_board.pad(browser, async ({ root, file, ipad, session }) => {
-    const film = film_made(path.dirname(file))
-    const sha256 = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
-    await chat_open(ipad)
-    const held = await videos_held(ipad)
-    const tile = ipad.getByRole('group', { name: 'Video' })
-    const boards = ipad.getByRole('complementary', { name: 'Boards' })
-    const board = boards.locator(`[data-board="${session}"] .rail__link`)
-    const away = async () => {
-      await strip_open(ipad)
-      await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-      await boards.getByRole('link', { name: 'Home' }).click()
-      await expect(tile).toHaveCount(0)
-    }
-    const back = async () => {
-      await board.click()
+test.describe('uploading video beside Home with open chat', () => {
+  test.use({
+    except: {
+      check: 'lifetime',
+      reason: 'An open chat stays mounted beside Home while a video uploads until closed.',
+    },
+  })
+
+  test('a video on its way goes on while Home is open, and is held on return', async ({
+    browser,
+    shared_board,
+  }) => {
+    await shared_board.pad(browser, async ({ root, file, ipad, session }) => {
+      const film = film_made(path.dirname(file))
+      const sha256 = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
       await chat_open(ipad)
-    }
-    await ipad.locator('input.attachment__file').setInputFiles(film)
-    await expect(tile).toHaveAttribute('data-state', 'arriving')
+      const held = await videos_held(ipad)
+      const tile = ipad.getByRole('group', { name: 'Video' })
+      const boards = ipad.getByRole('complementary', { name: 'Boards' })
+      const board = boards.locator(`[data-board="${session}"] .rail__link`)
+      const home = ipad.getByRole('main', { name: 'Home' })
+      const away = async (close_chat = false) => {
+        if (close_chat) {
+          await ipad.getByRole('button', { name: /^Chat/ }).click()
+          await expect(tile).toHaveCount(0)
+        }
+        await strip_open(ipad)
+        await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+        await boards.getByRole('link', { name: 'Home' }).click()
+        await expect(home).toBeVisible()
+        if (close_chat) await expect(tile).toHaveCount(0)
+        else await expect(tile).toHaveAttribute('data-state', 'arriving')
+      }
+      const back = async () => {
+        await board.click()
+        await chat_open(ipad)
+      }
+      await ipad.locator('input.attachment__file').setInputFiles(film)
+      await expect(tile).toHaveAttribute('data-state', 'arriving')
 
-    // Back while it is still on its way: it is shown going, and Send waits for it.
-    await away()
-    await back()
-    await expect(tile).toHaveAttribute('data-state', 'arriving')
-    await expect(send_ready(ipad)).toHaveCount(0)
+      // With chat kept open beside Home, the uploading video stays visible and Send waits for it.
+      await away()
+      await back()
+      await expect(tile).toHaveAttribute('data-state', 'arriving')
+      await expect(send_ready(ipad)).toHaveCount(0)
 
-    // It arrives while Home is open: back on the board, it is held for the message.
-    await away()
-    const arrived = ipad.waitForResponse((answer) => answer.url().includes('/video?'))
-    held.release()
-    expect((await arrived).status()).toBe(200)
-    await back()
-    await expect(tile).toHaveAttribute('data-state', 'kept')
-    await field(ipad).fill('Held through Home')
-    await send_ready(ipad).click()
-    await expect(mine(ipad, 'Held through Home')).toBeVisible()
-    const event = await read_event(root, file)
-    expect(event.video).toMatchObject({ sha256 })
+      // Even when chat is closed while Home is open, the upload finishes and is held on return.
+      await away(true)
+      const arrived = ipad.waitForResponse((answer) => answer.url().includes('/video?'))
+      held.release()
+      expect((await arrived).status()).toBe(200)
+      await back()
+      await expect(tile).toHaveAttribute('data-state', 'kept')
+      await field(ipad).fill('Held through Home')
+      await send_ready(ipad).click()
+      await expect(mine(ipad, 'Held through Home')).toBeVisible()
+      const event = await read_event(root, file)
+      expect(event.video).toMatchObject({ sha256 })
+    })
   })
 })
 

@@ -80,9 +80,17 @@ function network_origin(scanned: URL): string {
   return `${scanned.protocol}//${address.address}:${scanned.port}`
 }
 
-test('Home shows its lines, a board opens beside it, and Settings keeps the rest', async ({
-  browser,
-}) => {
+test.describe('Home and Settings beside an open chat', () => {
+  test.use({
+    except: {
+      check: 'lifetime',
+      reason: 'An open chat stays mounted across boards, Home, and Settings until closed.',
+    },
+  })
+
+  test('Home shows its lines, a board opens beside it, and Settings keeps the rest', async ({
+    browser,
+  }) => {
   const config = config_own()
   const release_restore = release_own()
 
@@ -272,4 +280,5 @@ test('Home shows its lines, a board opens beside it, and Settings keeps the rest
     config.restore()
     release_restore()
   }
+  })
 })

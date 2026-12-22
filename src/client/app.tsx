@@ -38,6 +38,7 @@ import { use_chat_open } from './chat_drawer'
 import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
 import type { ActiveCanvas } from './draw_page'
 import type { ChatScope } from './chat_scope'
+import { use_media } from './use_media'
 import { Notice } from './notice'
 import { JumpSheet } from './jump_sheet'
 import { use_stand } from './rail_stand'
@@ -146,7 +147,10 @@ function use_app_chat(
   const chat_session = chat_open && pinned !== null ? pinned.board : board
   const chat_title = chat_open && pinned !== null ? pinned.title : board_title
   const on_board = screen === 'board' && board !== null && board_title !== null
-  const showing = on_board ? chat_open : chat_open && pinned !== null
+  // On a phone, the chat drawer covers the whole width, so hide it on Home, project pages,
+  // and Settings while keeping the host mounted for instant return to a board.
+  const narrow = use_media('(max-width: 720px)')
+  const showing = on_board ? chat_open : !narrow && chat_open && pinned !== null
   const linked = board !== null && canvas?.session === board ? canvas.linked : false
   const on_switch = on_board ? () => chat_pin_set(board, board_title) : undefined
   const mounted = (on_board || (chat_open && pinned !== null)) && chat_session !== null

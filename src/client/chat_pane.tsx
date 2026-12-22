@@ -561,6 +561,8 @@ function watch_thread(element: HTMLElement, pin: () => void) {
 function use_follow(count: number, lane: string | null, answered: boolean, carrying: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  const has_messages = useRef(count > 0)
+  has_messages.current = count > 0
   const [position, move] = useState<'following' | 'detached' | 'fresh'>('following')
 
   // Another conversation is read from its newest words, wherever the last one was left.
@@ -568,37 +570,29 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     following.current = true
     move('following')
     const chat = scroller.current?.closest<HTMLElement>('.chat')
-
     if (chat) chat.dataset.reading = 'false'
   }, [lane])
   useEffect(() => {
     const element = scroller.current
-
     if (element === null) return
-
-    // Only the reader's own move up the thread stops the following. Words that grow under
-    // the last line are followed: an answer set in its type after it arrives, a picture loaded.
     let top = element.scrollTop
     const scrolled = () => {
-      // The thread holding the reader's place through a drawn edge is not the reader moving.
-      if (element.closest<HTMLElement>('.chat')?.dataset.holding === 'true') {
+      // Scrolling an empty chat (such as the start-an-agent picker) or holding through a resize
+      // never detaches from following messages.
+      const holding = element.closest<HTMLElement>('.chat')?.dataset.holding === 'true'
+      if (!has_messages.current || holding) {
         top = element.scrollTop
         return
       }
-
       if (following.current && beside_resizing(element)) element.scrollTop = thread_end(element)
-
       const gap = thread_end(element) - element.scrollTop
-
       if (gap < 48) following.current = true
       else if (element.scrollTop < top - 1) following.current = false
-
       top = element.scrollTop
-      if (following.current) move('following')
-      else move((was) => was === 'fresh' ? was : 'detached')
+      move((was) => (following.current ? 'following' : was === 'fresh' ? was : 'detached'))
     }
     const disconnect = watch_thread(element, () => {
-      if (following.current) element.scrollTop = thread_end(element)
+      if (following.current && has_messages.current) element.scrollTop = thread_end(element)
     })
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
@@ -608,6 +602,11 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
   }, [])
   // A new conversation, message or carry bar follows in the same commit.
   useLayoutEffect(() => {
+    if (count === 0) {
+      following.current = true
+      move('following')
+      return
+    }
     const element = scroller.current
     if (element && following.current) element.scrollTop = thread_end(element)
   }, [count, lane, carrying])
@@ -621,7 +620,6 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     const still = motion_ms('standard') === 0
     element.scrollTo({ top: element.scrollHeight, behavior: still ? 'auto' : 'smooth' })
   }
-
   return { scroller, away: position !== 'following', fresh: position === 'fresh', newest }
 }
 
