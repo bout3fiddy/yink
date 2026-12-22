@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { history_ms } from '../shared/line_history'
 import type { LineEvent } from './direct'
 
 export const direct_log_name = 'direct_log.jsonl'
@@ -32,31 +33,59 @@ export function direct_log_keep(
   directory: string,
   now_ms: () => number,
   log: (line: string) => void,
-): (event: LineEvent) => void {
+) {
   assert(path.isAbsolute(directory), 'the log is kept in the data directory')
   assert(Number.isFinite(now_ms()), 'each record has its time')
   const file = path.join(directory, direct_log_name)
-  let count = records_count(file)
+  let count = 0
+  let next = -Infinity
   let said = false
 
+  const failed = (error: unknown) => {
+    if (!said) log(`direct: the log was not kept: ${(error as Error).message.slice(0, 120)}`)
+    said = true
+    return false
+  }
+
+  // Swept by the existing peer timer even on days no device tries to connect.
+  const prune = () => {
+    const now = now_ms()
+    if (now < next && count < 2 * direct_log_records_max) return
+    try {
+      const records = records_read(file)
+      const current = retained(records, now)
+      if (current.length !== records.length) records_replace(file, current)
+      count = current.length
+      assert(count < 2 * direct_log_records_max, 'rotation bounds the retained records')
+      next = Infinity
+      for (const line of current) next = Math.min(next, record_time(line) + history_ms)
+    } catch (error) {
+      next = now + 60_000
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed(error)
+    }
+  }
+
   const write = (record: object) => {
+    prune()
+    if (count >= 2 * direct_log_records_max) return false
     const line = `${JSON.stringify({ at: new Date(now_ms()).toISOString(), ...record })}\n`
     assert(line.length <= record_chars_max, 'a record is one short line')
     assert(line.indexOf('\n') === line.length - 1, 'a record is one line')
     try {
       fs.appendFileSync(file, line, { mode: 0o600 })
       count += 1
-      if (count >= 2 * direct_log_records_max) count = records_trim(file)
-      assert(count < 2 * direct_log_records_max, 'the log stays small')
+      next = Math.min(next, record_time(line) + history_ms)
+      if (count >= 2 * direct_log_records_max) prune()
+      return true
     } catch (error) {
-      if (!said) log(`direct: the log was not kept: ${(error as Error).message.slice(0, 120)}`)
-      said = true
+      return failed(error)
     }
   }
 
   write({ what: 'started' })
-  return ({ device, why, ...event }) =>
+  const keep = ({ device, why, ...event }: LineEvent) =>
     write({ device: device_mark(device), ...event, why: why?.slice(0, why_chars_max) })
+  return Object.assign(keep, { prune })
 }
 
 function records_read(file: string): string[] {
@@ -64,21 +93,27 @@ function records_read(file: string): string[] {
   return fs.readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
 }
 
-function records_count(file: string): number {
-  assert(path.isAbsolute(file), 'the log is counted where it is kept')
+function record_time(line: string): number {
+  assert(typeof line === 'string', 'the log holds JSON lines')
   try {
-    return records_read(file).length
+    const record = JSON.parse(line)
+    const at = Date.parse(record.at)
+    return Math.min(at, record.attempt?.start ?? at)
   } catch {
-    // None kept yet.
-    return 0
+    return NaN
   }
 }
 
-function records_trim(file: string): number {
+function retained(records: string[], now: number): string[] {
+  assert(Number.isFinite(now), 'expiry uses wall time')
+  const valid = records.filter((line) => record_time(line) > now - history_ms)
+  return valid.length >= 2 * direct_log_records_max ? valid.slice(-direct_log_records_max) : valid
+}
+
+function records_replace(file: string, kept: string[]): void {
   assert(path.isAbsolute(file), 'the log is trimmed where it is kept')
-  const kept = records_read(file).slice(-direct_log_records_max)
-  fs.writeFileSync(`${file}.tmp`, `${kept.join('\n')}\n`, { mode: 0o600 })
+  assert(kept.length < 2 * direct_log_records_max, 'the replacement fits')
+  const text = kept.length ? kept.join('\n') + '\n' : ''
+  fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
   fs.renameSync(`${file}.tmp`, file)
-  assert(kept.length <= direct_log_records_max, 'the oldest went')
-  return kept.length
 }

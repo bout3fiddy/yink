@@ -26,10 +26,14 @@ function conceal(sdp: string) {
 
 async function exchange(mode: Mode, whole: boolean) {
   let paired = true
+  const checks: unknown[] = []
   const server = new DirectPeers({
     paired: (token) => paired && token === device,
     time: time_real,
     log: () => {},
+    told: (event) => {
+      if (event.what === 'opened') checks.push(event.checks)
+    },
     stun: [],
     rtc: () => rust_rtc(binary, mode, whole),
   })
@@ -70,6 +74,7 @@ async function exchange(mode: Mode, whole: boolean) {
     })
     assert.deepEqual(await Promise.race([pong, timeout]), Buffer.from(line_pong))
     assert.equal(server.lines(), 1)
+    assert.deepEqual(checks, [{ received: true, replied: true }])
     paired = false
     server.sweep()
     assert.equal(server.size, 0)

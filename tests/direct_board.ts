@@ -57,7 +57,10 @@ const handshake = `https://127.0.0.1:${handshake_port}`
 const devices = Devices.open(new SimulatedDisk())
 agents_serve(devices)
 // The two ends are on this machine: no one else's server is asked where it is.
-direct_peers({ stun: [] })
+let recovered = 0
+direct_peers({ stun: [], told: (event) => {
+  if (event.what === 'device' && event.attempt?.stage === 'open') recovered++
+} })
 const env = registry_environment_simulated(time_real)
 const registry = BoardRegistry.open(env)
 const key = '1'.repeat(64)
@@ -155,5 +158,5 @@ for await (const line of console) {
 
   const lines = direct_peers().lines()
   const live = direct_peers().live_streams()
-  console.log(JSON.stringify({ carried: stand_in.carried, refused: stand_in.refused, lines, live }))
+  console.log(JSON.stringify({ carried: stand_in.carried, refused: stand_in.refused, lines, live, recovered }))
 }

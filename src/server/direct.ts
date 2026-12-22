@@ -7,6 +7,7 @@
 // answered, only through the handshake server's own listener, and what its line carries is judged
 // again at the relay listener, as anything from elsewhere is.
 
+import { history_max, history_ms, type Attempt } from '../shared/line_history'
 import type { Time } from '../shared/time'
 import { grant_end, grant_open, grant_timer, type Grant } from './grant'
 import { assert } from '../shared/assert'
@@ -47,7 +48,9 @@ type Channel = {
   readonly stateChanged: { subscribe(heard: (state: string) => void): unknown }
 }
 
+export type CheckResult = { received: boolean; replied: boolean }
 type Connection = {
+  checks?(): CheckResult | undefined
   readonly whole_frames?: boolean
   readonly localDescription: { type: string; sdp: string } | null
   readonly connectionState: string
@@ -85,7 +88,8 @@ export type DirectDeps = {
   // How a meeting ended, once for each: its channel opened, or why it did not (direct_tally.ts).
   readonly tallied?: (how: Ended) => void
   // Each line as it opens and closes, and each meeting that became none (direct_log.ts).
-  readonly told?: (event: LineEvent) => void
+  readonly told?: (event: LineEvent) => unknown
+  readonly prune?: () => void
   // The home router's ways in (port_map.ts), where it gives any.
   readonly ways?: Ways
 }
@@ -96,7 +100,12 @@ export type Ended = 'opened' | Why
 export type LineEvent = {
   readonly device: string
   // `saw`: what a page saw of its last meeting that did not open, as it said with its next.
-  readonly what: 'opened' | 'closed' | 'unopened' | 'saw'
+  readonly what: 'opened' | 'closed' | 'unopened' | 'saw' | 'exchange' | 'device'
+  readonly meeting?: string
+  readonly checks?: CheckResult
+  readonly attempt?: Attempt
+  readonly recovery_ms?: number
+  readonly failures?: number
   readonly why?: string
   readonly lasted_ms?: number
   // For a meeting that did not open: where each side said it was, by kind alone (sides_said).
@@ -209,7 +218,15 @@ async function rtc_werift(): Promise<Rtc> {
         assert(hearings.length > 0, 'a meeting offered has where it hears checks')
         for (const hearing of hearings) checks_guard(hearing, parseMessage)
       }
-      return made as unknown as Connection
+      const connection = made as unknown as Connection
+      connection.checks = () => {
+        const pairs = made.iceTransports.flatMap((ice) => ice.connection.checkList)
+        return {
+          received: pairs.some((pair) => pair.requestsReceived > 0),
+          replied: pairs.some((pair) => pair.responsesSent > 0),
+        }
+      }
+      return connection
     },
   }
 }
@@ -538,7 +555,10 @@ export class DirectPeers {
     peer.channels = { phase: 'attached', live: before.live, line }
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     this.deps.tallied?.('opened')
-    this.deps.told?.({ device: peer.device, what: 'opened' })
+    this.deps.told?.({
+      device: peer.device, what: 'opened', meeting: peer.id.slice(0, 8),
+      checks: peer.connection.checks?.(), lasted_ms: this.deps.time.elapsed_ms() - peer.made_ms,
+    })
     if (before.phase === 'buffering') {
       for (const part of before.early) {
         this.live_heard(peer, part)
@@ -634,7 +654,9 @@ export class DirectPeers {
     if (had) {
       const lasted_ms = this.deps.time.elapsed_ms() - peer.made_ms
       const said = reason ?? (this.stopped ? 'the board stopped' : 'the device went')
-      this.deps.told?.({ device: peer.device, what: 'closed', why: said, lasted_ms })
+      this.deps.told?.({
+        device: peer.device, what: 'closed', why: said, lasted_ms, meeting: peer.id.slice(0, 8),
+      })
     }
     if (answer.phase === 'answered' && answer.way !== null) {
       void this.deps.ways?.close(answer.way).catch(() => undefined)
@@ -642,6 +664,7 @@ export class DirectPeers {
     // Given up with no reason of this computer's own, and not by its stopping: the two were
     // introduced and did not find each other.
     if (!had && reason === null && !this.stopped) this.unopened(peer)
+    else if (!had) this.report_unopened(peer, this.stopped ? 'stopped' : 'retired')
     const done = peer.connection.close().catch(() => undefined)
     this.retiring.set(done, { device: peer.device, claimed: false })
     void done.then(() => this.retiring.delete(done))
@@ -659,7 +682,40 @@ export class DirectPeers {
     const sides = sides_said(peer.page, computer, peer.frames.size)
     this.deps.log(`direct: a meeting did not open (${why}; ${sides})`)
     this.deps.tallied?.(why)
-    this.deps.told?.({ device: peer.device, what: 'unopened', why, sides })
+    this.report_unopened(peer, why, sides)
+  }
+
+  private report_unopened(peer: Peer, why: string, sides?: string): void {
+    assert(peer.channels.phase !== 'attached', 'opened lines are reported separately')
+    this.deps.told?.({
+      device: peer.device, what: 'unopened', why, sides, meeting: peer.id.slice(0, 8),
+      checks: peer.connection.checks?.(), lasted_ms: this.deps.time.elapsed_ms() - peer.made_ms,
+    })
+  }
+
+  exchange(device: string, met: Met | Full | null): void {
+    assert(/^[0-9a-f]{64}$/.test(device), 'an exchange belongs to a paired device')
+    const meeting = met && 'id' in met ? met.id.slice(0, 8) : undefined
+    assert(!meeting || meeting.length === 8, 'only a short meeting mark goes on disk')
+    const why = !met ? 'unavailable' : 'full' in met ? 'full' : 'answered'
+    this.deps.told?.({ device, what: 'exchange', meeting, why })
+  }
+
+  history(device: string, failures: Attempt[], recovered: Attempt): boolean {
+    assert(failures.length > 0 && failures.length <= history_max, 'a bounded outage report')
+    assert(recovered.stage === 'open', 'only a working line delivers its history')
+    assert(/^[0-9a-f]{64}$/.test(device), 'the paired device owns its report')
+    const tell = this.deps.told
+    if (this.stopped || !tell) return false
+    for (const attempt of failures) {
+      if (tell({ device, what: 'device', attempt }) === false) return false
+    }
+    const first = Math.min(...failures.map((a) => a.start))
+    const recovery_ms = Math.max(0, recovered.start + recovered.ms - first)
+    assert(recovery_ms <= history_ms + 60_000, 'recovery spans only retained history')
+    return tell({
+      device, what: 'device', attempt: recovered, recovery_ms, failures: failures.length,
+    }) !== false
   }
 
   // A page says what it saw of its last meeting that did not open: kept beside it in the log,
@@ -677,6 +733,7 @@ export class DirectPeers {
 
   // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
   sweep(): void {
+    this.deps.prune?.()
     const now_ms = this.deps.time.elapsed_ms()
     assert(Number.isFinite(now_ms), 'the sweep happens at a time')
 

@@ -221,3 +221,33 @@ test('mixed valid and malformed batches stay within the per-minute line bound', 
   await store.settled()
   expect(lines(directory)).toHaveLength(telemetry_records_per_minute_max)
 })
+
+test('connection reports share the budget and strip unknown fields', async () => {
+  const { store } = store_at(folder(), { now: noon })
+  const failed = {
+    start: noon - 1200, ms: 1000, stage: 'checks', why: 'turned_away', meeting: 'abcdef00',
+    status: 200, dev: 'ipad', sent: 4, got: 0, heard: 0,
+  } as const
+  const recovered = { ...failed, start: noon - 50, ms: 50, stage: 'open', why: 'open' } as const
+  const sent = (failures: unknown[]) => posted(JSON.stringify({ failures, recovered }))
+  const route = (failures: unknown[]) =>
+    telemetry_route(sent(failures), store, () => noon, (batch, open) => {
+      expect(batch).toEqual([failed])
+      expect(open).toEqual(recovered)
+      return true
+    })
+  for (const bad of [
+    { why: 'private words' }, { meeting: '192.0.2.1' }, { sent: -1 }, { start: 0 },
+    { dev: 'another device' }, { stage: 'constructor' },
+  ]) {
+    expect((await route([{ ...failed, ...bad }])).status).toBe(400)
+  }
+  expect((await route(Array(17).fill(failed))).status).toBe(400)
+  const ok = await route([{ ...failed, text: 'private words', address: '192.0.2.1' }])
+  expect(ok.headers.get('x-yink-history')).toBe('kept')
+  const lost = await telemetry_route(sent([failed]), store, () => noon, () => false)
+  expect(lost.headers.has('x-yink-history')).toBe(false)
+  expect(lost.status).toBe(503)
+  expect(store.reserve_history(telemetry_records_per_minute_max - 16)).toBe(true)
+  expect((await route([failed])).status).toBe(429)
+})

@@ -71,3 +71,27 @@ test('a log that cannot be written is said once, and stops nothing', () => {
   expect(said).toHaveLength(1)
   expect(said[0]).toStartWith('direct: the log was not kept')
 })
+
+test('history expires by observation time, across restarts and while the Mac is idle', () => {
+  const at = directory()
+  const day = 86_400_000
+  let now = Date.UTC(2026, 0, 1)
+  const keep = direct_log_keep(at, () => now, () => undefined)
+  const start = now
+  now += 13 * day
+  keep({
+    device, what: 'device',
+    attempt: {
+      start, ms: 10, stage: 'checks', why: 'turned_away', meeting: 'deafbeef',
+      status: 200, dev: 'ipad', sent: 2, heard: 0, got: 0,
+    },
+  })
+  keep({ device, what: 'opened' })
+  expect(records(at)).toHaveLength(3)
+  now += day
+  keep.prune()
+  expect(records(at).map((one) => one.what)).toEqual(['opened'])
+  now += 14 * day
+  direct_log_keep(at, () => now, () => undefined)
+  expect(records(at).map((one) => one.what)).toEqual(['started'])
+})

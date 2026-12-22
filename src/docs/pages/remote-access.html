@@ -27,7 +27,11 @@ browser shows a standalone message instead). Traffic never falls back to proxyin
 Cloudflare. The page retries automatically and whenever you return to the tab or reconnect to a
 network. Aggregate connection counts are tallied locally in <code>direct_tally.json</code> (no IP
 addresses, device IDs, or timestamps), and <code>direct_log.jsonl</code> keeps when each line
-opened and closed, with a short mark for the device and no address. See <a href="architecture-handshake.html">The handshake
+opened and closed, with a short mark for the device and no address.
+Match the meeting mark on the Mac’s exchange with the device’s report after reconnection.
+The Mac records whether a check arrived and a reply went out. A reply can still be lost.
+Missing counters mean the observation was unavailable. Recovery time starts with the earliest
+failure in the batch of up to 16 attempts. See <a href="architecture-handshake.html">The handshake
 server</a> for full protocol details, and <a href="operations.html#troubleshooting">Run and
 troubleshoot</a> for common fixes.</p></div>
 </div></section>

@@ -5,6 +5,8 @@
 // both go straight down the line.
 
 import { assert } from '../shared/assert'
+import { device_kind } from '../shared/telemetry'
+import { LineHistory } from './line_history'
 import { line_meet_soon } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
 
@@ -64,11 +66,14 @@ export function roads_install(): void {
     new RTCPeerConnection({ iceServers: [{ urls: [...stun] }] })
   // What the last meeting that did not open saw, told to the computer with the next.
   const saw: { said: string | null } = { said: null }
+  const dev = device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0)
+  const history = new LineHistory(dev, now_ms, () => window.localStorage)
+  window.addEventListener('pagehide', () => history.interrupted())
   const line = new DirectRoad({
     fetch: plain,
     origin: window.location.origin,
     meet: (ended, gone) =>
-      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout, saw }, ended, gone),
+      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout, saw, history }, ended, gone),
     wait,
     now_ms,
     noted: direct_noted,

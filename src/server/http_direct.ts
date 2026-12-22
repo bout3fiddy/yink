@@ -78,6 +78,7 @@ export async function direct_route(
     const met = await body_wait(
       request, admitted.meet(device, local, relay_origin, said.offer, grant), admitted.worker,
     )
+    admitted.exchange(device, met ?? null)
     if (!met) return not_met()
     if ('full' in met) {
       return json_error(429, 'pages_full', 'This device has a line for every page it may have.')

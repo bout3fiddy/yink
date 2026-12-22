@@ -79,7 +79,7 @@ export function child_start(
     args.push('--stun')
   }
   if (whole_frames) args.push('--frames')
-  return launch(binary, args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+  return launch(binary, args, { env: {}, stdio: ['pipe', 'pipe', 'pipe'] })
 }
 
 function allowed(tag: number, size: number, whole: boolean, incoming: boolean) {
@@ -102,6 +102,15 @@ export class RustPeer implements Peer {
   private bytes: Buffer = Buffer.alloc(0)
   private exited: Promise<boolean>
 
+  // The helper reports presence only. Older helpers leave the observation unknown.
+  private observed = false
+  private received = false
+  private replied = false
+
+  checks() {
+    return this.observed ? { received: this.received, replied: this.replied } : undefined
+  }
+
   private queued_bytes = 0
   private queued_writes = 0
 
@@ -122,6 +131,14 @@ export class RustPeer implements Peer {
         resolve(code === 0)
         this.failed()
       })
+    })
+    proc.stderr?.on('error', () => { this.observed = false })
+    proc.stderr?.on('data', (data: Buffer) => {
+      for (const byte of data) {
+        if (byte === 1) this.observed = true
+        if (byte === 2) this.received = true
+        if (byte === 3) this.replied = true
+      }
     })
     proc.stdout.on('data', (data) => this.receive(data))
     proc.stdout.on('error', () => this.failed())

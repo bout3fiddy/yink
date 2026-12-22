@@ -141,3 +141,27 @@ test('each side is said by kind and family alone', () => {
   )
   expect(sides_said([], [], 0)).toBe('page h0 s0 o0 v6 0 late 0; mac h0 s0 o0 v6 0')
 })
+
+test('the first retained failure dates recovery, including retries and handshake delays', () => {
+  const events: LineEvent[] = []
+  const device = 'de'.repeat(32)
+  const peers = new DirectPeers({
+    time: time_real, log: () => undefined, paired: () => true,
+    told: (event) => events.push(event),
+  })
+  closing.push(() => peers.stop())
+  const first = {
+    start: 2000, ms: 8000, dev: 'ipad', stage: 'handshake', why: 'unmet',
+    status: 0, meeting: '', sent: null, got: null, heard: null,
+  } as const
+  const next = {
+    ...first, start: 11000, stage: 'checks', why: 'turned_away',
+    status: 200, meeting: 'abcdef00', sent: 3, got: 0,
+  } as const
+  const up = {
+    ...first, start: 25000, ms: 1200, status: 200, stage: 'open', why: 'open',
+  } as const
+  expect(peers.history(device, [next, first], up)).toBe(true)
+  expect(events.at(-1)).toMatchObject({ failures: 2, recovery_ms: 24200, attempt: up })
+  expect(events[0]?.attempt).toEqual(next)
+})

@@ -1,5 +1,6 @@
 //! One admitted WebRTC meeting per process. No board files or tokens.
 #![forbid(unsafe_code)]
+mod checks;
 #[cfg(test)]
 mod link;
 mod network;
@@ -325,6 +326,7 @@ async fn run(args: &[String]) -> Result<()> {
         gathered,
     };
     let builder = PeerConnectionBuilder::new()
+        .with_runtime(checks::runtime()?)
         .with_setting_engine(settings())
         .with_handler(Arc::new(handler))
         .with_configuration(network.configuration())

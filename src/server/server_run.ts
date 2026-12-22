@@ -263,10 +263,11 @@ function handshake_open(
     .catch((error: Error) => log(`way in: ${error.message.slice(0, 160)}`))
   const binary = native_program('rtc')
   const native = binary && rtc_compatible(binary)
+  const told = direct_log_keep(options.data_directory, time_real.now_ms, log)
   direct_peers({
     time: shared.registry.clock(),
     tallied: tally_keep(options.data_directory, log),
-    told: direct_log_keep(options.data_directory, time_real.now_ms, log),
+    told, prune: told.prune,
     ...(asked ? { ways } : {}),
     ...(native && { rtc: () => rust_rtc(binary, 'network', true) }),
   })

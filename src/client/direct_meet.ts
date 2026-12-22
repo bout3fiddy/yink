@@ -7,6 +7,8 @@ import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
 import { candidates_max, LineFrames, LinePoll } from '../shared/line_poll'
+import type { Attempt } from '../shared/line_history'
+import type { LineHistory } from './line_history'
 import { PageLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -36,6 +38,8 @@ type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export type MeetDeps = {
   // Through the handshake server, whatever road the page's other requests take.
+  readonly history?: LineHistory
+  readonly attempt?: Attempt
   readonly fetch: Fetch
   readonly connect: (stun: readonly string[]) => RTCPeerConnection
   readonly now_ms: () => number
@@ -68,7 +72,10 @@ export async function line_meet_soon(
   let chosen: PageLine | null = null
   const had = async (): Promise<Met> => {
     let mine: PageLine | null = null
-    const met = await line_meet(deps, () => mine !== null && mine === chosen && ended())
+    const attempt = deps.history?.begin()
+    const active = { ...deps, attempt }
+    const met = await line_meet(active, () => mine !== null && mine === chosen && ended())
+    if (attempt) deps.history?.finish(attempt, gone.aborted || chosen ? null : met)
     if ('line' in met) mine = met.line
     return met
   }
@@ -126,6 +133,7 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     told = mine.length
     const saw = deps.saw?.said ?? null
     if (deps.saw) deps.saw.said = null
+    if (deps.attempt) deps.attempt.stage = 'handshake'
     const asked = await asked_json(deps, direct_path, {
       offer: { type: 'offer', sdp: offer.sdp },
       ...(saw === null ? {} : { saw }),
@@ -133,11 +141,16 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     if (asked === 'full') return give_up({ why: 'pages_full' })
     if (asked === null || asked === 'off') return give_up({ unmet: asked === null ? 'now' : 'off' })
     met = asked as Answer
+    if (deps.attempt) {
+      deps.attempt.stage = 'answer'
+      deps.attempt.meeting = typeof met.id === 'string' ? met.id.slice(0, 8) : ''
+    }
     await peer.setRemoteDescription(met.answer)
   } catch {
     return give_up({ unmet: 'now' })
   }
 
+  if (deps.attempt) deps.attempt.stage = 'checks'
   const computer = found_in(met.answer.sdp ?? '')
   const opened = wait_for_open(channel)
 
@@ -146,10 +159,11 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])
   if (!open) {
     const page = mine.map((one) => found_read(one.candidate ?? '')).filter((one) => one !== null)
-    if (deps.saw) deps.saw.said = await saw_said(peer).catch(() => null)
+    if (deps.saw) deps.saw.said = await saw_said(peer, deps.attempt).catch(() => null)
     return give_up({ why: direct_why(page as Found[], computer) })
   }
 
+  if (deps.attempt) deps.attempt.stage = 'channel'
   const live = await live_opened(peer, channel, deps, met.live === true)
   if (live === 'lost') return give_up({ unmet: 'now' })
   const elapsed = deps.now_ms() - started_ms
@@ -261,7 +275,7 @@ const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n :
 // What the page saw of a meeting that did not open, in a few counts: where it found itself
 // (h host, s seen from outside, r relayed; v4, v6, or a name it keeps to itself), how many
 // places it knew the computer at, and how its checks went. No address, nothing of the board.
-export async function saw_said(peer: RTCPeerConnection): Promise<string> {
+export async function saw_said(peer: RTCPeerConnection, attempt?: Attempt): Promise<string> {
   const stats: Stat[] = []
   ;(await peer.getStats()).forEach((one: Stat) => stats.push(one))
   const local = stats.filter((one) => one.type === 'local-candidate')
@@ -277,6 +291,12 @@ export async function saw_said(peer: RTCPeerConnection): Promise<string> {
   }
   const pairs = stats.filter((one) => one.type === 'candidate-pair')
   const sum = (field: string) => pairs.reduce((all, one) => all + count(one[field]), 0)
+  if (attempt) {
+    const total = (key: string) => pairs.some((p) => typeof p[key] === 'number') ? sum(key) : null
+    attempt.sent = total('requestsSent')
+    attempt.heard = total('requestsReceived')
+    attempt.got = total('responsesReceived')
+  }
   const states = new Set(pairs.map((one) => String(one.state ?? '?').slice(0, 4)))
   const net = local.map((one) => one.networkType).find((one) => typeof one === 'string')
   const words = [
@@ -373,6 +393,7 @@ async function asked_json(deps: MeetDeps, path: string, body: object): Promise<u
     signal: deps.timeout(ask_timeout_ms),
   })
 
+  if (deps.attempt && path === direct_path) deps.attempt.status = answer.status
   if (answer.ok) return (await answer.json()) as unknown
 
   const refusal = (await answer.json().catch(() => null)) as { code?: string } | null

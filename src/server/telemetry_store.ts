@@ -54,10 +54,9 @@ export class TelemetryStore {
     this.deps = deps
   }
 
-  // Takes what the minute and the queue have room for, at once; the rest is refused, counted.
-  accept(records: readonly TelemetryRecord[], dropped: number): TelemetryAccepted {
-    assert(Number.isInteger(dropped) && dropped >= 0, 'a count of dropped records')
-    const now = this.deps.now_ms()
+  private room(now: number): number {
+    assert(Number.isFinite(now), 'a minute has a wall time')
+    assert(this.minute_records <= telemetry_records_per_minute_max, 'previous writes fit')
     const minute = Math.floor(now / 60_000)
 
     if (minute !== this.minute) {
@@ -65,7 +64,22 @@ export class TelemetryStore {
       this.minute_records = 0
     }
 
-    const room = telemetry_records_per_minute_max - this.minute_records
+    return telemetry_records_per_minute_max - this.minute_records
+  }
+
+  reserve_history(count: number): boolean {
+    assert(Number.isSafeInteger(count) && count > 0, 'a report takes at least one slot')
+    if (count > this.room(this.deps.now_ms())) return false
+    this.minute_records += count
+    assert(this.minute_records <= telemetry_records_per_minute_max, 'reports share the limit')
+    return true
+  }
+
+  // Takes what the minute and the queue have room for, at once; the rest is refused, counted.
+  accept(records: readonly TelemetryRecord[], dropped: number): TelemetryAccepted {
+    assert(Number.isInteger(dropped) && dropped >= 0, 'a count of dropped records')
+    const now = this.deps.now_ms()
+    const room = this.room(now)
     if (room === 0 && records.length + dropped > 0) return { kind: 'busy' }
     const taken = records.slice(0, Math.max(0, room))
     const refused = records.length - taken.length

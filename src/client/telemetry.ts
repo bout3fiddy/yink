@@ -11,6 +11,7 @@
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
 import {
+  device_kind,
   telemetry_batch_records_max,
   telemetry_body_bytes_max,
   telemetry_path,
@@ -32,12 +33,7 @@ const screen_look_ms = 2000
 const screen_after_tap_ms = 400
 const name_words_max = 6
 
-export function device_kind(agent: string, touch_points: number): TelemetryDevice {
-  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touch_points > 1)) return 'ipad'
-  if (/iPhone|iPod|Mobile/.test(agent)) return 'phone'
-  if (/Macintosh|Mac OS X/.test(agent)) return 'mac'
-  return 'other'
-}
+export { device_kind }
 
 // What a control says of itself, read from the page, so naming it can be checked apart from one.
 export type ControlFacts = {

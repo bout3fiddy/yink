@@ -146,7 +146,7 @@ import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
-import { direct_paths, direct_route } from './http_direct'
+import { direct_paths, direct_peers, direct_route } from './http_direct'
 import { grant_own, type Grant } from './grant'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
@@ -693,7 +693,6 @@ function api_route(
   }
 
   const target = url.searchParams.get('session')
-
   if (target !== null && !board_id_pattern.test(target)) {
     return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
   }
@@ -707,7 +706,11 @@ function api_route(
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === telemetry_path) {
-    return telemetry_route(request, options.telemetry, () => options.registry.now_ms())
+    const now = () => options.registry.now_ms()
+    return telemetry_route(request, options.telemetry, now, (failed, recovered) => {
+      const token = device_token(request, true, device_paired)
+      return !!token && direct_peers().history(token, failed, recovered)
+    })
   }
   if (is_feed_path(url.pathname)) {
     return feed_route(request, url, options.feeds)

@@ -407,6 +407,9 @@ mutate Scripts EditStage ReadOnly
 mutate Scripts SkipHeld Held
 mutate Scripts EditAway InView
 
+check Outages Outages pass
+mutate Outages ClearNewFailures Safe
+
 check Roads Roads pass
 mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked

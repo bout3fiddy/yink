@@ -153,3 +153,10 @@ export function telemetry_batch_parse(value: unknown, now_ms: number): Telemetry
   assert(refused >= 0, 'no more are kept than were sent')
   return { records: kept, dropped: Math.min(sent_dropped, count_max) + refused }
 }
+
+export function device_kind(agent: string, touch_points: number): TelemetryDevice {
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touch_points > 1)) return 'ipad'
+  if (/iPhone|iPod|Mobile/.test(agent)) return 'phone'
+  if (/Macintosh|Mac OS X/.test(agent)) return 'mac'
+  return 'other'
+}

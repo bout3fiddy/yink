@@ -16,7 +16,7 @@ test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Ready = { handshake: string; session: string; code: string; video_hash: string }
 type Carried = { method: string; path: string }
-type Handshake = { carried: Carried[]; refused: Carried[]; lines: number; live: number }
+type Handshake = { recovered: number; carried: Carried[]; refused: Carried[]; lines: number; live: number }
 
 function computer() {
   const child = spawn('bun', ['tests/direct_board.ts'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -274,6 +274,16 @@ test('on a network that keeps the two apart, the page says why and the handshake
     expect(sockets).toEqual([])
     expect(board_paths(shut).every(({ path }) => meeting_paths.includes(path))).toBe(true)
 
+    const pending = () => page.evaluate(() => localStorage.getItem('yink.direct.failures'))
+    expect(await pending()).toContain('web_only')
+    expect(shut.recovered).toBe(0)
+
+    // Reopen while still blocked. Failure history must outlive the page that observed it.
+    const before = JSON.parse((await pending())!)[0]
+    await page.reload()
+    await expect(root).toHaveAttribute('data-board-line', 'blocked', { timeout: 40_000 })
+    expect(JSON.parse((await pending())!)).toContainEqual(before)
+
     // Another network, and the page told of it: the two meet, and the notice goes.
     await page.evaluate(() => {
       ;(window as unknown as { network_shut: boolean }).network_shut = false
@@ -286,6 +296,10 @@ test('on a network that keeps the two apart, the page says why and the handshake
       return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
     }, session)
     expect(met).toBe(200)
+    await expect.poll(pending).toBeNull()
+    const after = await board.ask('handshake')
+    expect(after.recovered).toBe(1)
+    expect(after.carried.some(({ path }) => path === '/api/telemetry')).toBe(false)
   } finally {
     await contexts_close([context], board.child)
   }
