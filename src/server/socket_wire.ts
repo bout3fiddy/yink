@@ -90,8 +90,12 @@ function frames_take(buffer: Buffer, frames: WireFrame[], frames_count: number):
 
     if (buffer.length < header) return buffer
 
-    const long = short === 127 ? Number(buffer.readBigUInt64BE(2)) : buffer.readUInt16BE(2)
-    const length = short < 126 ? short : long
+    const length =
+      short === 126
+        ? buffer.readUInt16BE(2)
+        : short === 127
+          ? Number(buffer.readBigUInt64BE(2))
+          : short
 
     if (buffer.length < header + length) return buffer
 
