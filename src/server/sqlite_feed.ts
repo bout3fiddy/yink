@@ -86,8 +86,9 @@ export class SqliteFeedStore {
   subscribe(name: string, listener: (ping: FeedPingEvent) => void): () => void {
     assert(feed_name_valid(name), 'subscribed feed name is valid')
     const handle = this.ensure_handle(name)
+    const notify = handle.listeners.size > 0
     handle.listeners.add(listener)
-    this.check_handle(handle, false)
+    this.check_handle(handle, notify)
     this.ensure_sweep()
     assert(handle.listeners.has(listener), 'listener registered on handle')
     return () => {
@@ -102,7 +103,7 @@ export class SqliteFeedStore {
   ping_of(name: string): FeedPingEvent {
     assert(feed_name_valid(name), 'ping feed name is valid')
     const handle = this.ensure_handle(name)
-    this.check_handle(handle, false)
+    this.check_handle(handle, true)
     assert(handle.rev >= 0, 'feed revision is non-negative')
     return { feed: handle.name, rev: handle.rev, updated_ms: handle.updated_ms }
   }
@@ -110,7 +111,7 @@ export class SqliteFeedStore {
   query_batch(name: string, queries: readonly FeedQueryItem[]): FeedBatchResponse {
     assert(feed_name_valid(name), 'query feed name is valid')
     const handle = this.ensure_handle(name)
-    this.check_handle(handle, false)
+    this.check_handle(handle, true)
 
     const results: Record<string, FeedQueryResult> = {}
     const slice = queries.slice(0, feed_batch_max)
