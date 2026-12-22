@@ -2304,6 +2304,7 @@ button.title__board {
 .chat__detail {
   -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .chat__slip {

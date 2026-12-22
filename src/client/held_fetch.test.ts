@@ -469,4 +469,16 @@ test('a pinned chat keeps chat and status reads across switches; Home stops unpi
   reads.turn(null)
   unpinned_home.resolve(Response.json({ late: true }))
   await expect(home_read).rejects.toMatchObject({ name: 'AbortError' })
+
+  const from_home = Promise.withResolvers<Response>()
+  reads.pin('A')
+  const leaving_home = reads.read(
+    '/api/whiteboard/chat?session=A&since=0',
+    {},
+    () => from_home.promise,
+  )
+  reads.pin(null)
+  reads.turn('A')
+  from_home.resolve(Response.json({ stale: true }))
+  await expect(leaving_home).rejects.toMatchObject({ name: 'AbortError' })
 })

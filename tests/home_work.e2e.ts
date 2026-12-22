@@ -149,6 +149,8 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await titled.click()
     const answered = ipad.getByRole('group', { name: 'Tide table' })
     await expect(answered).toContainText('Drawn the table.')
+    await expect(answered.locator('.ask-sheet__said')).toHaveCSS('-webkit-user-select', 'text')
+    await expect(answered.locator('.ask-sheet__answer')).toHaveCSS('-webkit-user-select', 'text')
     await expect(answered).not.toContainText('Title:')
     await expect(answered.getByRole('button', { name: /^Show 2 steps/ })).toBeVisible()
     await shot(ipad, '4-ask-to-check')

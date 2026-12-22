@@ -101,9 +101,12 @@ export class HeldReads {
   }
 
   pin(chat: string | null): void {
+    const previous = this.chat
     this.chat = chat
     for (const [run, info] of this.pending) {
-      if (!this.allowed(info.session, info.path)) run.abort()
+      const unpinned =
+        previous !== null && chat === null && info.session === previous && this.board !== previous
+      if (unpinned || !this.allowed(info.session, info.path)) run.abort()
     }
   }
 

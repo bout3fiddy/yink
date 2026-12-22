@@ -370,6 +370,17 @@
   transform: rotate(180deg);
 }
 
+/* What the person asked, what the agent asked, and what the agent answered can be selected
+   and copied, as in the chat panel. */
+.ask-sheet .bottom-sheet__title,
+.ask-sheet__said,
+.ask-sheet__question,
+.ask-sheet__answer {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* The answer under its steps, folded as the chat folds them. */
 .ask-sheet__answer {
   display: grid;
