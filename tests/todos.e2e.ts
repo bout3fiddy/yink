@@ -113,14 +113,31 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
           binding,
           '--title',
           'Choose user data folder for issue 5',
+          '--note',
+          'Open issue 5, pick one of its two folders and say which in the chat.',
           '--key',
           'issue:5',
         ),
       ).toMatchObject({ status: 'success' })
 
       expect(
-        cli('todo-suggest', '--binding', binding, '--title', 'Third item refused'),
+        cli(
+          'todo-suggest',
+          '--binding',
+          binding,
+          '--title',
+          'Third item refused',
+          '--note',
+          'Nothing to do.',
+        ),
       ).toMatchObject({ status: 'failure', code: 'board_slots_full' })
+
+      // A title alone leaves the person not knowing what to do: an agent's to-do says it.
+      for (const command of ['todo-suggest', 'todo-add']) {
+        expect(
+          cli(command, '--binding', binding, '--title', 'Only a title', '--note', ' '),
+        ).toMatchObject({ status: 'failure', code: 'note_required' })
+      }
 
       // Open To do tab on Home: sees Suggested 2, zero open count on tab yet.
       const todo_tab = tablist.getByRole('tab', { name: /To do/ })

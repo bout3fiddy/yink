@@ -76,11 +76,13 @@ export function primer(
   if (feature_is_on('todos', home)) {
     lines.push(
       `  suggest a human-only follow-up (errand, approval, date; max 1/turn, 2/board): ` +
-        `yink todo-suggest --binding ${binding_word} --title <words> ` +
+        `yink todo-suggest --binding ${binding_word} --title <words> --note <what-to-do> ` +
         `[--due YYYY-MM-DD] [--key <topic>] [--event <id>] --json`,
       `  add a to-do when the person explicitly asks for one: ` +
         `yink todo-add --binding ${binding_word} --requested-by <event-id> ` +
-        `--title <words> [--due YYYY-MM-DD] --json`,
+        `--title <words> --note <what-to-do> [--due YYYY-MM-DD] --json`,
+      '  --note is read later, without this chat: the exact steps, where (page, link, file), ' +
+        'and what finishes it; at most 400 characters.',
     )
   }
   lines.push(

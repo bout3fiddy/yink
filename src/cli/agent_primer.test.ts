@@ -24,6 +24,12 @@ test('every command names the binding by its word', () => {
   for (const line of lines) expect(line).toContain(`--binding ${binding_word}`)
 })
 
+test('every to-do command asks for what to do, not only a title', () => {
+  const lines = primer(binding).split('\n').filter((line) => /yink todo-(add|suggest)/.test(line))
+  expect(lines).toHaveLength(2)
+  for (const line of lines) expect(line).toContain('--note <what-to-do>')
+})
+
 // What an agent reads before its first stroke stays within its budget, the binding apart.
 test('the primer’s own words stay within their budget', () => {
   expect(primer(binding).length - binding.length).toBeLessThanOrEqual(primer_chars_max)

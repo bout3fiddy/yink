@@ -8,6 +8,8 @@ import {
   path_todos,
   todo_date_valid,
   todo_key_clean,
+  todo_note_clean,
+  todo_note_length_max,
   todo_title_clean,
   type TodoItem,
   type TodoState,
@@ -112,6 +114,18 @@ function validate_common(options: Options, command: string): string | Outcome {
   return title
 }
 
+// The person reads an agent's to-do days later, without the chat it came from: the title alone
+// does not say what to do, so an agent's to-do always carries its steps.
+function note_missing(options: Options, command: string): Outcome | null {
+  if (todo_note_clean(options.note) !== null) return null
+  return failure(
+    'note_required',
+    `Pass --note <words>, plain text of at most ${todo_note_length_max} characters: exactly what ` +
+      'the person has to do, where (page, link or file), and what finishes it.',
+    { action: 'fix_usage', command: help_of(command) },
+  )
+}
+
 export async function todo_suggest(options: Options): Promise<Outcome> {
   const command = 'todo-suggest'
   if (!options.binding) {
@@ -122,6 +136,8 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
   }
   const title = validate_common(options, command)
   if (typeof title !== 'string') return title
+  const unnoted = note_missing(options, command)
+  if (unnoted !== null) return unnoted
   const binding = binding_load(options.binding, command)
   if ('kind' in binding) return binding
   const daemon = await daemon_find()
@@ -186,6 +202,8 @@ export async function todo_add(options: Options): Promise<Outcome> {
       command: help_of(command),
     })
   }
+  const unnoted = options.binding ? note_missing(options, command) : null
+  if (unnoted !== null) return unnoted
 
   const daemon = await daemon_find()
   if ('kind' in daemon) return daemon
