@@ -11,11 +11,11 @@ import type { Ask } from '../shared/board_asks'
 import { board_home_hold } from './board_home_open'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
-import type { BoardSession } from '../shared/board_session'
+import { board_label, type BoardSession } from '../shared/board_session'
 import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
-import { chat_pin_clear } from './chat_pin'
+import { chat_pin_set } from './chat_pin'
 import { AnswerText, SlipText } from './chat_message'
 import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
@@ -445,19 +445,21 @@ function Said({ item }: { item: ChatItem }) {
 type FootProps = Props & { ask: Ask; page: string | null }
 
 function use_foot(props: FootProps) {
-  const { ask, page, untickable, onTick, onOpen, onChoose } = props
+  const { ask, list, page, untickable, onTick, onOpen } = props
   const ticked = untickable(ask)
   const open = () => {
+    const board = list.find((each) => each.id === ask.board)
+    const title = board === undefined ? 'Scratch pad' : board_label(board)
     onOpen(null)
-    chat_pin_clear()
-    chat_open_keep('draw', true)
 
     if (ask.chat !== null) chat_lane_keep(ask.board, ask.chat)
     else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
+    // Keep the ask's page ready if the person taps the chat's board link, without leaving
+    // Home or the project page behind the drawer.
     page_carry(ask.board, page)
-    board_home_hold(ask.board)
-    onChoose(ask.board)
+    chat_pin_set(ask.board, title, true)
+    chat_open_keep('draw', true)
   }
   const tick = () => {
     onTick(ask, !ticked)

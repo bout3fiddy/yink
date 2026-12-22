@@ -524,6 +524,7 @@ function use_chat_lane(
 
   // A board follows another screen's chat. A sheet has its own recipient, chosen
   // by the ask or workflow. A late place must not change who gets that reply.
+  use_lane_kept(session, surface, kept, chosen_set)
   useEffect(() => {
     if (surface === 'sheet') return
     return follow_hub.on_place((place) => {
@@ -564,6 +565,26 @@ function use_chat_lane(
   return { lane, lane_set, follow }
 }
 
+const lane_kept_listeners = new Set<(session: string, name: string) => void>()
+
+function use_lane_kept(
+  session: string,
+  surface: ChatSurface,
+  kept: boolean,
+  choose: (name: string) => void,
+) {
+  useEffect(() => {
+    if (surface === 'sheet' || kept) return
+    const on_kept = (target: string, name: string) => {
+      if (target === session) choose(name)
+    }
+    lane_kept_listeners.add(on_kept)
+    return () => {
+      lane_kept_listeners.delete(on_kept)
+    }
+  }, [session, surface, kept, choose])
+}
+
 // The chat a board opens on, on this device: an agent's name, or its chat's id.
 export function chat_lane_keep(session: string, name: string): void {
   try {
@@ -571,6 +592,7 @@ export function chat_lane_keep(session: string, name: string): void {
   } catch {
     // Without storage the choice lasts as long as the page.
   }
+  for (const listener of lane_kept_listeners) listener(session, name)
 }
 
 // As long as the board waits for a started agent to join.

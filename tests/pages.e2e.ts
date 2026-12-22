@@ -455,6 +455,11 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
       const sheet = ipad.getByRole('group', { name: title })
       await expect(sheet).toContainText('Done.')
       await sheet.getByRole('button', { name: 'Open in chat' }).click()
+      // Open in chat opens the chat beside Home without changing the background view.
+      await expect(ipad).toHaveURL(`${origin}/`)
+      await expect(ipad.getByRole('complementary', { name: 'Chat' })).toContainText('Done.')
+      // Tapping the chat's board link then opens the board on the ask's page.
+      await ipad.locator('.chat__origin-link').click()
       await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     }
 

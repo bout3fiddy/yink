@@ -141,29 +141,30 @@ function use_app_chat(
     },
     [chat_open_raw, board, board_title],
   )
+  const on_board = screen === 'board' && board !== null && board_title !== null
   useEffect(() => {
-    if (chat_open && board !== null && board_title !== null && pinned === null) {
-      chat_pin_set(board, board_title)
-    }
-  }, [chat_open, board, board_title, pinned])
+    if (!on_board || board === null || board_title === null) return
+    if (chat_open && pinned === null) chat_pin_set(board, board_title)
+    else if (pinned?.on_own === true) chat_pin_set(pinned.board, pinned.title, false)
+  }, [on_board, chat_open, board, board_title, pinned])
 
   const chat_session = chat_open && pinned !== null ? pinned.board : board
   const chat_title = chat_open && pinned !== null ? pinned.title : board_title
-  const on_board = screen === 'board' && board !== null && board_title !== null
-  // On a phone, the chat drawer covers the whole width, so hide it on Home, project pages,
-  // and Settings while keeping the host mounted for instant return to a board.
+  // On a phone, hide a board's chat on Home, project pages, and Settings unless opened there.
   const narrow = use_media('(max-width: 720px)')
-  const showing = on_board ? chat_open : !narrow && chat_open && pinned !== null
+  const showing =
+    on_board ? chat_open : (!narrow || pinned?.on_own === true) && chat_open && pinned !== null
   const linked = board !== null && canvas?.session === board ? canvas.linked : false
   const on_select_chat = useCallback(
     (target_board: string, target_title: string, target_lane: string | null) => {
       if (target_lane !== null) chat_lane_keep(target_board, target_lane)
-      chat_pin_set(target_board, target_title)
+      chat_pin_set(target_board, target_title, !on_board)
     },
-    [],
+    [on_board],
   )
   const on_go_board = useCallback(
     (target_board: string) => {
+      chat_pin_clear()
       board_home_hold(target_board)
       onChoose(target_board)
     },

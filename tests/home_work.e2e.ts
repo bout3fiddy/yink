@@ -523,10 +523,10 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     await turned({ width: 852, height: 393 }, 'from-right')
     await turned({ width: 393, height: 852 }, 'from-foot')
 
-    // Opened in chat, the board opens on its chat, the answer in it, though the chat was shut.
+    // Opened in chat, the chat opens right over Home with the answer, without leaving Home.
     await ipad.evaluate(() => localStorage.setItem('tldraw-sync.view.draw', 'sketch'))
     await sheet.getByRole('button', { name: 'Open in chat' }).click()
-    await expect(ipad).toHaveURL(`${origin}/s/${session}`)
+    await expect(ipad).toHaveURL(`${origin}/`)
     const chat = ipad.getByRole('complementary', { name: 'Chat' })
     await expect(chat).toContainText('Measured.', { timeout: navigation_ms })
     await shot(ipad, 'phone-chat')

@@ -5,7 +5,12 @@
 import { useSyncExternalStore } from 'react'
 import { held_chat } from './held_fetch'
 
-export type ChatPin = { readonly board: string; readonly title: string }
+export type ChatPin = {
+  readonly board: string
+  readonly title: string
+  // Explicitly opened from Home or a project page, so a phone shows the drawer over it.
+  readonly on_own?: boolean
+}
 
 let pinned: ChatPin | null = null
 const listeners = new Set<() => void>()
@@ -18,9 +23,16 @@ export function chat_pin_get(): ChatPin | null {
   return pinned
 }
 
-export function chat_pin_set(board: string, title: string): void {
-  if (pinned !== null && pinned.board === board && pinned.title === title) return
-  pinned = { board, title }
+export function chat_pin_set(board: string, title: string, on_own = false): void {
+  if (
+    pinned !== null &&
+    pinned.board === board &&
+    pinned.title === title &&
+    Boolean(pinned.on_own) === on_own
+  ) {
+    return
+  }
+  pinned = { board, title, ...(on_own && { on_own: true }) }
   held_chat(board)
   notify()
 }

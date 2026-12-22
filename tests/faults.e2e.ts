@@ -13,6 +13,7 @@ import {
 } from './journey'
 import {
   action_ms,
+  chat_button,
   chat_choose,
   chat_open,
   chat_send,
@@ -151,7 +152,8 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   await chat_send(page, 'Check the sea wall height')
   const other = host.poll('Second').filter((one) => one.text === '@Second Check the sea wall height')
   expect(other).toHaveLength(1)
-  await page.goBack()
+  await chat_button(page).tap()
+  await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
   // The sheet has the conversation. A stalled status read must not hide a
   // local recording or prevent removing it while the link is being checked.
   const statuses = new RegExp('/api/status\\?session=' + host.session + '$')
