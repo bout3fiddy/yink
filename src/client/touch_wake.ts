@@ -240,13 +240,12 @@ class ClickRecovery {
     const seen_at = this.seen_taps.findIndex(
       (one) =>
         one.control === control &&
-        one.source !== source &&
         Math.abs(one.at_ms - at_ms) <= same_tap_ms &&
         at_ms <= one.end_ms &&
         one.at_ms <= end,
     )
     if (seen_at >= 0) {
-      this.seen_taps.splice(seen_at, 1)
+      if (this.seen_taps[seen_at]!.source !== source) this.seen_taps.splice(seen_at, 1)
       return
     }
 
@@ -454,7 +453,7 @@ function touch_fallback_install(
   const cancel = () => {
     if (active !== null) {
       const control = target_control(active.target)
-      if (control !== null) telemetry_tap_miss('miss:touch-cancel', control)
+      if (control !== null && !active.moved) telemetry_tap_miss('miss:touch-cancel', control)
       active = null
     }
   }
@@ -544,7 +543,7 @@ export function touch_wake_install(
       if (reason === 'reset' || contact.moved) touch.clear()
       if (reason === 'cancel') {
         const control = target_control(contact.target)
-        if (control !== null) telemetry_tap_miss('miss:cancel', control)
+        if (control !== null && !contact.moved) telemetry_tap_miss('miss:cancel', control)
         return
       }
       if (!tap) return

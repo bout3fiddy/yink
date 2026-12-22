@@ -87,3 +87,30 @@ test('the same last movement and lift give the same answer after different appro
     expect(release([[60, first], [64, first + 200], [80, first + 216]], first + 222)).toBe(1)
   }
 })
+
+test('a small finger wobble under swipe slop does not swallow the tap click', () => {
+  let handlers!: Handlers
+  const part = () => ({ current: { style: { setProperty() {} }, offsetWidth: 240 } as never })
+  function Row() {
+    handlers = use_swipe_check(true, () => {}, { row: part(), action: part() }).handlers
+    return null
+  }
+  renderToStaticMarkup(createElement(Row))
+  let captured = 0
+  const target = { setPointerCapture() { captured++ } }
+  const ptr = (type: string, clientX: number, timeStamp: number) => ({
+    type, clientX, timeStamp, pointerId: 9, pointerType: 'touch', button: 0,
+    currentTarget: target, clientY: 10,
+  }) as unknown as Parameters<Handlers['onPointerDown']>[0]
+
+  handlers.onPointerDown(ptr('pointerdown', 0, 0))
+  handlers.onPointerMove(ptr('pointermove', 8, 16))
+  handlers.onPointerUp(ptr('pointerup', 8, 32))
+  let blocked = false
+  handlers.onClickCapture({
+    stopPropagation() { blocked = true },
+    preventDefault() { blocked = true },
+  } as unknown as Parameters<Handlers['onClickCapture']>[0])
+  expect(captured).toBe(0)
+  expect(blocked).toBe(false)
+})

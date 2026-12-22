@@ -232,6 +232,7 @@ type Telling = {
   rest_ms: number
   rest_until_ms: number
   refused: boolean
+  started_on_home: boolean
   home_told: boolean
 }
 
@@ -347,16 +348,18 @@ export function telemetry_install(page: Document): void {
 
   const id = new Uint8Array(4)
   crypto.getRandomValues(id)
+  const where = where_now(page, location)
   const told: Telling = {
     buffer: new TelemetryBuffer(),
     page: [...id].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
     dev: device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
-    where: where_now(page, location),
+    where,
     since_ms: performance.now(),
     sending: false,
     rest_ms: send_every_ms,
     rest_until_ms: 0,
     refused: false,
+    started_on_home: where.scr.startsWith('home'),
     home_told: false,
   }
   telling = told
@@ -408,16 +411,27 @@ function kept_read(buffer: TelemetryBuffer): void {
   }
 }
 
-// Home has shown its data: how long after the page opened, the first time, and else how long
-// after Home was opened again.
+// How long Home took to show its data: cold boot from 0 only when the tab opened on Home;
+// in-app navigations from a board or project measure from when Home mounted (`opened_ms`).
+export function home_load_timing(
+  started_on_home: boolean,
+  home_told: boolean,
+  now_ms: number,
+  opened_ms: number,
+): { name: 'first' | 'again'; ms: number } {
+  const first = !home_told && started_on_home
+  return { name: first ? 'first' : 'again', ms: first ? now_ms : Math.max(0, now_ms - opened_ms) }
+}
+
+// Home has shown its data: when this tab opened directly on Home, the first time counts from
+// page boot; otherwise (in-app navigation from a board or project) it counts from `opened_ms`.
 export function telemetry_home_shown(opened_ms: number): void {
   const told = telling
 
   if (told === null) return
 
-  const first = !told.home_told
+  const timed = home_load_timing(told.started_on_home, told.home_told, performance.now(), opened_ms)
   told.home_told = true
   screen_look(told)
-  const ms = first ? performance.now() : performance.now() - opened_ms
-  record(told, { ev: 'load', name: first ? 'first' : 'again', ms })
+  record(told, { ev: 'load', ...timed })
 }

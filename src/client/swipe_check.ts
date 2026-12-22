@@ -10,11 +10,12 @@ import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject }
 import { motion_ms } from './motion'
 
 // How far the line is pulled to check it, the action's size, and its room from the edge it
-// rides; how far a pull must go to choose sideways over scrolling.
+// rides; how far a pull must go to choose sideways over scrolling (above tap_slop_px = 8 so a
+// wobbly finger tap never locks into a swipe and swallows the click).
 const line = 88
 const size = 44
 const edge = 10
-const slop = 6
+const slop = 10
 
 // A flick checks from half the pull, at this speed in px/ms.
 const flick = 0.6
@@ -225,6 +226,7 @@ class Swipe {
     if (this.axis !== 'x') return
     this.speed = this.release_speed(event.timeStamp)
     const ended = event.type === 'pointerup'
+    if (!ended) this.axis = ''
     if (this.can && ended && lets_go(this.x, this.speed, this.past)) {
       this.cross(true)
       this.done = true

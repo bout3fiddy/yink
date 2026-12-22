@@ -583,7 +583,7 @@ export async function microphone_taken(time: Time = time_real): Promise<Held> {
 }
 
 export type PrimeEvents = {
-  readonly onPointerDown: () => void
+  readonly onPointerDown: (event?: Pick<PointerEvent, 'pointerType'>) => void
   readonly onPointerLeave: (event: PointerEvent) => void
   readonly onPointerUp: () => void
   readonly onPointerCancel: () => void

@@ -88,7 +88,10 @@ function scope_primer(life: Lifetime, time: Time) {
       if (held !== null) held_release(held)
     }, () => undefined)
   }
-  const prime = (): void => {
+  const prime = (event?: Pick<PointerEvent, 'pointerType'>): void => {
+    // On iOS/iPadOS touch screens, opening the microphone during pointerdown triggers an audio
+    // session transition that cancels the touch (pointercancel + touchcancel) before click fires.
+    if (event?.pointerType === 'touch') return
     if (life.phase !== 'live' || primed.phase !== 'cold') return
     if (voice_ability() !== 'ready' || microphone_access() !== 'granted') return
 

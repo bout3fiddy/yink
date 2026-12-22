@@ -5,7 +5,13 @@ import {
   telemetry_body_bytes_max,
   type TelemetryRecord,
 } from '../shared/telemetry'
-import { control_named, device_kind, TelemetryBuffer, type ControlFacts } from './telemetry'
+import {
+  control_named,
+  device_kind,
+  home_load_timing,
+  TelemetryBuffer,
+  type ControlFacts,
+} from './telemetry'
 
 const tap = (n: number): TelemetryRecord =>
   ({ t: n, ev: 'tap', page: 'a1b2c3d4', dev: 'phone', scr: 'board', name: `n${n}` })
@@ -104,4 +110,11 @@ test('what a hidden page kept is taken up by the next, within the cap, damage pa
   damaged.restored(JSON.stringify({ records: [{ ev: 'tap' }, tap(5)], dropped: -4 }), 1)
   expect(damaged.records.map((one) => one.t)).toEqual([5])
   expect(damaged.dropped).toBe(1)
+})
+
+test('Home load timing only measures from page boot when the tab started on Home', () => {
+  expect(home_load_timing(true, false, 480, 120)).toEqual({ name: 'first', ms: 480 })
+  expect(home_load_timing(true, true, 9000, 8950)).toEqual({ name: 'again', ms: 50 })
+  // Navigating to Home after 3 minutes on a board must not report 180s as a cold Home load.
+  expect(home_load_timing(false, false, 181_266, 181_220)).toEqual({ name: 'again', ms: 46 })
 })
