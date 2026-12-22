@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react'
 import { assert } from '../shared/assert'
+import { AskSize } from './ask_resize'
 import { Presence, rise_in } from './motion'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
 import './bottom_sheet.css'
@@ -95,6 +96,7 @@ export function BottomSheet(props: Props) {
           {children}
         </div>
         {foot !== undefined && <div className="bottom-sheet__foot">{foot}</div>}
+        {!pull && <AskSize />}
       </div>
     </Presence>
   )

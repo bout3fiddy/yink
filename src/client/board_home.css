@@ -16,10 +16,6 @@
   right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
 }
 
-.board[data-chat='true'][data-resizing] .board-home {
-  right: 0;
-}
-
 .board-home[data-leaving] {
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }

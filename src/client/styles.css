@@ -412,9 +412,9 @@ button {
 
 /* While the chat's edge is drawn, the canvas lies whole under the chat, so what the edge
    uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
-   keeps the camera's top left, so nothing on it moves either time. */
-.board[data-chat='true'][data-resizing] .surface,
-.board[data-chat='true'][data-resizing] > .page-turn {
+   keeps the camera's top left, so nothing on it moves either time. Home and its side panel
+   (.page-turn) keep tracking --drawer-width live so they glide beside the chat edge. */
+.board[data-chat='true'][data-resizing] .surface {
   right: 0;
 }
 

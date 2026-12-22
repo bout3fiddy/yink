@@ -404,12 +404,22 @@
   .ask-sheet .bottom-sheet {
     top: 0;
     left: auto;
-    width: min(460px, 100%);
+    width: min(var(--ask-width, 460px), 100%);
     max-height: none;
     padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 32px)
       max(28px, env(safe-area-inset-bottom)) 32px;
     box-shadow: -1px 0 0 var(--rule);
     animation-duration: 0s, var(--open);
+  }
+
+  /* Match the chat drawer's composer inset (12px sides and bottom) so both composers sit on the
+     same baseline when the Ask panel stands beside the Chat drawer. */
+  .ask-sheet .bottom-sheet:has(.ask-sheet__foot[data-reply='true']) {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .ask-sheet .bottom-sheet:has(.ask-sheet__foot[data-reply='true']) > .bottom-sheet__foot {
+    margin-inline: -20px;
   }
 
   .ask-sheet .presence[data-leaving] > .bottom-sheet {
@@ -446,8 +456,13 @@
      under it as it comes, and takes the room back at once as it starts to go, under it. */
   .shell:not([data-rail='docked'])
     .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    right: 460px;
+    right: var(--ask-width, 460px);
     transition: right 0s var(--open);
+  }
+
+  .shell:not([data-rail='docked'])[data-ask-resizing]
+    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
+    transition: none;
   }
 
   .shell:not([data-rail='docked']) .ask-sheet .bottom-sheet__tint {
@@ -458,8 +473,13 @@
 @media (min-width: 1180px) {
   .shell[data-rail='docked']
     .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    right: 460px;
+    right: var(--ask-width, 460px);
     transition: right 0s var(--open);
+  }
+
+  .shell[data-rail='docked'][data-ask-resizing]
+    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
+    transition: none;
   }
 
   .shell[data-rail='docked'] .ask-sheet .bottom-sheet__tint {
