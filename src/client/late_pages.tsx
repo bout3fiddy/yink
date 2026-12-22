@@ -51,6 +51,9 @@ const canvas_first = () => import('tldraw').then(() => undefined)
 export const DrawPage = late<ComponentProps<Draw['DrawPage']>>(() =>
   import('./draw_page').then((all) => all.DrawPage),
 )
+export const DrawChatHost = late<ComponentProps<Draw['DrawChatHost']>>(() =>
+  import('./draw_page').then((all) => all.DrawChatHost),
+)
 export const GuestBoardPage = late<ComponentProps<Guest['GuestBoardPage']>>(() =>
   import('./guest_page').then((all) => all.GuestBoardPage),
 )

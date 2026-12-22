@@ -405,14 +405,16 @@ button {
   transition: --chat-room 0s var(--open);
 }
 
-.board[data-chat='true'] .surface {
+.board[data-chat='true'] .surface,
+.board[data-chat='true'] .page-turn {
   right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
 }
 
 /* While the chat's edge is drawn, the canvas lies whole under the chat, so what the edge
    uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
    keeps the camera's top left, so nothing on it moves either time. */
-.board[data-chat='true'][data-resizing] .surface {
+.board[data-chat='true'][data-resizing] .surface,
+.board[data-chat='true'][data-resizing] .page-turn {
   right: 0;
 }
 
@@ -442,6 +444,10 @@ button {
 
   .board[data-sheet='full'] .drawer {
     top: 0;
+  }
+
+  .board[data-chat='true'] .page-turn {
+    right: 0;
   }
 
   .board[data-chat='true'] .surface {
@@ -583,6 +589,10 @@ button {
     inset: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  .board[data-chat='true'] .page-turn {
+    right: 0;
   }
 
   .board[data-chat='true'] .surface {

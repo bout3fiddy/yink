@@ -26,6 +26,7 @@ import { place_named, place_path, place_project, type Place, type Screen } from 
 import { home_press_give } from './home_press'
 import { home_snapshot_install } from './home_snapshot'
 import {
+  DrawChatHost,
   DrawPage,
   GuestBoardPage,
   GuestEndedPage,
@@ -33,6 +34,10 @@ import {
   home_next_fetch,
   ProjectPage,
 } from './late_pages'
+import { use_chat_open } from './chat_drawer'
+import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
+import type { ActiveCanvas } from './draw_page'
+import type { ChatScope } from './chat_scope'
 import { Notice } from './notice'
 import { JumpSheet } from './jump_sheet'
 import { use_stand } from './rail_stand'
@@ -80,17 +85,17 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   use_home_kept(apart, sessions.answered)
 
   const filed = session === null ? null : project_of(sessions.projects, session.id)
+  const board_title = session === null ? null : board_label(session)
   use_app_title(screen, session, filed, opened)
-  // Turned to another page of its own (Home, a project's, Settings), from one of them or
-  // from a board, the place stands and the page rises in where the last one stood.
   const turn = use_turn(screen === 'board' ? screen : place)
+  const chat = use_app_chat(role, screen, active, board_title)
 
   const shell = (
     <SessionShell
       role={role}
       sessions={sessions}
       active={active}
-      title={session === null ? null : board_label(session)}
+      title={board_title}
       project={filed}
       stand={standing}
       onStand={stand_set}
@@ -98,13 +103,67 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
       screen={screen}
       onScreen={go}
     >
-      {screen === 'board' && board_content(active, session, sessions)}
-      {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
+      <div className="board board--draw" data-linked={chat.linked} data-chat={chat.showing}>
+        {screen === 'board' && board_content(active, session, sessions, chat)}
+        {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
+        {chat.host}
+      </div>
       <JumpSheet sessions={sessions} active={active} onChoose={choose} />
       <LineNotice lost={screen === 'board' ? null : sessions.failed} />
     </SessionShell>
   )
   return <Visit.Provider value={address.visit}>{shell}</Visit.Provider>
+}
+
+// Persistent chat state at the app shell so an open chat stays mounted and never reloads
+// across boards, Home, project pages, or Settings.
+function use_app_chat(
+  role: Role,
+  screen: Screen,
+  board: string | null,
+  board_title: string | null,
+) {
+  const [canvas, canvas_set] = useState<ActiveCanvas | null>(null)
+  const [scope, scope_set] = useState<ChatScope | null>(null)
+  const [chat_open, chat_open_raw] = use_chat_open(role, board ?? undefined)
+  const pinned = use_chat_pin()
+  const set_open = useCallback(
+    (open: boolean) => {
+      if (!open) chat_pin_clear()
+      else if (board !== null && board_title !== null && chat_pin_get() === null) {
+        chat_pin_set(board, board_title)
+      }
+      chat_open_raw(open)
+    },
+    [chat_open_raw, board, board_title],
+  )
+  useEffect(() => {
+    if (chat_open && board !== null && board_title !== null && pinned === null) {
+      chat_pin_set(board, board_title)
+    }
+  }, [chat_open, board, board_title, pinned])
+
+  const chat_session = chat_open && pinned !== null ? pinned.board : board
+  const chat_title = chat_open && pinned !== null ? pinned.title : board_title
+  const on_board = screen === 'board' && board !== null && board_title !== null
+  const showing = on_board ? chat_open : chat_open && pinned !== null
+  const linked = board !== null && canvas?.session === board ? canvas.linked : false
+  const on_switch = on_board ? () => chat_pin_set(board, board_title) : undefined
+  const mounted = (on_board || (chat_open && pinned !== null)) && chat_session !== null
+  const host = mounted ? (
+    <DrawChatHost
+      board_session={on_board ? board : null}
+      board_title={on_board ? board_title : null}
+      chat_session={chat_session}
+      chat_title={chat_title ?? 'Scratch pad'}
+      chat_open={showing}
+      set_open={set_open}
+      on_switch={on_switch}
+      canvas={canvas}
+      onScope={scope_set}
+    />
+  ) : null
+  return { chat_open: showing, set_open, scope, canvas_set, linked, showing, host }
 }
 
 // On no board: what a press opens next is fetched once Home is up to date, and Home is kept as
@@ -309,6 +368,7 @@ function board_content(
   board: string | null,
   session: BoardSession | null,
   sessions: SessionsState,
+  chat: ReturnType<typeof use_app_chat>,
 ) {
   // A board missing from the list this device kept may be newer than the list.
   if (sessions.list === null || (session === null && !sessions.answered)) {
@@ -322,10 +382,16 @@ function board_content(
     return <Notice text="There is no such board. Open the list of boards to choose one." />
   }
 
-  // Each board is mounted afresh: its sketch, canvas, chat and draft are its own.
   const title = board_label(session)
-
-  // DrawPage stays mounted across board switches so the open chat never unmounts or reloads;
-  // only the canvas inside DrawPage is keyed by board.
-  return <DrawPage session={board} title={title} started_ms={session.created_at_ms} />
+  return (
+    <DrawPage
+      session={board}
+      title={title}
+      started_ms={session.created_at_ms}
+      chat_open={chat.chat_open}
+      set_open={chat.set_open}
+      shared_scope={chat.scope}
+      onCanvas={chat.canvas_set}
+    />
+  )
 }

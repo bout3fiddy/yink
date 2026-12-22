@@ -20,8 +20,7 @@ import { BoardPair } from './board_pair'
 import { hidden_frames_install } from './hidden_frames'
 import { exports_start } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
-import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
-import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
+import { ChatButton, ChatDrawer, chat_drawer_id } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { Lasso, LassoTool } from './lasso'
@@ -72,9 +71,7 @@ import type { PeopleRoom } from './chat_rooms'
 // the canvas module arrives, leaving Home's initial bundle free of the editor.
 if (local_editor) hidden_frames_install()
 
-type DrawProps = { session: string; title: string; started_ms: number | null }
-
-type ActiveCanvas = {
+export type ActiveCanvas = {
   session: string
   ready: boolean
   editor: Editor | null
@@ -87,24 +84,48 @@ type ActiveCanvas = {
   open_canvas: (page?: string) => void
 }
 
-function use_draw_chat_target(session: string, title: string, canvas: ActiveCanvas | null) {
-  const [chat_open, chat_open_raw] = use_chat_open('draw', session)
-  const pinned = use_chat_pin()
-  const chat_open_set = useCallback(
-    (open: boolean) => {
-      if (!open) chat_pin_clear()
-      else if (chat_pin_get() === null) chat_pin_set(session, title)
-      chat_open_raw(open)
-    },
-    [chat_open_raw, session, title],
-  )
+type DrawProps = {
+  session: string
+  title: string
+  started_ms: number | null
+  chat_open: boolean
+  set_open: (open: boolean) => void
+  shared_scope: ChatScope | null
+  onCanvas: (next: ActiveCanvas | null) => void
+}
+
+// The board canvas, keyed by board so switching boards replaces only the canvas while the
+// app-level chat stays mounted across boards, Home, and project pages.
+export function DrawPage(props: DrawProps) {
+  return <DrawBoard key={`board:${props.session}`} {...props} />
+}
+
+export type DrawChatHostProps = {
+  board_session: string | null
+  board_title: string | null
+  chat_session: string
+  chat_title: string
+  chat_open: boolean
+  set_open: (open: boolean) => void
+  on_switch?: () => void
+  canvas: ActiveCanvas | null
+  onScope: (scope: ChatScope | null) => void
+}
+
+export function DrawChatHost(props: DrawChatHostProps) {
+  const { board_session, board_title, chat_session, chat_title, chat_open, set_open, on_switch } =
+    props
+  const chat_scope = use_chat_scope(chat_session)
+  const same_board = board_session !== null && chat_session === board_session
+  const { onScope } = props
   useEffect(() => {
-    if (chat_open && pinned === null) chat_pin_set(session, title)
-  }, [chat_open, pinned, session, title])
-  const chat_session = chat_open && pinned !== null ? pinned.board : session
-  const chat_title = chat_open && pinned !== null ? pinned.title : title
-  const same_board = chat_session === session
-  const ready_canvas = same_board && canvas?.session === chat_session ? canvas : null
+    onScope(same_board ? chat_scope : null)
+  }, [onScope, same_board, chat_scope])
+  useEffect(() => () => onScope(null), [onScope])
+  const ready_canvas = same_board && props.canvas?.session === chat_session ? props.canvas : null
+  const active =
+    board_session !== null && props.canvas?.session === board_session ? props.canvas : null
+  const board_ready = active?.ready ?? false
   const chat_linked = use_linked(chat_session)
   const chat = {
     session: chat_session,
@@ -114,52 +135,25 @@ function use_draw_chat_target(session: string, title: string, canvas: ActiveCanv
     viewing: chat_open,
   }
   const other_board = !same_board
-    ? { name: chat_title, current: title, onSwitch: () => chat_pin_set(session, title) }
+    ? { name: chat_title, current: board_title ?? undefined, onSwitch: on_switch }
     : undefined
-  return { chat_open, chat_open_set, chat, chat_title, same_board, ready_canvas, other_board }
-}
-
-// Persistent shell for the board screen: DrawBoard remounts per board (key={session}), while
-// DrawChat stays mounted across board switches so an open chat never reloads or loses state.
-export function DrawPage(props: DrawProps) {
-  const [canvas, canvas_set] = useState<ActiveCanvas | null>(null)
-  const dc = use_draw_chat_target(props.session, props.title, canvas)
-  const chat_scope = use_chat_scope(dc.chat.session)
-  const active = canvas?.session === props.session ? canvas : null
-  const linked = active?.linked ?? false
-  const board_ready = active?.ready ?? false
   return (
-    <main className="board board--draw" data-linked={linked} data-chat={dc.chat_open}>
-      <DrawBoard
-        key={`board:${props.session}`}
-        {...props}
-        chat_open={dc.chat_open}
-        set_open={dc.chat_open_set}
-        shared_scope={dc.same_board ? chat_scope : null}
-        onCanvas={canvas_set}
+    <TalkBoard.Provider value={ready_canvas?.talk_board ?? null}>
+      <DrawChat
+        key={`chat:${chat_session}`}
+        chat={chat}
+        board_session={board_session}
+        board_ready={board_ready}
+        canvas={ready_canvas}
+        title={chat_title}
+        other_board={other_board}
+        setOpen={set_open}
       />
-      <TalkBoard.Provider value={dc.ready_canvas?.talk_board ?? null}>
-        <DrawChat
-          key={`chat:${dc.chat.session}`}
-          chat={dc.chat}
-          board_session={props.session}
-          board_ready={board_ready}
-          canvas={dc.ready_canvas}
-          title={dc.chat_title}
-          other_board={dc.other_board}
-          setOpen={dc.chat_open_set}
-        />
-      </TalkBoard.Provider>
-    </main>
+    </TalkBoard.Provider>
   )
 }
 
-type BoardProps = DrawProps & {
-  chat_open: boolean
-  set_open: (open: boolean) => void
-  shared_scope: ChatScope | null
-  onCanvas: (next: ActiveCanvas | null) => void
-}
+type BoardProps = DrawProps
 
 function DrawBoard(props: BoardProps) {
   const [problem, fail] = useState('')
@@ -406,11 +400,11 @@ function use_talk_take(
 
 type DrawChatProps = {
   chat: Parameters<typeof use_board_chat>[0]
-  board_session: string
+  board_session: string | null
   board_ready: boolean
   canvas: ActiveCanvas | null
   title: string
-  other_board?: { name: string; current: string; onSwitch: () => void }
+  other_board?: { name: string; current?: string; onSwitch?: () => void }
   setOpen: (open: boolean) => void
 }
 
@@ -435,7 +429,10 @@ function DrawChat(props: DrawChatProps) {
   }, [chat.editor, chat.viewing])
   const close = useCallback(() => setOpen(false), [setOpen])
   // The chat can sit beside Board Home. Reveal the drawing for both kinds of canvas link.
-  const reveal = useCallback(() => board_home_close(board_session), [board_session])
+  const reveal = useCallback(
+    () => { if (board_session !== null) board_home_close(board_session) },
+    [board_session],
+  )
   const go = use_place_go(chat.session, chat.editor, chat.viewing, close, reveal)
   const narrow = use_media('(max-width: 720px)')
   const home = use_board_home(board_session)
@@ -455,7 +452,9 @@ function DrawChat(props: DrawChatProps) {
     <PlaceGo.Provider value={go}>
       {(board_ready || chat.viewing) && (
         <div className="corner">
-          {local_editor && board_ready && <BoardPair session={board_session} />}
+          {local_editor && board_ready && board_session !== null && (
+            <BoardPair session={board_session} />
+          )}
           <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
         </div>
       )}

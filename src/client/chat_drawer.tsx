@@ -17,6 +17,8 @@ import { use_media } from './use_media'
 
 export const chat_drawer_id = 'board-chat'
 
+const kept_listeners = new Set<(role: Role, open: boolean) => void>()
+
 // Stored under the key the retired view tabs used. Only 'chat' opens the chat: any other
 // choice, such as the retired Side by side or Agent canvas, opens the canvas and is written
 // over.
@@ -31,15 +33,21 @@ export function use_chat_open(role: Role, session?: string): [boolean, (open: bo
     },
     [key, session],
   )
-  useEffect(
-    () =>
-      follow_hub.on_place((place) => {
-        if (session !== undefined && place.board !== null && place.board !== session) return
-        open_set(place.chat_open)
-        chat_store(key, place.chat_open)
-      }),
-    [key, session],
-  )
+  useEffect(() => {
+    const on_kept = (kept_role: Role, next: boolean) => {
+      if (kept_role === role) open_set(next)
+    }
+    kept_listeners.add(on_kept)
+    const stop_follow = follow_hub.on_place((place) => {
+      if (session !== undefined && place.board !== null && place.board !== session) return
+      open_set(place.chat_open)
+      chat_store(key, place.chat_open)
+    })
+    return () => {
+      kept_listeners.delete(on_kept)
+      stop_follow()
+    }
+  }, [key, role, session])
   return [open, choose]
 }
 
@@ -50,6 +58,7 @@ export function chat_open_stored(role: Role): boolean {
 // Kept open or shut for the next board this device opens, as a board on its chat from an ask.
 export function chat_open_keep(role: Role, open: boolean): void {
   chat_store(chat_view_key(role), open)
+  for (const listener of kept_listeners) listener(role, open)
 }
 
 function chat_stored(key: string): boolean {

@@ -107,8 +107,8 @@ export type ChatProps = {
   // workflow's panel, which has no board beside it.
   empty?: string
 
-  // Shown when the open chat belongs to a different board than the canvas beside it.
-  other_board?: { name: string; current: string; onSwitch: () => void }
+  // Shown when the open chat belongs to a different board than the screen beside it.
+  other_board?: { name: string; current?: string; onSwitch?: () => void }
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -401,9 +401,11 @@ function ChatHead(props: HeadProps) {
       {props.sheet === null && props.other_board && (
         <div className="chat__page-context">
           <span className="chat__page-context-label">{props.other_board.name}</span>
-          <Button kind="quiet" onClick={props.other_board.onSwitch}>
-            {`Switch to ${props.other_board.current}`}
-          </Button>
+          {props.other_board.current !== undefined && props.other_board.onSwitch && (
+            <Button kind="quiet" onClick={props.other_board.onSwitch}>
+              {`Switch to ${props.other_board.current}`}
+            </Button>
+          )}
         </div>
       )}
     </header>
