@@ -112,7 +112,11 @@ export class TelemetryStore {
     this.queued_bytes += bytes
     this.chain = this.chain
       .then(() => this.write(day, text, bytes))
-      .catch((error: Error) => this.deps.log(`telemetry: not kept: ${error.message.slice(0, 120)}`))
+      .catch((error: Error) => {
+        this.day = null
+        this.day_bytes = 0
+        this.deps.log(`telemetry: not kept: ${error.message.slice(0, 120)}`)
+      })
       .finally(() => {
         this.queued_bytes -= bytes
       })
