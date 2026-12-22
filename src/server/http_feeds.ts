@@ -12,7 +12,7 @@ import {
   type SqlValue,
 } from '../shared/data_feed'
 import { time_real, type Time, type TimerHandle } from '../shared/time'
-import { json_error } from './http_body'
+import { body_grant, json_error } from './http_body'
 import type { SqliteFeedStore } from './sqlite_feed'
 
 const query_body_bytes_max = 128 * 1024
@@ -67,6 +67,7 @@ function parse_batch(body: unknown): FeedQueryItem[] | null {
 }
 
 function feed_stream_response(
+  request: Request,
   name: string,
   store: SqliteFeedStore,
   time: Time,
@@ -75,10 +76,26 @@ function feed_stream_response(
   const encoder = new TextEncoder()
   let unsubscribe: (() => void) | null = null
   let keepalive: TimerHandle | null = null
+  let detach: (() => void) | null = null
+  let stop: (() => void) | null = null
   let closed = false
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      const close = () => {
+        if (closed) return
+        closed = true
+        detach?.()
+        detach = null
+        unsubscribe?.()
+        unsubscribe = null
+        if (keepalive !== null) time.timeout_clear(keepalive)
+        keepalive = null
+        try {
+          controller.close()
+        } catch {}
+      }
+      stop = close
       const push = (payload: { feed: string; rev: number; updated_ms: number }) => {
         if (closed) return
         try {
@@ -86,7 +103,7 @@ function feed_stream_response(
             `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
           controller.enqueue(encoder.encode(line))
         } catch {
-          closed = true
+          close()
         }
       }
       const ping = () => {
@@ -96,18 +113,16 @@ function feed_stream_response(
           controller.enqueue(encoder.encode(`: ping ${time.now_ms()}\n\n`))
           keepalive = time.timeout_set(ping, keepalive_ms, true)
         } catch {
-          closed = true
+          close()
         }
       }
       push(store.ping_of(name))
       unsubscribe = store.subscribe(name, push)
       keepalive = time.timeout_set(ping, keepalive_ms, true)
+      detach = body_grant(request)?.own(close) ?? null
     },
     cancel() {
-      closed = true
-      unsubscribe?.()
-      if (keepalive !== null) time.timeout_clear(keepalive)
-      keepalive = null
+      stop?.()
     },
   })
 
@@ -188,7 +203,7 @@ export async function feed_route(
     if (request.method !== 'GET') {
       return json_error(405, 'method_not_allowed', 'Use GET for feed streams.')
     }
-    return feed_stream_response(parsed.name, store, time)
+    return feed_stream_response(request, parsed.name, store, time)
   }
 
   if (request.method !== 'POST') {
