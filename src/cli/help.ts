@@ -222,6 +222,8 @@ Shape conventions (geo shapes only for meta.widget and meta.bind):
 Views & local state:
   meta.view_anchor:    {id, label, order?} on every shape in a view (id cannot be "all").
                        Builds the floating camera nav + back stack. Keep views >= 120u apart.
+                       home:true on one view's shapes: the board opens framed on it, in place
+                       of the word All. Put the deeper views outside it.
   meta.state_defaults: {key: "val", ...} merges across ALL shapes on the page (so a new view
                        can declare its own keys on its header without editing existing shapes).
 
@@ -229,7 +231,8 @@ SQL rules: single read-only SELECT or WITH statement only (no trailing semicolon
 keywords). Named :param tokens bind from local viewer state + shape meta params (NULL if unset).
 
 meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, controls?, select_key?,
-              passive?}
+              passive?, scale?}
+  scale (0.5-4) draws a whole widget that many times its size: use it for large words.
   Note: static title/subtitle fallbacks apply to kind "header" only; passive:true lets canvas
   drags pass through empty header space (keep controls clickable).
   header  (h:66, compact h:52)
@@ -256,6 +259,19 @@ meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, control
   table   (~44px/row + 90 foot)
     rows: label, count, ratio (0..1), pct, col1?, col2?
     footer_sql rows[0]: big_val, big_label, note?
+  plot    (any size; fills its shape) form: line|scatter|columns|heat
+    title/subtitle, or title_sql rows[0]: title, subtitle (say the finding, live)
+    x_label?, y_label?, x_scale?/y_scale?: linear|sqrt|log (x also time, in ms),
+    x_unit?/y_unit?: count|percent|usd. tone: ink|quiet|rose|green|blue|amber
+    line     rows: x, y (null breaks the line), series, tone?, end? (words at its end).
+             step:true for running counts; between:["Upper","Lower"] shades the gap
+    scatter  rows: x, y, label, sub? (the legend's word), tone?, hollow?(1), size?,
+             named?(1: label shown where there is room; order rows by importance)
+    columns  rows: x (word), y, series, tone?   stacked in row order
+    heat     rows: x, y (words), value (0..1), label?, sub?, x_group?
+    any row: set_key?, set_val?, set_key_2?, set_val_2?, go_view?; with action_label a tap
+             shows the mark's numbers and that word, without it a tap goes at once.
+    At most 200 rows.
 
 meta.bind: {feed, sql, params?, select_key?, select_value?, tap_set?:{k:v}, go_view?}
   select_key/select_value highlight the stone when state[select_key] === select_value;

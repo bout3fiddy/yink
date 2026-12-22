@@ -338,7 +338,7 @@ function run_single_sql(
   }
 }
 
-type ColumnRole = WidgetKind | 'bind' | 'options' | 'footer'
+type ColumnRole = WidgetKind | 'bind' | 'options' | 'footer' | 'plot_title'
 
 const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   header: ['title'],
@@ -349,6 +349,8 @@ const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   detail: ['title'],
   bars: ['label', 'total'],
   table: ['label', 'count', 'ratio', 'pct'],
+  plot: ['x', 'y'],
+  plot_title: ['title'],
   bind: ['label'],
   options: ['value', 'label'],
   footer: ['big_val', 'big_label'],
@@ -484,6 +486,12 @@ function check_record_queries(
     if (w.footer_sql) {
       check_shape_query(
         id, 'meta.widget.footer_sql', w.feed, w.footer_sql, 'footer',
+        params, sample_limit, checks, warnings,
+      )
+    }
+    if (w.title_sql) {
+      check_shape_query(
+        id, 'meta.widget.title_sql', w.feed, w.title_sql, 'plot_title',
         params, sample_limit, checks, warnings,
       )
     }

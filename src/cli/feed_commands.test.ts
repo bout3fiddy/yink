@@ -108,6 +108,21 @@ test('data_meta_problem and scene_request_parse validate declarative widget meta
   expect(bad_req.ok).toBe(false)
 })
 
+test('a plot says which form it takes, and only what a plot can take', () => {
+  const plot = { kind: 'plot', form: 'line', feed: 'sample', sql: 'SELECT 1' }
+  const problem = (more: object) => data_meta_problem({ widget: { ...plot, ...more } })
+  expect(problem({})).toBeNull()
+  expect(problem({ x_scale: 'time', y_unit: 'usd', between: ['Found', 'Fixed'] })).toBeNull()
+  expect(problem({ scale: 1.5 })).toBeNull()
+  expect(problem({ form: 'pie' })).toContain('meta.widget.form')
+  expect(problem({ x_scale: 'cubic' })).toContain('x_scale')
+  expect(problem({ y_unit: 'miles' })).toContain('y_unit')
+  expect(problem({ between: ['Found'] })).toContain('between')
+  expect(problem({ scale: 40 })).toContain('scale')
+  expect(problem({ title_sql: 'DELETE FROM items' })).toContain('title_sql')
+  expect(data_meta_problem({ view_anchor: { id: 'a', label: 'A', home: 'yes' } })).toContain('home')
+})
+
 test('feed_list, feed_path, and feed_schema inspect feeds read-only', () => {
   const listed = feed_list()
   expect(listed.kind).toBe('success')

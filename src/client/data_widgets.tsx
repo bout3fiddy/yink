@@ -3,38 +3,12 @@
 // metadata and read-only SQLite queries evaluated through DataFeedStore.
 
 import './data_widgets.css'
-import {
-  Fragment,
-  useRef,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from 'react'
-import { HTMLContainer, useEditor, useValue, type Editor, type TLGeoShape } from 'tldraw'
-import type {
-  ControlDef,
-  DataBoundMeta,
-  DataWidgetMeta,
-  SqlRow,
-  SqlValue,
-} from '../shared/data_feed'
+import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
+import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
 import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
-
-function keep_click(editor: Editor) {
-  const handle = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'pen') return
-    editor.markEventAsHandled(event)
-  }
-  return {
-    'data-live-control': '',
-    onPointerDown: handle,
-    onPointerUp: handle,
-    onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
-  }
-}
-
-const str = (v: SqlValue | undefined): string => (v === null || v === undefined ? '' : String(v))
-const num = (v: SqlValue | undefined): number => (typeof v === 'number' ? v : Number(v ?? 0) || 0)
+import { PlotWidget } from './data_plot'
+import { keep_click, num, row_patch, str, use_board_tap } from './data_widget_parts'
 
 function dot_class(tone: string): string {
   if (tone === 'green') return 'dw-dot dw-dot--green'
@@ -43,13 +17,9 @@ function dot_class(tone: string): string {
   return 'dw-dot dw-dot--grey'
 }
 
-function row_patch(row: SqlRow): Record<string, string> | undefined {
-  const k = str(row.set_key)
-  if (!k) return undefined
-  const patch: Record<string, string> = { [k]: str(row.set_val) }
-  const k2 = str(row.set_key_2)
-  if (k2) patch[k2] = str(row.set_val_2)
-  return patch
+function mark_class(tone: string): string {
+  const known = tone === 'green' || tone === 'rose' ? tone : 'muted'
+  return `dw-row__mark dw-row__mark--${known}`
 }
 
 export function DataWidgetShape(props: {
@@ -60,6 +30,10 @@ export function DataWidgetShape(props: {
   const store = use_data_feed()
   if (!store) return props.drawn
 
+  const scale = props.meta.scale ?? 1
+  const w = props.shape.props.w / scale
+  const h = props.shape.props.h / scale
+  const sized = scale === 1 ? undefined : { width: w, height: h, transform: `scale(${scale})` }
   return (
     <HTMLContainer
       style={{
@@ -68,12 +42,19 @@ export function DataWidgetShape(props: {
         pointerEvents: props.meta.passive ? 'none' : 'all',
       }}
     >
-      <WidgetDispatch store={store} meta={props.meta} shape_w={props.shape.props.w} />
+      <div className="dw-scale" style={sized}>
+        <WidgetDispatch store={store} meta={props.meta} shape_w={w} shape_h={h} />
+      </div>
     </HTMLContainer>
   )
 }
 
-function WidgetDispatch(props: { store: DataFeedStore; meta: DataWidgetMeta; shape_w: number }) {
+function WidgetDispatch(props: {
+  store: DataFeedStore
+  meta: DataWidgetMeta
+  shape_w: number
+  shape_h: number
+}) {
   const { store, meta, shape_w } = props
   switch (meta.kind) {
     case 'header':
@@ -92,6 +73,8 @@ function WidgetDispatch(props: { store: DataFeedStore; meta: DataWidgetMeta; sha
       return <BarsWidget store={store} meta={meta} shape_w={shape_w} />
     case 'table':
       return <TableWidget store={store} meta={meta} />
+    case 'plot':
+      return <PlotWidget store={store} meta={meta} w={shape_w} h={props.shape_h} />
   }
 }
 
@@ -337,19 +320,12 @@ function ListWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
               {compact ? (
                 <span className={dot_class(tone)} />
               ) : (
-                <span
-                  className={
-                    tone === 'green'
-                      ? 'dw-row__mark dw-row__mark--green'
-                      : tone === 'rose'
-                        ? 'dw-row__mark dw-row__mark--rose'
-                        : 'dw-row__mark dw-row__mark--muted'
-                  }
-                >
-                  {mark}
-                </span>
+                <span className={mark_class(tone)}>{mark}</span>
               )}
-              <span className="dw-row__label">{str(row.label)}</span>
+              <span className="dw-row__label">
+                {str(row.label)}
+                {str(row.sub) && <span className="dw-row__sub">{str(row.sub)}</span>}
+              </span>
               <span
                 className={tone === 'rose' ? 'dw-row__meta dw-row__meta--rose' : 'dw-row__meta'}
               >
@@ -542,7 +518,10 @@ export function DataBoundShape(props: {
   drawn: ReactNode
 }) {
   const store = use_data_feed()
-  const down = useRef<{ id: number; x: number; y: number } | null>(null)
+  const tap = use_board_tap<HTMLDivElement>(() => {
+    if (props.meta.go_view) store?.go(props.meta.go_view, props.meta.tap_set)
+    else if (props.meta.tap_set) store?.patch(props.meta.tap_set)
+  })
   const res = use_feed_query(store, props.meta.feed, props.meta.sql, props.meta.params)
   const selected = useValue(
     'bound selected',
@@ -568,34 +547,17 @@ export function DataBoundShape(props: {
       ? { background: 'var(--sheet)' }
       : { background: `color-mix(in srgb, var(--rose) ${mix_pct}%, var(--sheet))` }
 
-  const on_pointer_down = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'pen' || event.button !== 0) return
-    down.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
-    const start = down.current
-    const on_up = (up: PointerEvent) => {
-      if (up.pointerId !== start.id) return
-      window.removeEventListener('pointerup', on_up, true)
-      window.removeEventListener('pointercancel', on_up, true)
-      if (Math.hypot(up.clientX - start.x, up.clientY - start.y) < 6) {
-        if (props.meta.go_view) store.go(props.meta.go_view, props.meta.tap_set)
-        else if (props.meta.tap_set) store.patch(props.meta.tap_set)
-      }
-    }
-    window.addEventListener('pointerup', on_up, true)
-    window.addEventListener('pointercancel', on_up, true)
-  }
-
   return (
     <HTMLContainer
       style={{ width: props.shape.props.w, height: props.shape.props.h, pointerEvents: 'all' }}
     >
       <div
+        ref={tap}
         className="dw-stone"
         style={bg_style}
         data-selected={selected}
         data-unseen={unseen}
         data-hot={hot}
-        onPointerDown={on_pointer_down}
       >
         <span className="dw-stone__name">{label}</span>
         {sub && <span className="dw-stone__sub">{sub}</span>}
@@ -613,18 +575,18 @@ export function DataNavOverlay() {
   const history = useValue('data nav history', () => store?.history.get() ?? [], [store])
 
   if (!store || views.length === 0) return null
+  const home = views.find((v) => v.home)
+  // The way back to the home view is that view's own word.
+  const last = history.at(-1)
+  const back = home && last?.view === 'all' ? undefined : last
 
   const click = keep_click(editor)
   return (
     <nav className="dw-nav" aria-label="Canvas views" {...click}>
-      {history.length > 0 && (
+      {back && (
         <>
-          <button
-            type="button"
-            className="dw-nav__word dw-nav__back"
-            onClick={() => store.back()}
-          >
-            ← {history[history.length - 1]!.label}
+          <button type="button" className="dw-nav__word dw-nav__back" onClick={() => store.back()}>
+            ← {back.label}
           </button>
           <span className="dw-mid" aria-hidden="true" />
         </>
@@ -635,21 +597,23 @@ export function DataNavOverlay() {
         data-active={active === 'all'}
         onClick={() => store.go('all')}
       >
-        All
+        {home?.label ?? 'All'}
       </button>
-      {views.map((v) => (
-        <Fragment key={v.id}>
-          <span className="dw-mid" aria-hidden="true" />
-          <button
-            type="button"
-            className="dw-nav__word"
-            data-active={active === v.id}
-            onClick={() => store.go(v.id)}
-          >
-            {v.label}
-          </button>
-        </Fragment>
-      ))}
+      {views
+        .filter((v) => !v.home)
+        .map((v) => (
+          <Fragment key={v.id}>
+            <span className="dw-mid" aria-hidden="true" />
+            <button
+              type="button"
+              className="dw-nav__word"
+              data-active={active === v.id}
+              onClick={() => store.go(v.id)}
+            >
+              {v.label}
+            </button>
+          </Fragment>
+        ))}
     </nav>
   )
 }

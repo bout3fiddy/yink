@@ -44,6 +44,8 @@ export type ViewAnchorMeta = {
   readonly id: string
   readonly label: string
   readonly order: number
+  // The page's first screen: framed on opening and by its own word, in place of everything.
+  readonly home: boolean
 }
 
 export type SwitchOption = {
@@ -68,10 +70,34 @@ export const widget_kind_list = [
   'detail',
   'bars',
   'table',
+  'plot',
 ] as const
 export type WidgetKind = (typeof widget_kind_list)[number]
 
-export type DataWidgetMeta = {
+export const plot_form_list = ['line', 'scatter', 'columns', 'heat'] as const
+export type PlotForm = (typeof plot_form_list)[number]
+export const plot_scale_list = ['linear', 'sqrt', 'log', 'time'] as const
+export type PlotScale = (typeof plot_scale_list)[number]
+export const plot_unit_list = ['count', 'percent', 'usd'] as const
+export type PlotUnit = (typeof plot_unit_list)[number]
+export const widget_scale_min = 0.5
+export const widget_scale_max = 4
+
+export type PlotMeta = {
+  readonly form?: PlotForm
+  readonly title_sql?: string
+  readonly x_label?: string
+  readonly y_label?: string
+  readonly x_scale?: PlotScale
+  readonly y_scale?: PlotScale
+  readonly x_unit?: PlotUnit
+  readonly y_unit?: PlotUnit
+  // Two lines' names, the upper first: the room between them is shaded.
+  readonly between?: readonly [string, string]
+  readonly step?: boolean
+}
+
+export type DataWidgetMeta = PlotMeta & {
   readonly kind: WidgetKind
   readonly feed: string
   readonly sql?: string
@@ -82,6 +108,8 @@ export type DataWidgetMeta = {
   readonly controls?: readonly ControlDef[]
   readonly select_key?: string
   readonly passive?: boolean
+  // Everything in the widget drawn this many times its size.
+  readonly scale?: number
 }
 
 export type DataBoundMeta = {
@@ -241,7 +269,7 @@ export function view_anchor_read(meta: unknown): ViewAnchorMeta | null {
   if (typeof v.id !== 'string' || typeof v.label !== 'string') return null
   const order = typeof v.order === 'number' && Number.isFinite(v.order) ? v.order : 99
   assert(Number.isFinite(order), 'view anchor order is finite')
-  return { id: v.id, label: v.label, order }
+  return { id: v.id, label: v.label, order, home: v.home === true }
 }
 
 export function state_defaults_read(meta: unknown): Readonly<Record<string, string>> | null {
@@ -359,6 +387,46 @@ function single_control_problem(c: unknown, prefix: string): string | null {
   return string_map_problem(c.reset, `${prefix}.reset`)
 }
 
+function one_of_problem(value: unknown, list: readonly string[], label: string): string | null {
+  assert(list.length > 0, 'a choice has options')
+  assert(label.length > 0, 'a choice has a name')
+  if (value === undefined || (typeof value === 'string' && list.includes(value))) return null
+  return `${label} must be one of: ${list.join(', ')}`
+}
+
+function plot_problem(raw: Record<string, unknown>): string | null {
+  assert(raw.kind === 'plot', 'only a plot is read as one')
+  if (raw.form === undefined) return `meta.widget.form must be one of: ${plot_form_list.join(', ')}`
+  const choices: [string, readonly string[]][] = [
+    ['form', plot_form_list],
+    ['x_scale', plot_scale_list],
+    ['y_scale', plot_scale_list.filter((each) => each !== 'time')],
+    ['x_unit', plot_unit_list],
+    ['y_unit', plot_unit_list],
+  ]
+  for (const [key, list] of choices) {
+    const problem = one_of_problem(raw[key], list, `meta.widget.${key}`)
+    if (problem) return problem
+  }
+  for (const key of ['x_label', 'y_label']) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'string')
+      return `meta.widget.${key} must be a string`
+  }
+  if (raw.title_sql !== undefined) {
+    if (typeof raw.title_sql !== 'string') return 'meta.widget.title_sql must be a string'
+    const compiled = compile_readonly_sql(raw.title_sql)
+    if (!compiled.ok) return `meta.widget.title_sql: ${compiled.error}`
+  }
+  if (raw.step !== undefined && typeof raw.step !== 'boolean')
+    return 'meta.widget.step must be a boolean'
+  const pair = raw.between
+  const paired =
+    Array.isArray(pair) && pair.length === 2 && pair.every((each) => typeof each === 'string')
+  if (pair !== undefined && !paired) return 'meta.widget.between must name two series'
+  assert(typeof raw.form === 'string', 'a sound plot names its form')
+  return null
+}
+
 function widget_problem(raw: unknown): string | null {
   assert(raw !== undefined, 'widget value provided')
   if (!is_plain_object(raw)) return 'meta.widget must be an object'
@@ -389,6 +457,19 @@ function widget_problem(raw: unknown): string | null {
   }
   if (raw.passive !== undefined && typeof raw.passive !== 'boolean') {
     return 'meta.widget.passive must be a boolean'
+  }
+  for (const key of ['title', 'subtitle']) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'string')
+      return `meta.widget.${key} must be a string`
+  }
+  const scale = raw.scale
+  const scaled = typeof scale === 'number' && scale >= widget_scale_min && scale <= widget_scale_max
+  if (scale !== undefined && !scaled) {
+    return `meta.widget.scale must be a number from ${widget_scale_min} to ${widget_scale_max}`
+  }
+  if (raw.kind === 'plot') {
+    const problem = plot_problem(raw)
+    if (problem) return problem
   }
   assert(widget_kinds.has(raw.kind), 'validated widget kind')
   return null
@@ -436,6 +517,9 @@ function view_anchor_problem(raw: unknown): string | null {
   }
   if (raw.order !== undefined && (typeof raw.order !== 'number' || !Number.isFinite(raw.order))) {
     return 'meta.view_anchor.order must be a finite number'
+  }
+  if (raw.home !== undefined && typeof raw.home !== 'boolean') {
+    return 'meta.view_anchor.home must be a boolean'
   }
   assert(raw.id !== 'all', 'view anchor id is not reserved')
   return null

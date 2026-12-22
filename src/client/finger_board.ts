@@ -19,6 +19,7 @@ import { sketch_read } from '../shared/living_sketch'
 import { pencil_quiet_ms } from './block_scroll'
 import { downloadable } from './download'
 import { tap_slop_px } from './contacts'
+import { board_tap, type BoardTap } from './data_widget_parts'
 import { holding, join, lift, type Gesture } from './gesture'
 
 // Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
@@ -346,6 +347,13 @@ class FingerBoard {
   // finger tap on iPad with Pencil, or a finger tap on a scripted drawing on a phone).
   private tapped(press: Press) {
     const editor = this.editor
+    const under = press.down.target
+    const live = under instanceof Element ? under.closest('[data-board-tap]') : null
+    if (live !== null) {
+      live.dispatchEvent(new CustomEvent<BoardTap>(board_tap, { detail: press.at }))
+      return
+    }
+
     const point = editor.screenToPage(press.at)
     const hit = shape_at_tap(editor, point)
 

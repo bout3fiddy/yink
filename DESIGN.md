@@ -338,6 +338,12 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   five seconds. A question only gives. A tap still opens the ask's sheet.
 - **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
   step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
+- **A live plot** (`PlotWidget`, on the canvas): its heading says what the rows show, not what is
+  measured. Ink, stone and one evergreen carry the marks; rosehip marks trouble alone. No look
+  tells marks apart by colour only: lines are named at their ends, dots are filled or hollow.
+  Words stay in ink and lead, on faint level rules with no box or frame. A mouse at rest or a
+  tap reads the nearest mark; a drag still moves the paper. A dashboard opens on its home view,
+  which fits one screen and answers what to do next; the rest is a word away in its bar.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
   things to set end with Done.
 - **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss.

@@ -21,6 +21,7 @@ import {
   type SqlValue,
   type ViewAnchorMeta,
 } from '../shared/data_feed'
+import { page_write, reply_unused } from './page_generation'
 import { camera_glide } from './view_glide'
 
 export type NavHistoryEntry = {
@@ -242,8 +243,9 @@ export class DataFeedStore {
     const current = editor.getCamera()
     const prev = this.active_view.get()
     if (record_history && prev !== target) {
+      const home_label = this.views(editor).find((v) => v.home)?.label ?? 'All'
       const prev_label =
-        prev === 'all' ? 'All' : (this.views(editor).find((v) => v.id === prev)?.label ?? prev)
+        prev === 'all' ? home_label : (this.views(editor).find((v) => v.id === prev)?.label ?? prev)
       const stack = this.history.get()
       this.history.set([
         ...stack.slice(-11),
@@ -277,10 +279,11 @@ export class DataFeedStore {
 
   private bounds_for(editor: Editor, target: string): Box | null {
     const matched: TLShape[] = []
+    const home_only = target === 'all' && this.views(editor).some((v) => v.home)
     for (const shape of editor.getCurrentPageShapes()) {
       const anchor = view_anchor_read(shape.meta)
       if (!anchor) continue
-      if (target === 'all' || anchor.id === target) matched.push(shape)
+      if (target === 'all' ? !home_only || anchor.home : anchor.id === target) matched.push(shape)
     }
     if (matched.length === 0) return null
     const boxes = matched
@@ -384,25 +387,27 @@ export class DataFeedStore {
     if (batch.length === 0) return
 
     try {
-      const next_results = new Map(this.results.get())
+      const found = new Map<string, FeedQueryResult>()
       let latest_rev = target_rev
       for (let start = 0; start < batch.length; start += feed_batch_max) {
         const chunk = batch.slice(start, start + feed_batch_max)
-        const res = await fetch(feed_query_url(feed), {
+        const res = await page_write(feed_query_url(feed), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ queries: chunk }),
         })
-        if (!res.ok || this.disposed) return
+        if (!res.ok || this.disposed) return reply_unused(res)
         const payload = (await res.json()) as FeedBatchResponse
         latest_rev = payload.rev
         for (const [wire_id, result] of Object.entries(payload.results)) {
           const key = id_to_key.get(wire_id)
           if (!key) continue
-          next_results.set(key, result)
+          found.set(key, result)
           this.fetched_rev.set(key, payload.rev)
         }
       }
+      // Another batch may have answered since this one was asked: add to what is there now.
+      const next_results = new Map([...this.results.get(), ...found])
       this.results.set(next_results)
       write_cache(this.session, next_results)
 

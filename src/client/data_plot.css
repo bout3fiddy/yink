@@ -1,0 +1,227 @@
+/* Live plots on the canvas (data_plot.tsx). Ink and stone carry the reading; rosehip is trouble
+   and the only loud mark. Every series is told by its name or its shape as well as its colour. */
+
+.dp {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-small);
+  user-select: none;
+}
+
+.dp [data-tone] {
+  --dp-tone: var(--ink);
+}
+.dp [data-tone='rose'] {
+  --dp-tone: var(--rose);
+}
+.dp [data-tone='green'] {
+  --dp-tone: var(--green);
+}
+.dp [data-tone='blue'] {
+  --dp-tone: var(--guest);
+}
+.dp [data-tone='amber'] {
+  --dp-tone: var(--amber);
+}
+.dp [data-tone='quiet'] {
+  --dp-tone: color-mix(in srgb, var(--ink) 18%, var(--sheet));
+}
+
+.dp figcaption h3 {
+  margin: 0;
+  font: var(--text-heading);
+}
+
+.dp figcaption p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 2px 0 0;
+  color: var(--lead);
+  white-space: nowrap;
+}
+
+.dp figcaption p > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-plot {
+  position: relative;
+}
+
+.dp-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.dp-plot text {
+  /* Words keep their places at every zoom, not to the nearest whole letter size. */
+  text-rendering: geometricprecision;
+  font: var(--text-small);
+  fill: var(--ink);
+}
+
+.dp-plot .dp-tick {
+  fill: var(--lead);
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-plot .dp-name {
+  font-weight: 600;
+}
+
+.dp-plot .dp-halo {
+  paint-order: stroke;
+  stroke: var(--sheet);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.dp-grid,
+.dp-base,
+.dp-cross {
+  stroke: color-mix(in srgb, var(--ink) 9%, transparent);
+  stroke-width: 1;
+}
+
+.dp-base {
+  stroke: var(--ink-quiet);
+}
+.dp-cross {
+  stroke: var(--lead);
+}
+
+.dp-line {
+  fill: none;
+  stroke: var(--dp-tone);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dp-between {
+  fill: color-mix(in srgb, var(--rose) 11%, transparent);
+}
+
+.dp-end {
+  fill: var(--dp-tone);
+  stroke: var(--sheet);
+  stroke-width: 2;
+}
+
+.dp-dot {
+  fill: var(--dp-tone);
+  stroke: var(--sheet);
+  stroke-width: 1.5;
+}
+
+.dp-dot[data-hollow='true'] {
+  fill: var(--sheet);
+  stroke: var(--dp-tone);
+  stroke-width: 2;
+}
+
+.dp-dot[data-active='true'] {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.dp-bar {
+  fill: var(--dp-tone);
+}
+.dp-column[data-active='true'] .dp-bar {
+  opacity: 0.72;
+}
+
+.dp-cell rect {
+  fill: color-mix(in srgb, var(--rose) var(--dp-heat), var(--blotter));
+}
+.dp-cell text {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dp-cell[data-deep='true'] text {
+  fill: var(--white);
+}
+.dp-cell[data-active='true'] rect {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.dp-legend {
+  display: flex;
+  flex-shrink: 0;
+  gap: 16px;
+}
+
+.dp-legend span,
+.dp-read span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dp-legend i {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--corner-hair);
+  background: var(--dp-tone);
+}
+
+.dp-legend i[data-form='scatter'] {
+  border-radius: 50%;
+}
+
+.dp-legend i[data-hollow='true'] {
+  border: var(--stroke-firm) solid var(--dp-tone);
+  background: none;
+}
+
+.dp-read {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 260px;
+  padding: 10px 14px;
+  border-radius: var(--corner-m);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  color: var(--lead);
+  pointer-events: none;
+}
+
+.dp-read strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.dp-read b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.dp-read button {
+  align-self: flex-start;
+  pointer-events: auto;
+}
+
+.dp-read i {
+  width: 12px;
+  height: 3px;
+  border-radius: var(--corner-hair);
+  background: var(--dp-tone);
+}
+
+.dp-empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  margin: 0;
+  color: var(--lead);
+  text-align: center;
+}
