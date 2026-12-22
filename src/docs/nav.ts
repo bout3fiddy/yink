@@ -25,6 +25,7 @@ export const cli_groups: Record<string, Command[]> = {
   ],
   'Features': ['feature-list', 'feature-on', 'feature-off'],
   'Telemetry': ['telemetry-summary'],
+  'Data feeds': ['feed-list', 'feed-schema', 'feed-query', 'feed-path'],
   'To dos': ['todo-list', 'todo-suggest', 'todo-add'],
   'Workflows': [
     'workflow-list',

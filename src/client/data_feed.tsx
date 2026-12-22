@@ -1,0 +1,513 @@
+// Domain-agnostic client store for live SQLite canvas feeds:
+// - Generic per-viewer local state (Record<string, string>) in tldraw atoms
+// - Automatic SSE subscription per feed referenced on the current page
+// - Microtask-batched read-only SQL queries + localStorage offline cache
+// - Generic camera navigation router + back stack over Yink's camera_glide
+
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { atom, Box, react, useValue, Vec, type Editor, type TLShape } from 'tldraw'
+import {
+  data_bound_read,
+  data_widget_read,
+  feed_batch_max,
+  feed_query_url,
+  feed_stream_url,
+  state_defaults_read,
+  view_anchor_read,
+  type FeedBatchResponse,
+  type FeedPingEvent,
+  type FeedQueryItem,
+  type FeedQueryResult,
+  type SqlValue,
+  type ViewAnchorMeta,
+} from '../shared/data_feed'
+import { camera_glide } from './view_glide'
+
+export type NavHistoryEntry = {
+  readonly view: string
+  readonly label: string
+  readonly camera: { readonly x: number; readonly y: number; readonly z: number }
+}
+
+type ActiveQuery = {
+  readonly key: string
+  readonly feed: string
+  readonly sql: string
+  readonly params: Readonly<Record<string, SqlValue>>
+}
+
+const cache_prefix = 'yink.data-feed.v1.'
+
+function read_cache(session: string): Map<string, FeedQueryResult> {
+  try {
+    const raw = localStorage.getItem(cache_prefix + session)
+    if (!raw) return new Map()
+    const parsed = JSON.parse(raw) as Record<string, FeedQueryResult>
+    return parsed && typeof parsed === 'object' ? new Map(Object.entries(parsed)) : new Map()
+  } catch {
+    return new Map()
+  }
+}
+
+function write_cache(session: string, results: ReadonlyMap<string, FeedQueryResult>): void {
+  try {
+    const entries = [...results.entries()].slice(-120)
+    localStorage.setItem(cache_prefix + session, JSON.stringify(Object.fromEntries(entries)))
+  } catch {
+    // Ignore storage quota limits.
+  }
+}
+
+function stable_key(feed: string, sql: string, params: Readonly<Record<string, SqlValue>>): string {
+  const sorted = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${JSON.stringify(params[k])}`)
+    .join('&')
+  return `${feed}::${sql}::${sorted}`
+}
+
+// Extracts only the `:param` names referenced in `sql` so a query re-runs ONLY when a param it
+// actually uses changes (and never when an unrelated state key changes!).
+export function sql_param_names(sql: string): readonly string[] {
+  const found = new Set<string>()
+  let i = 0
+  while (i < sql.length) {
+    const ch = sql[i]!
+    if (ch === "'") {
+      i += 1
+      while (i < sql.length) {
+        if (sql[i] === "'") {
+          i += 1
+          if (sql[i] === "'") i += 1
+          else break
+        } else {
+          i += 1
+        }
+      }
+      continue
+    }
+    if (ch === ':' && i + 1 < sql.length && /[A-Za-z_]/.test(sql[i + 1]!)) {
+      let j = i + 1
+      while (j < sql.length && /[A-Za-z0-9_]/.test(sql[j]!)) j += 1
+      found.add(sql.slice(i + 1, j))
+      i = j
+      continue
+    }
+    i += 1
+  }
+  return [...found]
+}
+
+export class DataFeedStore {
+  readonly state = atom<Readonly<Record<string, string>>>('data feed state', {})
+  readonly revs = atom<ReadonlyMap<string, number>>('data feed revs', new Map())
+  readonly results = atom<ReadonlyMap<string, FeedQueryResult>>('data feed results', new Map())
+  readonly connected = atom<ReadonlyMap<string, boolean>>('data feed connected', new Map())
+  readonly active_view = atom<string>('data feed view', 'all')
+  readonly history = atom<readonly NavHistoryEntry[]>('data feed history', [])
+  private readonly editor_atom = atom<Editor | null>('data feed editor', null)
+
+  private stop_editor_watch: (() => void) | null = null
+  private readonly streams = new Map<string, () => void>()
+  private readonly mounted = new Map<string, { q: ActiveQuery; count: number }>()
+  private readonly fetched_rev = new Map<string, number>()
+  private readonly pending_feeds = new Set<string>()
+  private flush_scheduled = false
+  private cache_loaded = false
+  private initial_framed = false
+  private disposed = false
+
+  constructor(readonly session: string) {}
+
+  private ensure_cache(): void {
+    if (this.cache_loaded) return
+    this.cache_loaded = true
+    const cached = read_cache(this.session)
+    if (cached.size > 0) this.results.set(cached)
+  }
+
+  attach(editor: Editor | null): void {
+    this.stop_editor_watch?.()
+    this.stop_editor_watch = null
+    this.editor_atom.set(editor)
+    if (!editor) return
+
+    const stop_shapes = react('data feed page sync', () => {
+      const shapes = editor.getCurrentPageShapes()
+      const feeds = new Set<string>()
+      const defaults: Record<string, string> = {}
+
+      for (const shape of shapes) {
+        const w = data_widget_read(shape.meta)
+        if (w) feeds.add(w.feed)
+        const b = data_bound_read(shape.meta)
+        if (b) feeds.add(b.feed)
+        const d = state_defaults_read(shape.meta)
+        if (d) Object.assign(defaults, d)
+      }
+
+      if (Object.keys(defaults).length > 0) {
+        const current = this.state.get()
+        let missing = false
+        for (const k of Object.keys(defaults)) {
+          if (current[k] === undefined) {
+            missing = true
+            break
+          }
+        }
+        if (missing) this.state.set({ ...defaults, ...current })
+      }
+
+      this.sync_streams(feeds)
+
+      if (!this.initial_framed && this.views(editor).length > 0) {
+        this.initial_framed = true
+        setTimeout(() => {
+          if (!this.disposed && this.editor_atom.get() === editor) {
+            this.go('all', undefined, false)
+          }
+        }, 60)
+      }
+    })
+
+    const stop_selection = react('data bound selection', () => {
+      const only = editor.getOnlySelectedShape()
+      const bound = only ? data_bound_read(only.meta) : null
+      if (bound?.tap_set) this.patch(bound.tap_set)
+    })
+
+    this.stop_editor_watch = () => {
+      stop_shapes()
+      stop_selection()
+    }
+  }
+
+  patch(update: Readonly<Record<string, string>>): void {
+    const prev = this.state.get()
+    let changed = false
+    for (const [k, v] of Object.entries(update)) {
+      if (prev[k] !== v) {
+        changed = true
+        break
+      }
+    }
+    if (!changed) return
+    this.state.set({ ...prev, ...update })
+  }
+
+  register(
+    feed: string,
+    sql: string,
+    params: Readonly<Record<string, SqlValue>>,
+  ): { key: string; unregister: () => void } {
+    this.ensure_cache()
+    const key = stable_key(feed, sql, params)
+    const existing = this.mounted.get(key)
+    if (existing) {
+      existing.count += 1
+    } else {
+      this.mounted.set(key, { q: { key, feed, sql, params }, count: 1 })
+    }
+    const rev = this.revs.get().get(feed) ?? 0
+    if (this.fetched_rev.get(key) !== rev || !this.results.get().has(key)) {
+      this.schedule_flush(feed)
+    }
+    return {
+      key,
+      unregister: () => {
+        const cur = this.mounted.get(key)
+        if (!cur) return
+        cur.count -= 1
+        if (cur.count <= 0) this.mounted.delete(key)
+      },
+    }
+  }
+
+  views(ed?: Editor | null): readonly ViewAnchorMeta[] {
+    const editor = ed ?? this.editor_atom.get()
+    if (!editor) return []
+    const by_id = new Map<string, ViewAnchorMeta>()
+    for (const shape of editor.getCurrentPageShapes()) {
+      const anchor = view_anchor_read(shape.meta)
+      if (anchor && !by_id.has(anchor.id)) by_id.set(anchor.id, anchor)
+    }
+    return [...by_id.values()].sort((a, b) => a.order - b.order)
+  }
+
+  go(target: string, state_patch?: Readonly<Record<string, string>>, record_history = true): void {
+    if (state_patch) this.patch(state_patch)
+    const editor = this.editor_atom.get()
+    if (!editor) return
+
+    const current = editor.getCamera()
+    const prev = this.active_view.get()
+    if (record_history && prev !== target) {
+      const prev_label =
+        prev === 'all' ? 'All' : (this.views(editor).find((v) => v.id === prev)?.label ?? prev)
+      const stack = this.history.get()
+      this.history.set([
+        ...stack.slice(-11),
+        { view: prev, label: prev_label, camera: { x: current.x, y: current.y, z: current.z } },
+      ])
+    }
+
+    const box = this.bounds_for(editor, target)
+    if (!box) return
+    this.active_view.set(target)
+    glide_to_box(editor, box, target === 'all' ? 52 : 76)
+  }
+
+  back(): void {
+    const editor = this.editor_atom.get()
+    const stack = this.history.get()
+    if (!editor || stack.length === 0) return
+    const prev = stack[stack.length - 1]!
+    this.history.set(stack.slice(0, -1))
+    this.active_view.set(prev.view)
+    camera_glide(editor, new Vec(prev.camera.x, prev.camera.y, prev.camera.z))
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.stop_editor_watch?.()
+    this.stop_editor_watch = null
+    for (const stop of this.streams.values()) stop()
+    this.streams.clear()
+  }
+
+  private bounds_for(editor: Editor, target: string): Box | null {
+    const matched: TLShape[] = []
+    for (const shape of editor.getCurrentPageShapes()) {
+      const anchor = view_anchor_read(shape.meta)
+      if (!anchor) continue
+      if (target === 'all' || anchor.id === target) matched.push(shape)
+    }
+    if (matched.length === 0) return null
+    const boxes = matched
+      .map((s) => editor.getShapePageBounds(s.id))
+      .filter((b): b is Box => b !== undefined)
+    return boxes.length > 0 ? Box.Common(boxes) : null
+  }
+
+  private sync_streams(wanted: ReadonlySet<string>): void {
+    for (const [name, stop] of this.streams) {
+      if (!wanted.has(name)) {
+        stop()
+        this.streams.delete(name)
+      }
+    }
+    for (const name of wanted) {
+      if (!this.streams.has(name)) {
+        this.streams.set(name, this.open_stream(name))
+      }
+    }
+  }
+
+  private open_stream(name: string): () => void {
+    let closed = false
+    let source: EventSource | null = null
+    let retry: ReturnType<typeof setTimeout> | null = null
+
+    const set_conn = (ok: boolean) => {
+      const next = new Map(this.connected.get())
+      if (next.get(name) === ok) return
+      next.set(name, ok)
+      this.connected.set(next)
+    }
+
+    const connect = () => {
+      if (closed || this.disposed || typeof EventSource === 'undefined') return
+      source?.close()
+      source = new EventSource(feed_stream_url(name))
+      source.onopen = () => {
+        if (!closed) set_conn(true)
+      }
+      source.addEventListener('rev', (ev) => {
+        if (closed) return
+        try {
+          const ping = JSON.parse((ev as MessageEvent).data) as FeedPingEvent
+          set_conn(true)
+          const cur = this.revs.get().get(name) ?? -1
+          if (ping.rev !== cur) {
+            const next = new Map(this.revs.get())
+            next.set(name, ping.rev)
+            this.revs.set(next)
+            this.schedule_flush(name)
+          }
+        } catch {
+          // Ignore malformed ping.
+        }
+      })
+      source.onerror = () => {
+        if (closed) return
+        set_conn(false)
+        source?.close()
+        source = null
+        retry = setTimeout(connect, 4_000)
+      }
+    }
+
+    connect()
+    return () => {
+      closed = true
+      if (retry) clearTimeout(retry)
+      source?.close()
+      source = null
+    }
+  }
+
+  private schedule_flush(feed: string): void {
+    this.pending_feeds.add(feed)
+    if (this.flush_scheduled) return
+    this.flush_scheduled = true
+    queueMicrotask(() => {
+      this.flush_scheduled = false
+      const feeds = [...this.pending_feeds]
+      this.pending_feeds.clear()
+      for (const name of feeds) void this.flush_feed(name)
+    })
+  }
+
+  private async flush_feed(feed: string): Promise<void> {
+    if (this.disposed) return
+    const target_rev = this.revs.get().get(feed) ?? 0
+    const batch: FeedQueryItem[] = []
+    const id_to_key = new Map<string, string>()
+    let idx = 0
+    for (const { q } of this.mounted.values()) {
+      if (q.feed !== feed) continue
+      if (this.fetched_rev.get(q.key) === target_rev && this.results.get().has(q.key)) continue
+      const wire_id = `q${idx++}`
+      id_to_key.set(wire_id, q.key)
+      batch.push({ id: wire_id, sql: q.sql, params: q.params })
+    }
+    if (batch.length === 0) return
+
+    try {
+      const next_results = new Map(this.results.get())
+      let latest_rev = target_rev
+      for (let start = 0; start < batch.length; start += feed_batch_max) {
+        const chunk = batch.slice(start, start + feed_batch_max)
+        const res = await fetch(feed_query_url(feed), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ queries: chunk }),
+        })
+        if (!res.ok || this.disposed) return
+        const payload = (await res.json()) as FeedBatchResponse
+        latest_rev = payload.rev
+        for (const [wire_id, result] of Object.entries(payload.results)) {
+          const key = id_to_key.get(wire_id)
+          if (!key) continue
+          next_results.set(key, result)
+          this.fetched_rev.set(key, payload.rev)
+        }
+      }
+      this.results.set(next_results)
+      write_cache(this.session, next_results)
+
+      const cur_rev = this.revs.get().get(feed)
+      if (cur_rev !== latest_rev) {
+        const next_revs = new Map(this.revs.get())
+        next_revs.set(feed, latest_rev)
+        this.revs.set(next_revs)
+      }
+    } catch {
+      // Offline: keep cached query results visible.
+    }
+  }
+}
+
+function glide_to_box(editor: Editor, bounds: Box, pad_px: number): void {
+  const { w, h } = editor.getViewportScreenBounds()
+  const left_pad = Math.max(pad_px, 84)
+  const right_pad = pad_px
+  const top_pad = 84
+  const bot_pad = 80
+  const usable_w = Math.max(200, w - left_pad - right_pad)
+  const usable_h = Math.max(200, h - top_pad - bot_pad)
+  const z = Math.max(0.25, Math.min(1.32, usable_w / bounds.w, usable_h / bounds.h))
+  const x = -bounds.x + (left_pad + (usable_w - bounds.w * z) / 2) / z
+  const y = -bounds.y + (top_pad + (usable_h - bounds.h * z) / 2) / z
+  camera_glide(editor, new Vec(x, y, z))
+}
+
+export const DataFeedContext = createContext<DataFeedStore | null>(null)
+
+export function use_data_feed(): DataFeedStore | null {
+  return useContext(DataFeedContext)
+}
+
+// React hook for any widget/bound shape to subscribe to one read-only SQLite query.
+export function use_feed_query(
+  store: DataFeedStore | null,
+  feed: string | null,
+  sql: string | undefined,
+  static_params?: Readonly<Record<string, SqlValue>>,
+): FeedQueryResult | null {
+  const needed = useMemo(() => (sql ? sql_param_names(sql) : []), [sql])
+  const resolved = useValue(
+    'feed query params',
+    () => {
+      if (!store || !sql) return null
+      const st = store.state.get()
+      const out: Record<string, SqlValue> = {}
+      for (const name of needed) {
+        if (static_params && Object.prototype.hasOwnProperty.call(static_params, name)) {
+          out[name] = static_params[name]!
+        } else if (Object.prototype.hasOwnProperty.call(st, name)) {
+          out[name] = st[name]!
+        } else {
+          out[name] = null
+        }
+      }
+      return out
+    },
+    [store, sql, needed, static_params],
+  )
+
+  const query_key = useMemo(() => {
+    if (!feed || !sql || !resolved) return null
+    return stable_key(feed, sql, resolved)
+  }, [feed, sql, resolved])
+
+  useEffect(() => {
+    if (!store || !feed || !sql || !resolved) return
+    const { unregister } = store.register(feed, sql, resolved)
+    return unregister
+  }, [store, feed, sql, query_key])
+
+  return useValue(
+    'feed query result',
+    () => (store && query_key ? (store.results.get().get(query_key) ?? null) : null),
+    [store, query_key],
+  )
+}
+
+export function DataFeedProvider(props: {
+  session: string
+  editor: Editor | null
+  children: ReactNode
+}) {
+  const { session, editor, children } = props
+  const store = useMemo(() => new DataFeedStore(session), [session])
+
+  useEffect(() => {
+    store.attach(editor)
+  }, [store, editor])
+
+  useEffect(() => () => store.dispose(), [store])
+
+  useEffect(() => {
+    const on_key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || store.history.get().length === 0) return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      store.back()
+    }
+    window.addEventListener('keydown', on_key)
+    return () => window.removeEventListener('keydown', on_key)
+  }, [store])
+
+  return <DataFeedContext.Provider value={store}>{children}</DataFeedContext.Provider>
+}

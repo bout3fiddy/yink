@@ -1,6 +1,8 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
 import { BoardPages, page_opening_install } from './board_pages_view'
+import { DataFeedProvider } from './data_feed'
 import { LiveProvider } from './live_board'
+import { DataNavOverlay } from './data_widgets'
 import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
@@ -237,22 +239,24 @@ function DrawSession(props: SessionProps) {
   const lasso_press = () => { if (editor) lasso.toggle(editor) }
   return (
     <TalkBoard.Provider value={talk_board}>
-      <LiveProvider editor={editor} key={session}>
-        <DrawSurface
-          session={session}
-          notice={notice_show}
-          store={board.store}
-          editor={editor}
-          mount={mount}
-          paste={paste}
-          lasso_press={lasso_press}
-          lasso={lasso}
-          take={take}
-          marks={marks}
-          scripts={scripts}
-          views={views}
-        />
-      </LiveProvider>
+      <DataFeedProvider editor={editor} session={session}>
+        <LiveProvider editor={editor} key={session}>
+          <DrawSurface
+            session={session}
+            notice={notice_show}
+            store={board.store}
+            editor={editor}
+            mount={mount}
+            paste={paste}
+            lasso_press={lasso_press}
+            lasso={lasso}
+            take={take}
+            marks={marks}
+            scripts={scripts}
+            views={views}
+          />
+        </LiveProvider>
+      </DataFeedProvider>
       <Presence show={preview !== ''}>{preview && <StagePreview url={preview} />}</Presence>
       {editor && <BoardPlaces {...pages} editor={editor} onChat={set_open} />}
       {editor && <Downloads key={session} editor={editor} session={session} />}
@@ -354,6 +358,7 @@ function DrawSurface(props: {
       <PlaceWash />
       <ScriptsLayer store={scripts} />
       {features?.sketches && <SketchLayer store={scripts} session={props.session} />}
+      <DataNavOverlay />
       <NativeViews choice={views} />
     </Surface>
   )

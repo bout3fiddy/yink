@@ -1,0 +1,230 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { compile_readonly_sql, data_meta_problem } from '../shared/data_feed'
+import { scene_request_parse } from '../server/native_scene_request'
+import { shape_words } from './board_context'
+import { feed_list, feed_path, feed_query, feed_schema, type FeedOptions } from './feed_commands'
+
+const temp_root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feeds-test-'))
+const prev_data_dir = process.env.BOARD_DATA_DIR
+
+const base_opts: FeedOptions = {
+  port: null,
+  no_open: false,
+  out: null,
+  file: null,
+  session: null,
+  name: null,
+  terminal: false,
+}
+
+beforeAll(() => {
+  process.env.BOARD_DATA_DIR = temp_root
+  const db_path = path.join(temp_root, 'feeds', 'sample.sqlite')
+  fs.mkdirSync(path.dirname(db_path), { recursive: true })
+  const db = new Database(db_path)
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL, score INTEGER NOT NULL);
+    INSERT INTO items VALUES (1, 'Alpha', 10), (2, 'Beta', 25);
+  `)
+  db.close()
+})
+
+afterAll(() => {
+  if (prev_data_dir === undefined) delete process.env.BOARD_DATA_DIR
+  else process.env.BOARD_DATA_DIR = prev_data_dir
+  fs.rmSync(temp_root, { recursive: true, force: true })
+})
+
+test('compile_readonly_sql allows safe SELECT/WITH and rejects mutations', () => {
+  const ok = compile_readonly_sql(
+    "/* keep */ SELECT 'delete:1' AS txt, score FROM items WHERE id = :id -- end",
+    { id: 2 },
+  )
+  expect(ok.ok).toBe(true)
+  if (ok.ok) {
+    expect(ok.args).toEqual([2])
+    expect(ok.param_names).toEqual(['id'])
+  }
+
+  for (const bad of [
+    'DELETE FROM items',
+    'UPDATE items SET score = 0',
+    'SELECT * FROM items; DROP TABLE items',
+    'PRAGMA table_info(items)',
+    'ATTACH DATABASE "/tmp/x.db" AS x',
+  ]) {
+    expect(compile_readonly_sql(bad).ok).toBe(false)
+  }
+})
+
+test('data_meta_problem and scene_request_parse validate declarative widget metadata', () => {
+  expect(
+    data_meta_problem({
+      view_anchor: { id: 'overview', label: 'Overview', order: 1 },
+      state_defaults: { window: '7d' },
+      widget: {
+        kind: 'metrics',
+        feed: 'sample',
+        sql: "SELECT COUNT(*) AS value, 'items' AS label FROM items",
+      },
+    }),
+  ).toBeNull()
+
+  const bad_anchor = data_meta_problem({ view_anchor: { id: 'all', label: 'All' } })
+  expect(bad_anchor).toContain('cannot be "all"')
+  const bad_kind = data_meta_problem({
+    widget: { kind: 'metric', feed: 'sample', sql: 'SELECT 1' },
+  })
+  expect(bad_kind).toContain('meta.widget.kind')
+  const bad_feed = data_meta_problem({
+    widget: { kind: 'metrics', feed: 'BAD NAME', sql: 'SELECT 1' },
+  })
+  expect(bad_feed).toContain('meta.widget.feed')
+  expect(
+    data_meta_problem({
+      widget: { kind: 'metrics', feed: 'sample', sql: 'SELECT 1' },
+      bind: { feed: 'sample', sql: 'SELECT 1' },
+    }),
+  ).toContain('cannot carry both')
+
+  const bad_req = scene_request_parse({
+    adds: [
+      {
+        id: 'shape:new-t',
+        type: 'text',
+        x: 0,
+        y: 0,
+        meta: { widget: { kind: 'metrics', feed: 'sample', sql: 'SELECT 1' } },
+      },
+    ],
+    updates: [],
+    deletes: [],
+  })
+  expect(bad_req.ok).toBe(false)
+})
+
+test('feed_list, feed_path, and feed_schema inspect feeds read-only', () => {
+  const listed = feed_list()
+  expect(listed.kind).toBe('success')
+  if (listed.kind === 'success') {
+    expect((listed.data.feeds as { name: string }[]).map((f) => f.name)).toEqual(['sample'])
+  }
+
+  const p = feed_path({ ...base_opts, feed: 'new-feed' })
+  expect(p.kind).toBe('success')
+  if (p.kind === 'success') {
+    expect(p.quiet).toBe(path.join(temp_root, 'feeds', 'new-feed.sqlite'))
+  }
+
+  const schema = feed_schema({ ...base_opts, feed: 'sample', sample: '2' })
+  expect(schema.kind).toBe('success')
+  if (schema.kind === 'success') {
+    const tables = schema.data.tables as { name: string; rows: number }[]
+    expect(tables).toHaveLength(1)
+    expect(tables[0]!.name).toBe('items')
+    expect(tables[0]!.rows).toBe(2)
+  }
+})
+
+test('feed_query --edit validates queries and returns sample rows', () => {
+  const sql_items =
+    "SELECT COUNT(*) AS value, 'items' AS label FROM items " +
+    'WHERE score >= CAST(:min_score AS INTEGER)'
+  const edit_file = path.join(temp_root, 'edit.json')
+  fs.writeFileSync(
+    edit_file,
+    JSON.stringify({
+      adds: [
+        {
+          id: 'shape:new-m',
+          type: 'geo',
+          x: 0,
+          y: 0,
+          meta: {
+            state_defaults: { min_score: '5' },
+            widget: { kind: 'metrics', feed: 'sample', sql: sql_items },
+          },
+        },
+        {
+          id: 'shape:new-warn',
+          type: 'geo',
+          x: 0,
+          y: 100,
+          meta: {
+            widget: {
+              kind: 'metrics',
+              feed: 'sample',
+              sql: 'SELECT COUNT(*) AS wrong_col FROM items',
+            },
+          },
+        },
+      ],
+    }),
+  )
+
+  const checked = feed_query({ ...base_opts, edit: edit_file })
+  expect(checked.kind).toBe('success')
+  if (checked.kind === 'success') {
+    expect(checked.data.checked).toBe(2)
+    expect((checked.data.warnings as string[]).some((w) => w.includes('value, label'))).toBe(true)
+    const results = checked.data.results as { sample?: Record<string, unknown>[] }[]
+    expect(results[0]!.sample).toEqual([{ value: 2, label: 'items' }])
+  }
+})
+
+test('feed_query --edit --scene inherits state_defaults from existing board scene', () => {
+  const scene_file = path.join(temp_root, 'scene.json')
+  fs.writeFileSync(
+    scene_file,
+    JSON.stringify({
+      records: [
+        { id: 'shape:existing', typeName: 'shape', meta: { state_defaults: { min_score: '20' } } },
+      ],
+    }),
+  )
+  const inc_file = path.join(temp_root, 'inc.json')
+  const sql_high =
+    "SELECT COUNT(*) AS value, 'high' AS label FROM items " +
+    'WHERE score >= CAST(:min_score AS INTEGER)'
+  fs.writeFileSync(
+    inc_file,
+    JSON.stringify({
+      adds: [
+        {
+          id: 'shape:new-inc',
+          type: 'geo',
+          x: 0,
+          y: 200,
+          meta: { widget: { kind: 'metrics', feed: 'sample', sql: sql_high } },
+        },
+      ],
+    }),
+  )
+  const inc = feed_query({ ...base_opts, edit: inc_file, scene: scene_file })
+  expect(inc.kind).toBe('success')
+  if (inc.kind === 'success') {
+    expect(inc.data.warnings).toEqual([])
+    const results = inc.data.results as { sample?: Record<string, unknown>[] }[]
+    expect(results[0]!.sample).toEqual([{ value: 1, label: 'high' }])
+  }
+})
+
+test('shape_words indexes live data widgets and view anchors for whiteboard-map', () => {
+  const words = shape_words({
+    id: 'shape:w1',
+    typeName: 'shape',
+    type: 'geo',
+    props: { geo: 'card', w: 680, h: 66 },
+    meta: {
+      view_anchor: { id: 'queue', label: 'Queue', order: 5 },
+      state_defaults: { queue_status: 'all' },
+      widget: { kind: 'header', feed: 'sample', title: 'Queue' },
+    },
+  } as any)
+  expect(words).toBe('[Queue#queue] header "Queue" (sample) state:queue_status')
+})

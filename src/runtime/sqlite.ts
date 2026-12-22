@@ -40,6 +40,19 @@ export function sqlite_open(file: string): Sqlite {
   }
 }
 
+export function sqlite_open_readonly(file: string): Sqlite {
+  const load = createRequire(import.meta.url)
+  const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
+  const driver = load(name)
+  const db: Sqlite =
+    runtime === 'bun'
+      ? new driver.Database(file, { readonly: true })
+      : new driver.DatabaseSync(file, { readOnly: true })
+  db.exec('PRAGMA query_only = ON')
+  db.exec('PRAGMA busy_timeout = 1000')
+  return db
+}
+
 export function sqlite_write(db: Sqlite, change: () => void): void {
   db.exec('BEGIN IMMEDIATE')
   try {

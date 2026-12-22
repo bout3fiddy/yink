@@ -173,6 +173,19 @@ const options_by_command = {
   'workflow-stop': { ...bound, run: string_option },
   'workflow-remove': { ...bound, id: string_option },
   'telemetry-summary': { ...options_common, days: string_option },
+  'feed-list': options_common,
+  'feed-schema': { ...options_common, feed: string_option, sample: string_option },
+  'feed-query': {
+    ...options_common,
+    feed: string_option,
+    sql: string_option,
+    file: string_option,
+    params: string_option,
+    edit: string_option,
+    scene: string_option,
+    sample: string_option,
+  },
+  'feed-path': { ...options_common, feed: string_option },
 } as const
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -375,6 +388,14 @@ async function command_open(command: Command, options: Options): Promise<Outcome
 
   if (command === 'telemetry-summary') {
     return (await import('./telemetry_summary')).telemetry_summary(options)
+  }
+
+  if (command.startsWith('feed-')) {
+    const feeds = await import('./feed_commands')
+    if (command === 'feed-list') return feeds.feed_list()
+    if (command === 'feed-schema') return feeds.feed_schema(options)
+    if (command === 'feed-query') return feeds.feed_query(options)
+    if (command === 'feed-path') return feeds.feed_path(options)
   }
 
   if (command === 'start') return start(options)

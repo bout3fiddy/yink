@@ -1,0 +1,672 @@
+// Read-only SQLite data feed commands for agents and external CLIs:
+//   yink feed-list
+//   yink feed-schema --feed <name> [--sample <n>]
+//   yink feed-query --feed <name> (--sql <select> | --file <path>) [--params <json>]
+//   yink feed-query --edit <edit.json> [--scene <scene.json>] [--sample <n>] [--params <json>]
+//   yink feed-path --feed <name>
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { sqlite_open_readonly, type Sqlite } from '../runtime/sqlite'
+import {
+  compile_readonly_sql,
+  data_bound_read,
+  data_meta_problem,
+  data_widget_read,
+  feed_name_valid,
+  feed_rows_max,
+  state_defaults_read,
+  type SqlRow,
+  type SqlValue,
+  type WidgetKind,
+} from '../shared/data_feed'
+import { data_directory } from './board_process'
+import type { Options } from './commands'
+import { exit_codes, failure, success, type Outcome } from './output'
+
+export type FeedOptions = Options & {
+  readonly feed?: string
+  readonly sql?: string
+  readonly params?: string
+  readonly sample?: string
+  readonly edit?: string
+  readonly scene?: string
+}
+
+type CheckEntry = {
+  shape: string
+  field: string
+  feed: string
+  ok: boolean
+  row_count?: number
+  columns?: string[]
+  sample?: SqlRow[]
+  warnings?: string[]
+  error?: string
+}
+
+type TableSchema = {
+  name: string
+  kind: string
+  rows: number
+  columns: { name: string; type: string; notnull: boolean; pk: boolean }[]
+  sample: SqlRow[]
+}
+
+const query_help = { action: 'fix_usage' as const, command: 'yink feed-query --help' }
+
+function feeds_dir(): string {
+  return path.join(data_directory(), 'feeds')
+}
+
+function sentence(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed === '') return 'Unexpected error.'
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
+function normalize_row(raw: Record<string, unknown>): SqlRow {
+  const row: Record<string, SqlValue> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === null || v === undefined) row[k] = null
+    else if (typeof v === 'string' || typeof v === 'number') row[k] = v
+    else if (typeof v === 'bigint') row[k] = Number(v)
+    else if (typeof v === 'boolean') row[k] = v ? 1 : 0
+    else row[k] = String(v)
+  }
+  return row
+}
+
+function quote_ident(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`
+}
+
+function list_tables_brief(db_path: string): string[] {
+  const query =
+    "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')" +
+    " AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  try {
+    const db = sqlite_open_readonly(db_path)
+    try {
+      return db
+        .prepare(query)
+        .all()
+        .map((r) => String(r.name ?? ''))
+        .filter(Boolean)
+    } finally {
+      db.close()
+    }
+  } catch {
+    return []
+  }
+}
+
+function parse_sample_limit(
+  raw: string | undefined,
+  fallback: number,
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback }
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < 0 || n > 10) {
+    return { ok: false, error: '--sample must be a whole number from 0 to 10.' }
+  }
+  return { ok: true, value: n }
+}
+
+function parse_params(
+  raw: string | undefined,
+): { ok: true; value: Record<string, SqlValue> } | { ok: false; error: string } {
+  if (!raw || raw.trim() === '') return { ok: true, value: {} }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ok: false, error: '--params must be valid JSON (e.g. \'{"window":"7d"}\').' }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: '--params must be a JSON object.' }
+  }
+  const out: Record<string, SqlValue> = {}
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (v === null || typeof v === 'string' || typeof v === 'number') out[k] = v
+    else return { ok: false, error: `--params.${k} must be a string, number, or null.` }
+  }
+  return { ok: true, value: out }
+}
+
+function read_text_or_stdin(
+  file_path: string,
+): { ok: true; text: string } | { ok: false; error: string } {
+  try {
+    const text =
+      file_path === '-'
+        ? fs.readFileSync(0, 'utf8')
+        : fs.readFileSync(path.resolve(file_path), 'utf8')
+    return { ok: true, text }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+export function feed_list(): Outcome {
+  const dir = feeds_dir()
+  const entries = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+  const feeds: {
+    name: string
+    path: string
+    bytes: number
+    updated_ms: number
+    tables: string[]
+  }[] = []
+
+  for (const file of entries.sort()) {
+    if (!file.endsWith('.sqlite')) continue
+    const name = file.slice(0, -'.sqlite'.length)
+    if (!feed_name_valid(name)) continue
+    const full = path.join(dir, file)
+    try {
+      const st = fs.statSync(full)
+      if (!st.isFile()) continue
+      const wal = `${full}-wal`
+      let updated_ms = Math.round(st.mtimeMs)
+      if (fs.existsSync(wal)) {
+        updated_ms = Math.max(updated_ms, Math.round(fs.statSync(wal).mtimeMs))
+      }
+      feeds.push({
+        name,
+        path: full,
+        bytes: st.size,
+        updated_ms,
+        tables: list_tables_brief(full),
+      })
+    } catch {
+      // Skip unreadable file.
+    }
+  }
+
+  const human =
+    feeds.length === 0
+      ? `No SQLite feeds in ${dir}.`
+      : feeds
+          .map((f) => {
+            const list = f.tables.join(', ') || 'none'
+            const kb = Math.round(f.bytes / 1024)
+            return `${f.name}  (${f.tables.length} tables: ${list})  ${kb} KB`
+          })
+          .join('\n')
+
+  return success(
+    'feed_list',
+    human,
+    feeds.map((f) => f.name).join('\n'),
+    { directory: dir, feeds },
+  )
+}
+
+export function feed_path(options: FeedOptions): Outcome {
+  const name = options.feed?.trim() ?? ''
+  if (!name || !feed_name_valid(name)) {
+    return failure(
+      'usage_error',
+      '--feed must be 1 to 64 lowercase letters, digits, hyphens, or underscores.',
+      { action: 'fix_usage', command: 'yink feed-path --help' },
+    )
+  }
+  const dir = feeds_dir()
+  fs.mkdirSync(dir, { recursive: true })
+  const full = path.join(dir, `${name}.sqlite`)
+  const exists = fs.existsSync(full)
+  return success('feed_path', full, full, { feed: name, path: full, exists })
+}
+
+function read_table_schema(
+  db: Sqlite,
+  tname: string,
+  kind: string,
+  sample_limit: number,
+): TableSchema {
+  const qname = quote_ident(tname)
+  const cols_raw = db.prepare(`PRAGMA table_info(${qname})`).all()
+  const columns = cols_raw.map((c) => ({
+    name: String(c.name ?? ''),
+    type: String(c.type ?? ''),
+    notnull: Number(c.notnull ?? 0) === 1,
+    pk: Number(c.pk ?? 0) > 0,
+  }))
+  const cnt_row = db.prepare(`SELECT COUNT(*) AS n FROM ${qname}`).get()
+  const rows = Number(cnt_row?.n ?? 0)
+  const sample =
+    sample_limit > 0
+      ? db
+          .prepare(`SELECT * FROM ${qname} LIMIT ?`)
+          .all(sample_limit)
+          .map((r) => normalize_row(r))
+      : []
+  return { name: tname, kind, rows, columns, sample }
+}
+
+export function feed_schema(options: FeedOptions): Outcome {
+  const name = options.feed?.trim() ?? ''
+  if (!name || !feed_name_valid(name)) {
+    return failure('usage_error', 'Pass --feed <name>.', {
+      action: 'fix_usage',
+      command: 'yink feed-schema --help',
+    })
+  }
+
+  const sample = parse_sample_limit(options.sample, 3)
+  if (!sample.ok) {
+    return failure('usage_error', sample.error, {
+      action: 'fix_usage',
+      command: 'yink feed-schema --help',
+    })
+  }
+
+  const full = path.join(feeds_dir(), `${name}.sqlite`)
+  if (!fs.existsSync(full)) {
+    return failure('feed_not_found', `Feed "${name}" does not exist at ${full}.`, {
+      action: 'run',
+      command: 'yink feed-list --json',
+    })
+  }
+
+  const db = sqlite_open_readonly(full)
+  try {
+    const query =
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
+      " AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    const objs = db.prepare(query).all()
+    const tables = objs.map((o) =>
+      read_table_schema(db, String(o.name), String(o.type), sample.value),
+    )
+    const human = tables
+      .map((t) => {
+        const cols = t.columns.map((c) => `${c.name}${c.type ? `:${c.type}` : ''}`).join(', ')
+        return `${t.name} (${t.rows} rows)\n  columns: ${cols}`
+      })
+      .join('\n')
+
+    return success(
+      'feed_schema',
+      human || `Feed "${name}" has no tables yet.`,
+      tables.map((t) => t.name).join('\n'),
+      { feed: name, path: full, tables },
+    )
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return failure('feed_error', sentence(`Could not read schema of "${name}": ${msg}`), {
+      action: 'run',
+      command: 'yink feed-list --json',
+    })
+  } finally {
+    db.close()
+  }
+}
+
+type SingleSqlResult =
+  | {
+      ok: true
+      rows: SqlRow[]
+      columns: string[]
+      truncated: boolean
+      param_names: readonly string[]
+    }
+  | { ok: false; error: string }
+
+function run_single_sql(
+  feed: string,
+  sql: string,
+  params: Readonly<Record<string, SqlValue>>,
+): SingleSqlResult {
+  const compiled = compile_readonly_sql(sql, params)
+  if (!compiled.ok) return { ok: false, error: compiled.error }
+
+  const full = path.join(feeds_dir(), `${feed}.sqlite`)
+  if (!fs.existsSync(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
+
+  const db = sqlite_open_readonly(full)
+  try {
+    const raw = db.prepare(compiled.sql).all(...compiled.args)
+    const truncated = raw.length > feed_rows_max
+    const rows = raw.slice(0, feed_rows_max).map((r) => normalize_row(r))
+    const columns = rows.length > 0 ? Object.keys(rows[0]!) : []
+    return { ok: true, rows, columns, truncated, param_names: compiled.param_names }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    db.close()
+  }
+}
+
+type ColumnRole = WidgetKind | 'bind' | 'options' | 'footer'
+
+const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
+  header: ['title'],
+  callout: ['text'],
+  metrics: ['value', 'label'],
+  meters: ['label', 'value_text', 'ratio'],
+  list: ['label'],
+  detail: ['title'],
+  bars: ['label', 'total'],
+  table: ['label', 'count', 'ratio', 'pct'],
+  bind: ['label'],
+  options: ['value', 'label'],
+  footer: ['big_val', 'big_label'],
+}
+
+function column_warnings(role: ColumnRole, columns: readonly string[]): string[] {
+  if (columns.length === 0) return []
+  const expected = expected_columns_by_kind[role]
+  const missing = expected.filter((c) => !columns.includes(c))
+  return missing.length > 0
+    ? [`${role} expects column(s): ${missing.join(', ')} (got: ${columns.join(', ')})`]
+    : []
+}
+
+function load_scene_defaults(
+  scene_path: string,
+): { ok: true; defaults: Record<string, SqlValue> } | { ok: false; outcome: Outcome } {
+  const loaded = read_text_or_stdin(scene_path)
+  if (!loaded.ok) {
+    return {
+      ok: false,
+      outcome: failure(
+        'file_error',
+        sentence(`Could not read --scene file: ${loaded.error}`),
+        query_help,
+      ),
+    }
+  }
+  try {
+    const parsed = JSON.parse(loaded.text) as Record<string, unknown>
+    const recs = Array.isArray(parsed.records) ? parsed.records : []
+    const defaults: Record<string, SqlValue> = {}
+    for (const item of recs) {
+      const rec =
+        item && typeof item === 'object' && 'record' in item
+          ? (item as Record<string, unknown>).record
+          : item
+      if (rec && typeof rec === 'object') {
+        const d = state_defaults_read((rec as Record<string, unknown>).meta)
+        if (d) Object.assign(defaults, d)
+      }
+    }
+    return { ok: true, defaults }
+  } catch {
+    return {
+      ok: false,
+      outcome: failure('usage_error', '--scene file is not valid JSON.', query_help),
+    }
+  }
+}
+
+function extract_edit_records(edit_obj: Record<string, unknown>): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = []
+  if (Array.isArray(edit_obj.adds)) {
+    for (const r of edit_obj.adds) {
+      if (r && typeof r === 'object') records.push(r as Record<string, unknown>)
+    }
+  }
+  if (Array.isArray(edit_obj.updates)) {
+    for (const u of edit_obj.updates) {
+      if (u && typeof u === 'object' && (u as Record<string, unknown>).record) {
+        records.push((u as Record<string, unknown>).record as Record<string, unknown>)
+      }
+    }
+  }
+  return records
+}
+
+function check_shape_query(
+  shape: string,
+  field: string,
+  feed: string,
+  sql: string,
+  role: ColumnRole,
+  params: Readonly<Record<string, SqlValue>>,
+  sample_limit: number,
+  checks: CheckEntry[],
+  warnings: string[],
+): void {
+  const res = run_single_sql(feed, sql, params)
+  if (!res.ok) {
+    checks.push({ shape, field, feed, ok: false, error: res.error })
+    return
+  }
+  const entry_warn: string[] = []
+  for (const p of res.param_names) {
+    if (!Object.prototype.hasOwnProperty.call(params, p)) {
+      entry_warn.push(`:${p} has no default in meta.state_defaults or params (bound as NULL)`)
+    }
+  }
+  if (res.rows.length === 0 && role !== 'callout') {
+    entry_warn.push('query returned 0 rows with default state')
+  }
+  entry_warn.push(...column_warnings(role, res.columns))
+  for (const msg of entry_warn) warnings.push(`${shape} ${field}: ${msg}`)
+  checks.push({
+    shape,
+    field,
+    feed,
+    ok: true,
+    row_count: res.rows.length,
+    columns: res.columns,
+    ...(sample_limit > 0 ? { sample: res.rows.slice(0, sample_limit) } : {}),
+    ...(entry_warn.length > 0 ? { warnings: entry_warn } : {}),
+  })
+}
+
+function check_record_queries(
+  rec: Record<string, unknown>,
+  merged_state: Readonly<Record<string, SqlValue>>,
+  sample_limit: number,
+  checks: CheckEntry[],
+  warnings: string[],
+): void {
+  const id = typeof rec.id === 'string' ? rec.id : '(unnamed)'
+  const meta = rec.meta
+  if (!meta || typeof meta !== 'object') return
+
+  const meta_err = data_meta_problem(meta)
+  if (meta_err) {
+    checks.push({ shape: id, field: 'meta', feed: '', ok: false, error: meta_err })
+    return
+  }
+
+  const w = data_widget_read(meta)
+  if (w) {
+    const params = { ...merged_state, ...(w.params ?? {}) }
+    if (w.sql) {
+      check_shape_query(
+        id, 'meta.widget.sql', w.feed, w.sql, w.kind, params, sample_limit, checks, warnings,
+      )
+    }
+    if (w.footer_sql) {
+      check_shape_query(
+        id, 'meta.widget.footer_sql', w.feed, w.footer_sql, 'footer',
+        params, sample_limit, checks, warnings,
+      )
+    }
+    w.controls?.forEach((c, idx) => {
+      if (c.options_sql) {
+        const f = `meta.widget.controls[${idx}].options_sql`
+        check_shape_query(
+          id, f, w.feed, c.options_sql, 'options', params, sample_limit, checks, warnings,
+        )
+      }
+    })
+  }
+
+  const b = data_bound_read(meta)
+  if (b) {
+    const params = { ...merged_state, ...(b.params ?? {}) }
+    check_shape_query(
+      id, 'meta.bind.sql', b.feed, b.sql, 'bind', params, sample_limit, checks, warnings,
+    )
+  }
+}
+
+function load_edit_json(
+  edit_path: string,
+): { ok: true; value: Record<string, unknown> } | { ok: false; outcome: Outcome } {
+  const loaded = read_text_or_stdin(edit_path)
+  if (!loaded.ok) {
+    return {
+      ok: false,
+      outcome: failure(
+        'file_error',
+        sentence(`Could not read --edit file: ${loaded.error}`),
+        query_help,
+      ),
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(loaded.text)
+  } catch {
+    return {
+      ok: false,
+      outcome: failure('usage_error', '--edit file is not valid JSON.', query_help),
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      ok: false,
+      outcome: failure(
+        'usage_error',
+        '--edit file must be a JSON object with adds/updates.',
+        query_help,
+      ),
+    }
+  }
+  return { ok: true, value: parsed as Record<string, unknown> }
+}
+
+function feed_query_edit(
+  edit_path: string,
+  override_params: Readonly<Record<string, SqlValue>>,
+  sample_limit: number,
+  scene_path?: string,
+): Outcome {
+  const loaded = load_edit_json(edit_path)
+  if (!loaded.ok) return loaded.outcome
+
+  const defaults: Record<string, SqlValue> = {}
+  if (scene_path) {
+    const sc = load_scene_defaults(scene_path)
+    if (!sc.ok) return sc.outcome
+    Object.assign(defaults, sc.defaults)
+  }
+
+  const records = extract_edit_records(loaded.value)
+  for (const r of records) {
+    const d = state_defaults_read(r.meta)
+    if (d) Object.assign(defaults, d)
+  }
+  const merged_state: Record<string, SqlValue> = { ...defaults, ...override_params }
+
+  const checks: CheckEntry[] = []
+  const warnings: string[] = []
+  for (const rec of records) {
+    check_record_queries(rec, merged_state, sample_limit, checks, warnings)
+  }
+
+  const failed = checks.filter((c) => !c.ok)
+  if (failed.length > 0) {
+    const summary = failed.map((f) => `${f.shape} (${f.field}): ${f.error}`).join('; ')
+    return failure(
+      'edit_queries_failed',
+      sentence(`${failed.length} of ${checks.length} queries failed: ${summary}`),
+      query_help,
+      exit_codes.failure,
+      {
+        state: merged_state,
+        checked: checks.length,
+        failed: failed.length,
+        warnings,
+        results: checks,
+      },
+    )
+  }
+
+  const suffix = warnings.length > 0 ? ` (${warnings.length} warning(s))` : ''
+  const human =
+    checks.length === 0
+      ? 'No meta.widget or meta.bind shapes found in edit file.'
+      : `All ${checks.length} feed queries passed${suffix}.`
+
+  return success('edit_queries_ok', human, String(checks.length), {
+    state: merged_state,
+    checked: checks.length,
+    warnings,
+    results: checks,
+  })
+}
+
+function read_query_sql(
+  options: FeedOptions,
+): { ok: true; sql: string } | { ok: false; outcome: Outcome } {
+  if (options.file) {
+    const loaded = read_text_or_stdin(options.file)
+    if (!loaded.ok) {
+      const msg = sentence(`Could not read --file: ${loaded.error}`)
+      return { ok: false, outcome: failure('file_error', msg, query_help) }
+    }
+    return { ok: true, sql: loaded.text }
+  }
+  if (options.sql === '-') {
+    const loaded = read_text_or_stdin('-')
+    if (!loaded.ok) {
+      const msg = sentence(`Could not read SQL from stdin: ${loaded.error}`)
+      return { ok: false, outcome: failure('file_error', msg, query_help) }
+    }
+    return { ok: true, sql: loaded.text }
+  }
+  if (options.sql) return { ok: true, sql: options.sql }
+  return {
+    ok: false,
+    outcome: failure('usage_error', 'Pass --sql <query>, --sql -, or --file <path>.', query_help),
+  }
+}
+
+export function feed_query(options: FeedOptions): Outcome {
+  const params_parsed = parse_params(options.params)
+  if (!params_parsed.ok) return failure('usage_error', sentence(params_parsed.error), query_help)
+
+  if (options.edit) {
+    const sample = parse_sample_limit(options.sample, 2)
+    if (!sample.ok) return failure('usage_error', sample.error, query_help)
+    return feed_query_edit(options.edit, params_parsed.value, sample.value, options.scene)
+  }
+
+  const name = options.feed?.trim() ?? ''
+  if (!name || !feed_name_valid(name)) {
+    return failure(
+      'usage_error',
+      'Pass --feed <name> with --sql or --file, or pass --edit <edit.json>.',
+      query_help,
+    )
+  }
+
+  const sql_res = read_query_sql(options)
+  if (!sql_res.ok) return sql_res.outcome
+
+  const res = run_single_sql(name, sql_res.sql, params_parsed.value)
+  if (!res.ok) {
+    return failure('query_error', sentence(res.error), {
+      action: 'fix_usage',
+      command: `yink feed-schema --feed ${name} --json`,
+    })
+  }
+
+  const human =
+    res.rows.length === 0 ? '(0 rows)' : res.rows.map((r) => JSON.stringify(r)).join('\n')
+
+  return success('feed_query', human, JSON.stringify(res.rows), {
+    feed: name,
+    row_count: res.rows.length,
+    truncated: res.truncated,
+    columns: res.columns,
+    rows: res.rows,
+  })
+}

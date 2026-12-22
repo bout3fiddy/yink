@@ -136,6 +136,8 @@ import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
 import { telemetry_route } from './http_telemetry'
 import { telemetry_path } from '../shared/telemetry'
+import { feed_route, is_feed_path } from './http_feeds'
+import type { SqliteFeedStore } from './sqlite_feed'
 import type { TelemetryStore } from './telemetry_store'
 import { voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
@@ -195,6 +197,9 @@ export type ServerOptions = {
 
   // Where the voice messages boards receive are kept a while (voice_keep.ts). None in tests.
   readonly voice_keep?: VoiceKeep
+
+  // Read-only SQLite data feeds for live canvas widgets (sqlite_feed.ts).
+  readonly feeds?: SqliteFeedStore
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -703,6 +708,9 @@ function api_route(
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === telemetry_path) {
     return telemetry_route(request, options.telemetry, () => options.registry.now_ms())
+  }
+  if (is_feed_path(url.pathname)) {
+    return feed_route(request, url, options.feeds)
   }
   if (workspace_paths.includes(url.pathname)) return workspace_route(request, url, options)
   if (url.pathname.startsWith(path_multiplayer)) {

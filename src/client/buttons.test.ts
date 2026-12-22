@@ -58,6 +58,13 @@ const apart = new Set([
   'folders__name',
   // Never seen: a row's actions, opened by holding the row.
   'visually-hidden',
+  // Data-bound canvas widgets: plain words and rows directly on the squared paper, plus the
+  // floating view-navigation stone over the drawing.
+  'dw-word',
+  'dw-action',
+  'dw-metric',
+  'dw-row',
+  'dw-nav__word',
 ])
 
 // The tags opened with a name, each with the words of its class, up to the next tag.

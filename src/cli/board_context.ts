@@ -15,6 +15,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
+import {
+  data_bound_read,
+  data_widget_read,
+  state_defaults_read,
+  view_anchor_read,
+} from '../shared/data_feed'
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
@@ -459,17 +465,41 @@ export function page_items(
   return items
 }
 
-// A shape's words as one line: its text, its label, or a frame's name.
+// A shape's words as one line: its text, its label, a frame's name, or its live data metadata.
 export function shape_words(shape: SceneRecord): string | null {
   const props = shape.props ?? {}
   const rich = rich_plain(props.richText)
   const plain = typeof props.text === 'string' ? props.text : ''
   const named = shape.type === 'frame' && typeof props.name === 'string' ? props.name : ''
-  const words = (rich || plain || named).replace(/\s+/gu, ' ').trim()
+  const data_label = data_shape_words((shape as { meta?: unknown }).meta)
+  const words = (rich || plain || named || data_label).replace(/\s+/gu, ' ').trim()
 
   if (words === '') return null
 
   return words.length > word_chars_max ? `${words.slice(0, word_chars_max)}…` : words
+}
+
+function data_shape_words(meta: unknown): string {
+  const anchor = view_anchor_read(meta)
+  const widget = data_widget_read(meta)
+  const bound = data_bound_read(meta)
+  const defaults = state_defaults_read(meta)
+  if (!anchor && !widget && !bound) return ''
+
+  const parts: string[] = []
+  if (anchor) parts.push(`[${anchor.label}#${anchor.id}]`)
+  if (widget) {
+    const title = widget.title ? ` "${widget.title}"` : ''
+    parts.push(`${widget.kind}${title} (${widget.feed})`)
+  } else if (bound) {
+    const val = bound.select_value ? ` ${bound.select_value}` : ''
+    parts.push(`bind${val} (${bound.feed})`)
+  }
+  if (defaults) {
+    const keys = Object.keys(defaults).join(',')
+    if (keys) parts.push(`state:${keys}`)
+  }
+  return parts.join(' ')
 }
 
 // The words of tldraw's rich text, each paragraph after the last.

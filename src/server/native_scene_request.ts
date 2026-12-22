@@ -5,6 +5,7 @@ import { scene_operations_max } from '../shared/native_scene'
 export { scene_operations_max } from '../shared/native_scene'
 import { assert } from '../shared/assert'
 import { scene_record_bytes_max } from '../shared/constants'
+import { data_meta_problem } from '../shared/data_feed'
 import { sketch_check, sketch_present, sketch_role_ids } from '../shared/living_sketch'
 import { page_name_clean, page_name_length_max } from '../shared/page_name'
 import {
@@ -312,7 +313,7 @@ function record_fields_problem(record: SceneRecord, partial: boolean): string | 
       }
     }
 
-    return sketch_field_problem(record)
+    return sketch_field_problem(record) ?? data_field_problem(record)
   }
 
   for (const endpoint of [record['fromId'], record['toId']]) {
@@ -327,6 +328,21 @@ function record_fields_problem(record: SceneRecord, partial: boolean): string | 
 
   assert(record.typeName === 'binding', 'only bindings reach here')
   return null
+}
+
+function data_field_problem(record: SceneRecord): string | null {
+  assert(record.typeName === 'shape', 'only shapes carry data bindings')
+  const meta = record['meta']
+  const obj = typeof meta === 'object' && meta !== null && !Array.isArray(meta)
+    ? (meta as Record<string, unknown>)
+    : null
+  if (obj && (obj.widget !== undefined || obj.bind !== undefined)) {
+    if (record['type'] !== undefined && record['type'] !== 'geo') {
+      return `${record.id} meta.widget and meta.bind must live on a geo shape`
+    }
+  }
+  const problem = data_meta_problem(meta)
+  return problem === null ? null : `${record.id} ${problem.replace(/\.+$/, '')}`
 }
 
 function sketch_field_problem(record: SceneRecord): string | null {

@@ -199,6 +199,94 @@ Example, a shape that plays three notes when tapped and says which is sounding:
     })
   })`
 
+const feeds_help = `Live data feeds & canvas widgets:
+meta.widget, meta.bind, meta.view_anchor, meta.state_defaults.
+Feeds are read-only SQLite databases in <data_dir>/feeds/<name>.sqlite (WAL mode). External
+CLIs or scripts write rows to the path returned by \`yink feed-path --feed <name> -q\`; Yink
+watches WAL changes and updates open boards live over SSE with zero agent tokens.
+
+Workflow:
+  1. yink feed-list --json
+  2. yink feed-schema --feed <name> --json      (tables, columns, row counts, sample rows)
+  3. yink feed-query --feed <name> --sql "SELECT ..." [--params '{"k":"v"}'] --json
+  4. yink feed-query --edit edit.json [--scene scene.json] [--sample 2] --json
+     (runs every widget/bind query, returns sample rows, checks columns & state defaults)
+  5. yink whiteboard-edit --binding <file> --file edit.json --dry-run --json, then apply
+
+Shape conventions (geo shapes only for meta.widget and meta.bind):
+  Widget shape: isLocked: true, props: {geo:"card", w, h, color:"grey", fill:"none", dash:"none"}.
+                Renders boxless directly on squared paper (no borders/boxes).
+  Bound stone:  isLocked: false, props: {geo:"card", w:104, h:62, color:"grey", fill:"none",
+                text:"Name"}. Movable shape; connect with ordinary arrows + bindings (below).
+
+Views & local state:
+  meta.view_anchor:    {id, label, order?} on every shape in a view (id cannot be "all").
+                       Builds the floating camera nav + back stack. Keep views >= 120u apart.
+  meta.state_defaults: {key: "val", ...} merges across ALL shapes on the page (so a new view
+                       can declare its own keys on its header without editing existing shapes).
+
+SQL rules: single read-only SELECT or WITH statement only (no trailing semicolon, no mutating
+keywords). Named :param tokens bind from local viewer state + shape meta params (NULL if unset).
+
+meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, controls?, select_key?,
+              passive?}
+  Note: static title/subtitle fallbacks apply to kind "header" only; passive:true lets canvas
+  drags pass through empty header space (keep controls clickable).
+  header  (h:66, compact h:52)
+    rows[0]: title, subtitle?, tone?(green|rose|blue|grey), mono?(1), compact?(1)
+    controls?: [{key, options:[{value,label,reset?:{k:v}}] | options_sql, reset?:{k:v}}]
+    reset is a {key: value} object (e.g. {"step":""}), NOT an array.
+    options_sql rows: value, label, disabled?(1)
+  callout (h:58)
+    rows[0]: text (hidden if empty/0 rows), sub?, tone?, action_label?,
+             go_view?, set_key?, set_val?, set_key_2?, set_val_2?
+  metrics (h:68)
+    rows: value, label, go_view?, set_key?, set_val?, set_key_2?, set_val_2?
+  meters  (h:54, horizontal strip; 2-3 rows fit side by side)
+    rows: label, value_text, ratio (0..1), tone?(green|blue|rose)
+  list    (~38px/row; compact:1 is ~34px/row with dot instead of mark)
+    rows: id, label, meta?, mark?, tone?, compact?(1), disabled?(1), selected?(1),
+          select_val? (matches meta.widget.select_key), go_view?, set_key?, set_val?,
+          set_key_2?, set_val_2?
+  detail  (h:260-300)
+    rows[0]: kicker?, title, body? (preserves \\n line breaks), tone?, ratio?(0..1),
+             foot_bar? (text caption under bar), foot_note?
+  bars    (w:280+, h:126; scales to shape width)
+    rows: label, total, active? (rosehip overlay bar)
+  table   (~44px/row + 90 foot)
+    rows: label, count, ratio (0..1), pct, col1?, col2?
+    footer_sql rows[0]: big_val, big_label, note?
+
+meta.bind: {feed, sql, params?, select_key?, select_value?, tap_set?:{k:v}, go_view?}
+  select_key/select_value highlight the stone when state[select_key] === select_value;
+  tap_set is a {key: value} object applied on click/select (go_view optionally glides camera).
+  sql rows[0]: label, sub?, heat? (0..1 rosehip tint),
+               muted?(1) (faded tone for zero-data nodes; overrides heat; NOT for alerts)
+
+Arrow binding between two movable stones (add in the same edit's adds array):
+  {"id":"shape:new-arr","type":"arrow","x":104,"y":151,
+   "props":{"color":"grey","size":"s","start":{"x":0,"y":0},"end":{"x":40,"y":0}}},
+  {"id":"binding:new-arr-s","type":"arrow","fromId":"shape:new-arr","toId":"shape:new-a",
+   "props":{"terminal":"start","normalizedAnchor":{"x":0.5,"y":0.5},"isExact":false}},
+  {"id":"binding:new-arr-e","type":"arrow","fromId":"shape:new-arr","toId":"shape:new-b",
+   "props":{"terminal":"end","normalizedAnchor":{"x":0.5,"y":0.5},"isExact":false}}
+
+Minimal two-shape example (add base_sequence and parentId if multi-page):
+  {"adds":[
+    {"id":"shape:new-hdr","type":"geo","x":0,"y":0,"isLocked":true,
+     "props":{"geo":"card","w":680,"h":66,"color":"grey","fill":"none","dash":"none"},
+     "meta":{"view_anchor":{"id":"summary","label":"Summary","order":1},
+             "state_defaults":{"window":"7d"},
+             "widget":{"kind":"header","feed":"my-feed","title":"Summary",
+                       "controls":[{"key":"window",
+                         "options":[{"value":"24h","label":"24h"},{"value":"7d","label":"7d"}]}]}}},
+    {"id":"shape:new-kpi","type":"geo","x":0,"y":86,"isLocked":true,
+     "props":{"geo":"card","w":680,"h":68,"color":"grey","fill":"none","dash":"none"},
+     "meta":{"view_anchor":{"id":"summary","label":"Summary","order":1},
+             "widget":{"kind":"metrics","feed":"my-feed",
+               "sql":"SELECT COUNT(*) AS value, 'events' AS label FROM events"}}}
+  ]}`
+
 const sketch_help = `Living sketches (meta.sketch). Put meta.sketch on a caption shape (never inside
 its own roles) in one edit: {action, source, roles, controls, starts?, writable, gather?}.
 roles maps role names (1-64 chars) to arrays of shape ids (up to 128 shapes total; shape:new-*
@@ -277,6 +365,10 @@ Usage: yink <command> [options]
   workflow-stop   Stop a workflow's run
   workflow-remove Remove a workflow and its ended runs
   telemetry-summary Summarise the person's taps: screens, controls, repeats, Home's load
+  feed-list       List read-only SQLite data feeds available to canvas widgets
+  feed-schema     Inspect tables, columns, row counts, and sample rows of a feed
+  feed-query      Test a read-only SQL query or validate all queries in an edit file
+  feed-path       Print the WAL SQLite file path for a named feed (for external writers)
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
@@ -876,6 +968,11 @@ Use empty adds, updates and deletes arrays for a controls-only edit.
 
 ${sketch_help}
 
+Live data apps (meta.widget, meta.bind, meta.view_anchor, meta.state_defaults): bind geo shapes
+to read-only SQLite SELECTs over a host feed. whiteboard-edit checks metadata and SQL safety; run
+\`yink feed-query --edit edit.json --json\` to execute every query before writing. See
+\`yink feed-query --help\` for widget kinds and expected SQL columns.
+
 ${script_help}
 
 A dashed or dotted line shape is dashed one piece at a time: each piece between two of its
@@ -1012,6 +1109,28 @@ bounds.y + py / scale). Lists up to ${render_shapes_listed_max} shapes (shapes_c
 Limits: up to ${ids_max} shape IDs; area up to ${extent_max} units per side. Missing IDs fail with
 unknown_shapes; empty areas fail with area_empty (exit 3). Opens a local tab automatically unless
 --no-open is set (stage_closed, exit 4).`,
+  'feed-list': `Usage: yink feed-list [--json] [--quiet]
+List read-only SQLite data feeds in <data_dir>/feeds/, with tables, size, and last-updated time.
+With --quiet prints one feed name per line.`,
+  'feed-schema': `Usage: yink feed-schema --feed <name> [--sample <0-10>] [--json]
+Inspect every table and view in a SQLite feed read-only: row counts, column names and types, and
+sample rows (default 3). Use this before writing SQL for meta.widget or meta.bind shapes.`,
+  'feed-path': `Usage: yink feed-path --feed <name> [--json] [--quiet]
+Ensure <data_dir>/feeds/ exists and print the absolute SQLite path for <name>. External CLIs,
+workflows, and scripts write WAL-mode SQLite databases here; Yink watches them read-only and
+pushes live updates to open canvases over SSE. Use -q for bare path scripting.`,
+  'feed-query': `Usage:
+  yink feed-query --feed <name> (--sql <select> | --sql - | --file <path>)
+      [--params <json>] --json
+  yink feed-query --edit <edit.json> [--scene <scene.json>] [--sample <0-10>]
+      [--params <json>] --json
+
+Test a single read-only SELECT/WITH query against a feed, or pass --edit <edit.json> to execute
+every meta.widget and meta.bind query in a whiteboard-edit payload using its meta.state_defaults
+(plus any existing defaults from --scene and overrides from --params), returning sample rows
+(default 2) plus any errors or missing-column warnings.
+
+${feeds_help}`,
   'script-try': `Usage: yink script-try --scene <scene.json> [--edit <edit.json>]
     --shape <id> [--source <file>] [--tap <id-or-role>[@x,y]]
     [--touches <touches.json>] [--seconds <n>] --json

@@ -33,6 +33,7 @@ import { rtc_compatible, rust_rtc } from './rtc'
 import { direct_log_keep } from './direct_log'
 import { tally_keep } from './direct_tally'
 import { TelemetryStore } from './telemetry_store'
+import { SqliteFeedStore } from './sqlite_feed'
 import { VoiceKeep } from './voice_keep'
 import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
@@ -201,6 +202,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
       now_ms: time_real.now_ms,
       log: (line) => console.error(line),
     }),
+    feeds: new SqliteFeedStore(path.join(options.data_directory, 'feeds')),
     on_fatal,
   }
   let server
@@ -208,6 +210,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   try {
     server = await server_start({ ...shared, port: options.port })
   } catch (error) {
+    shared.feeds.close()
     file.close()
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
     void wake.close().catch(on_fatal)
@@ -221,7 +224,9 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   sweep_install(options.data_directory, registry, work, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
-  shutdown_install(options.data_directory, servers, work, wake, registry, file, on_fatal)
+  shutdown_install(
+    options.data_directory, servers, work, wake, registry, file, shared.feeds, on_fatal,
+  )
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
@@ -290,6 +295,7 @@ function shutdown_install(
   wake: BoardWake,
   registry: BoardRegistry,
   file: HomeFile,
+  feeds: SqliteFeedStore,
   on_fatal: (error: Error) => void,
 ) {
   assert(path.isAbsolute(root), 'the board stops in its own data directory')
@@ -311,6 +317,7 @@ function shutdown_install(
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, retired, wake.close()])
     phase = 'closing'
+    feeds.close()
     registry.close()
     file.close()
     server_state_release(root)

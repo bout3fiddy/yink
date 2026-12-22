@@ -1,0 +1,198 @@
+// Generic HTTP routes for read-only SQLite canvas feeds:
+//   POST /api/feeds/:name/query   — batched parameterized read-only SELECTs
+//   GET  /api/feeds/:name/stream  — SSE `{ feed, rev, updated_ms }` change pings
+
+import { assert } from '../shared/assert'
+import {
+  feed_api_prefix,
+  feed_batch_max,
+  feed_name_valid,
+  type FeedBatchRequest,
+  type FeedQueryItem,
+  type SqlValue,
+} from '../shared/data_feed'
+import { time_real, type Time, type TimerHandle } from '../shared/time'
+import { json_error } from './http_body'
+import type { SqliteFeedStore } from './sqlite_feed'
+
+const query_body_bytes_max = 128 * 1024
+const keepalive_ms = 5_000
+
+export function is_feed_path(pathname: string): boolean {
+  assert(typeof pathname === 'string', 'pathname is a string')
+  const matched = pathname.startsWith(feed_api_prefix)
+  assert(!matched || pathname.length >= feed_api_prefix.length, 'prefix matches length')
+  return matched
+}
+
+function parse_feed_path(
+  pathname: string,
+): { name: string; action: 'query' | 'stream' } | null {
+  assert(typeof pathname === 'string', 'pathname is a string')
+  if (!pathname.startsWith(feed_api_prefix)) return null
+  const rest = pathname.slice(feed_api_prefix.length)
+  const parts = rest.split('/')
+  if (parts.length !== 2) return null
+  const [name, action] = parts
+  if (!name || !feed_name_valid(name)) return null
+  if (action !== 'query' && action !== 'stream') return null
+  assert(feed_name_valid(name), 'parsed feed name is valid')
+  return { name, action }
+}
+
+function parse_batch(body: unknown): FeedQueryItem[] | null {
+  assert(feed_batch_max > 0, 'batch limit is positive')
+  if (!body || typeof body !== 'object') return null
+  const queries = (body as Partial<FeedBatchRequest>).queries
+  if (!Array.isArray(queries) || queries.length === 0 || queries.length > feed_batch_max) {
+    return null
+  }
+  const out: FeedQueryItem[] = []
+  for (const item of queries) {
+    if (!item || typeof item !== 'object') return null
+    const obj = item as Record<string, unknown>
+    if (typeof obj.id !== 'string' || obj.id.length === 0 || obj.id.length > 128) return null
+    if (typeof obj.sql !== 'string' || obj.sql.trim() === '') return null
+    const params: Record<string, SqlValue> = {}
+    if (obj.params !== undefined) {
+      if (!obj.params || typeof obj.params !== 'object' || Array.isArray(obj.params)) return null
+      for (const [k, v] of Object.entries(obj.params as Record<string, unknown>)) {
+        if (v === null || typeof v === 'string' || typeof v === 'number') params[k] = v
+      }
+    }
+    out.push({ id: obj.id, sql: obj.sql, params })
+  }
+  assert(out.length === queries.length, 'every query item validated')
+  return out
+}
+
+function feed_stream_response(
+  name: string,
+  store: SqliteFeedStore,
+  time: Time,
+): Response {
+  assert(feed_name_valid(name), 'stream feed name is valid')
+  const encoder = new TextEncoder()
+  let unsubscribe: (() => void) | null = null
+  let keepalive: TimerHandle | null = null
+  let closed = false
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const push = (payload: { feed: string; rev: number; updated_ms: number }) => {
+        if (closed) return
+        try {
+          const line =
+            `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
+          controller.enqueue(encoder.encode(line))
+        } catch {
+          closed = true
+        }
+      }
+      const ping = () => {
+        keepalive = null
+        if (closed) return
+        try {
+          controller.enqueue(encoder.encode(`: ping ${time.now_ms()}\n\n`))
+          keepalive = time.timeout_set(ping, keepalive_ms, true)
+        } catch {
+          closed = true
+        }
+      }
+      push(store.ping_of(name))
+      unsubscribe = store.subscribe(name, push)
+      keepalive = time.timeout_set(ping, keepalive_ms, true)
+    },
+    cancel() {
+      closed = true
+      unsubscribe?.()
+      if (keepalive !== null) time.timeout_clear(keepalive)
+      keepalive = null
+    },
+  })
+
+  assert(keepalive_ms > 0, 'keepalive interval is positive')
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    },
+  })
+}
+
+async function feed_query_response(
+  request: Request,
+  name: string,
+  store: SqliteFeedStore,
+): Promise<Response> {
+  assert(feed_name_valid(name), 'query feed name is valid')
+  let raw_text: string
+  try {
+    raw_text = await request.text()
+  } catch {
+    return json_error(400, 'invalid_body', 'Could not read query payload.')
+  }
+  if (Buffer.byteLength(raw_text, 'utf8') > query_body_bytes_max) {
+    return json_error(413, 'query_too_large', 'Query batch exceeds size limit.')
+  }
+
+  let parsed_json: unknown
+  try {
+    parsed_json = JSON.parse(raw_text)
+  } catch {
+    return json_error(400, 'invalid_json', 'Expected JSON query batch.')
+  }
+
+  const queries = parse_batch(parsed_json)
+  if (!queries) {
+    return json_error(
+      400,
+      'invalid_query_batch',
+      'Provide 1 to 48 valid read-only SQL queries.',
+    )
+  }
+
+  const result = store.query_batch(name, queries)
+  assert(result.feed === name, 'batch response matches feed name')
+  return new Response(JSON.stringify(result), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
+
+export async function feed_route(
+  request: Request,
+  url: URL,
+  store: SqliteFeedStore | undefined,
+  time: Time = time_real,
+): Promise<Response> {
+  assert(is_feed_path(url.pathname), 'feed_route handles only feed paths')
+  if (!store) {
+    return json_error(
+      503,
+      'feeds_unavailable',
+      'Data feeds are not enabled on this host.',
+    )
+  }
+
+  const parsed = parse_feed_path(url.pathname)
+  if (!parsed) return json_error(404, 'feed_route_not_found', 'Unknown feed endpoint.')
+  assert(parsed.action === 'query' || parsed.action === 'stream', 'known feed action')
+
+  if (parsed.action === 'stream') {
+    if (request.method !== 'GET') {
+      return json_error(405, 'method_not_allowed', 'Use GET for feed streams.')
+    }
+    return feed_stream_response(parsed.name, store, time)
+  }
+
+  if (request.method !== 'POST') {
+    return json_error(405, 'method_not_allowed', 'Use POST for feed queries.')
+  }
+  return feed_query_response(request, parsed.name, store)
+}
