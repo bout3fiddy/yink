@@ -58,7 +58,7 @@ export type Frame =
   // board.
   | { type: typeof frame.app; id: 0; app: string; generation: string | null; direct?: boolean }
 
-const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
+export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 const digest_pattern = /^[0-9a-f]{64}$/
 
 // The frames that belong to no stream: what the Mac says of itself.

@@ -23,6 +23,7 @@ import {
   live_message_take,
   close_code_ok,
   reason_cut,
+  methods,
   request_head_fits,
   type Frame,
   type Header,
@@ -204,6 +205,8 @@ export class HandshakeCore {
 
     // A page elsewhere may not write here, nor open a live connection, with this device's key.
     if (writes && v.origin !== this.own_origin) return { refused: nothing_here }
+
+    if (!methods.some((method) => method === v.method)) return { refused: not_allowed }
 
     if (!request_head_fits(v.method, v.path, v.headers)) return { refused: unfit }
 
