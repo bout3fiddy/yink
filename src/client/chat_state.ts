@@ -608,6 +608,9 @@ type ComposerProps = {
 
   // The agent the field's words go to, on a board with several.
   lane: string | null
+
+  // Another board (and page) the person is currently viewing beside this chat.
+  viewing_context?: { readonly board: string; readonly page?: string }
 }
 
 type BoardChatProps = {
@@ -616,6 +619,7 @@ type BoardChatProps = {
   online: boolean
   editor: Editor | null
   viewing: boolean
+  viewing_context?: { readonly board: string; readonly page?: string }
   first?: ChatResponse
 
   // Only these of the board's chats, by the id of the agent that began each, as a workflow's
@@ -1012,7 +1016,16 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
     const { text, selection, crop, voice, crops, video } = current
     const said = lead === undefined ? text : words_join(lead, text.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
-    request = send_prepare(words, selection, crop, voice, crops, video, request_page(props.editor))
+    request = send_prepare(
+      words,
+      selection,
+      crop,
+      voice,
+      crops,
+      video,
+      request_page(props.editor),
+      props.viewing_context,
+    )
   } catch (error) {
     if (!(error instanceof SendError)) throw error
 
@@ -1148,6 +1161,7 @@ async function composer_aside(
       undefined,
       undefined,
       request_page(props.editor),
+      props.viewing_context,
     )
   } catch (error) {
     if (error instanceof SendError) return { kind: 'refused', message: error.message }

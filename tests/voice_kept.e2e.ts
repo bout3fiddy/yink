@@ -205,7 +205,8 @@ test.describe('pinned chat across board switches', () => {
     await board_switch(ipad, 'Second board', other, async () => {
       await expect(row(ipad)).toHaveAccessibleName('Recording')
     })
-    await ipad.getByRole('button', { name: 'Switch to Second board' }).click()
+    await ipad.locator('[aria-controls="chat-rooms"]').click()
+    await ipad.locator('.chat__rooms').getByRole('button', { name: /Second board/ }).click()
     await expect(ipad.getByRole('button', { name: 'Record a voice message' })).toBeEnabled()
     await expect.poll(() => draft_voices(ipad, session)).toEqual([session])
     expect(await draft_voices(ipad, other)).toEqual([])
@@ -214,7 +215,8 @@ test.describe('pinned chat across board switches', () => {
 
     // Back on the board where it began, the recording waits and sends there alone.
     await board_switch(ipad, 'First board', session)
-    await ipad.getByRole('button', { name: 'Switch to First board' }).click()
+    await ipad.locator('[aria-controls="chat-rooms"]').click()
+    await ipad.locator('.chat__rooms').getByRole('button', { name: /First board/ }).click()
     await panel_arrived(ipad.getByRole('complementary', { name: 'Chat' }))
     await waits(ipad)
     expect(await loud(ipad).count()).toBeGreaterThan(8)

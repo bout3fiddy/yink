@@ -32,6 +32,10 @@
   color: var(--lead);
 }
 
+.chat__agent.chat__switch.chat__switch--empty {
+  padding: 0 12px 0 14px;
+}
+
 .chat__switch-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -131,6 +135,94 @@
   box-shadow: none;
 }
 
+/* The list's rows run to the sheet's edge, which scrolls, so their focus ring is drawn inside
+   them rather than cut off at the edge. */
+:where(:root:not([data-pressed])) .chat__rooms .button:focus-visible {
+  outline-offset: calc(0px - var(--stroke-firm));
+}
+
+/* Find a chat or board: a field, a well on the blotter, a finger tall, standing on the edge the
+   headings and the rows' discs stand on. Its clear cross is at its end, a finger wide, so the
+   well keeps its room on that side in the field instead. */
+.chat__rooms-search-wrap {
+  padding: 0 12px 8px;
+}
+
+.chat__rooms-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 0 0 0 12px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  color: var(--lead);
+}
+
+:where(:root:not([data-pressed])) .chat__rooms-search:focus-within {
+  box-shadow: 0 0 0 var(--stroke-firm) var(--green);
+}
+
+.chat__rooms-search-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+.chat__rooms-search-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chat__rooms-search:focus-within .chat__rooms-search-icon {
+  color: var(--ink);
+}
+
+/* Sixteen pixels or more: Safari on the iPad zooms the page into any smaller field it focuses.
+   The well draws the ring, not the field in it. */
+.chat__rooms-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 10px 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-body);
+  text-overflow: ellipsis;
+  outline: none;
+}
+
+.chat__rooms-search-input:focus-visible {
+  outline: none;
+}
+
+.chat__rooms-search-input::placeholder {
+  color: var(--lead);
+}
+
+.chat__rooms-search-input::-webkit-search-cancel-button,
+.chat__rooms-search-input::-webkit-search-decoration {
+  appearance: none;
+}
+
+/* Under the pointer the cross darkens, as a word does. */
+@media (hover: hover) {
+  .chat__rooms-search-clear:hover {
+    color: var(--ink);
+  }
+}
+
+.chat__rooms-search-clear svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A part of the list: its name in small lead, on the content edge, and its rows. Space alone
+   parts one from the next. */
 .chat__rooms-part {
   display: grid;
   gap: 2px;
@@ -149,6 +241,45 @@
   font-weight: 600;
 }
 
+/* Earlier chats, folded: a row named as the parts are named, with how many at its end and the
+   caret that turns as it opens. */
+.chat__rooms-fold-label {
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__rooms-fold-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__rooms-fold-caret {
+  display: inline-grid;
+  place-items: center;
+  transition: transform var(--quick) var(--ease);
+}
+
+.chat__rooms-fold[aria-expanded='true'] .chat__rooms-fold-caret {
+  transform: rotate(180deg);
+}
+
+.chat__rooms-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
 .chat__rooms-list {
   display: grid;
   gap: 2px;
@@ -157,24 +288,16 @@
   list-style: none;
 }
 
-/* A chat is a row of the list: its agent's disc, its name, and the last said under it. */
+/* A chat is a row of the list: its agent's disc, its name, and the last said under it. Under
+   the pointer, the row's wash (buttons.css); the open chat stays pale moss under it. */
 .chat__room {
+  --cut: var(--sheet);
   gap: 14px;
 }
 
 .chat__room[aria-current='true'] {
   --cut: var(--moss);
   background: var(--moss);
-}
-
-@media (hover: hover) {
-  .chat__room:not([aria-current='true']):hover {
-    background-color: var(--wash);
-  }
-}
-
-.chat__room {
-  --cut: var(--sheet);
 }
 
 .chat__room .chat__disc {
@@ -208,10 +331,34 @@
   padding-block: 6px;
 }
 
+/* The agent's name, then the board it lives on in lead. The board gives way first; the name
+   cuts itself short only when the board has gone. */
+.chat__room-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
 .chat__room-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ink);
   font: var(--text-body);
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__room-origin {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat__room[aria-current='true'] .chat__room-name {
@@ -226,6 +373,24 @@
   white-space: nowrap;
 }
 
+/* A new chat on a board: a pale moss disc with the evergreen plus, where an agent's would be. */
+.chat__room-start-disc {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--moss);
+  color: var(--green);
+}
+
+.chat__room-start-disc svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* When it last spoke, and under it its news: evergreen for new words, amber while it asks. */
 .chat__room-when {
   display: grid;
   flex: none;
@@ -243,8 +408,13 @@
   font-weight: 600;
 }
 
-/* Its news: how many new, in an evergreen count under the time. */
-.chat__room-news {
+.chat__room-when[data-asking='true'] {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.chat__room-news,
+.chat__room-asking {
   display: grid;
   box-sizing: border-box;
   min-width: var(--count);
@@ -252,25 +422,38 @@
   padding: 0 6px;
   place-items: center;
   border-radius: var(--round);
-  background: var(--green);
   color: var(--white);
   font: var(--text-count);
 }
 
-/* On a phone each chat is one line, a row of 48: its creature, its name, cut only where it
-   meets the time, and the time at the row's end. The last words wait in the chat itself. */
-@media (max-width: 720px) {
-  .chat__room-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+.chat__room-news {
+  background: var(--green);
+}
 
-  .chat__room-line {
+.chat__room-asking {
+  background: var(--amber);
+}
+
+/* On a phone each chat on this board is one line, a row of 48: its creature, its name, cut only
+   where it meets the time, and the time at the row's end. The last words wait in the chat
+   itself. A chat on another board puts the board under its agent's name, two lines, so where
+   it lives is always said; a board to start a chat on, found by a search, keeps its project. */
+@media (max-width: 720px) {
+  .chat__room:not(.chat__room--start[data-other='true']) .chat__room-line {
     display: none;
   }
 
-  /* Its news stands beside the time, so the row stays one line. */
+  .chat__room[data-other='true'] .chat__room-what {
+    padding-block: 4px;
+  }
+
+  .chat__room[data-other='true'] .chat__room-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  /* Its news stands beside the time, so the row stays compact. */
   .chat__room-when {
     grid-auto-flow: column;
     align-items: center;

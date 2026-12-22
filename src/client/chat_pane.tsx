@@ -56,14 +56,16 @@ import {
 import {
   ChatSwitch,
   ChatsSheet,
+  GlobalChatsSwitch,
   PeopleSwitch,
   room_name,
   room_when,
+  type GlobalSheetProps,
   type PeopleRoom,
 } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
-import { icon_newest } from './icons'
+import { icon_newest, icon_row_opens } from './icons'
 import { keyboard_covered_px } from './screen_keyboard'
 import { Button } from './button'
 
@@ -107,8 +109,12 @@ export type ChatProps = {
   // workflow's panel, which has no board beside it.
   empty?: string
 
-  // Shown when the open chat belongs to a different board than the screen beside it.
-  other_board?: { name: string; current?: string; onSwitch?: () => void }
+  // Shown when the open chat belongs to a different board than the screen beside it: names the
+  // chat's home board and jumps the canvas there if tapped.
+  other_board?: { origin: string; onGoBoard?: () => void }
+
+  // Workspace-wide chats across all boards, for the global Chats dropdown.
+  global_chats?: GlobalSheetProps
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -143,6 +149,16 @@ function thread_of(props: ChatProps) {
   return { rooms, named, room, shown, entries, tray, waiting_shown }
 }
 
+function can_list_chats(props: ChatProps, room: Room | null): boolean {
+  const other = props.global_chats?.data
+  return (
+    room !== null ||
+    props.people !== undefined ||
+    other?.has_any_other === true ||
+    other?.start_on_screen !== null
+  )
+}
+
 function Conversation(props: ChatProps) {
   const { chat, lane, people } = props
   const { rooms, named, room, shown, entries, tray, waiting_shown } = thread_of(props)
@@ -158,7 +174,7 @@ function Conversation(props: ChatProps) {
   use_tray_handoff(root, shown.filter(work_docked).map((entry) => entry.key))
   const [sheet, sheet_set] = useState<CrewSheet>(null)
   const in_people = people?.open === true
-  const listing = sheet === 'chats' && (room !== null || people !== undefined)
+  const listing = sheet === 'chats' && can_list_chats(props, room)
   const shows = listing ? 'list' : in_people ? 'people' : `chat:${lane}`
   use_chat_turn(root, shows, listing || in_people ? shows : carry ? `carry:${carry.chat}` : 'field')
   use_sent_glide(root, shows)
@@ -317,7 +333,7 @@ function room_looks(props: ViewProps) {
 
 // The list of chats the head's pill opens, the people's chat first when there is one.
 function HeadSheet(props: ViewProps & { close: () => void }) {
-  const { rooms, room, named, people, close } = props
+  const { rooms, room, named, people, close, global_chats } = props
   const { connected, working } = room_looks(props)
   const now_ms = Date.now()
   return (
@@ -342,6 +358,7 @@ function HeadSheet(props: ViewProps & { close: () => void }) {
       }}
       close={close}
       when={(ms) => room_when(ms, now_ms)}
+      global={global_chats}
     />
   )
 }
@@ -351,17 +368,51 @@ function HeadSheet(props: ViewProps & { close: () => void }) {
 // is said there instead. The chat holds which of the head's sheets is open.
 type HeadProps = ViewProps & { sheet: CrewSheet; sheet_set: (sheet: CrewSheet) => void }
 
+function ChatOriginLink({
+  other_board,
+}: {
+  other_board: { origin: string; onGoBoard?: () => void }
+}) {
+  return (
+    <div className="chat__page-context">
+      {other_board.onGoBoard ? (
+        <Button
+          kind="quiet"
+          className="chat__origin-link"
+          aria-label={`Open ${other_board.origin}`}
+          onClick={other_board.onGoBoard}
+        >
+          <span className="chat__page-context-label">{other_board.origin}</span>
+          <span className="chat__origin-chevron" aria-hidden="true">
+            {icon_row_opens}
+          </span>
+        </Button>
+      ) : (
+        <span className="chat__page-context-label">{other_board.origin}</span>
+      )}
+    </div>
+  )
+}
+
 function ChatHead(props: HeadProps) {
-  const { chat, rooms, room, named, people } = props
+  const { chat, rooms, room, named, people, global_chats } = props
   const standing = standing_text(props)
   const { connected, working } = room_looks(props)
-  const news = rooms.reduce((count, one) => count + one.unread, 0)
+  const global_other =
+    global_chats !== undefined &&
+    (global_chats.data.has_any_other || global_chats.data.start_on_screen !== null)
+  const news =
+    global_chats?.data.other_unread ?? rooms.reduce((count, one) => count + one.unread, 0)
   const who = (end: ((name: string) => void) | undefined, chats: ChatsToggle) =>
-    standing !== null ? (
+    standing !== null && !global_other ? (
       <StandingLine standing={standing} />
     ) : people && (people.open || room === null) ? (
       <PeopleSwitch news={news} open={chats.open} toggle={chats.toggle} />
-    ) : room === null ? null : (
+    ) : room === null ? (
+      global_other ? (
+        <GlobalChatsSwitch news={news} open={chats.open} toggle={chats.toggle} />
+      ) : null
+    ) : (
       <ChatSwitch
         room={room}
         rooms={rooms}
@@ -371,12 +422,17 @@ function ChatHead(props: HeadProps) {
         open={chats.open}
         toggle={chats.toggle}
         end={end}
+        other_unread={global_chats?.data.other_unread}
       />
     )
   const sheet = (close: () => void) =>
-    (room !== null || people) && <HeadSheet {...props} close={close} />
+    (room !== null || people || global_other) && <HeadSheet {...props} close={close} />
   const headed =
-    chat.crew.length > 0 || rooms.length > 0 || chat.starting !== null || people !== undefined
+    chat.crew.length > 0 ||
+    rooms.length > 0 ||
+    chat.starting !== null ||
+    people !== undefined ||
+    global_other
 
   return (
     <header className="chat__head">
@@ -398,15 +454,11 @@ function ChatHead(props: HeadProps) {
       ) : (
         standing && <StandingLine standing={standing} />
       )}
+      {props.sheet === null && standing !== null && global_other && (
+        <StandingLine standing={standing} />
+      )}
       {props.sheet === null && props.other_board && (
-        <div className="chat__page-context">
-          <span className="chat__page-context-label">{props.other_board.name}</span>
-          {props.other_board.current !== undefined && props.other_board.onSwitch && (
-            <Button kind="quiet" onClick={props.other_board.onSwitch}>
-              {`Switch to ${props.other_board.current}`}
-            </Button>
-          )}
-        </div>
+        <ChatOriginLink other_board={props.other_board} />
       )}
     </header>
   )

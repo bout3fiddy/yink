@@ -4,6 +4,7 @@
 
 import type { BoardMember } from './board_member'
 import { assert } from './assert'
+import { board_id_pattern } from './board_session'
 
 import { crop_ref_valid, crops_valid, pictures_count_max, type CropRef } from './chat_crop'
 import { voice_ref_valid, type VoiceRef } from './chat_voice'
@@ -115,6 +116,13 @@ export type BoardEvent = {
 
   // That page's name when it was sent, as every screen shows it, from the board's own page.
   page_name?: string
+
+  // Another board (and optionally page) the person was viewing when they sent to this chat, so
+  // the agent knows that context exists and can read it if relevant.
+  viewing_board?: string
+  viewing_board_name?: string
+  viewing_page?: string
+  viewing_page_name?: string
   include_sketch?: boolean
   crop?: CropRef
 
@@ -217,6 +225,10 @@ export type EventRequest = Pick<
   | 'held_for'
   | 'page'
   | 'page_name'
+  | 'viewing_board'
+  | 'viewing_board_name'
+  | 'viewing_page'
+  | 'viewing_page_name'
   | 'include_sketch'
   | 'selection'
   | 'crop'
@@ -424,8 +436,17 @@ export const delivery_text = (event: BoardEvent) =>
 export const request_page_valid = (page: unknown): page is string =>
   typeof page === 'string' && page_id_pattern.test(page)
 
+export const request_viewing_board_valid = (board: unknown): board is string =>
+  typeof board === 'string' && board_id_pattern.test(board)
+
 const request_page_name_valid = (name: unknown): name is string =>
   typeof name === 'string' && page_name_clean(name) === name
+
+const request_viewing_board_name_valid = (name: unknown): name is string =>
+  typeof name === 'string' &&
+  name.trim() !== '' &&
+  [...name].length <= 120 &&
+  !text_controls.test(name)
 
 // Words alone need words. A request with a recording, a picture, a video, a selection or a
 // legacy sketch may have none. A recording, a picture or a video goes without a sketch or a
@@ -437,6 +458,31 @@ export function event_request_complete(request: EventRequest): boolean {
 
   if (request.page_name !== undefined) {
     if (request.page === undefined || !request_page_name_valid(request.page_name)) return false
+  }
+
+  if (request.viewing_board !== undefined && !request_viewing_board_valid(request.viewing_board)) {
+    return false
+  }
+
+  if (request.viewing_board_name !== undefined) {
+    if (
+      request.viewing_board === undefined ||
+      !request_viewing_board_name_valid(request.viewing_board_name)
+    ) {
+      return false
+    }
+  }
+
+  if (request.viewing_page !== undefined) {
+    if (request.viewing_board === undefined || !request_page_valid(request.viewing_page)) {
+      return false
+    }
+  }
+
+  if (request.viewing_page_name !== undefined) {
+    if (request.viewing_page === undefined || !request_page_name_valid(request.viewing_page_name)) {
+      return false
+    }
   }
 
   const alone = !request.selection && request.include_sketch === false

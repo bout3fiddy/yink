@@ -51,6 +51,7 @@ import {
   request_size_bytes_max,
   request_page_valid,
   request_text_valid,
+  request_viewing_board_valid,
   whiteboard_path,
   whiteboard_protocol,
   type BoardEvent,
@@ -74,6 +75,10 @@ export type Send = {
 
   // The page this device was on: the agent draws there.
   page?: string
+
+  // Another board (and page) the person was viewing while sending to this chat.
+  viewing_board?: string
+  viewing_page?: string
 }
 
 // Keep the legacy draft flag false on disk, so an old page never upgrades this to a board share.
@@ -412,6 +417,9 @@ function send_valid(value: Partial<Send>): value is Send {
     typeof sketch === 'boolean' &&
     (text === undefined || (request_text_valid(text) && text.length > 0)) &&
     (value.page === undefined || request_page_valid(value.page)) &&
+    (value.viewing_board === undefined || request_viewing_board_valid(value.viewing_board)) &&
+    (value.viewing_page === undefined ||
+      (value.viewing_board !== undefined && request_page_valid(value.viewing_page))) &&
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (value.crop === undefined ||
       (!sketch && crop_draft_valid(value.crop, value.crop?.session))) &&
@@ -492,6 +500,7 @@ export function send_prepare(
   crops?: CropDraft[],
   video?: VideoRef,
   page?: string,
+  viewing?: { readonly board: string; readonly page?: string },
 ): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
@@ -512,6 +521,8 @@ export function send_prepare(
     ...(video && { video }),
     ...(text ? { text } : {}),
     ...(page !== undefined && { page }),
+    ...(viewing !== undefined && { viewing_board: viewing.board }),
+    ...(viewing?.page !== undefined && { viewing_page: viewing.page }),
   }
 
   const light = { ...body, crop: undefined, crops: undefined, voice: undefined }
@@ -553,7 +564,10 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   // A board from before pages refuses a page, so it is not told one.
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
-  const sent = capability.pages === true ? send : { ...send, page: undefined }
+  const sent =
+    capability.pages === true
+      ? send
+      : { ...send, page: undefined, viewing_board: undefined, viewing_page: undefined }
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
     ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
     method: 'POST',

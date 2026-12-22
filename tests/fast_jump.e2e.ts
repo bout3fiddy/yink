@@ -87,13 +87,15 @@ test('fast jumper and cross-board open chat work end to end', async ({ page }) =
   await shot_checked(page, 'fast-jump-ipad.png')
 
   // Pressing Enter jumps directly to Issues, skips Board Home, and keeps Board UX/UI Design's
-  // open chat on the side until explicitly switched.
+  // open chat on the side with its board origin link, and the global Chats dropdown switches to
+  // Issues in one tap.
   await input.press('Enter')
   await expect(dialog).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/s/${issues}`))
   await expect(page.locator('.board-home')).toHaveCount(0)
   await expect(page.locator('#board-chat')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Switch to Issues' })).toBeVisible()
-  await page.getByRole('button', { name: 'Switch to Issues' }).click()
-  await expect(page.getByRole('button', { name: 'Switch to Issues' })).toHaveCount(0)
+  await expect(page.locator('.chat__origin-link')).toContainText('Board UX/UI Design')
+  await page.locator('[aria-controls="chat-rooms"]').click()
+  await page.locator('.chat__rooms').getByRole('button', { name: /Issues/ }).click()
+  await expect(page.locator('.chat__origin-link')).toHaveCount(0)
 })

@@ -4,7 +4,7 @@
 // device's own knowledge, read from the marks its chats keep.
 
 import { useSyncExternalStore } from 'react'
-import { use_visit } from './visit'
+import { use_visible_visit, use_visit } from './visit'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
 import { ask_days_valid, asks_valid, type Ask, type AskDays } from '../shared/board_asks'
@@ -58,6 +58,20 @@ export function use_latest(): HomeNews | null {
     read: latest_read, parse: latest_parse, show: latest_publish,
     keep: (text) => kept_write('latest', text),
   }), [])
+  return latest
+}
+
+// Live workspace news only while a drawer or sheet is actually open; ends with the visit or
+// the drawer closing so leaving a board never leaves `/api/latest` open.
+export function use_latest_while(active: boolean): HomeNews | null {
+  const latest = useSyncExternalStore(latest_subscribe, latest_now)
+  use_visible_visit(() => {
+    if (!active) return
+    return list_poll({
+      read: latest_read, parse: latest_parse, show: latest_publish,
+      keep: (text) => kept_write('latest', text),
+    })
+  }, [active])
   return latest
 }
 

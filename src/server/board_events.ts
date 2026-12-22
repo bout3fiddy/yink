@@ -107,6 +107,10 @@ const event_keys = new Set([
   'turn',
   'page',
   'page_name',
+  'viewing_board',
+  'viewing_board_name',
+  'viewing_page',
+  'viewing_page_name',
   'include_sketch',
   'selection',
   'selected_shapes',
@@ -1398,6 +1402,14 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
     ...(request.held_for === undefined ? {} : { held_for: request.held_for }),
     ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.page_name === undefined ? {} : { page_name: request.page_name }),
+    ...(request.viewing_board === undefined ? {} : { viewing_board: request.viewing_board }),
+    ...(request.viewing_board_name === undefined
+      ? {}
+      : { viewing_board_name: request.viewing_board_name }),
+    ...(request.viewing_page === undefined ? {} : { viewing_page: request.viewing_page }),
+    ...(request.viewing_page_name === undefined
+      ? {}
+      : { viewing_page_name: request.viewing_page_name }),
     ...(request.include_sketch === undefined ? {} : { include_sketch: request.include_sketch }),
     id,
     kind,

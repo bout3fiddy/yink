@@ -3,7 +3,7 @@
 // server never has to know which board anyone is looking at. Switching boards changes the
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
 
-import { board_home_chosen } from './board_home_open'
+import { board_home_chosen, board_home_hold } from './board_home_open'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LineNotice } from './line_notice'
 import { use_turn } from './motion'
@@ -36,6 +36,7 @@ import {
 } from './late_pages'
 import { use_chat_open } from './chat_drawer'
 import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
+import { chat_lane_keep } from './chat_state'
 import type { ActiveCanvas } from './draw_page'
 import type { ChatScope } from './chat_scope'
 import { use_media } from './use_media'
@@ -89,7 +90,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const board_title = session === null ? null : board_label(session)
   use_app_title(screen, session, filed, opened)
   const turn = use_turn(screen === 'board' ? screen : place)
-  const chat = use_app_chat(role, screen, active, board_title)
+  const chat = use_app_chat(role, screen, active, board_title, sessions, choose)
 
   const shell = (
     <SessionShell
@@ -123,6 +124,8 @@ function use_app_chat(
   screen: Screen,
   board: string | null,
   board_title: string | null,
+  sessions: SessionsState,
+  onChoose: (id: string) => void,
 ) {
   const [canvas, canvas_set] = useState<ActiveCanvas | null>(null)
   const [scope, scope_set] = useState<ChatScope | null>(null)
@@ -152,7 +155,20 @@ function use_app_chat(
   const narrow = use_media('(max-width: 720px)')
   const showing = on_board ? chat_open : !narrow && chat_open && pinned !== null
   const linked = board !== null && canvas?.session === board ? canvas.linked : false
-  const on_switch = on_board ? () => chat_pin_set(board, board_title) : undefined
+  const on_select_chat = useCallback(
+    (target_board: string, target_title: string, target_lane: string | null) => {
+      if (target_lane !== null) chat_lane_keep(target_board, target_lane)
+      chat_pin_set(target_board, target_title)
+    },
+    [],
+  )
+  const on_go_board = useCallback(
+    (target_board: string) => {
+      board_home_hold(target_board)
+      onChoose(target_board)
+    },
+    [onChoose],
+  )
   const mounted = (on_board || (chat_open && pinned !== null)) && chat_session !== null
   const host = mounted ? (
     <DrawChatHost
@@ -162,7 +178,9 @@ function use_app_chat(
       chat_title={chat_title ?? 'Scratch pad'}
       chat_open={showing}
       set_open={set_open}
-      on_switch={on_switch}
+      on_select_chat={on_select_chat}
+      on_go_board={on_go_board}
+      sessions={sessions}
       canvas={canvas}
       onScope={scope_set}
     />

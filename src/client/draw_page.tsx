@@ -22,7 +22,13 @@ import { exports_start } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { ChatButton, ChatDrawer, chat_drawer_id } from './chat_drawer'
 import { ChatPane } from './chat_pane'
-import { use_board_chat } from './chat_state'
+import { chat_named, chat_rooms, type Room } from './chat_lanes'
+import { reads_stored, use_board_chat } from './chat_state'
+import { thread_entries } from './chat_thread'
+import { board_origin_label, global_chats_build } from './global_chats'
+import type { SessionsState } from './board_sessions'
+import { use_latest_while } from './home_latest'
+import { request_page } from './page_in_front'
 import { Lasso, LassoTool } from './lasso'
 import { LassoLayer } from './lasso_layer'
 import { use_linked } from './use_linked'
@@ -107,14 +113,24 @@ export type DrawChatHostProps = {
   chat_title: string
   chat_open: boolean
   set_open: (open: boolean) => void
-  on_switch?: () => void
+  on_select_chat: (board: string, title: string, lane: string | null) => void
+  on_go_board: (board: string) => void
+  sessions: SessionsState
   canvas: ActiveCanvas | null
   onScope: (scope: ChatScope | null) => void
 }
 
 export function DrawChatHost(props: DrawChatHostProps) {
-  const { board_session, board_title, chat_session, chat_title, chat_open, set_open, on_switch } =
-    props
+  const {
+    board_session,
+    chat_session,
+    chat_title,
+    chat_open,
+    set_open,
+    on_select_chat,
+    on_go_board,
+    sessions,
+  } = props
   const chat_scope = use_chat_scope(chat_session)
   const same_board = board_session !== null && chat_session === board_session
   const { onScope } = props
@@ -127,15 +143,23 @@ export function DrawChatHost(props: DrawChatHostProps) {
     board_session !== null && props.canvas?.session === board_session ? props.canvas : null
   const board_ready = active?.ready ?? false
   const chat_linked = use_linked(chat_session)
+  const viewing_page = !same_board && active?.editor ? request_page(active.editor) : undefined
+  const viewing_context =
+    !same_board && board_session !== null
+      ? { board: board_session, ...(viewing_page !== undefined && { page: viewing_page }) }
+      : undefined
   const chat = {
     session: chat_session,
     linked: chat_linked,
     online: same_board ? (ready_canvas?.online ?? true) : true,
     editor: ready_canvas?.editor ?? null,
     viewing: chat_open,
+    viewing_context,
   }
+  const boards = sessions.list ?? []
+  const origin = board_origin_label(chat_session, boards, sessions.projects)
   const other_board = !same_board
-    ? { name: chat_title, current: board_title ?? undefined, onSwitch: on_switch }
+    ? { origin, onGoBoard: () => on_go_board(chat_session) }
     : undefined
   return (
     <TalkBoard.Provider value={ready_canvas?.talk_board ?? null}>
@@ -147,6 +171,8 @@ export function DrawChatHost(props: DrawChatHostProps) {
         canvas={ready_canvas}
         title={chat_title}
         other_board={other_board}
+        sessions={sessions}
+        onSelectChat={on_select_chat}
         setOpen={set_open}
       />
     </TalkBoard.Provider>
@@ -404,13 +430,120 @@ type DrawChatProps = {
   board_ready: boolean
   canvas: ActiveCanvas | null
   title: string
-  other_board?: { name: string; current?: string; onSwitch?: () => void }
+  other_board?: { origin: string; onGoBoard?: () => void }
+  sessions: SessionsState
+  onSelectChat: (board: string, title: string, lane: string | null) => void
   setOpen: (open: boolean) => void
+}
+
+function local_room_signals(talk: ReturnType<typeof use_board_chat>) {
+  const items = talk.chat.items ?? []
+  const all = thread_entries(
+    items,
+    talk.composer.locals,
+    talk.read_seq,
+    talk.chat.messages,
+    talk.joined,
+    talk.chat.asked,
+  )
+  const rooms = chat_rooms(all, talk.joined, talk.reads)
+  const named = chat_named(talk.joined, rooms)
+  const at_work = new Set(
+    items.filter((item) => item.state === 'working').map((item) => item.claim?.label),
+  )
+  const asking = new Set(
+    items
+      .filter(
+        (item) =>
+          item.state === 'working' &&
+          item.question !== undefined &&
+          item.question.chosen === undefined,
+      )
+      .map((item) => item.claim?.label),
+  )
+  const sleeping = new Set(talk.chat.sleeping ?? [])
+  return {
+    rooms,
+    named,
+    local_connected: (one: Room) =>
+      one.here === null
+        ? false
+        : talk.present === null
+          ? null
+          : talk.present && talk.chat.listening.includes(one.here),
+    local_working: (one: Room) => one.here !== null && at_work.has(one.here),
+    local_asking: (one: Room) => one.here !== null && asking.has(one.here),
+    local_sleeping: (one: Room) => one.here !== null && sleeping.has(one.here),
+  }
+}
+
+function use_draw_global_chats(
+  props: DrawChatProps,
+  talk: ReturnType<typeof use_board_chat>,
+) {
+  const { board_session, chat, sessions, onSelectChat } = props
+  const latest = use_latest_while(chat.viewing)
+  const { rooms, named, local_connected, local_working, local_asking, local_sleeping } =
+    local_room_signals(talk)
+  const boards = sessions.list ?? []
+  const data = global_chats_build({
+    screen_board: board_session,
+    chat_board: chat.session,
+    local_rooms: rooms,
+    local_named: named,
+    open_lane: talk.lane,
+    local_connected,
+    local_working,
+    local_asking,
+    local_sleeping,
+    boards,
+    projects: sessions.projects,
+    agents: latest?.agents ?? [],
+    entries: latest?.entries ?? [],
+    presence: sessions.presence,
+    named_by_board: sessions.named,
+    reads_for: reads_stored,
+  })
+  return {
+    data,
+    boards,
+    projects: sessions.projects,
+    choose_chat: (target_board: string, target_title: string, target_lane: string | null) => {
+      if (target_board === chat.session && target_lane !== null) {
+        talk.lane_set(target_lane)
+        return
+      }
+      onSelectChat(target_board, target_title, target_lane)
+    },
+  }
+}
+
+function use_draw_chat_toggle(
+  board_session: string | null,
+  viewing: boolean,
+  setOpen: (open: boolean) => void,
+) {
+  const narrow = use_media('(max-width: 720px)')
+  const home = use_board_home(board_session)
+  // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
+  // shows closed there and one tap closes the home and reveals the chat.
+  const chat_hidden = narrow && home
+  const chat_shown = viewing && !chat_hidden
+  const toggle_chat = useCallback(() => {
+    if (chat_hidden) {
+      board_home_set(null)
+      setOpen(true)
+      return
+    }
+    setOpen(!viewing)
+  }, [chat_hidden, viewing, setOpen])
+  return { chat_shown, toggle_chat }
 }
 
 function DrawChat(props: DrawChatProps) {
   const { chat, board_session, board_ready, canvas, title, other_board, setOpen } = props
   const talk = use_board_chat(chat, 'board')
+  const global_chats = use_draw_global_chats(props, talk)
   use_auto_chat(
     canvas?.talk_board.auto ?? null,
     { ...talk, linked: chat.linked, online: chat.online },
@@ -434,20 +567,7 @@ function DrawChat(props: DrawChatProps) {
     [board_session],
   )
   const go = use_place_go(chat.session, chat.editor, chat.viewing, close, reveal)
-  const narrow = use_media('(max-width: 720px)')
-  const home = use_board_home(board_session)
-  // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
-  // shows closed there and one tap closes the home and reveals the chat.
-  const chat_hidden = narrow && home
-  const chat_shown = chat.viewing && !chat_hidden
-  const toggle_chat = useCallback(() => {
-    if (chat_hidden) {
-      board_home_set(null)
-      setOpen(true)
-      return
-    }
-    setOpen(!chat.viewing)
-  }, [chat_hidden, chat.viewing, setOpen])
+  const { chat_shown, toggle_chat } = use_draw_chat_toggle(board_session, chat.viewing, setOpen)
   return (
     <PlaceGo.Provider value={go}>
       {(board_ready || chat.viewing) && (
@@ -466,6 +586,7 @@ function DrawChat(props: DrawChatProps) {
           online={chat.online}
           {...talk}
           other_board={other_board}
+          global_chats={global_chats}
           extra={canvas?.extra?.(talk.chat.crew)}
           people={canvas?.people}
           onOpenCanvas={(page) => {

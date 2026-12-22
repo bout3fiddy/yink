@@ -61,6 +61,14 @@ export type HostRequest = {
   // The page the person was on, named only on a board of several pages, and its name.
   page?: string
   page_name?: string
+
+  // Another board (and page) the person was viewing when they sent this message, plus its local
+  // board folder if one exists on disk.
+  viewing_board?: string
+  viewing_board_name?: string
+  viewing_page?: string
+  viewing_page_name?: string
+  viewing_folder?: string
   include_sketch?: boolean
   crop?: unknown
   crops?: unknown
@@ -794,6 +802,30 @@ export function request_sender(request: HostRequest, person: string | null): str
   return `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
 }
 
+function viewing_sentence(request: HostRequest, person: string | null): string | null {
+  if (request.viewing_board === undefined) return null
+
+  const label =
+    request.viewing_board_name === undefined
+      ? `board ${request.viewing_board}`
+      : `board "${request.viewing_board_name}" (${request.viewing_board})`
+  const viewed_page =
+    request.viewing_page === undefined
+      ? ''
+      : request.viewing_page_name === undefined
+        ? `, on ${request.viewing_page}`
+        : `, on page "${request.viewing_page_name}" (${request.viewing_page})`
+  const where =
+    request.viewing_folder === undefined
+      ? ''
+      : ` Its folder is ${request.viewing_folder} (brief.md, AGENTS.md, pages/).`
+  return (
+    `${person ?? 'The person'} is currently viewing another board: ` +
+    `${label}${viewed_page}.${where} ` +
+    'Read it if this message refers to what they are viewing.'
+  )
+}
+
 // What Claude is told of a request: the person's words, and what came with them, each with the
 // line the listener printed so it can fetch a picture or a recording by the request's id.
 export function request_words(request: HostRequest, person: string | null = null): string {
@@ -807,6 +839,10 @@ export function request_words(request: HostRequest, person: string | null = null
     const page = `${named}${request.page}${named === '' ? '' : ')'}`
     parts.push(`The board has several pages; this was sent from ${page}. Work there.`)
   }
+
+  const viewed = viewing_sentence(request, person)
+
+  if (viewed !== null) parts.push(viewed)
 
   const carried: string[] = []
 
@@ -823,7 +859,7 @@ export function request_words(request: HostRequest, person: string | null = null
   else if (request.include_sketch !== false && request.crop === undefined)
     carried.push('the sketch')
 
-  const { hydrated, ...raw } = request
+  const { hydrated, viewing_folder: _viewing_folder, ...raw } = request
 
   if (carried.length > 0) {
     parts.push(`It came with ${carried.join(', ')}. The request as the board sent it:`)

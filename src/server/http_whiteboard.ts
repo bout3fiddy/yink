@@ -7,6 +7,7 @@ import { voice_keep_current } from './voice_keep'
 import { helpers_valid } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
 import { project_of } from '../shared/board_project'
+import { board_label } from '../shared/board_session'
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember, ChatsRead } from '../shared/board_member'
 import { chats_heard } from '../shared/board_news'
@@ -49,6 +50,7 @@ import {
   reply_text_valid,
   request_page_valid,
   request_text_valid,
+  request_viewing_board_valid,
   retired_message,
   whiteboard_path,
   whiteboard_protocol,
@@ -116,6 +118,14 @@ export function event_public(event: BoardEvent) {
     ...(event.guest_name === undefined ? {} : { guest_name: event.guest_name }),
     ...(event.page === undefined ? {} : { page: event.page }),
     ...(event.page_name === undefined ? {} : { page_name: event.page_name }),
+    ...(event.viewing_board === undefined ? {} : { viewing_board: event.viewing_board }),
+    ...(event.viewing_board_name === undefined
+      ? {}
+      : { viewing_board_name: event.viewing_board_name }),
+    ...(event.viewing_page === undefined ? {} : { viewing_page: event.viewing_page }),
+    ...(event.viewing_page_name === undefined
+      ? {}
+      : { viewing_page_name: event.viewing_page_name }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
@@ -970,6 +980,8 @@ const send_fields = new Set([
   'kind',
   'request_id',
   'page',
+  'viewing_board',
+  'viewing_page',
   'sketch_hash',
   'include_sketch',
   'selection',
@@ -987,6 +999,38 @@ type Carried = {
   more?: string[]
 }
 
+function viewing_fields(
+  value: Record<string, unknown> | null,
+  session: string,
+  registry: BoardRegistry,
+) {
+  assert(session.length > 0, 'viewing context belongs to a session')
+  const raw_board = value?.viewing_board
+
+  if (raw_board !== undefined && !request_viewing_board_valid(raw_board)) return invalid()
+
+  const raw_page = value?.viewing_page
+
+  if (raw_page !== undefined && !request_page_valid(raw_page)) return invalid()
+
+  const viewed = raw_board !== undefined && raw_board !== session ? registry.find(raw_board) : null
+
+  if (viewed === null) return {}
+
+  assert(viewed.id !== session, 'viewing context only names another board')
+  const viewing_page = raw_page
+  const viewing_page_name =
+    viewing_page !== undefined
+      ? (registry.boards_open().get(viewed.id)?.page_name(viewing_page) ?? null)
+      : null
+  return {
+    viewing_board: viewed.id,
+    viewing_board_name: board_label(viewed),
+    ...(viewing_page !== undefined && { viewing_page }),
+    ...(viewing_page_name !== null && { viewing_page_name }),
+  }
+}
+
 function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
@@ -995,41 +1039,33 @@ function event_submit(
   crop?: Carried,
 ) {
   const session = board.session
-  const { sketch_hash: hash, include_sketch } = value ?? {}
+  const { sketch_hash: hash, include_sketch, request_id, text } = value ?? {}
 
   // A page from before the upgrade may still ask for an interpretation. Nothing is queued.
   if (event_kind_retired(value?.kind)) return json_error(409, 'retired', retired_message)
-
   const kind = event_kinds.find((k) => k === value?.kind)
-
   if (include_sketch !== undefined && typeof include_sketch !== 'boolean') return invalid()
 
   const sketch = include_sketch !== false
   const hash_valid = typeof hash === 'string' && document_hash_pattern.test(hash)
-
   if (!kind || (sketch ? !hash_valid : hash !== undefined)) return invalid()
-
-  const { request_id, text } = value ?? {}
-
   if (typeof request_id !== 'string' || !request_id_pattern.test(request_id)) return upgrade()
-
   if (text !== undefined && !request_text_valid(text)) {
     return json_error(400, 'invalid_text', 'Use up to 4000 Unicode characters without controls.')
   }
 
   const page = value?.page
-
   if (page !== undefined && !request_page_valid(page)) return invalid()
 
+  const viewing = viewing_fields(value, session, registry)
+  if (viewing instanceof Response) return viewing
+
   const attached = send_attached(value, sketch, session)
-
   if (attached instanceof Response) return attached
-
   if (Object.keys(value ?? {}).some((k) => !send_fields.has(k))) return invalid()
 
   const { selection, video } = attached
   const carried = crop !== undefined || video !== undefined
-
   if (!sketch && !selection && !carried && (typeof text !== 'string' || text.trim() === '')) {
     return json_error(400, 'text_required', 'Write a message, or attach a selection.')
   }
@@ -1047,14 +1083,13 @@ function event_submit(
     ...(text ? { text } : {}),
     ...(page === undefined ? {} : { page }),
     ...(page_name !== null && { page_name }),
+    ...viewing,
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const pinned = sketch ? (hash as string) : null
   const { png, picture, more } = crop ?? {}
   const event = board.queue_event(pinned, fields_sent, png, shared, picture, more)
-
   if (typeof event !== 'string') queued(registry, event, { session, request_id, page }, crop)
-
   return event_response(event, sketch, hash, request_id, text)
 }
 

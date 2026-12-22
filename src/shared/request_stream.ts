@@ -60,6 +60,10 @@ export function request_frame(
     guest_name: event.guest_name,
     page: event.page,
     page_name: event.page_name,
+    viewing_board: event.viewing_board,
+    viewing_board_name: event.viewing_board_name,
+    viewing_page: event.viewing_page,
+    viewing_page_name: event.viewing_page_name,
     include_sketch,
     sketch_hash,
     crop: event.crop,
@@ -112,20 +116,15 @@ function carried_known<T extends Record<string, unknown>>(value: T): T {
   } as T
 }
 
-// Whitelist the output fields, even from a local peer. In particular, never forward an answer,
-// credential or scene metadata from a frame received on a words-only request.
-export function request_line(frame: unknown, binding: Binding): string | null {
-  const parsed = frame_object(frame)
-
-  if (parsed === null) return null
-
-  const value = carried_known(parsed)
+function request_line_valid(value: Record<string, any>, binding: Binding): boolean {
+  assert(binding.session.length > 0, 'binding names a session')
+  assert(binding.owner.length > 0, 'binding names an owner')
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
-  const { include_sketch, sketch_hash, selection, selected_shapes, asked_by, asked_from } = value
-  const { page, page_name, guest_name } = value
+  const { include_sketch, sketch_hash, selection, selected_shapes } = value
+  const { asked_by, asked_from, guest_name } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
-    return null
+    return false
   }
 
   if (
@@ -147,39 +146,52 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     !asker_valid(asked_by, asked_from) ||
     !guest_valid(guest_name)
   )
-    return null
+    return false
 
-  if (
-    include_sketch === false
-      ? sketch_hash !== undefined
-      : typeof sketch_hash !== 'string' || !document_hash_pattern.test(sketch_hash)
-  )
-    return null
+  return include_sketch === false
+    ? sketch_hash === undefined
+    : typeof sketch_hash === 'string' && document_hash_pattern.test(sketch_hash)
+}
+
+// Whitelist the output fields, even from a local peer. In particular, never forward an answer,
+// credential or scene metadata from a frame received on a words-only request.
+export function request_line(frame: unknown, binding: Binding): string | null {
+  const parsed = frame_object(frame)
+
+  if (parsed === null) return null
+
+  const value = carried_known(parsed)
+
+  if (!request_line_valid(value, binding)) return null
 
   return `${JSON.stringify({
-    protocol,
-    session,
-    owner,
-    id,
-    kind,
-    created_at_ms,
-    state,
-    request_id,
-    text,
-    page,
-    page_name,
-    include_sketch,
-    sketch_hash,
+    protocol: value.protocol,
+    session: value.session,
+    owner: value.owner,
+    id: value.id,
+    kind: value.kind,
+    created_at_ms: value.created_at_ms,
+    state: value.state,
+    request_id: value.request_id,
+    text: value.text,
+    page: value.page,
+    page_name: value.page_name,
+    viewing_board: value.viewing_board,
+    viewing_board_name: value.viewing_board_name,
+    viewing_page: value.viewing_page,
+    viewing_page_name: value.viewing_page_name,
+    include_sketch: value.include_sketch,
+    sketch_hash: value.sketch_hash,
     crop: value.crop,
     crops: value.crops,
     pictures_count: value.crops ? 1 + value.crops.length : undefined,
     voice: value.voice,
     video: value.video,
-    selection,
-    selected_shapes,
-    asked_by,
-    asked_from,
-    guest_name,
+    selection: value.selection,
+    selected_shapes: value.selected_shapes,
+    asked_by: value.asked_by,
+    asked_from: value.asked_from,
+    guest_name: value.guest_name,
     // A level the listener cannot read is let be: the request is still the agent's to take.
     thinking: thinking_wanted_valid(value.thinking) ? value.thinking : undefined,
   })}\n`

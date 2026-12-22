@@ -150,3 +150,25 @@ test('a request says who wrote it: the person by name, a guest or an agent by th
   const asked = request_words({ ...request, asked_by: 'Moss' }, 'Maya')
   expect(asked).toStartWith('Moss, an agent, says')
 })
+
+test('a request tells the agent when the person is viewing another board', () => {
+  const told = request_words(
+    {
+      id: 'r2',
+      state: 'queued',
+      text: 'Compare this with what I sketched here.',
+      viewing_board: '7592756392000006',
+      viewing_board_name: 'Board UX/UI Design',
+      viewing_page: 'page:global',
+      viewing_page_name: 'Global chat',
+      viewing_folder: '/tmp/boards/Board UX-UI Design (7592756392000006)',
+    },
+    'Nanda',
+  )
+  expect(told).toContain(
+    'Nanda is currently viewing another board: board "Board UX/UI Design" (7592756392000006)',
+  )
+  expect(told).toContain('on page "Global chat" (page:global)')
+  expect(told).toContain('/tmp/boards/Board UX-UI Design (7592756392000006)')
+  expect(told).toContain('Read it if this message refers to what they are viewing.')
+})

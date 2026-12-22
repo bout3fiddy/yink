@@ -66,6 +66,7 @@ import {
   chat_lines,
   context_home,
   folder_ensure,
+  folder_find,
   note_read,
   pages_seen,
   parts_ensure,
@@ -1359,7 +1360,19 @@ class AgentHost {
   }
 
   private dispatch(request: HostRequest, hydrated: string | null) {
-    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    const viewing_folder =
+      request.viewing_board === undefined
+        ? undefined
+        : (folder_find(
+            context_home(data_directory(), path.join(home_root, 'data')),
+            request.viewing_board,
+          ) ?? undefined)
+    const enriched: HostRequest = {
+      ...request,
+      ...(hydrated !== null && { hydrated }),
+      ...(viewing_folder !== undefined && { viewing_folder }),
+    }
+    this.act(this.core.request(enriched))
     // A lost POST may have reached the board. Keep listening for the choice and reuse the
     // same key on redelivery so that even a choice made in the meantime survives.
     for (const [key, question] of this.questions) {

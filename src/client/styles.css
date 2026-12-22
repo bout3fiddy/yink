@@ -1877,19 +1877,46 @@ button.title__board {
     calc(env(safe-area-inset-right) + 24px) 12px 24px;
 }
 
-/* Optional page-context strip under ChatHead (chat_pane.tsx). */
+/* A chat on another board says where it lives, right under its pill (chat_pane.tsx): the board
+   in plain words, a quiet word that goes there, with no button beside it. Its words stand in
+   from the pill's edge as the pill's own disc does, and keep a finger's height whether or not
+   they can be pressed, so the head does not jump between the two. */
 .chat__page-context {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 4px 0;
+  min-width: 0;
+  min-height: var(--control);
+  padding-left: 8px;
+  color: var(--lead);
+}
+
+.chat__origin-link {
+  gap: 4px;
+  max-width: 100%;
+}
+
+@media (hover: hover) {
+  .chat__origin-link:hover {
+    color: var(--ink);
+  }
+}
+
+.chat__origin-chevron {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+.chat__origin-chevron svg {
+  width: 12px;
+  height: 12px;
 }
 
 .chat__page-context-label {
+  min-width: 0;
   overflow: hidden;
-  color: var(--lead);
   font: var(--text-small);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

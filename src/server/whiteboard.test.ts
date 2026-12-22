@@ -399,3 +399,26 @@ test('a request from a named page carries its name to the host', async () => {
   expect(events).toMatchObject([{ page, page_name: 'Login flow' }, { page: 'page:gone' }])
   expect(events[1].page_name).toBeUndefined()
 })
+
+// When the person sends to a chat while viewing a different board, the host is told which board
+// and page they are viewing so the agent can choose to read that context if relevant.
+test('a request carries viewing_board and resolves its board and page name', async () => {
+  const { registry, visit, run, poll } = await linked()
+  const created = registry.create('Architecture')
+  if (!('session' in created)) throw new Error('expected created board')
+  const other_id = created.session.id
+  const words = { kind: 'sketch_notify', include_sketch: false, text: 'Compare with this board.' }
+  expect(
+    (await run(visit('event/v2', { ...words, request_id, viewing_board: 'bad-id' }))).status,
+  ).toBe(400)
+  expect(
+    (await run(visit('event/v2', { ...words, request_id, viewing_board: other_id }))).status,
+  ).toBe(200)
+  const events = (await (await run(poll)).json()).events
+  expect(events).toMatchObject([
+    {
+      viewing_board: other_id,
+      viewing_board_name: 'Architecture',
+    },
+  ])
+})
