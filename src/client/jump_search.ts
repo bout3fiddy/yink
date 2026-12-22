@@ -4,6 +4,7 @@
 
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
+import { latest_text, latest_text_length_max } from '../shared/board_latest'
 import { project_of, type BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { HomePageVisit } from './page_visits'
@@ -95,6 +96,12 @@ function board_recency(visits: readonly HomePageVisit[]): Map<string, number> {
   return recency
 }
 
+function about_line(about: string): string {
+  if (about.length <= 4 * latest_text_length_max && !about.includes('\n')) return about
+
+  return latest_text(about.slice(0, 4 * latest_text_length_max + 1))
+}
+
 function match_boards(input: JumpInput, needle: string, recency: Map<string, number>): JumpBoard[] {
   const listening_boards = new Set(input.agents.map((agent) => agent.board))
   const scored: { item: JumpBoard; score: number; recent: number }[] = []
@@ -102,7 +109,7 @@ function match_boards(input: JumpInput, needle: string, recency: Map<string, num
   for (const session of input.boards) {
     const name = board_label(session)
     const path = board_folder_path(input.projects, session.id)
-    const about = input.about[session.id] ?? ''
+    const about = about_line(input.about[session.id] ?? '')
     const score =
       needle === ''
         ? 1
