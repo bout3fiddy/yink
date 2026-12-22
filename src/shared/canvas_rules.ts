@@ -13,6 +13,7 @@ import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video
 import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
 import { record_ink_problem } from './ink_points'
+import { pages_max } from './page_name'
 import {
   guest_shape_id_pattern,
   guest_shapes_max,
@@ -45,6 +46,7 @@ export type RecordAuthContext = CanvasMedia & {
   readonly record_get: (id: string) => CanvasRuleRecord | undefined
   readonly guest_shapes_count: () => number
   readonly canvas_records_count: () => number
+  readonly pages_count?: () => number
 }
 
 export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
@@ -120,6 +122,12 @@ function canvas_records_full(context: RecordAuthContext): boolean {
   return count >= canvas_records_count_max
 }
 
+function pages_full(context: RecordAuthContext): boolean {
+  const count = context.pages_count?.() ?? Math.max(0, context.canvas_records_count() - 1)
+  assert(Number.isSafeInteger(count) && count >= 0, 'canvas pages have a whole count')
+  return count >= pages_max
+}
+
 export function record_authorize<T extends CanvasRuleRecord>(
   write: RecordWrite<T>,
   context: RecordAuthContext,
@@ -130,8 +138,10 @@ export function record_authorize<T extends CanvasRuleRecord>(
 
   switch (record.typeName) {
     case 'document':
-    case 'page':
       return guest === null ? { kind: 'kept', record } : refused
+    case 'page':
+      if (guest !== null || (prev === null && pages_full(context))) return refused
+      return { kind: 'kept', record }
     case 'asset':
       if (guest !== null || (next !== null && !asset_own(next, context.session, context))) {
         return refused

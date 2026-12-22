@@ -112,6 +112,7 @@ export class Board {
   private records_cached?: { clock: number; records: DocumentRecord[] }
   private guest_count_in_push?: number
   private records_count_in_push?: number
+  private pages_count_in_push?: number
   private commit_failed = false
   private closed = false
   private copy_due?: { timer: TimerHandle; deadline_ms: number }
@@ -162,6 +163,8 @@ export class Board {
       guest_shapes_count: () => this.guest_count_in_push ??= this.document_records('push')
         .filter((record) => record.typeName === 'shape' && shape_is_guest(record)).length,
       canvas_records_count: () => this.records_count_in_push ??= this.file.canvas_records_count(),
+      pages_count: () => this.pages_count_in_push ??= this.document_records('push')
+        .filter((record) => record.typeName === 'page').length,
     }
 
     const authorize = this.authorize
@@ -405,10 +408,16 @@ export class Board {
       assert(this.guest_count_in_push !== undefined, 'a new mark passed the guest limit')
       this.guest_count_in_push++
     }
-    if (args.type === 'create' && this.records_count_in_push !== undefined) {
-      this.records_count_in_push++
+    if (args.type === 'create') {
+      if (this.records_count_in_push !== undefined) this.records_count_in_push++
+      if (args.next.typeName === 'page' && this.pages_count_in_push !== undefined) {
+        this.pages_count_in_push++
+      }
     } else if (args.type === 'delete') {
       if (this.records_count_in_push !== undefined) this.records_count_in_push--
+      if (args.prev.typeName === 'page' && this.pages_count_in_push !== undefined) {
+        this.pages_count_in_push--
+      }
       if (args.prev.typeName === 'shape' && this.guest_count_in_push !== undefined) {
         this.guest_count_in_push--
       }
@@ -469,11 +478,13 @@ export class Board {
     this.commit_failed = false
     this.guest_count_in_push = undefined
     this.records_count_in_push = undefined
+    this.pages_count_in_push = undefined
     try {
       this.room.handleSocketMessage(session_id, message)
     } finally {
       this.guest_count_in_push = undefined
       this.records_count_in_push = undefined
+      this.pages_count_in_push = undefined
     }
     if (!this.commit_failed || this.connection(session_id, socket) !== 'current') return
 
