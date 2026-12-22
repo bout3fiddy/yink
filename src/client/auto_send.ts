@@ -13,7 +13,7 @@ import { assert } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
-import type { ScopeEar } from './auto_ear'
+import type { Heard, ScopeEar } from './auto_ear'
 import { queue_words_set } from './voice_queue'
 import { selection_of, SendError } from './chat_delivery'
 import { lane_addressed } from './chat_lanes'
@@ -90,6 +90,7 @@ export type AutoSendHost = {
 }
 
 const noop = () => undefined
+let words_owner: AutoSend | null = null
 
 export class AutoSend {
   chat: ChatLine | null = null
@@ -150,7 +151,10 @@ export class AutoSend {
       this.disposed = true
       this.pause()
       // Closed, what it heard shows on no recording that follows, on this board or another.
-      queue_words_set('')
+      if (words_owner === null || words_owner === this) {
+        words_owner = null
+        queue_words_set('')
+      }
       unlisten?.()
       if (board) board.take.sends_itself = false
       host.on_dispose?.()
@@ -197,6 +201,12 @@ export class AutoSend {
     return (this.host.elapsed_ms() - this.drew_ms) / 1000 >= needed
   }
 
+  private words_show(heard: Heard | null): void {
+    if (heard === null && words_owner !== this) return
+    words_owner = heard === null ? null : this
+    queue_words_set(heard?.words === '…' ? '' : (heard?.words ?? ''))
+  }
+
   private async judge(): Promise<void> {
     const { board, microphone, chat } = this
     const phase = board?.take.phase.get() ?? 'idle'
@@ -206,7 +216,7 @@ export class AutoSend {
 
     const now = this.host.elapsed_ms()
     const heard = talking ? this.ear.heard() : null
-    queue_words_set(heard?.words === '…' ? '' : (heard?.words ?? ''))
+    this.words_show(heard)
     if (heard?.speaking) this.voice_ms = now
 
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
