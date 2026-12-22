@@ -252,15 +252,15 @@ const words = (value: unknown): value is string =>
 const ids_valid = (value: unknown, max: number): value is string[] =>
   Array.isArray(value) &&
   value.length <= max &&
-  value.every((id) => typeof id === 'string' && id_pattern.test(id))
+  Array.from(value).every((id) => typeof id === 'string' && id_pattern.test(id))
 const keys_only = (value: object, allowed: readonly string[]): boolean =>
   Object.keys(value).every((key) => allowed.includes(key))
 
 function change_valid(value: unknown): value is ShapeChange {
   const change = value as ShapeChange | null
-  assert(value !== undefined, 'a change to check is given')
 
   if (change === null || typeof change !== 'object') return false
+  assert(value !== undefined, 'a change to check is given')
 
   if (!keys_only(change, ['id', 'x', 'y', 'rotation', 'opacity', 'text', 'props'])) return false
 
@@ -326,9 +326,9 @@ function scale_valid(value: unknown): boolean {
 function pose_valid(value: unknown): value is Pose {
   const pose = value as Pose | null
   assert(script_poses_max <= script_ids_max, 'a script poses no more shapes than it may name')
-  assert(value !== undefined, 'a pose to check is given')
 
   if (pose === null || typeof pose !== 'object') return false
+  assert(value !== undefined, 'a pose to check is given')
 
   if (!keys_only(pose, ['id', 'x', 'y', 'rotation', 'scale', 'opacity'])) return false
 
@@ -338,9 +338,9 @@ function pose_valid(value: unknown): value is Pose {
 
 function add_valid(value: unknown): value is ShapeAdd {
   const add = value as ShapeAdd | null
-  assert(value !== undefined, 'a shape to add is given')
 
   if (add === null || typeof add !== 'object') return false
+  assert(value !== undefined, 'a shape to add is given')
 
   if (!keys_only(add, ['type', 'x', 'y', 'w', 'h', 'text'])) return false
 
@@ -398,7 +398,7 @@ export function script_edit_read(value: unknown): ScriptEdit | null {
 
   if (count === 0 || count > script_edit_changes_max) return null
 
-  if (!update.every(change_valid) || !add.every(add_valid)) return null
+  if (!Array.from(update).every(change_valid) || !Array.from(add).every(add_valid)) return null
 
   const touched = [...update.map((change) => change.id), ...remove]
   assert(touched.length <= script_edit_changes_max, 'an edit is bounded')
@@ -448,9 +448,9 @@ function paths_read(paths: unknown): SketchPaths | null {
 export function script_request_read(value: unknown): ScriptRequest | null {
   const sent = value as Record<string, unknown> | null
   assert(script_text_length_max >= 200, 'a label fits in the words a script may send')
-  assert(value !== undefined, 'a message to read is given')
 
   if (sent === null || typeof sent !== 'object') return null
+  assert(value !== undefined, 'a message to read is given')
 
   const { kind, ids, id, text, control, value: chosen, call, edit, message, poses } = sent
 
@@ -471,7 +471,7 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   }
   if (kind === 'pose') {
     const listed = Array.isArray(poses) && poses.length <= script_poses_max
-    return listed && poses.every(pose_valid) ? { kind, poses } : null
+    return listed && Array.from(poses).every(pose_valid) ? { kind, poses } : null
   }
 
   if (kind === 'label') {

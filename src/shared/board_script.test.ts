@@ -126,6 +126,22 @@ test('only the requests a page knows are read from a script', () => {
   }
 })
 
+test('undefined or missing entries in a script request are refused', () => {
+  const missing = Array(1) as unknown[]
+  const refused: unknown[] = [
+    undefined,
+    { kind: 'edit', call: 1, edit: { update: [undefined] } },
+    { kind: 'edit', call: 1, edit: { add: [undefined] } },
+    { kind: 'edit', call: 1, edit: { update: missing } },
+    { kind: 'edit', call: 1, edit: { add: missing } },
+    { kind: 'pose', poses: [undefined] },
+    { kind: 'pose', poses: missing },
+    { kind: 'grab', ids: [undefined] },
+    { kind: 'grab', ids: missing },
+  ]
+  for (const request of refused) expect(script_request_read(request)).toBeNull()
+})
+
 test('a script that edits without pause is refused until time has passed', () => {
   let budget = budget_full(0)
 
