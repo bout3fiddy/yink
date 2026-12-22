@@ -5,10 +5,19 @@
   position: absolute;
   inset: 0;
   z-index: var(--layer-board-home);
+  container-type: inline-size;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--vellum);
   animation: fade-in var(--open) var(--ease) backwards;
+}
+
+.board[data-chat='true'] .board-home {
+  right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
+}
+
+.board[data-chat='true'][data-resizing] .board-home {
+  right: 0;
 }
 
 .board-home[data-leaving] {
@@ -203,8 +212,32 @@
   padding-left: calc(var(--rail-lane) - 12px);
 }
 
+/* Narrow space (phone or beside an open chat): one column so pages stay clear and clickable. */
+@container (max-width: 760px) {
+  .board-home__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    padding-inline: max(var(--edge), env(safe-area-inset-left))
+      max(var(--edge), env(safe-area-inset-right));
+  }
+
+  .board-home__pages {
+    grid-row: auto;
+    grid-column: 1;
+    padding-top: 24px;
+  }
+
+  .board-home__recent-folder {
+    display: none;
+  }
+}
+
 /* A phone: one column, the pages after what waits, then who works and the files. */
 @media (max-width: 720px) {
+  .board[data-chat='true'] .board-home {
+    right: 0;
+  }
+
   .board-home__body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
