@@ -845,7 +845,7 @@ async function choose_route(
 type Submission = 'free' | 'reading' | 'checking' | 'processing' | 'retiring'
 let submission: Submission = 'free'
 
-const carried_strings = ['kind', 'request_id', 'text', 'page']
+const carried_strings = ['kind', 'request_id', 'text', 'page', 'viewing_board', 'viewing_page']
 
 function crop_fields_valid(
   fields: Record<string, unknown>,
@@ -976,12 +976,7 @@ function pictures_decode(crop: unknown, crops: unknown, session: string) {
 }
 
 const send_fields = new Set([
-  'text',
-  'kind',
-  'request_id',
-  'page',
-  'viewing_board',
-  'viewing_page',
+  ...carried_strings,
   'sketch_hash',
   'include_sketch',
   'selection',

@@ -320,6 +320,29 @@ test('a crop as WebKit encodes it is accepted once only its pixels are sent', ()
   expect(png_pixels_only(Buffer.concat([webkit, chunk('IDAT', Buffer.alloc(1))]))).toBeNull()
 })
 
+for (const route of ['event/crop', 'event/voice']) {
+  test(`${route} keeps the viewed board and page when sending to another board`, async () => {
+    const { registry, session, body, visit } = setup()
+    const other = registry.create('Architecture')
+    if (!('session' in other)) throw Error('No second board')
+
+    const audio = Buffer.from('1a45dfa3' + '01'.repeat(64), 'hex').toString('base64')
+    const voice = { session, type: 'audio/webm', seconds: 2.5, audio }
+    const context = { viewing_board: other.session.id, viewing_page: 'page:plan' }
+    const message = {
+      ...body,
+      ...context,
+      ...(route === 'event/voice' && { voice, crop: undefined }),
+    }
+    expect((await visit(route, { ...message, viewing_board: 'bad-id' })).status).toBe(400)
+    const result = await visit(route, message)
+    expect(result.status).toBe(200)
+    const sent = await result.json()
+    expect(sent).toMatchObject({ ...context, viewing_board_name: 'Architecture' })
+    expect((route === 'event/voice' ? sent.voice : sent.crop).session).toBe(session)
+  })
+}
+
 // A recording with the picture it is about: one request, both served to its agent, both kept
 // across a restart, both gone when it is answered. A bad picture refuses the whole request.
 test('a recording carries one picture beside it, as one request', async () => {
