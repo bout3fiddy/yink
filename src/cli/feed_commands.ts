@@ -326,9 +326,15 @@ function run_single_sql(
 
   const db = sqlite_open_readonly(full)
   try {
-    const raw = db.prepare(compiled.sql).all(...compiled.args)
-    const truncated = raw.length > feed_rows_max
-    const rows = raw.slice(0, feed_rows_max).map((r) => normalize_row(r))
+    const rows: SqlRow[] = []
+    let truncated = false
+    for (const raw of db.prepare(compiled.sql).iterate(...compiled.args)) {
+      if (rows.length === feed_rows_max) {
+        truncated = true
+        break
+      }
+      rows.push(normalize_row(raw))
+    }
     const columns = rows.length > 0 ? Object.keys(rows[0]!) : []
     return { ok: true, rows, columns, truncated, param_names: compiled.param_names }
   } catch (err) {

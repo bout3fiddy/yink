@@ -148,8 +148,11 @@ export class SqliteFeedStore {
     const compiled = compile_readonly_sql(q.sql, q.params)
     if (!compiled.ok) return { ok: false, error: compiled.error }
     try {
-      const raw_rows = db.prepare(compiled.sql).all(...compiled.args)
-      const rows = raw_rows.slice(0, feed_rows_max).map((r) => normalize_row(r))
+      const rows: SqlRow[] = []
+      for (const raw of db.prepare(compiled.sql).iterate(...compiled.args)) {
+        rows.push(normalize_row(raw))
+        if (rows.length === feed_rows_max) break
+      }
       assert(rows.length <= feed_rows_max, 'result row count is bounded')
       return { ok: true, rows }
     } catch (err) {

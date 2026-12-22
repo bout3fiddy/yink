@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SqliteFeedStore } from './sqlite_feed'
+import { feed_rows_max } from '../shared/data_feed'
 
 const temp_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-sqlite-feed-test-'))
 
@@ -48,5 +49,32 @@ test('SqliteFeedStore queries read-only and pushes rev pings on external WAL upd
   } finally {
     store.close()
     writer.close()
+  }
+})
+
+test('SqliteFeedStore does not evaluate rows beyond the response bound', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-bound-'))
+  const database = new Database(path.join(directory, 'live.sqlite'))
+  database.exec('CREATE TABLE seed (n INTEGER)')
+  database.close()
+  const store = new SqliteFeedStore(directory)
+  try {
+    const sql = `WITH RECURSIVE nums(n) AS (
+      SELECT 1
+      UNION ALL
+      SELECT n + 1 FROM nums WHERE n < ${feed_rows_max + 1}
+    )
+    SELECT CASE
+      WHEN n > ${feed_rows_max} THEN json('not json')
+      ELSE n
+    END AS n FROM nums`
+    const response = store.query_batch('live', [{ id: 'first', sql }])
+    expect(response.results.first).toEqual({
+      ok: true,
+      rows: Array.from({ length: feed_rows_max }, (_, index) => ({ n: index + 1 })),
+    })
+  } finally {
+    store.close()
+    fs.rmSync(directory, { recursive: true, force: true })
   }
 })
