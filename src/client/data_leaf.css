@@ -1,0 +1,175 @@
+/* A file as a leaf, and the beetle at work on it (data_leaf.tsx). The beetle keeps its own time,
+   as the front door's figures do (cast.css), and is still for a reader who asks for stillness. */
+
+.dl {
+  --dl-sage: color-mix(in srgb, var(--green) 46%, var(--sheet));
+  --dl-pale: color-mix(in srgb, var(--green) 22%, var(--sheet));
+
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  user-select: none;
+}
+
+.dl-fill {
+  fill: var(--dl-sage);
+  transition: fill var(--linger) var(--ease);
+}
+.dl[data-mood='clear'] .dl-fill,
+.dl[data-mood='mended'] .dl-fill {
+  fill: color-mix(in srgb, var(--green) 62%, var(--sheet));
+}
+.dl-ink {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.dl-rib,
+.dl-twig,
+.dl-leafstalk {
+  stroke: var(--green);
+  stroke-width: 4;
+}
+.dl-leafstalk {
+  stroke-width: 2.5;
+}
+.dl-vein {
+  stroke: color-mix(in srgb, var(--green) 78%, var(--sheet));
+}
+
+.dl text {
+  font: var(--text-small);
+  text-rendering: geometricprecision;
+}
+.dl .dl-inside {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.dl .dl-where {
+  fill: var(--lead);
+}
+
+.dl-hole path {
+  fill: var(--sheet);
+  stroke: var(--rose);
+  stroke-width: 3;
+}
+.dl-hole .dl-leader {
+  stroke-width: 1.5;
+}
+.dl-hole .dl-where {
+  fill: var(--rose);
+  font-weight: 600;
+}
+.dl-hole[data-mended='true'] path {
+  fill: var(--dl-pale);
+  stroke: var(--green);
+}
+.dl-hole[data-mended='true'] .dl-stitch {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.dl-hole[data-mended='true'] .dl-where {
+  fill: var(--green);
+}
+
+.dl .dl-near .dl-fill {
+  fill: var(--dl-pale);
+}
+.dl .dl-near .dl-ink {
+  stroke-width: 1.5;
+}
+.dl .dl-near[data-look='mended'] .dl-fill {
+  fill: var(--green);
+}
+.dl .dl-near[data-look='bitten'] .dl-where {
+  fill: var(--rose);
+}
+.dl-nib {
+  fill: var(--sheet);
+  stroke: var(--rose);
+  stroke-width: 4;
+}
+
+.dl-shell {
+  fill: var(--heart);
+}
+.dl-beetle[data-second='true'] .dl-shell {
+  fill: color-mix(in srgb, var(--guest) 62%, var(--sheet));
+}
+.dl-head {
+  fill: var(--ink);
+}
+.dl-legs path {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.dl-spots {
+  stroke: var(--ink);
+  stroke-width: 7;
+}
+.dl-eyes {
+  stroke: var(--sheet);
+  stroke-width: 4;
+}
+.dl-beetle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.dl-walk {
+  offset-distance: 30%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dl-walk {
+    animation: leaf-walk 48s linear infinite;
+  }
+  .dl-beetle[data-does='walk'] .dl-legs {
+    animation: leaf-step 320ms var(--breathe) infinite alternate;
+  }
+  .dl-beetle[data-does='test'] {
+    animation: leaf-shake 2.4s var(--breathe) infinite;
+  }
+  .dl-beetle[data-does='judge'] {
+    animation: leaf-nod 3.2s var(--breathe) infinite;
+  }
+  .dl-beetle[data-second='true'] {
+    animation-delay: -1.6s;
+  }
+  .dl-beetle[data-does='mend'] {
+    animation: leaf-mend 1.2s var(--breathe) infinite;
+  }
+  .dl-beetle[data-does='rest'] {
+    animation: leaf-breathe 4.8s var(--breathe) infinite;
+  }
+}
+
+@keyframes leaf-walk {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}
+@keyframes leaf-step {
+  from { transform: skewX(-7deg); }
+  to { transform: skewX(7deg); }
+}
+/* Three knocks, as its test is run three times. */
+@keyframes leaf-shake {
+  0%, 12%, 24%, 36%, 100% { transform: translateX(0); }
+  6%, 18%, 30% { transform: translateX(9px); }
+}
+@keyframes leaf-nod {
+  0%, 60%, 100% { transform: rotate(0); }
+  20% { transform: rotate(11deg); }
+  40% { transform: rotate(-9deg); }
+}
+@keyframes leaf-mend {
+  0%, 100% { transform: translate(0, -5px) rotate(-5deg); }
+  50% { transform: translate(7px, 5px) rotate(5deg); }
+}
+@keyframes leaf-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}

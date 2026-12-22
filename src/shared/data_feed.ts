@@ -71,10 +71,13 @@ export const widget_kind_list = [
   'bars',
   'table',
   'plot',
+  'track',
+  'code',
+  'leaf',
 ] as const
 export type WidgetKind = (typeof widget_kind_list)[number]
 
-export const plot_form_list = ['line', 'scatter', 'columns', 'heat'] as const
+export const plot_form_list = ['line', 'scatter', 'columns', 'heat', 'spans'] as const
 export type PlotForm = (typeof plot_form_list)[number]
 export const plot_scale_list = ['linear', 'sqrt', 'log', 'time'] as const
 export type PlotScale = (typeof plot_scale_list)[number]
@@ -120,6 +123,8 @@ export type DataBoundMeta = {
   readonly select_value?: string
   readonly tap_set?: Readonly<Record<string, string>>
   readonly go_view?: string
+  // Everything in the stone drawn this many times its size.
+  readonly scale?: number
 }
 
 const forbidden_keywords = new RegExp(
@@ -427,6 +432,14 @@ function plot_problem(raw: Record<string, unknown>): string | null {
   return null
 }
 
+function scale_problem(scale: unknown, label: string): string | null {
+  assert(label.length > 0, 'a scale has a name')
+  assert(widget_scale_min < widget_scale_max, 'scales have a range')
+  if (scale === undefined) return null
+  const fits = typeof scale === 'number' && scale >= widget_scale_min && scale <= widget_scale_max
+  return fits ? null : `${label} must be a number from ${widget_scale_min} to ${widget_scale_max}`
+}
+
 function widget_problem(raw: unknown): string | null {
   assert(raw !== undefined, 'widget value provided')
   if (!is_plain_object(raw)) return 'meta.widget must be an object'
@@ -462,11 +475,8 @@ function widget_problem(raw: unknown): string | null {
     if (raw[key] !== undefined && typeof raw[key] !== 'string')
       return `meta.widget.${key} must be a string`
   }
-  const scale = raw.scale
-  const scaled = typeof scale === 'number' && scale >= widget_scale_min && scale <= widget_scale_max
-  if (scale !== undefined && !scaled) {
-    return `meta.widget.scale must be a number from ${widget_scale_min} to ${widget_scale_max}`
-  }
+  const sp = scale_problem(raw.scale, 'meta.widget.scale')
+  if (sp) return sp
   if (raw.kind === 'plot') {
     const problem = plot_problem(raw)
     if (problem) return problem
@@ -499,6 +509,8 @@ function bind_problem(raw: unknown): string | null {
   if (raw.go_view !== undefined && typeof raw.go_view !== 'string') {
     return 'meta.bind.go_view must be a string'
   }
+  const sp = scale_problem(raw.scale, 'meta.bind.scale')
+  if (sp) return sp
   assert(feed_name_valid(raw.feed), 'validated bind feed')
   return null
 }

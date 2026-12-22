@@ -121,7 +121,7 @@ test('a line is a hair, a stroke or a firm line', () => {
 })
 
 // The creatures keep their own time.
-const own_time = new Set(['cast.css'])
+const own_time = new Set(['cast.css', 'data_leaf.css'])
 
 test("motion takes the board's times and eases", () => {
   const motion = /^(transition|animation)(-duration|-delay|-timing-function)?$/

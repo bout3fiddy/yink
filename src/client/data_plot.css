@@ -225,3 +225,14 @@
   color: var(--lead);
   text-align: center;
 }
+
+.dp-span {
+  fill: var(--dp-tone);
+}
+.dp-span[data-now='true'] {
+  fill: var(--sprout);
+}
+.dp-span[data-active='true'] {
+  stroke: var(--ink);
+  stroke-width: 2;
+}

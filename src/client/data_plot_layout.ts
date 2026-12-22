@@ -297,3 +297,21 @@ export function nearest(
   })
   return best
 }
+
+// Stretches of time in as few rows as keep them apart: each takes the first row that is free.
+export function rows_packed(
+  spans: readonly { readonly from: number; readonly to: number }[],
+  gap: number,
+): number[] {
+  const free: number[] = []
+  const order = spans.map((span, index) => ({ ...span, index })).sort((a, b) => a.from - b.from)
+  const placed = new Array<number>(spans.length)
+  for (const { from, to, index } of order) {
+    const open = free.findIndex((until) => until + gap <= from)
+    const row = open === -1 ? free.length : open
+    free[row] = to
+    placed[index] = row
+  }
+  assert(placed.length === spans.length, 'every stretch has a row')
+  return placed
+}

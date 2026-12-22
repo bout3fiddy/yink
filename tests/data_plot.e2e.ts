@@ -89,6 +89,8 @@ test('a finger reads a plot, follows its word and presses a stone, and still pan
     await expect(ipad.locator('.dp-read')).toContainText('simulator.ts')
     await finger_tap(ipad, await middle('.dp-read button'))
     await expect(ipad.getByRole('heading', { name: 'Picked simulator.ts' })).toBeVisible()
+    // Its word followed, the card is done with.
+    await expect(ipad.locator('.dp-read')).toHaveCount(0)
 
     await finger_tap(ipad, await middle('.dw-stone'))
     await expect(ipad.getByRole('heading', { name: 'Picked the stone' })).toBeVisible()

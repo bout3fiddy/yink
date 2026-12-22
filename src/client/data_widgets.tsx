@@ -7,6 +7,8 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
 import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
+import { LeafWidget } from './data_leaf'
+import { CodeWidget, TrackWidget } from './data_live'
 import { PlotWidget } from './data_plot'
 import { keep_click, num, row_patch, str, use_board_tap } from './data_widget_parts'
 
@@ -22,6 +24,13 @@ function mark_class(tone: string): string {
   return `dw-row__mark dw-row__mark--${known}`
 }
 
+// What is inside is laid out in the room its scale leaves, then drawn that many times larger.
+function scaled(shape: TLGeoShape, scale = 1): CSSProperties | undefined {
+  if (scale === 1) return undefined
+  const { w, h } = shape.props
+  return { width: w / scale, height: h / scale, transform: `scale(${scale})` }
+}
+
 export function DataWidgetShape(props: {
   shape: TLGeoShape
   meta: DataWidgetMeta
@@ -33,7 +42,6 @@ export function DataWidgetShape(props: {
   const scale = props.meta.scale ?? 1
   const w = props.shape.props.w / scale
   const h = props.shape.props.h / scale
-  const sized = scale === 1 ? undefined : { width: w, height: h, transform: `scale(${scale})` }
   return (
     <HTMLContainer
       style={{
@@ -42,7 +50,7 @@ export function DataWidgetShape(props: {
         pointerEvents: props.meta.passive ? 'none' : 'all',
       }}
     >
-      <div className="dw-scale" style={sized}>
+      <div className="dw-scale" style={scaled(props.shape, scale)}>
         <WidgetDispatch store={store} meta={props.meta} shape_w={w} shape_h={h} />
       </div>
     </HTMLContainer>
@@ -75,6 +83,12 @@ function WidgetDispatch(props: {
       return <TableWidget store={store} meta={meta} />
     case 'plot':
       return <PlotWidget store={store} meta={meta} w={shape_w} h={props.shape_h} />
+    case 'track':
+      return <TrackWidget store={store} meta={meta} />
+    case 'code':
+      return <CodeWidget store={store} meta={meta} />
+    case 'leaf':
+      return <LeafWidget store={store} meta={meta} w={shape_w} h={props.shape_h} />
   }
 }
 
@@ -554,7 +568,7 @@ export function DataBoundShape(props: {
       <div
         ref={tap}
         className="dw-stone"
-        style={bg_style}
+        style={{ ...bg_style, ...scaled(props.shape, props.meta.scale), transformOrigin: '0 0' }}
         data-selected={selected}
         data-unseen={unseen}
         data-hot={hot}

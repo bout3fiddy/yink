@@ -4,6 +4,7 @@ import {
   domain_of,
   ends_apart,
   names_place,
+  rows_packed,
   nearest,
   path_of,
   scale_to,
@@ -118,4 +119,15 @@ test('a press finds the nearest mark within reach and nothing beyond it', () => 
   ]
   expect(nearest(points, { x: 40, y: 0 }, 28)).toBe(1)
   expect(nearest(points, { x: 25, y: 60 }, 28)).toBeNull()
+})
+
+test('stretches of time share a row only when one ends before the next begins', () => {
+  const spans = [
+    { from: 0, to: 40 },
+    { from: 10, to: 20 },
+    { from: 25, to: 60 },
+    { from: 50, to: 70 },
+  ]
+  expect(rows_packed(spans, 2)).toEqual([0, 1, 1, 0])
+  expect(rows_packed([], 2)).toEqual([])
 })

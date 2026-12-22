@@ -259,7 +259,7 @@ meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, control
   table   (~44px/row + 90 foot)
     rows: label, count, ratio (0..1), pct, col1?, col2?
     footer_sql rows[0]: big_val, big_label, note?
-  plot    (any size; fills its shape) form: line|scatter|columns|heat
+  plot    (any size; fills its shape) form: line|scatter|columns|heat|spans
     title/subtitle, or title_sql rows[0]: title, subtitle (say the finding, live)
     x_label?, y_label?, x_scale?/y_scale?: linear|sqrt|log (x also time, in ms),
     x_unit?/y_unit?: count|percent|usd. tone: ink|quiet|rose|green|blue|amber
@@ -271,9 +271,21 @@ meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, control
     heat     rows: x, y (words), value (0..1), label?, sub?, x_group?
     any row: set_key?, set_val?, set_key_2?, set_val_2?, go_view?; with action_label a tap
              shows the mark's numbers and that word, without it a tap goes at once.
+    spans    rows: x, x2 (ms), label, sub?, tone?, now?(1), selected?(1)   bars of time, packed
+             into as few rows as fit
     At most 200 rows.
+  track   (h:92; lanes ~52px each) steps of one piece of work, a clock on the one being done
+    rows: label, state (done|now|fail|wait), note?, since_ms? (the clock's start)
+    with lane, lane_label, lane_sub?, selected?, set_key?…: one short line for each lane
+  code    (~22px/row; what does not fit is cut)
+    rows: text, n? (line number), tone? (mark|add|cut, or file|gap for a heading or a break)
+  leaf    (h:420+) a file as a leaf: line 1 at the stem, the last line at the tip
+    rows, told apart by kind: leaf (label, lines, mood: walk|test|judge|mend|clear|bitten|mended),
+    part (label, line, lines: a vein), mark (label, line: a hole), near (label, sub?,
+    look: bitten|mended|read: a small leaf beside it)
 
-meta.bind: {feed, sql, params?, select_key?, select_value?, tap_set?:{k:v}, go_view?}
+meta.bind: {feed, sql, params?, select_key?, select_value?, tap_set?:{k:v}, go_view?,
+            scale?}
   select_key/select_value highlight the stone when state[select_key] === select_value;
   tap_set is a {key: value} object applied on click/select (go_view optionally glides camera).
   sql rows[0]: label, sub?, heat? (0..1 rosehip tint),

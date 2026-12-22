@@ -66,7 +66,12 @@ const head_room = (meta: DataWidgetMeta) => (meta.y_label ? label_h + 8 : 8)
 const tick_width = (ticks: readonly Tick[]) =>
   Math.max(24, ...ticks.map((tick) => word_w(tick.text) + 12))
 
-function Axes(props: { box: Box; x: readonly Tick[]; y: readonly Tick[]; meta: DataWidgetMeta }) {
+export function Axes(props: {
+  box: Box
+  x: readonly Tick[]
+  y: readonly Tick[]
+  meta: DataWidgetMeta
+}) {
   const { box, meta } = props
   const foot = box.y + box.h
   const end = box.x + box.w
@@ -517,5 +522,9 @@ function heat_draw(frame: Frame): Drawn {
   }
 }
 
-const forms = { line: lines_draw, scatter: dots_draw, columns: columns_draw, heat: heat_draw }
-export const plot_draw = (frame: Frame): Drawn => forms[frame.meta.form ?? 'line'](frame)
+export const forms_plain = {
+  line: lines_draw,
+  scatter: dots_draw,
+  columns: columns_draw,
+  heat: heat_draw,
+}

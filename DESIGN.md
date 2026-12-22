@@ -344,6 +344,11 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   Words stay in ink and lead, on faint level rules with no box or frame. A mouse at rest or a
   tap reads the nearest mark; a drag still moves the paper. A dashboard opens on its home view,
   which fits one screen and answers what to do next; the rest is a word away in its bar.
+- **Work going on** (`TrackWidget`, `CodeWidget`, `LeafWidget`, on the canvas): one step moves, the
+  one being done, in the sprout's green with a clock beside it; a step done is evergreen, one that
+  failed is rosehip. A file is a leaf, line 1 at the stem: a vein is a large function, a hole a
+  place a claim points at, a stitched hole a fix. The beetle walks while the file is read and sits
+  by the hole after that. It never points at a line the data does not name.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
   things to set end with Done.
 - **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss.

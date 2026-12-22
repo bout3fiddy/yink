@@ -7,16 +7,19 @@ import { useEditor } from 'tldraw'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
 import { use_feed_query, type DataFeedStore } from './data_feed'
 import { cell_text } from './data_plot_layout'
-import { plot_draw, tone_of, type Drawn, type Readout } from './data_plot_marks'
+import { forms_plain, tone_of, type Drawn, type Frame, type Readout } from './data_plot_marks'
+import { spans_draw } from './data_plot_spans'
 import { keep_click, num, row_act, str, use_board_tap, type BoardTap } from './data_widget_parts'
 
 const legend_max = 5
+const forms = { ...forms_plain, spans: spans_draw }
+const plot_draw = (frame: Frame): Drawn => forms[frame.meta.form ?? 'line'](frame)
 type Look = { readonly name: string; readonly tone: string; readonly hollow: boolean }
 
 // The words for the looks of the marks. Lines are named at their ends and a grid along its
 // sides; marks that look alike have no words of their own here.
 function looks_of(rows: readonly SqlRow[], form: DataWidgetMeta['form']): Look[] {
-  if (form !== 'scatter' && form !== 'columns') return []
+  if (form !== 'scatter' && form !== 'columns' && form !== 'spans') return []
   const key = form === 'scatter' ? 'sub' : 'series'
   const looks = new Map<string, Look>()
   for (const row of rows) {
@@ -54,8 +57,13 @@ function Caption(props: {
   )
 }
 
-function ReadoutCard(props: { store: DataFeedStore; read: Readout; w: number }) {
-  const { store, read, w } = props
+function ReadoutCard(props: {
+  store: DataFeedStore
+  read: Readout
+  w: number
+  done: () => void
+}) {
+  const { store, read, w, done } = props
   const click = keep_click(useEditor())
   const { row } = read
   const action = row && str(row.action_label)
@@ -72,7 +80,15 @@ function ReadoutCard(props: { store: DataFeedStore; read: Readout; w: number }) 
         </span>
       ))}
       {row && action && (
-        <button type="button" className="dw-action" {...click} onClick={() => row_act(store, row)}>
+        <button
+          type="button"
+          className="dw-action"
+          {...click}
+          onClick={() => {
+            row_act(store, row)
+            done()
+          }}
+        >
           {action}
         </button>
       )}
@@ -144,7 +160,7 @@ function Plot(props: {
         {rows.length > 0 && drawn.marks}
       </svg>
       {problem && <p className="dp-empty">{problem}</p>}
-      {active && <ReadoutCard store={store} read={active} w={w} />}
+      {active && <ReadoutCard store={store} read={active} w={w} done={() => set_place(null)} />}
       <Spoken rows={rows} drawn={still} name={meta.title ?? meta.y_label ?? 'Plot'} />
     </div>
   )

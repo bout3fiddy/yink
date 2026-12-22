@@ -64,6 +64,7 @@ const apart = new Set([
   'dw-action',
   'dw-metric',
   'dw-row',
+  'dv-lane',
   'dw-nav__word',
 ])
 

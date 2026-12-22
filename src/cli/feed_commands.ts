@@ -344,7 +344,7 @@ function run_single_sql(
   }
 }
 
-type ColumnRole = WidgetKind | 'bind' | 'options' | 'footer' | 'plot_title'
+type ColumnRole = WidgetKind | 'spans' | 'bind' | 'options' | 'footer' | 'plot_title'
 
 const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   header: ['title'],
@@ -356,6 +356,10 @@ const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   bars: ['label', 'total'],
   table: ['label', 'count', 'ratio', 'pct'],
   plot: ['x', 'y'],
+  spans: ['x', 'x2', 'label'],
+  track: ['label', 'state'],
+  code: ['text', 'tone'],
+  leaf: ['kind', 'label', 'lines'],
   plot_title: ['title'],
   bind: ['label'],
   options: ['value', 'label'],
@@ -485,8 +489,9 @@ function check_record_queries(
   if (w) {
     const params = { ...merged_state, ...(w.params ?? {}) }
     if (w.sql) {
+      const role = w.kind === 'plot' && w.form === 'spans' ? 'spans' : w.kind
       check_shape_query(
-        id, 'meta.widget.sql', w.feed, w.sql, w.kind, params, sample_limit, checks, warnings,
+        id, 'meta.widget.sql', w.feed, w.sql, role, params, sample_limit, checks, warnings,
       )
     }
     if (w.footer_sql) {
