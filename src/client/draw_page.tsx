@@ -505,6 +505,7 @@ function use_draw_global_chats(
     reads_for: reads_stored,
   })
   return {
+    chat_board: chat.session,
     data,
     boards,
     projects: sessions.projects,

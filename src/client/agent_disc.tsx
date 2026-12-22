@@ -39,12 +39,13 @@ const creatures: readonly Icon[] = [
 export const agent_creature = (name: string | undefined, agents: readonly string[]): Icon =>
   creatures[agent_place(name, agents) % creatures.length]!
 
-type DiscProps = { name: string | undefined; agents: readonly string[] }
+type DiscProps = { name: string | undefined; agents: readonly string[]; board?: string | null }
 
 // Drawn inside an element tinted by `agent_tint`, whose colour it fills. Home draws the same
-// disc for an agent of any board (home_work.tsx).
-export function AgentDisc({ name, agents }: DiscProps) {
-  const status = use_agent_status(name)
+// disc for an agent of any board (home_work.tsx). Pass `board` when drawing an agent of
+// another board so its awake or sleeping badge reads that board's presence.
+export function AgentDisc({ name, agents, board }: DiscProps) {
+  const status = use_agent_status(name, board)
   const Creature = agent_creature(name, agents)
   return (
     <span className="chat__disc" aria-hidden="true" data-agent-status={status}>

@@ -240,6 +240,7 @@ function SwitchWho({ name, others, news, named, working }: WhoProps) {
 }
 
 export type GlobalSheetProps = {
+  readonly chat_board: string
   readonly data: GlobalChatsData
   readonly boards: readonly BoardSession[]
   readonly projects: readonly BoardProject[]
@@ -458,6 +459,7 @@ function GlobalDefaultLists({
 }
 
 function make_global_rows(
+  chat_board: string,
   choose_chat: GlobalSheetProps['choose_chat'],
   people: SheetProps['people'],
   when: (ms: number) => string,
@@ -468,6 +470,7 @@ function make_global_rows(
       <li key={item.key}>
         <GlobalRoomRow
           item={item}
+          chat_board={chat_board}
           show_origin={show_origin}
           open={people?.open !== true && item.current}
           when={when}
@@ -497,7 +500,7 @@ function make_global_rows(
 
 function GlobalChatsSheet(props: SheetProps & { global: GlobalSheetProps }) {
   const { close, when, people, global } = props
-  const { data, boards, projects, choose_chat } = global
+  const { data, boards, projects, choose_chat, chat_board } = global
   const [query, query_set] = useState('')
   const [earlier_open, earlier_open_set] = useState(
     () => data.earlier.some((item) => item.current) || data.other_boards.length === 0,
@@ -513,7 +516,7 @@ function GlobalChatsSheet(props: SheetProps & { global: GlobalSheetProps }) {
   const searching = query.trim() !== ''
   const filtered = searching ? global_chats_filter(data, boards, projects, query) : null
   const show_earlier = earlier_open || data.earlier.some((item) => item.current)
-  const rows = make_global_rows(choose_chat, people, when, close)
+  const rows = make_global_rows(chat_board, choose_chat, people, when, close)
 
   return (
     <div
@@ -597,19 +600,16 @@ function LocalChatsSheet(props: SheetProps) {
   )
 }
 
-function GlobalRoomRow({
-  item,
-  show_origin,
-  open,
-  when,
-  choose,
-}: {
+type GlobalRowProps = {
   item: GlobalChatItem
+  chat_board: string
   show_origin: boolean
   open: boolean
   when: (ms: number) => string
   choose: () => void
-}) {
+}
+
+function GlobalRoomRow({ item, chat_board, show_origin, open, when, choose }: GlobalRowProps) {
   const news = item.unread > 0 ? `${item.unread} new` : null
   const at = item.at_ms === null ? null : when(item.at_ms)
   const away = item.connected === false && item.active ? ', not connected' : ''
@@ -620,6 +620,7 @@ function GlobalRoomRow({
     item.active || item.names.length <= 1
       ? item.name
       : `${item.names.slice(0, -1).join(', ')} and ${item.names.at(-1)}`
+  const board = item.board === chat_board ? undefined : item.board
   return (
     <Button
       kind="row"
@@ -631,7 +632,7 @@ function GlobalRoomRow({
       style={agent_tint(item.name, item.named)}
       onClick={choose}
     >
-      <AgentDisc name={item.name} agents={item.named} />
+      <AgentDisc name={item.name} agents={item.named} board={board} />
       <span className="chat__room-what">
         <span className="chat__room-head">
           <span className="chat__room-name">{display_names}</span>

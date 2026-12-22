@@ -2493,11 +2493,16 @@ button.title__board {
 }
 
 .chat__disc[data-agent-status='sleeping']::after {
-  right: -5px;
-  bottom: -5px;
-  width: 15px;
-  height: 15px;
-  background: var(--moon), var(--cut, var(--sheet));
+  right: -6px;
+  bottom: -4px;
+  width: 22px;
+  height: 14px;
+  border-radius: var(--round);
+  background: var(--amber) center / 14px 8px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10'%3E\
+%3Cpath fill='none' stroke='%2326231e' stroke-width='1.6' stroke-linecap='round' \
+stroke-linejoin='round' d='M1.8 4.4H5L1.8 8.4H5.2M6.9 3H10.5L6.9 7.6H10.7\
+M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 
 :is(.chat__switch-others, .chat__asked-pair, .work__discs) [data-agent-status]::after {
@@ -2511,6 +2516,14 @@ button.title__board {
   width: 13px;
   height: 13px;
   border-width: var(--stroke);
+}
+
+.home__disc[data-small][data-agent-status='sleeping']::after,
+.chat__switch-others [data-agent-status='sleeping']::after {
+  bottom: -4px;
+  width: 19px;
+  height: 12px;
+  background-size: 12px 7px;
 }
 
 /* Leave the comment number at the right, and the next creature in the tightly folded tray. */

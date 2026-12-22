@@ -278,7 +278,7 @@ function JumpAgentList({
           data-chosen={item.key === chosen_key}
           onClick={() => onPick(item)}
         >
-          <AgentDisc name={item.agent.name} agents={agent_names} />
+          <AgentDisc name={item.agent.name} agents={agent_names} board={item.agent.board} />
           <span className="jump-sheet__words">
             <span className="jump-sheet__name">{item.agent.name}</span>
             <span className="jump-sheet__sub">{item.detail}</span>
