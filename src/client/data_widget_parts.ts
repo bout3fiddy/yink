@@ -22,8 +22,10 @@ export function keep_click(editor: Editor) {
 
 export const str = (v: SqlValue | undefined): string =>
   v === null || v === undefined ? '' : String(v)
-export const num = (v: SqlValue | undefined): number =>
-  typeof v === 'number' ? v : Number(v ?? 0) || 0
+export const num = (v: SqlValue | undefined): number => {
+  const value = typeof v === 'number' ? v : Number(v ?? 0)
+  return Number.isFinite(value) ? value : 0
+}
 
 export function row_patch(row: SqlRow): Record<string, string> | undefined {
   const k = str(row.set_key)
