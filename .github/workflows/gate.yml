@@ -1,10 +1,12 @@
-# The gate, away from the computer the agents share. An agent runs only the tests of what it
-# changed where it works, then `bun run gate` pushes its branch and waits for this.
-# `bun run gate main` says how main stands.
+# The gate, away from the computer the agents share. An agent runs fast local checks
+# (and local simulation when sync/server/simulation files change) before `bun run gate`
+# pushes its branch and waits for GitHub. `bun run gate main` says how main stands.
 #
-#   a branch   every Linux check, with narrower runs only for independent edits
-#              on a passing main commit (src/dev/gate_scope.ts)
-#   main       all of them and the Mac's: its unit tests and the iPad's journeys in WebKit
+#   a branch   Linux checks, narrowed for independent edits on a passing main commit
+#              (src/dev/gate_scope.ts)
+#   main       five Mac WebKit shards (shard 5 runs macOS OS-sensitive unit tests), plus
+#              Linux checks only when this exact commit and base did not already pass on
+#              a branch (direct pushes, merges, releases, manual runs)
 #
 # A Mac minute is priced at ten of Linux's and GitHub lends few Macs at once: in two days of
 # every push running everything, the Mac's four jobs were 2,025 of 5,672 minutes and six
@@ -45,8 +47,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # How much a branch asks for, from what it changed since main. Main, and a run asked for by
-  # hand, ask for everything. Pin the speed baseline here so both machines get the same SHA.
+  # How much a branch asks for, from what it changed since main. On main, reuse
+  # Linux jobs already verified on a branch for the exact commit and base; direct
+  # pushes, merges, releases and manual runs run everything.
   scope:
     name: scope
     runs-on: ubuntu-24.04
@@ -55,14 +58,14 @@ jobs:
       contents: read
       actions: read
     env:
-      GATE_FULL: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' }}
+      GATE_FULL: ${{ github.event_name != 'push' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release ')) }}
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       journeys: ${{ steps.scope.outputs.journeys }}
       baseline: ${{ steps.scope.outputs.baseline }}
+      branch_run: ${{ steps.scope.outputs.branch_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: github.ref != 'refs/heads/main' || github.event_name != 'push'
         with:
           # Keep the entire commit graph. The raw tree diff needs no working
           # files or blobs, even for an edit outside the checked-out scripts.
@@ -74,7 +77,7 @@ jobs:
         if: env.GATE_FULL != 'true'
         with:
           bun-version: 1.3.5
-      - name: Choose branch checks
+      - name: Choose checks
         id: scope
         shell: bash
         env:
@@ -82,19 +85,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            ref=${BEFORE:-$(git rev-parse HEAD^)}
+            if [[ -z "$BEFORE" || "$BEFORE" == 0000000000000000000000000000000000000000 ]]; then
+              ref=$(git rev-parse HEAD^)
+            else
+              ref="$BEFORE"
+            fi
           else
             ref=$(git rev-parse refs/remotes/origin/main)
           fi
           echo "baseline=$ref" >> "$GITHUB_OUTPUT"
           if [[ "$GATE_FULL" == true ]]; then
-            printf 'scope=full\njourneys=[]\n' >> "$GITHUB_OUTPUT"
+            printf 'scope=full\njourneys=[]\nbranch_run=\n' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            bun src/dev/gate_scope.ts --main "$GITHUB_SHA" "$ref" | tee -a "$GITHUB_OUTPUT"
           else
             bun src/dev/gate_scope.ts "$ref" | tee -a "$GITHUB_OUTPUT"
           fi
+      - name: Linux base ${{ steps.scope.outputs.baseline }}
+        run: ':'
       # The CLI checks this step against the jobs that actually finished.
-      # If the plan is missing or unreadable it requires all Linux jobs.
+      # If the plan is missing or unreadable it requires all jobs.
+      - name: Main plan mac-only ${{ steps.scope.outputs.branch_run }}
+        if: github.ref == 'refs/heads/main' && steps.scope.outputs.scope == 'mac-only'
+        env:
+          BRANCH_RUN: ${{ steps.scope.outputs.branch_run }}
+          BASE: ${{ steps.scope.outputs.baseline }}
+          REASON: ${{ steps.scope.outputs.reason }}
+        run: |
+          {
+            echo "### Main checks"
+            printf 'Plan **mac-only** (%s). Compared with `%s`.\n' "$REASON" "$BASE"
+            echo
+            printf '%s `%s`\n' '- Linux jobs already passed in branch run' "$BRANCH_RUN"
+            echo '- Running Mac OS unit tests and five Mac WebKit shards'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Linux plan ${{ steps.scope.outputs.scope }} ${{ steps.scope.outputs.journeys }}
+        if: steps.scope.outputs.scope != 'mac-only'
         env:
           SCOPE: ${{ steps.scope.outputs.scope }}
           FILES: ${{ steps.scope.outputs.journeys }}
@@ -105,9 +131,9 @@ jobs:
             echo "### Linux checks"
             printf 'Plan **%s** (%s). Compared with `%s`.\n' "$SCOPE" "$REASON" "$BASE"
             echo
-            echo "- All unit tests, typecheck and build"
+            echo "- All Linux unit tests (without simulation), typecheck and build"
             case "$SCOPE" in
-              full) echo "- All Chromium journeys, all three speed comparisons, Rust, handshake and 1,000 seeds" ;;
+              full) echo "- All Chromium journeys, all three speed comparisons, Rust, handshake, simulation tests and 1,000 seeds" ;;
               web) echo "- All Chromium journeys and all three speed comparisons" ;;
               focused) printf '%s `%s`\n' '- Chromium files in full' "$FILES" ;;
               unit) ;;
@@ -116,14 +142,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   unit:
-    name: unit, ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: >-
-          ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.mac)
-            && '["ubuntu-24.04", "macos-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os }}
+    name: unit, ubuntu-24.04
+    needs: scope
+    if: needs.scope.outputs.scope != 'mac-only'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -168,8 +190,8 @@ jobs:
     name: Rust peer
     needs: scope
     if: >-
-      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
-      needs.scope.outputs.scope != 'web'
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -188,16 +210,35 @@ jobs:
           key: native-${{ env.compiler }}-${{ hashFiles('native/*/Cargo.lock') }}
       - run: sh native/check.sh
 
-  simulate:
-    name: simulation ${{ matrix.shard }} of 2
+  simulate_tests:
+    name: simulation tests
     needs: scope
     if: >-
-      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
-      needs.scope.outputs.scope != 'web'
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - run: bun install --frozen-lockfile
+      - name: Simulation unit tests
+        run: bun test src/simulation/simulation.test.ts
+
+  simulate:
+    name: simulation ${{ matrix.shard }} of 4
+    needs: scope
+    if: >-
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1', '2']
+        shard: ['1', '2', '3', '4']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -209,14 +250,16 @@ jobs:
           bun-version: 1.3.5
       - run: bun install --frozen-lockfile
       # Each seed starts with an empty world. Keep the 1,000 seeds and replay
-      # instructions intact, split across two runners and four Linux CPUs each.
-      - name: Simulate 500 seeds
+      # instructions intact, split across four runners and four Linux CPUs each.
+      - name: Simulate 250 seeds
         run: |
-          base=$(( (${{ matrix.shard }} - 1) * 500 ))
+          base=$(( (${{ matrix.shard }} - 1) * 250 ))
           pids=()
-          for offset in 0 125 250 375; do
-            bun run simulate "$((base + offset))" 125 &
+          offset=0
+          for count in 63 63 62 62; do
+            bun run simulate "$((base + offset))" "$count" &
             pids+=("$!")
+            offset=$((offset + count))
           done
           status=0
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
@@ -226,8 +269,8 @@ jobs:
     name: handshake server
     needs: scope
     if: >-
-      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
-      needs.scope.outputs.scope != 'web'
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -257,7 +300,9 @@ jobs:
   benchmark:
     name: board speed, ${{ matrix.suite }}, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'
+    if: >-
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:
@@ -303,11 +348,13 @@ jobs:
 
   # Branches finish with Chromium. Spread those files over twelve machines,
   # keeping two workers on each to leave room for frames. On main, ten Linux
-  # shards stay within the 20-runner limit alongside the other Linux checks.
+  # shards run only when Linux was not already verified on a branch.
   browser:
     name: browser ${{ matrix.shard }} of ${{ strategy.job-total }}, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'
+    if: >-
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:
@@ -418,20 +465,22 @@ jobs:
           if-no-files-found: ignore
 
   # The iPad's journeys in a Mac's WebKit, the nearest there is to the iPad's own. Linux's
-  # WebKit is nobody's browser, so they do not run there.
+  # WebKit is nobody's browser, so they do not run there. Five shards match GitHub's five
+  # concurrent Mac slots; shard 5 carries the macOS OS-sensitive unit suites alongside its
+  # lighter WebKit slice so all five Macs finish together.
   browser_mac:
     # Left out, a job keeps its name as written here, with the braces.
-    name: browser ${{ matrix.shard }} of 4, Mac WebKit
-    # Both cases are full by definition. Start the longest jobs immediately.
+    name: browser ${{ matrix.shard }} of 5, Mac WebKit
+    # Start the Mac jobs immediately on main and explicit Mac runs.
     if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     env:
-      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/4
+      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/5
     # Match the ARM64 host target of Playwright's pinned WebKit 26.0
-    # (webkit-mac-15-arm64, revision 2227). Unit tests stay on the latest Mac.
+    # (webkit-mac-15-arm64, revision 2227).
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -445,6 +494,9 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - name: Check transitions and services
+        if: matrix.shard == 5
+        run: bun run quick
       - id: tools
         run: bun src/dev/gate_shards.ts webkit >> "$GITHUB_OUTPUT"
       - id: pw
@@ -474,10 +526,13 @@ jobs:
           bun run build --logLevel warn
           if [[ "$FFMPEG" != false ]]; then wait "$video"; fi
           wait "$browser"
+      - name: Mac OS unit tests
+        if: matrix.shard == 5
+        run: bun src/dev/gate_unit.ts mac
       - name: Run independent journeys
         id: journeys
         # Two workers stalled input for 1–2 seconds on this runner even with
-        # single-screen fixtures (49530296090). Keep all four Macs independent.
+        # single-screen fixtures (49530296090). Keep all five Macs independent.
         run: bash .github/journeys.sh bunx playwright test --project webkit --workers=1
       - name: Finish after ${{ steps.journeys.outputs.first }}
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}

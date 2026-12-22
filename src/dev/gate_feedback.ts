@@ -1,11 +1,13 @@
 // Cheap local feedback, never evidence to omit a CI check. Imports do not describe
 // what a browser loads over HTTP, a process launches or a test reads from disk.
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { branch_changes, main_base } from './gate_changes'
 import { git, stop } from './gate_github'
-import { candidate } from './gate_scope'
-import { quick_files, unit_command, unit_file } from './gate_unit'
+import { candidate, sim_affected } from './gate_scope'
+import { quick_files, sim_unit_files, unit_command, unit_file } from './gate_unit'
+import { nice_command, with_sim_queue } from './sim_queue'
 
 const style = ['src/tiger_style.test.ts', 'src/client/type.test.ts']
 // Keep expensive suites (real CLI processes, full simulations, listeners) on
@@ -119,6 +121,37 @@ export function local_commands(paths: string[], controls: boolean, local: boolea
   return commands
 }
 
+export function sim_stage(paths: string[], local: boolean): 'none' | 'unit' | 'full' {
+  if (!sim_affected(paths)) return 'none'
+  return local ? 'unit' : 'full'
+}
+
+async function run_local_sim(stage: 'unit' | 'full'): Promise<boolean> {
+  const files = sim_unit_files.filter((file) => existsSync(file)).map((file) => './' + file)
+  if (!files.length) return true
+  return with_sim_queue(async () => {
+    const unit = unit_command(files)
+    const test = Bun.spawn({
+      cmd: nice_command(unit.cmd), env: unit.env, stdout: 'pipe', stderr: 'pipe',
+    })
+    const code = await test.exited
+    if (code !== 0) {
+      const out = await new Response(test.stdout).text() + await new Response(test.stderr).text()
+      console.error(out)
+      return false
+    }
+    if (stage !== 'full' || !existsSync('src/simulation/main.ts')) return true
+    const jobs = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)))
+    console.log(`Local simulation: 1,000 seeds (SIM_JOBS=${jobs}, nice)`)
+    const seed = Bun.spawn({
+      cmd: nice_command([process.execPath, 'run', 'simulate', '0', '1000']),
+      env: { ...process.env, SIM_JOBS: String(jobs) },
+      stdout: 'inherit', stderr: 'inherit',
+    })
+    return (await seed.exited) === 0
+  })
+}
+
 export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const base = main_base()
   const local = mode !== 'push'
@@ -129,6 +162,7 @@ export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const recent = edits?.length ? edits : branch_changes('HEAD^')
   const checks = feedback(paths, sources, recent?.map((edit) => edit.path))
   const plan = candidate(base ? changes : null)
+  const sim = sim_stage(paths, local)
   const focus = plan.journeys.length ? ' (' + plan.journeys.join(', ') + ')' : ''
   console.log('Branch estimate:', plan.scope + focus, '—', plan.reason)
   if (mode === 'plan' && base && plan.scope === 'full') {
@@ -139,6 +173,10 @@ export async function check_changes(mode: 'push' | 'plan' | 'local') {
   console.log('Local: style, quick and', checks.extra.length, 'related files')
   const commands = local_commands(paths, checks.controls, local)
   for (const command of commands) console.log('Local command:', command[0])
+  if (sim !== 'none') {
+    const detail = sim === 'full' ? 'simulation.test.ts + 1,000 seeds' : 'simulation.test.ts'
+    console.log('Local simulation:', detail)
+  }
   if (mode === 'plan') console.log(checks.tests.join('\n'))
   if (checks.deferred.length) {
     console.log(checks.deferred.length, 'related unit files left to CI')
@@ -163,6 +201,9 @@ export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const codes = await Promise.all(others.map((child) => child.exited))
   if (!result.success || codes.some((code) => code !== 0)) {
     stop('Local checks failed before any push.')
+  }
+  if (sim !== 'none' && !(await run_local_sim(sim))) {
+    stop('Local simulation failed before any push.')
   }
   console.log('Local checks passed. The GitHub gate is still required.')
 }

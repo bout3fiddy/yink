@@ -36,13 +36,15 @@ const checks = [
 const chromium = (count: number) => Array.from(
   { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
 )
-const services = ['Rust peer', 'handshake server', 'simulation 1 of 2', 'simulation 2 of 2']
+const services = [
+  'Rust peer', 'handshake server', 'simulation tests',
+  ...[1, 2, 3, 4].map((n) => 'simulation ' + n + ' of 4'),
+]
 const web_jobs = [...checks, ...chromium(12)]
 const linux_jobs = [...web_jobs, ...services]
-export const main_jobs = [
-  ...checks, ...chromium(10), ...services, 'unit, macos-latest',
-  ...[1, 2, 3, 4].map((n) => 'browser ' + n + ' of 4, Mac WebKit'),
-]
+export const mac_jobs = [1, 2, 3, 4, 5].map((n) => 'browser ' + n + ' of 5, Mac WebKit')
+export const main_mac_jobs = ['scope', ...mac_jobs]
+export const main_jobs = [...checks, ...chromium(10), ...services, ...mac_jobs]
 
 export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion' | 'steps'>
 
@@ -59,13 +61,47 @@ export function missing_main(jobs: Result[]) {
   return missing_jobs(jobs, main_jobs)
 }
 
+export function missing_mac(jobs: Result[]) {
+  return missing_jobs(jobs, main_mac_jobs)
+}
+
+function scope_steps(jobs: Result[]) {
+  return (jobs.find((job) => job.name === 'scope')?.steps ?? [])
+    .filter((step) => step.status === 'completed' && step.conclusion === 'success')
+}
+
+export function scope_base(jobs: Result[]): string | null {
+  const bases = scope_steps(jobs).filter((step) => step.name.startsWith('Linux base '))
+  if (bases.length !== 1) return null
+  const match = /^Linux base ([a-f0-9]{40})$/.exec(bases[0]!.name)
+  return match ? match[1]! : null
+}
+
+export function main_mac_branch_run(jobs: Result[]): string | null {
+  const plans = scope_steps(jobs).filter((step) => step.name.startsWith('Main plan '))
+  if (plans.length !== 1) return null
+  const match = /^Main plan mac-only (\d+)$/.exec(plans[0]!.name)
+  return match ? match[1]! : null
+}
+
+export function branch_plan_name(jobs: Result[]): 'unit' | 'focused' | 'web' | 'full' | null {
+  const plans = scope_steps(jobs).filter((step) => step.name.startsWith('Linux plan '))
+  if (plans.length !== 1) return null
+  const name = plans[0]!.name
+  if (name === 'Linux plan unit []') return 'unit'
+  if (name === 'Linux plan web []') return 'web'
+  if (name === 'Linux plan full []') return 'full'
+  if (/^Linux plan focused \[("[a-z0-9_]+"(?:,"[a-z0-9_]+")*)\]$/.test(name)) return 'focused'
+  return null
+}
+
 // The scope job names its plan before the other machines start. Read it
 // from this run. A local checkout might have moved or be on another branch.
 function required_jobs(run: GateRun) {
-  if (run.headBranch === 'main') return main_jobs
-  const steps = run.jobs.find((job) => job.name === 'scope')?.steps ?? []
-  const plans = steps.filter((step) => step.name.startsWith('Linux plan ') &&
-    step.status === 'completed' && step.conclusion === 'success')
+  if (run.headBranch === 'main') {
+    return main_mac_branch_run(run.jobs) !== null ? main_mac_jobs : main_jobs
+  }
+  const plans = scope_steps(run.jobs).filter((step) => step.name.startsWith('Linux plan '))
   if (plans.length !== 1) return linux_jobs
   const name = plans[0]!.name
   if (name === 'Linux plan unit []') return unit_jobs
@@ -80,6 +116,7 @@ function required_jobs(run: GateRun) {
 // change while the other jobs run. Only gate_report makes the final decision.
 const milestones = new Set([
   'Check transitions and services', 'Check controls', 'Typecheck and build',
+  'Mac OS unit tests', 'Simulation unit tests', 'Simulate 250 seeds',
   'Simulate 500 seeds', 'Simulate 1000 seeds', 'Compare board speed',
 ])
 

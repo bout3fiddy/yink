@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
-import { feedback, local_commands, nearby } from './gate_feedback'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { feedback, local_commands, nearby, sim_stage } from './gate_feedback'
 import { quick_files } from './gate_unit'
+import { with_sim_queue } from './sim_queue'
 
 test('typecheck code before pushing, keep the browser local to affected', () => {
   const types = ['typecheck', '--incremental', '--tsBuildInfoFile', 'tmp/gate.tsbuildinfo']
@@ -106,4 +110,30 @@ test('cover file readers and controls even without a direct import', () => {
   const sources = new Map([['src/client/gesture.test.ts', '']])
   const result = feedback([...sources.keys()], sources)
   expect(result.tests.filter((file) => file.endsWith('gesture.test.ts'))).toHaveLength(1)
+})
+
+test('local simulation stage runs only when simulation inputs change', () => {
+  expect(sim_stage(['README.md', 'src/client/chat.tsx', 'tests/phone.e2e.ts'], true)).toBe('none')
+  expect(sim_stage(['README.md', 'src/client/chat.tsx'], false)).toBe('none')
+  expect(sim_stage(['src/server/http.test.ts'], false)).toBe('none')
+  expect(sim_stage(['src/server/board.ts'], true)).toBe('unit')
+  expect(sim_stage(['src/server/board.ts'], false)).toBe('full')
+  expect(sim_stage(['src/simulation/simulation.test.ts'], false)).toBe('full')
+  expect(sim_stage(['src/client/native_history.ts'], true)).toBe('unit')
+})
+
+test('local simulation queue recovers a dead owner and releases cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sim-queue-'))
+  const lock = join(dir, 'lock')
+  const saved = process.env.CI
+  delete process.env.CI
+  try {
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'owner'), JSON.stringify({ pid: 999_999_999, cwd: dir }))
+    const ran = await with_sim_queue(async () => 'ok', lock)
+    expect(ran).toBe('ok')
+  } finally {
+    if (saved !== undefined) process.env.CI = saved
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

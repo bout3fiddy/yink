@@ -80,6 +80,72 @@ test('a focused gate needs an ordinary edit, the current base and a passing main
   repository(check_scope)
 })
 
+test('main scope reuses a passing branch Linux run for exact commit and base', () => {
+  repository((cwd, git) => {
+    const base = git('rev-parse', 'HEAD')
+    writeFileSync(join(cwd, 'README.md'), 'updated')
+    git('add', 'README.md')
+    git('commit', '-qm', 'docs')
+    const head = git('rev-parse', 'HEAD')
+    const step = (name: string) => ({ name, status: 'completed', conclusion: 'success' })
+    const branch_run = {
+      databaseId: 555, url: 'https://x/555', headSha: head, headBranch: 'work', event: 'push',
+      status: 'completed', conclusion: 'success',
+      jobs: [
+        {
+          databaseId: 1, name: 'scope', status: 'completed', conclusion: 'success',
+          steps: [step('Linux base ' + base), step('Linux plan unit []')],
+        },
+        { databaseId: 2, name: 'unit, ubuntu-24.04', status: 'completed', conclusion: 'success' },
+      ],
+    }
+    const main_run = {
+      databaseId: 444, url: 'https://x/444', headSha: base, headBranch: 'main', event: 'push',
+      status: 'completed', conclusion: 'success',
+      jobs: main_jobs.map((name) => ({
+        databaseId: 1, name, status: 'completed', conclusion: 'success',
+      })),
+    }
+    const gh = [
+      '#!/bin/sh',
+      'if [ "$2" = list ]; then',
+      '  case "$*" in',
+      '    *"--branch main"*) echo 444 ;;',
+      '    *) printf "%s\\n" "$LIST" ;;',
+      '  esac',
+      'elif [ "$3" = 555 ]; then',
+      '  printf "%s\\n" "$BRANCH_RUN"',
+      'else',
+      '  printf "%s\\n" "$MAIN_RUN"',
+      'fi',
+      '',
+    ].join('\n')
+    writeFileSync(join(cwd, 'gh'), gh, { mode: 0o700 })
+    const list = JSON.stringify([
+      { databaseId: 555, headBranch: 'work', status: 'completed', conclusion: 'success' },
+    ])
+    const run_scope = (before: string, full = 'false', branch_json = JSON.stringify(branch_run)) =>
+      execFileSync(
+        process.execPath,
+        [join(import.meta.dir, 'gate_scope.ts'), '--main', head, before],
+        {
+          cwd,
+          env: {
+            PATH: cwd + ':' + process.env.PATH, GATE_FULL: full,
+            LIST: list, BRANCH_RUN: branch_json, MAIN_RUN: JSON.stringify(main_run),
+          },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      ).trim()
+    expect(run_scope(base)).toBe(
+      'scope=mac-only\njourneys=[]\nbranch_run=555\nreason=Linux jobs passed in branch run 555',
+    )
+    expect(run_scope(base, 'true')).toStartWith('scope=full\n')
+    expect(run_scope('9'.repeat(40))).toStartWith('scope=full\n')
+  })
+})
+
 function check_scope(cwd: string, git: Git) {
   const base = git('rev-parse', 'HEAD')
   const run = {

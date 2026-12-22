@@ -32,14 +32,14 @@ const seconds: Record<Engine, Record<string, number>> = {
     workflows: 28,
   },
   webkit: {
-    agent_ask: 12, agent_host: 36, agent_presence: 12, auto_send: 27, board_latency: 3,
-    board_pose: 30, board_script: 1, canvas_editor: 2, canvas_video: 22, chat_latency: 31,
-    chat_return: 2, chat_video: 8, components: 6, direct: 44, field_hint: 2, home_open: 21,
-    home_settings: 7, home_work: 25, hung_reconnect: 31, live_components: 10, living_sketch: 50,
-    motion: 18, multiplayer: 19, paired_open: 4, pairing_long_name: 12, phone: 18,
-    phone_agents: 15, picture: 14, picture_copies: 5, projects_nested: 12, real_setup: 6,
-    render: 32, site: 17, tray_steering: 5, voice_kept: 21, voice_recovery: 67,
-    waiting_message: 15, webkit_board: 7, workflows: 26,
+    agent_ask: 13, agent_host: 31, agent_presence: 16, auto_send: 34, board_latency: 8,
+    board_pose: 26, board_script: 1, canvas_editor: 5, canvas_video: 31, chat_latency: 30,
+    chat_return: 3, chat_video: 14, components: 8, direct: 55, field_hint: 2, home_open: 29,
+    home_settings: 8, home_work: 29, hung_reconnect: 27, live_components: 13, living_sketch: 45,
+    motion: 23, multiplayer: 20, paired_open: 9, pairing_long_name: 15, phone: 25,
+    phone_agents: 12, picture: 17, picture_copies: 7, projects_nested: 18, real_setup: 10,
+    render: 36, site: 26, tray_steering: 5, voice_kept: 24, voice_recovery: 70,
+    waiting_message: 14, webkit_board: 8, workflows: 32,
   },
 }
 
@@ -96,6 +96,10 @@ export function needs_ffmpeg(file: string) {
   return media.has(basename(file).toLowerCase().replace(/\.e2e\.ts$/, ''))
 }
 
+// Mac shard 5 also runs OS-sensitive Mac unit tests (~120s on 3 CPUs including
+// quick checks) so all five concurrent GitHub Mac runners finish together.
+const mac_unit_reserve_seconds = 120
+
 export function shard_plan(files: string[], engine: Engine, count: number) {
   const shards = Array.from({ length: count }, () => ({ files: [] as string[], seconds: 0 }))
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
@@ -106,9 +110,12 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   const video = shards.slice(0, engine === 'webkit' ? Math.min(2, count) : count >= 10 ? 3 : 2)
   for (const file of longest_first.filter(needs_ffmpeg)) {
     const next = video.reduce((a, b) => a.seconds <= b.seconds ? a : b)
-    if (!next.files.length) next.seconds += engine === 'webkit' ? 15 : 26
+    if (!next.files.length) next.seconds += engine === 'webkit' ? 18 : 26
     next.files.push(file)
     next.seconds += cost(file)
+  }
+  if (engine === 'webkit' && count === 5 && files.length > count) {
+    shards[count - 1]!.seconds += mac_unit_reserve_seconds
   }
   for (const file of longest_first) {
     if (needs_ffmpeg(file)) continue

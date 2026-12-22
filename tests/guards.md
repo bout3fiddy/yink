@@ -42,36 +42,41 @@ files for the branch, plus the Chromium controls for client or component edits.
 It adds up to eight nearby files for the current edit and runs duplicates once.
 The current edit includes staged, unstaged and untracked files. On a clean branch
 it is the latest commit. Only paths in the branch diff can add checks this way.
-`bun run gate` runs the non-browser part on the committed branch. It checks
-again for edits or a changed branch before pushing the commit it checked.
+`bun run gate` runs the non-browser part on the committed branch, plus local
+simulation (`simulation.test.ts` and 1,000 seeds under `src/dev/sim_queue.ts`
+and `nice`) when sync, server, runtime, shared or simulation files changed. It
+checks again for edits or a changed branch before pushing the commit it checked.
 Except for Markdown-only edits, both commands typecheck the project alongside
 the tests. The compiler saves its dependency graph in `tmp/gate.tsbuildinfo`
-for the next edit in this worktree. GitHub always starts with a clean typecheck.
+for the next edit in this worktree. GitHub caches incremental typecheck state
+separately per OS.
 The import walk helps find quick failures. It cannot see every file read or
 subprocess and never removes a CI check.
 Quick checks and the local unit selection reject `.only`, just as GitHub does.
 
 The scope job compares the entire push with the current main tip. A branch can use the
 smaller plans only if that exact tip is its merge base and its push gate succeeded.
-Every plan includes **all** unit files, typecheck and build. Combine changes by taking
-their union. A screen edit always includes the site's journey too.
+Every Linux plan includes non-simulation unit files, typecheck and build. Combine
+changes by taking their union. A screen edit always includes the site's journey too.
 
 | Modified inputs | Additional Linux work |
 |---|---|
-| Recognised Markdown or standalone unit tests | None |
+| Recognised Markdown or standalone unit tests (except `simulation.test.ts`) | None |
 | Landing page, docs site or an independent browser file | Each affected Chromium file in full, up to four |
 | Screen code | All Chromium journeys and all three speed comparisons |
-| Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake and all 1,000 seeds |
+| Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake, `simulation.test.ts` and all 1,000 seeds across four runners |
 
 Additions, deletions, renames, file type changes, no diff, a stale base or missing
 verification select the full gate. The unit job also builds the simulator and handshake
 entry points in memory and checks that every local input takes the full path.
-GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
-and on explicit Mac runs. Chromium splits the same files over twelve Linux machines
-on branches and six on main, where WebKit takes longer. Each keeps two workers.
-WebKit splits its files over four Macs, one worker each. With the unit tests' Mac
-they are the five GitHub lends at once, so a second run that asks for Macs waits.
-A release must have a successful main push at the tag's commit.
+On main, if the exact pushed commit already passed its Linux jobs on a branch against
+the exact previous main commit, main skips the redundant Linux jobs (`Main plan mac-only`)
+and runs only the Mac suite; direct pushes, merges, releases and manual runs run every
+Linux and Mac job. Mac coverage stays on main and on explicit Mac runs. Chromium splits
+its files over twelve Linux machines on branches and ten on main. Each keeps two workers.
+WebKit splits its files over five Macs, one worker each—all five GitHub lends at once—with
+shard 5 running macOS OS-sensitive unit tests ahead of its lighter WebKit slice.
+A release must have a successful full main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
 During the wait, a failure links straight to its job. In Chromium and WebKit

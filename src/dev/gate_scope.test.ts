@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
 import { buildSync } from 'esbuild'
 import { readFileSync } from 'node:fs'
-import { changes_parse, verified_main } from './gate_changes'
-import { main_jobs } from './gate_report'
-import { branch_plan, candidate } from './gate_scope'
-import { quick_files, run_pool, unit_groups } from './gate_unit'
+import {
+  changes_parse, verified_branch_linux, verified_main, verified_main_mac_only,
+} from './gate_changes'
+import { mac_jobs, main_jobs } from './gate_report'
+import { branch_plan, candidate, main_plan, sim_affected } from './gate_scope'
+import { mac_unit_file, quick_files, run_pool, sim_unit_files, unit_groups } from './gate_unit'
 
 const plan = (...paths: string[]) => candidate(paths.map((path) => ({ path, edit: true })))
 
@@ -34,8 +36,8 @@ test('a screen change keeps all browser and benchmark jobs', () => {
 
 test('every local input of a non-browser integration stays on the full path', () => {
   const entryPoints = [
-    'src/simulation/main.ts', 'src/relay/handshake_e2e.test.ts', 'src/relay/worker.ts',
-    'src/dev/test_preload.ts',
+    'src/simulation/main.ts', 'src/simulation/simulation.test.ts',
+    'src/relay/handshake_e2e.test.ts', 'src/relay/worker.ts', 'src/dev/test_preload.ts',
   ]
   const { metafile } = buildSync({
     entryPoints, bundle: true, packages: 'external', platform: 'node', format: 'esm',
@@ -45,6 +47,17 @@ test('every local input of a non-browser integration stays on the full path', ()
   expect(inputs).toContain('src/client/drawing_uploader.ts')
   expect(inputs).toContain('src/client/direct_line.ts')
   for (const path of inputs) expect(plan(path).scope, path).toBe('full')
+
+  const sim = buildSync({
+    entryPoints: ['src/simulation/main.ts', 'src/simulation/simulation.test.ts'],
+    bundle: true, packages: 'external', platform: 'node', format: 'esm',
+    outdir: 'tmp/sim-inputs', write: false, metafile: true,
+  })
+  for (const path of Object.keys(sim.metafile.inputs)) {
+    expect(sim_affected([path]), path).toBe(true)
+  }
+  expect(plan('src/simulation/simulation.test.ts').scope).toBe('full')
+  expect(plan('src/simulation/prng.test.ts').scope).toBe('unit')
 })
 
 test('app, infrastructure, shared plumbing and benchmarks get the whole gate', () => {
@@ -102,20 +115,84 @@ test('only the exact green main push can support a smaller plan', () => {
   expect(branch_plan(base, proposal, () => null, () => true).scope).toBe('full')
 })
 
-test('the workflow runs all application checks for web, and everything on main', () => {
+test('main reuses verified Linux branch runs only for exact commit and base', () => {
+  const base = '1'.repeat(40)
+  const sha = '2'.repeat(40)
+  const step = (name: string) => ({ name, status: 'completed', conclusion: 'success' })
+  const branch_full = {
+    databaseId: 42, url: 'https://x/42', headSha: sha, headBranch: 'work', event: 'push',
+    status: 'completed', conclusion: 'success',
+    jobs: [
+      {
+        databaseId: 1, name: 'scope', status: 'completed', conclusion: 'success',
+        steps: [step('Linux base ' + base), step('Linux plan full []')],
+      },
+      ...main_jobs.filter((name) => name !== 'scope' && !/Mac WebKit|^browser /.test(name))
+        .map((name) => ({ databaseId: 2, name, status: 'completed', conclusion: 'success' })),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        databaseId: 10 + i, name: `browser ${i + 1} of 12, Linux Chromium`,
+        status: 'completed', conclusion: 'success',
+      })),
+    ],
+  }
+  expect(verified_branch_linux(sha, branch_full)).toBe(true)
+  expect(main_plan(sha, base, () => true, () => branch_full, () => false)).toEqual({
+    scope: 'mac-only', branch_run: '42', reason: 'Linux jobs passed in branch run 42',
+  })
+  // Different base, non-ancestor, or missing branch run fails closed to full.
+  expect(main_plan(sha, '3'.repeat(40), () => true, () => branch_full, () => true).scope)
+    .toBe('full')
+  expect(main_plan(sha, base, () => false, () => branch_full, () => true).scope).toBe('full')
+  expect(main_plan(sha, base, () => true, () => null, () => true).scope).toBe('full')
+  // A narrowed branch run additionally requires the previous main commit to be verified.
+  const branch_unit = {
+    ...branch_full,
+    jobs: [
+      {
+        databaseId: 1, name: 'scope', status: 'completed', conclusion: 'success',
+        steps: [step('Linux base ' + base), step('Linux plan unit []')],
+      },
+      { databaseId: 2, name: 'unit, ubuntu-24.04', status: 'completed', conclusion: 'success' },
+    ],
+  }
+  expect(verified_branch_linux(sha, branch_unit)).toBe(true)
+  expect(main_plan(sha, base, () => true, () => branch_unit, () => false).scope).toBe('full')
+  expect(main_plan(sha, base, () => true, () => branch_unit, () => true).scope).toBe('mac-only')
+
+  const main_mac = {
+    headSha: sha, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
+    jobs: [
+      {
+        name: 'scope', status: 'completed', conclusion: 'success',
+        steps: [step('Main plan mac-only 42')],
+      },
+      ...mac_jobs.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
+    ],
+  }
+  expect(verified_main_mac_only(sha, main_mac)).toBe('42')
+  expect(verified_main(sha, main_mac)).toBe(false)
+})
+
+test('the workflow runs all application checks for web, and skips verified Linux on main', () => {
   const workflow = Bun.YAML.parse(readFileSync('.github/workflows/gate.yml', 'utf8')) as {
     jobs: Record<string, { if?: string; env: { GATE_FULL: string } }>
   }
   const { jobs } = workflow
-  expect(jobs.unit!.if).toBeUndefined()
+  expect(jobs.unit!.if).toBe("needs.scope.outputs.scope != 'mac-only'")
+  expect(jobs.scope!.env.GATE_FULL).toContain("github.event_name != 'push'")
   expect(jobs.scope!.env.GATE_FULL).toContain(
-    "github.ref == 'refs/heads/main' || github.event_name != 'push'",
+    "startsWith(github.event.head_commit.message, 'Release ')",
   )
   expect(jobs.browser_mac!.if).toContain("github.ref == 'refs/heads/main' || inputs.mac")
-  const web = "needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'"
+  const web = "needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' && " +
+    "needs.scope.outputs.scope != 'focused'"
   const full = web + " && needs.scope.outputs.scope != 'web'"
-  for (const job of ['rust', 'simulate', 'handshake']) expect(jobs[job]!.if).toBe(full)
-  for (const job of ['benchmark', 'browser']) expect(jobs[job]!.if).toBe(web)
+  for (const job of ['rust', 'simulate_tests', 'simulate', 'handshake']) {
+    expect(jobs[job]!.if?.replace(/\s+/g, ' ').trim()).toBe(full)
+  }
+  for (const job of ['benchmark', 'browser']) {
+    expect(jobs[job]!.if?.replace(/\s+/g, ' ').trim()).toBe(web)
+  }
   expect(jobs.focused!.if).toBe("needs.scope.outputs.scope == 'focused'")
 })
 
@@ -137,15 +214,31 @@ test('every test belongs to one process, including tests in new directories', ()
 })
 
 test('the first result moves tests forward exactly once, including new files in the rest', () => {
-  const files = [...quick_files, 'tests/new.test.ts', 'src/client/another.spec.ts', 'main.ts']
+  const files = [
+    ...quick_files, ...sim_unit_files, 'src/simulation/main.test.ts', 'src/server/http.test.ts',
+    'tests/new.test.ts', 'src/client/another.spec.ts', 'new/os_check.test.ts', 'main.ts',
+  ]
   const full = unit_groups(files).flat().sort()
   const early = quick_files.map((file) => './' + file)
+  const sim = sim_unit_files.map((file) => './' + file)
   const rest = unit_groups(files, 'remaining').flat()
-  expect([...early, ...rest].sort()).toEqual(full)
-  expect(rest).toEqual(['./tests/new.test.ts', './src/client/another.spec.ts'])
+  expect([...early, ...sim, ...rest].sort()).toEqual(full)
+  expect(rest).not.toContain('./src/simulation/simulation.test.ts')
+  expect(rest).toContain('./tests/new.test.ts')
+  expect(rest).toContain('./src/client/another.spec.ts')
   expect(early).toContain('./tests/transitions.test.ts')
   expect(early).toContain('./tests/services.test.ts')
   expect(() => unit_groups(files.slice(1), 'remaining')).toThrow('Missing')
+
+  const mac = unit_groups(files, 'mac').flat()
+  expect(mac).toContain('./src/simulation/main.test.ts')
+  expect(mac).toContain('./src/server/http.test.ts')
+  expect(mac).toContain('./tests/new.test.ts')
+  expect(mac).toContain('./new/os_check.test.ts')
+  expect(mac).not.toContain('./src/client/another.spec.ts')
+  expect(mac).not.toContain('./src/simulation/simulation.test.ts')
+  expect(mac_unit_file('src/shared/ink.test.ts')).toBe(false)
+  expect(mac_unit_file('src/relay/rtc_trial.test.ts')).toBe(true)
 })
 
 test('run_pool bounds concurrency and preserves order across chunks', async () => {

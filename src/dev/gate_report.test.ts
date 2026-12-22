@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { push_filter, running_jobs } from './gate_github'
 import {
-  failure_lines, gate_report, main_jobs, new_failures, progress, type GateJob, type GateRun,
+  failure_lines, gate_report, mac_jobs, main_jobs, new_failures, progress, type GateJob,
+  type GateRun,
 } from './gate_report'
 
 test('a branch run at the same commit never qualifies a tag for release', () => {
@@ -193,6 +194,8 @@ test.each(['main', 'branch'])('a green summary needs every machine on %s', (head
   const workflow = Bun.YAML.parse(text) as { jobs: Record<string, Machine> }
   expect(text).toContain('Linux plan ${{ steps.scope.outputs.scope }} ' +
     '${{ steps.scope.outputs.journeys }}')
+  expect(text).toContain('Main plan mac-only ${{ steps.scope.outputs.branch_run }}')
+  expect(text).toContain('Linux base ${{ steps.scope.outputs.baseline }}')
   const jobs: GateJob[] = []
   for (const [key, machine] of Object.entries(workflow.jobs)) {
     if (key === 'focused' || (key === 'browser_mac' && headBranch !== 'main')) continue
@@ -203,7 +206,6 @@ test.each(['main', 'branch'])('a green summary needs every machine on %s', (head
     }
     const [axis] = Object.keys(matrix)
     const values = matrix[axis!]!
-    // Both the unit and Chromium expressions list main first, then branches.
     const side = headBranch === 'main' ? 0 : 1
     const hosts = Array.isArray(values) ? values : JSON.parse(values.match(/\[.*?\]/g)![side]!)
     for (const host of hosts) {
@@ -221,6 +223,27 @@ test.each(['main', 'branch'])('a green summary needs every machine on %s', (head
     expect(gate_report({ ...result, jobs: [...rest, skipped] }).exit_code).toBe(1)
     expect(gate_report({ ...result, jobs: [...rest, rest[0]!] }).exit_code).toBe(1)
   }
+})
+
+test('main passes with Mac jobs only when scope announced Main plan mac-only', () => {
+  const scope = {
+    ...job('scope', 'success'),
+    steps: [{ name: 'Main plan mac-only 9876', status: 'completed', conclusion: 'success' }],
+  }
+  const mac = mac_jobs.map((name) => job(name, 'success'))
+  const skipped = [job('unit, ubuntu-24.04', 'skipped')]
+  const ok = { ...run('completed', 'success', [scope, ...mac, ...skipped]), headBranch: 'main' }
+  expect(gate_report(ok).exit_code).toBe(0)
+  for (const required of mac) {
+    const rest = [scope, ...mac.filter((one) => one !== required)]
+    expect(gate_report({ ...ok, jobs: rest }).exit_code).toBe(1)
+  }
+  // A malformed or missing Main plan step falls back to requiring every Linux + Mac job.
+  const bad = {
+    ...scope,
+    steps: [{ name: 'Main plan mac-only ', status: 'completed', conclusion: 'success' }],
+  }
+  expect(gate_report({ ...ok, jobs: [bad, ...mac] }).exit_code).toBe(1)
 })
 
 test('a run stopped or let go of is not a pass', () => {

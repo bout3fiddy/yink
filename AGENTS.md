@@ -23,21 +23,24 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
   Use `--plan` to see the list first.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
-- On a committed branch, `bun run gate` runs the fast non-browser checks, pushes and waits.
-  Every push runs all units, typecheck and build. A branch on a passing main commit can
+- On a committed branch, `bun run gate` runs fast local checks (plus local simulation under a
+  CPU queue when sync/server/simulation inputs change), pushes and waits. Every branch push runs
+  Linux units (without simulation), typecheck and build. A branch on a passing main commit can
   narrow independent edits. Screen changes keep all Chromium journeys and speed checks.
-  Shared or unknown inputs run every Linux job (see [selection](tests/guards.md)).
+  Shared or unknown inputs run every Linux job including simulation (see [selection](tests/guards.md)).
   It prints failures and exits 0 only when all selected jobs passed. Merge only what passed.
-- Main runs those and the Mac's (unit, the iPad's journeys in WebKit), one run at a time: commits
-  pushed while one runs are tested together, as the newest. After a push to main,
-  `bun run gate main` says how main stands. Check it before you say you are done, and tell the
-  person when main is failing; when a run that held several commits fails, find which it was.
+- Main runs the five Mac WebKit shards (shard 5 also runs macOS OS-sensitive unit tests), one run
+  at a time: commits pushed while one runs are tested together, as the newest. Fast-forwarding a
+  branch commit whose Linux jobs already passed against the exact previous main commit skips the
+  redundant Linux jobs on main; direct pushes, merges and releases run everything. After a push to
+  main, `bun run gate main` says how main stands. Check it before you say you are done, and tell
+  the person when main is failing; when a run that held several commits fails, find which it was.
 - A Mac for a branch, only when chasing what fails on a Mac:
   `gh workflow run gate.yml --ref <branch> -f mac=true`.
 - Wait for a run with `bun run gate`, not `gh run watch`: every agent shares one GitHub account's
   5,000 requests an hour, and `watch` asks every three seconds.
-- Do not run the whole unit suite, the 1000 seeds or every journey here. Browser runs on this
-  computer wait for one another (tests/browser_queue.ts), so a long one holds everyone up.
+- Do not run the whole unit suite or every journey here. Browser runs wait on `tests/browser_queue.ts`
+  and local simulation runs wait on `src/dev/sim_queue.ts`, so one heavy run holds others up.
 
 ```
 bun test <file>

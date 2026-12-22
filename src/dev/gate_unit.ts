@@ -1,10 +1,10 @@
-// The two simulations use a core. The CLI, listeners and servers spend much of
-// their time waiting on children and sockets. Pack files into balanced chunks and
-// run them through a bounded worker pool matched to available CPUs, so neither
-// straggler lanes nor 6-on-3 Mac CPU oversubscription slows the unit job. Tests
-// within each file stay serial as some replace the clock or environment. Local
-// discovery is unchanged. A file that bounds a wait by the wall clock runs last,
-// alone: beside the others it measured the runner's queue (macOS, 50275086643).
+// The CLI, listeners and servers spend much of their time waiting on children and
+// sockets. Pack files into balanced chunks and run them through a bounded worker
+// pool matched to available CPUs, so neither straggler lanes nor Mac CPU
+// oversubscription slows the unit job. Tests within each file stay serial as some
+// replace the clock or environment. Local discovery is unchanged. A file that
+// bounds a wait by the wall clock runs last, alone: beside the others it measured
+// the runner's queue (macOS, 50275086643).
 import { git } from './gate_github'
 import { existsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
@@ -27,8 +27,24 @@ export const quick_files = [
   'src/server/approval_journal.test.ts',
 ] as const
 
+// Pure in-memory virtual-clock simulation runs locally on the M4 (~7s) and in its
+// own Linux simulation job when sync/server/sim inputs change, never inside unit.
+export const sim_unit_files = [
+  'src/simulation/simulation.test.ts',
+] as const
+
+const sim_unit_set = new Set<string>(sim_unit_files)
+
 export function unit_file(file: string) {
   return /[._](test|spec)\.[cm]?[jt]sx?$/i.test(file)
+}
+
+// macOS runs only OS-sensitive unit suites (fs, SQLite, CLI spawns, signals,
+// sockets, WebRTC, native peer). Fail closed: unknown directories still run on Mac.
+export function mac_unit_file(file: string) {
+  if (file === 'src/tiger_style.test.ts') return false
+  if (file.startsWith('src/simulation/')) return file === 'src/simulation/main.test.ts'
+  return !/^(src\/(client|shared|docs|site|names|dev)\/)/.test(file)
 }
 
 type Lane =
@@ -53,16 +69,18 @@ function lane(file: string, index: number): Lane {
   return index % 2 === 0 ? 'rest_a' : 'rest_b'
 }
 
-export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
+export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' | 'mac' = 'all') {
   const groups: Record<Lane, string[]> = {
     cli: [], listeners: [], transport: [], cli_board: [], board_wake: [], cli_other: [],
     server_a: [], server_b: [], client_a: [], client_b: [], rest_a: [], rest_b: [], timed: [],
   }
-  const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
+  const completed = new Set<string>(phase === 'all' ? [] : quick_files)
   let split = 0
   for (const file of files) {
     if (!unit_file(file)) continue
     if (completed.delete(file)) continue
+    if (phase !== 'all' && sim_unit_set.has(file)) continue
+    if (phase === 'mac' && !mac_unit_file(file)) continue
     groups[lane(file, split++)].push('./' + file)
   }
   if (completed.size) throw new Error('Missing quick tests ' + [...completed].join(', '))
@@ -111,15 +129,20 @@ if (import.meta.main) {
     }
     process.exit(await run(quick_files.map((file) => './' + file)))
   }
-  if (phase !== 'all' && phase !== 'remaining') throw new Error('Unknown phase ' + phase)
+  if (phase !== 'all' && phase !== 'remaining' && phase !== 'mac') {
+    throw new Error('Unknown phase ' + phase)
+  }
   const groups = unit_groups(git(['ls-files', '-z']).split('\0'), phase)
   const timed = groups.pop() ?? []
   // Order heaviest chunks first so shorter chunks pack cleanly into the tail.
-  // Allow modest I/O overlap (children/sockets) without 6-on-3 Mac oversubscription.
-  const order = [3, 4, 8, 5, 11, 6, 7, 1, 0, 2, 9, 10]
+  // Allow modest I/O overlap (children/sockets) without Mac oversubscription.
+  const order = [3, 5, 7, 0, 6, 9, 1, 4, 2, 8, 10, 11]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
   const cpus = availableParallelism()
-  const workers = Math.max(1, Math.min(process.platform === 'darwin' ? 4 : 5, cpus + 1))
+  // Keep macOS workers within real CPUs: Mac OS unit chunks all spawn children
+  // and sockets, so oversubscribing a 3-core runner causes 5s timeout flakes.
+  const limit = process.platform === 'darwin' ? Math.min(3, cpus) : Math.min(5, cpus + 1)
+  const workers = Math.max(1, limit)
   const results = await run_pool(queue, workers, run)
   if (timed.length) results.push(await run(timed))
   if (results.some((status) => status !== 0)) process.exit(1)
