@@ -848,6 +848,7 @@ function pieces_pausing(
   levels: () => readonly number[],
 ) {
   const pauses: number[] = []
+  const owners: (Piece | undefined)[] = []
   let paused = false
   const back = (stream: MediaStream) => {
     assert(!paused, 'a paused recording opens no replacement microphone')
@@ -858,6 +859,7 @@ function pieces_pausing(
     if (paused) return
 
     paused = true
+    owners.push(pieces.at(-1))
     pauses.push(levels().length)
 
     if (!clock.live()) return
@@ -876,7 +878,13 @@ function pieces_pausing(
     clock.go()
     recorder.resume()
   }
-  return { pauses, back, pause, resume, paused: () => paused }
+  const discard = (piece: Piece | undefined) => {
+    while (owners.length > 0 && owners.at(-1) === piece) {
+      owners.pop()
+      pauses.pop()
+    }
+  }
+  return { pauses, back, pause, resume, discard, paused: () => paused }
 }
 
 export type RecordHost = {
@@ -907,7 +915,11 @@ function recording_build(
   const pausing = pieces_pausing(taped, clock, () => input.levels)
   const turns = {
     able: taped.able,
-    away: (heard: boolean) => taped.away(heard, input.levels),
+    away: (heard: boolean) => {
+      const piece = pieces.at(-1)
+      taped.away(heard, input.levels)
+      if (!heard) pausing.discard(piece)
+    },
     back: pausing.back,
     paused: pausing.paused,
   }
