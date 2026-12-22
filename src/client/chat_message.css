@@ -98,9 +98,15 @@
   font-weight: 600;
 }
 
+.chat-text strong em,
+.chat-text em strong {
+  font-weight: 700;
+}
+
 .chat-text__reference,
 .chat-text__code {
   font: var(--text-code-inline);
+  font-weight: inherit;
   /* A right-to-left mark inside a name cannot reorder the words around it. */
   unicode-bidi: isolate;
 }

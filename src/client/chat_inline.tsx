@@ -90,9 +90,7 @@ function InlineView({ inline }: { inline: Inline }) {
     const Tag = inline.kind === 'strong' ? 'strong' : 'em'
     return (
       <Tag>
-        {inline.children.map((leaf, index) => (
-          <LeafView key={index} leaf={leaf} />
-        ))}
+        <InlineList content={inline.children} />
       </Tag>
     )
   }
@@ -112,7 +110,7 @@ export function LeafView({ leaf }: { leaf: Leaf }) {
         </code>
       )
     case 'link':
-      return <LinkView text={leaf.text} href={leaf.href} />
+      return <LinkView text={leaf.text} href={leaf.href} children={leaf.children} />
     case 'place':
       return <PlaceWords text={leaf.text} place={leaf.place} />
     default:
@@ -122,8 +120,16 @@ export function LeafView({ leaf }: { leaf: Leaf }) {
 
 // A link that is its own address shows its place on one line, the middle giving way on a
 // narrow thread, and is named by the whole address. A link with its own words shows those.
-function LinkView({ text, href }: { text: string; href: string }) {
-  const shown = address_shown({ text, href })
+function LinkView({
+  text,
+  href,
+  children,
+}: {
+  text: string
+  href: string
+  children?: readonly Inline[]
+}) {
+  const shown = children === undefined ? address_shown({ text, href }) : null
   return (
     <a
       className="chat-text__link"
@@ -136,7 +142,11 @@ function LinkView({ text, href }: { text: string; href: string }) {
       {...(shown === null ? {} : { 'aria-label': href, 'data-address': true })}
     >
       {shown === null ? (
-        text
+        children === undefined ? (
+          text
+        ) : (
+          <InlineList content={children} />
+        )
       ) : (
         <>
           <span className="chat-text__link-start">{shown.start}</span>

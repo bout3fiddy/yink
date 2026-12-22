@@ -188,3 +188,21 @@ test('words linked to a place are text in their sentence, not a box', () => {
   expect(html).toMatch(/<span role="button" tabindex="0" data-kind="word"[^>]*chat-text__place/)
   expect(html).toContain('aria-label="Show on the canvas: Pencil always draws"')
 })
+
+test('nested emphasis, bold code, and formatted links render without nesting links', () => {
+  const answer =
+    'Merged **`#119`** (`e5d1f160`), ***bold italic***, and ' +
+    '[**`#116`** see https://b.example](https://a.example/116).'
+  const html = renderToStaticMarkup(<AnswerText text={answer} />)
+  expect(html).toContain('<strong><code class="chat-text__code">#119</code></strong>')
+  expect(html).toContain('<strong><em>bold italic</em></strong>')
+  expect(html).toContain(
+    'href="https://a.example/116" title="https://a.example/116" target="_blank" ' +
+      'rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">' +
+      '<strong><code class="chat-text__code">#116</code></strong> see https://b.example</a>',
+  )
+  expect(html.match(/<a /g)?.length).toBe(1)
+  expect(text_of(html)).toBe(
+    'Merged #119 (e5d1f160), bold italic, and #116 see https://b.example.',
+  )
+})

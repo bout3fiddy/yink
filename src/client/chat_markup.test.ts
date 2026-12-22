@@ -27,7 +27,7 @@ const references = (text: string) =>
 
 const leaves_of = (content: readonly Inline[]): Leaf[] =>
   content.flatMap((inline) =>
-    inline.kind === 'strong' || inline.kind === 'emphasis' ? [...inline.children] : [inline],
+    inline.kind === 'strong' || inline.kind === 'emphasis' ? leaves_of(inline.children) : [inline],
   )
 
 const block_leaves = (blocks: readonly Block[]): Leaf[] =>
@@ -280,6 +280,112 @@ test('emphasis, code spans and links are read in their Markdown form', () => {
   ])
 })
 
+// Regression: emphasis starting immediately with a backtick skipped the opening backtick and
+// paired its closing backtick with a later code span in the same paragraph, leaving raw `**`.
+test('emphasis starting with a code span closes even when later code spans follow', () => {
+  const blocks = markup_blocks(
+    '**`#119`** (`src/server/socket_wire.ts`) merged as **`e5d1f160`** and *`ok`* with `more`.',
+  )
+  expect(blocks[0]?.kind === 'paragraph' && blocks[0].content).toEqual([
+    { kind: 'strong', children: [{ kind: 'code', text: '#119' }] },
+    { kind: 'text', text: ' (' },
+    { kind: 'reference', text: 'src/server/socket_wire.ts' },
+    { kind: 'text', text: ') merged as ' },
+    { kind: 'strong', children: [{ kind: 'code', text: 'e5d1f160' }] },
+    { kind: 'text', text: ' and ' },
+    { kind: 'emphasis', children: [{ kind: 'code', text: 'ok' }] },
+    { kind: 'text', text: ' with ' },
+    { kind: 'code', text: 'more' },
+    { kind: 'text', text: '.' },
+  ])
+})
+
+test('strong and emphasis nest cleanly, including triple stars and shared endings', () => {
+  const paragraph = (text: string) => {
+    const block = markup_blocks(text)[0]
+    assert(block?.kind === 'paragraph', 'one paragraph')
+    return block.content
+  }
+
+  expect(paragraph('***bold italic*** and ***`#119`***')).toEqual([
+    {
+      kind: 'strong',
+      children: [{ kind: 'emphasis', children: [{ kind: 'text', text: 'bold italic' }] }],
+    },
+    { kind: 'text', text: ' and ' },
+    {
+      kind: 'strong',
+      children: [{ kind: 'emphasis', children: [{ kind: 'code', text: '#119' }] }],
+    },
+  ])
+  expect(paragraph('**bold *and italic* end**')).toEqual([
+    {
+      kind: 'strong',
+      children: [
+        { kind: 'text', text: 'bold ' },
+        { kind: 'emphasis', children: [{ kind: 'text', text: 'and italic' }] },
+        { kind: 'text', text: ' end' },
+      ],
+    },
+  ])
+  expect(paragraph('*italic **and bold** end*')).toEqual([
+    {
+      kind: 'emphasis',
+      children: [
+        { kind: 'text', text: 'italic ' },
+        { kind: 'strong', children: [{ kind: 'text', text: 'and bold' }] },
+        { kind: 'text', text: ' end' },
+      ],
+    },
+  ])
+  expect(paragraph('**bold *and italic*** and *italic **and bold***')).toEqual([
+    {
+      kind: 'strong',
+      children: [
+        { kind: 'text', text: 'bold ' },
+        { kind: 'emphasis', children: [{ kind: 'text', text: 'and italic' }] },
+      ],
+    },
+    { kind: 'text', text: ' and ' },
+    {
+      kind: 'emphasis',
+      children: [
+        { kind: 'text', text: 'italic ' },
+        { kind: 'strong', children: [{ kind: 'text', text: 'and bold' }] },
+      ],
+    },
+  ])
+  expect(leaves_text(block_leaves(markup_blocks('****not emphasis****')))).toBe(
+    '****not emphasis****',
+  )
+})
+
+test('link labels keep inline formatting without nesting links', () => {
+  const block = markup_blocks(
+    'See [**`#119`** and *notes*](https://a.example/x) and **[a](https://a.example/a*b)**.',
+  )[0]
+  assert(block?.kind === 'paragraph', 'one paragraph')
+  expect(block.content).toEqual([
+    { kind: 'text', text: 'See ' },
+    {
+      kind: 'link',
+      text: '#119 and notes',
+      href: 'https://a.example/x',
+      children: [
+        { kind: 'strong', children: [{ kind: 'code', text: '#119' }] },
+        { kind: 'text', text: ' and ' },
+        { kind: 'emphasis', children: [{ kind: 'text', text: 'notes' }] },
+      ],
+    },
+    { kind: 'text', text: ' and ' },
+    {
+      kind: 'strong',
+      children: [{ kind: 'link', text: 'a', href: 'https://a.example/a*b' }],
+    },
+    { kind: 'text', text: '.' },
+  ])
+})
+
 test('only absolute web and mail addresses become links', () => {
   expect(link_href('https://example.com/a?b=1#c')).toBe('https://example.com/a?b=1#c')
   expect(link_href('mailto:someone@example.com')).toBe('mailto:someone@example.com')
@@ -446,7 +552,7 @@ test('seeded messages: no throw, slips exact, links safe, markup-free text kept'
 test('adversarial runs of unclosed marks cost linear work', () => {
   const started_ms = performance.now()
 
-  for (const mark of ['*', '**', '`', '[', '<', '~~~\n', '> ', '1. ', 'a/']) {
+  for (const mark of ['*', '**', '***', '`', '[', '<', '~~~\n', '> ', '1. ', 'a/']) {
     const text = mark.repeat(Math.floor(8000 / mark.length))
     expect(markup_blocks(text).length).toBeGreaterThan(0)
   }

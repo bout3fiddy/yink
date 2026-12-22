@@ -27,13 +27,18 @@ export type Leaf =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'reference'; readonly text: string }
   | { readonly kind: 'code'; readonly text: string }
-  | { readonly kind: 'link'; readonly text: string; readonly href: string }
+  | {
+      readonly kind: 'link'
+      readonly text: string
+      readonly href: string
+      readonly children?: readonly Inline[]
+    }
   | { readonly kind: 'place'; readonly text: string; readonly place: ShapeComment }
 
 export type Inline =
   | Leaf
-  | { readonly kind: 'strong'; readonly children: readonly Leaf[] }
-  | { readonly kind: 'emphasis'; readonly children: readonly Leaf[] }
+  | { readonly kind: 'strong'; readonly children: readonly Inline[] }
+  | { readonly kind: 'emphasis'; readonly children: readonly Inline[] }
 
 export type ListItem = {
   readonly marker: string
@@ -299,7 +304,7 @@ function inline_length(content: readonly Inline[]): number {
 
   for (const inline of content) {
     if (inline.kind === 'strong' || inline.kind === 'emphasis') {
-      for (const leaf of inline.children) length += leaf.text.length
+      length += inline_length(inline.children)
     } else {
       length += inline.text.length
     }
@@ -308,18 +313,35 @@ function inline_length(content: readonly Inline[]): number {
   return length
 }
 
-// A line's words without its marks, for a line that is typed out plainly: a step's code and
-// names read as words there, and as code once the steps are opened.
-export function inline_words(text: string): string {
-  return inline_parse(text)
-    .flatMap((one) => ('children' in one ? one.children : [one]))
-    .map((leaf) => leaf.text)
+function inline_text(content: readonly Inline[]): string {
+  return content
+    .map((one) =>
+      one.kind === 'strong' || one.kind === 'emphasis' ? inline_text(one.children) : one.text,
+    )
     .join('')
 }
 
-// The words of a paragraph: strong and emphasised runs, and within and around them, code,
-// links and references. Emphasis never nests, so no parse recurses.
+// A line's words without its marks, for a line that is typed out plainly: a step's code and
+// names read as words there, and as code once the steps are opened.
+export function inline_words(text: string): string {
+  return inline_text(inline_parse(text))
+}
+
+type ParseFlags = {
+  readonly strong: boolean
+  readonly emphasis: boolean
+  readonly links: boolean
+}
+
+const parse_all: ParseFlags = { strong: true, emphasis: true, links: true }
+
+// The words of a paragraph: strong and emphasised runs (nesting once between them), and within
+// and around them, code, formatted links and references.
 export function inline_parse(text: string): Inline[] {
+  return inline_parse_flags(text, parse_all)
+}
+
+function inline_parse_flags(text: string, flags: ParseFlags): Inline[] {
   const out: Inline[] = []
   let start = 0
   let index = 0
@@ -327,73 +349,125 @@ export function inline_parse(text: string): Inline[] {
   while (index < text.length) {
     const char = text[index]
 
-    if (char === '`' || char === '[') {
-      index = leaf_at(text, index)?.end ?? index + 1
+    if (char === '`') {
+      index = code_span_at(text, index)?.end ?? index + 1
       continue
     }
 
-    const span = char === '*' ? emphasis_at(text, index) : null
+    if (flags.links && char === '[') {
+      index = link_at(text, index, flags)?.end ?? index + 1
+      continue
+    }
+
+    const span = char === '*' ? emphasis_at(text, index, flags) : null
 
     if (span === null) {
       index += 1
       continue
     }
 
-    out.push(...leaf_parse(text.slice(start, index)))
-    out.push({
-      kind: span.kind,
-      children: leaf_parse(text.slice(span.inner_start, span.inner_end)),
-    })
+    out.push(...leaf_parse_flags(text.slice(start, index), flags))
+    const inner = text.slice(span.inner_start, span.inner_end)
+
+    if (span.kind === 'strong_emphasis') {
+      const children = inline_parse_flags(inner, {
+        strong: false,
+        emphasis: false,
+        links: flags.links,
+      })
+      out.push({ kind: 'strong', children: [{ kind: 'emphasis', children }] })
+    } else if (span.kind === 'strong') {
+      const children = inline_parse_flags(inner, {
+        strong: false,
+        emphasis: flags.emphasis,
+        links: flags.links,
+      })
+      out.push({ kind: 'strong', children })
+    } else {
+      const children = inline_parse_flags(inner, {
+        strong: flags.strong,
+        emphasis: false,
+        links: flags.links,
+      })
+      out.push({ kind: 'emphasis', children })
+    }
+
     index = span.end
     start = index
   }
 
-  out.push(...leaf_parse(text.slice(start)))
+  out.push(...leaf_parse_flags(text.slice(start), flags))
   assert(start <= text.length, 'the parse ends within the text')
   return out
 }
 
-type Span = { kind: 'strong' | 'emphasis'; inner_start: number; inner_end: number; end: number }
+type Span = {
+  kind: 'strong' | 'emphasis' | 'strong_emphasis'
+  inner_start: number
+  inner_end: number
+  end: number
+}
 
 const word_char = /[\p{L}\p{N}_]/u
 const space_char = /\s/
 
-// `**strong**` or `*emphasis*`, opened before a word and closed after one, as in Markdown.
-// `2*3*4` and `a * b` stay text.
-function emphasis_at(text: string, index: number): Span | null {
-  const strong = text.startsWith('**', index)
-  const mark = strong ? '**' : '*'
-  const inner_start = index + mark.length
+// `***strong emphasis***`, `**strong**` or `*emphasis*`, opened before a word or mark and
+// closed after one, as in Markdown. `2*3*4` and `a * b` stay text.
+function emphasis_at(text: string, index: number, flags: ParseFlags): Span | null {
   const before = text[index - 1]
+
+  if (before === '*' || (before !== undefined && word_char.test(before))) return null
+
+  if (text.startsWith('***', index)) {
+    if (text[index + 3] === '*' || !flags.strong || !flags.emphasis) return null
+
+    return emphasis_scan(text, index, '***', 'strong_emphasis', flags)
+  }
+
+  if (text.startsWith('**', index)) {
+    if (!flags.strong) return null
+
+    return emphasis_scan(text, index, '**', 'strong', flags)
+  }
+
+  if (!flags.emphasis) return null
+
+  return emphasis_scan(text, index, '*', 'emphasis', flags)
+}
+
+function emphasis_scan(
+  text: string,
+  index: number,
+  mark: '*' | '**' | '***',
+  kind: Span['kind'],
+  flags: ParseFlags,
+): Span | null {
+  const inner_start = index + mark.length
   const first = text[inner_start]
 
   if (first === undefined || space_char.test(first) || first === '*') return null
 
-  if (before !== undefined && word_char.test(before)) return null
-
   const limit = Math.min(text.length, inner_start + inline_span_length_max)
-  let at = inner_start + 1
+  let at = inner_start
 
   while (at < limit) {
     if (text[at] === '`') {
-      at = leaf_at(text, at)?.end ?? at + 1
+      at = code_span_at(text, at)?.end ?? at + 1
       continue
     }
 
-    const closes =
-      text.startsWith(mark, at) &&
-      !space_char.test(text[at - 1] ?? ' ') &&
-      text[at + mark.length] !== '*' &&
-      text[at - 1] !== '*' &&
-      !word_char.test(text[at + mark.length] ?? ' ')
+    if (flags.links && text[at] === '[') {
+      const found = link_at(text, at, flags)
 
-    if (closes)
-      return {
-        kind: strong ? 'strong' : 'emphasis',
-        inner_start,
-        inner_end: at,
-        end: at + mark.length,
+      if (found !== null) {
+        at = found.end
+        continue
       }
+    }
+
+    if (at > inner_start && emphasis_closes(text, at, mark)) {
+      return { kind, inner_start, inner_end: at, end: at + mark.length }
+    }
 
     at += 1
   }
@@ -401,14 +475,44 @@ function emphasis_at(text: string, index: number): Span | null {
   return null
 }
 
+function emphasis_closes(text: string, at: number, mark: '*' | '**' | '***'): boolean {
+  if (!text.startsWith(mark, at)) return false
+
+  const after = text[at + mark.length]
+
+  if (after === '*' || word_char.test(after ?? ' ')) return false
+
+  const prev = text[at - 1] ?? ' '
+
+  if (!space_char.test(prev) && prev !== '*') return true
+
+  // Allow `**` to close after an inner `*` (`**a *b***`), and `*` to close after an inner `**`
+  // (`*a **b***`), while never matching inside a run of 4+ stars.
+  if (mark === '**' && prev === '*') {
+    const before = text[at - 2] ?? ' '
+    return before !== '*' && !space_char.test(before)
+  }
+
+  if (mark === '*' && prev === '*' && text[at - 2] === '*') {
+    const before = text[at - 3] ?? ' '
+    return before !== '*' && !space_char.test(before)
+  }
+
+  return false
+}
+
 // Code, links and references in a run of words, everything else as text.
 export function leaf_parse(text: string): Leaf[] {
+  return leaf_parse_flags(text, parse_all)
+}
+
+function leaf_parse_flags(text: string, flags: ParseFlags): Leaf[] {
   const out: Leaf[] = []
   let start = 0
   let index = 0
 
   while (index < text.length) {
-    const found = leaf_at(text, index)
+    const found = leaf_at(text, index, flags)
 
     if (found === null) {
       index += 1
@@ -436,16 +540,18 @@ const link_pattern = /\[([^[\]\n]{0,512})\]\(([^\s()]*(?:\([^\s()]*\)[^\s()]*)*)
 const autolink_pattern = /<((?:https?:\/\/|mailto:)[^\s<>]{1,2048})>/iy
 const url_pattern = /https?:\/\/[^\s<>"'`]{1,2048}/iy
 
-function leaf_at(text: string, index: number): Found | null {
+function leaf_at(text: string, index: number, flags: ParseFlags): Found | null {
   const char = text[index]
 
   if (char === '`') return code_span_at(text, index)
 
-  if (char === '[') return link_at(text, index)
+  if (!flags.links) return null
+
+  if (char === '[') return link_at(text, index, flags)
 
   // An image is never fetched: `![words](url)` is a link a person may choose to open.
   if (char === '!' && text[index + 1] === '[') {
-    const found = link_at(text, index + 1)
+    const found = link_at(text, index + 1, flags)
 
     if (found === null || found.leaf.kind !== 'text') return found
 
@@ -501,7 +607,7 @@ function code_span_at(text: string, index: number): Found | null {
 
 // `[words](url)`. A link to a file or a place in one, which a browser cannot open, shows its
 // words, a path as a reference. Any other unsafe address leaves the whole of it as it was.
-function link_at(text: string, index: number): Found | null {
+function link_at(text: string, index: number, flags: ParseFlags): Found | null {
   const place = place_at(text, index)
 
   if (place !== null) return place
@@ -520,8 +626,23 @@ function link_at(text: string, index: number): Found | null {
 
   if (href === null) return { leaf: { kind: 'text', text: match[0] }, end }
 
+  const raw = (match[1] ?? '').trim()
+
   // Words or, with none, the address itself: a link is never empty.
-  return { leaf: { kind: 'link', text: (match[1] ?? '').trim() || href, href }, end }
+  if (raw === '') return { leaf: { kind: 'link', text: href, href }, end }
+
+  const children = inline_parse_flags(raw, {
+    strong: flags.strong,
+    emphasis: flags.emphasis,
+    links: false,
+  })
+  const plain = inline_text(children)
+
+  if (children.length === 1 && children[0]?.kind === 'text') {
+    return { leaf: { kind: 'link', text: plain || href, href }, end }
+  }
+
+  return { leaf: { kind: 'link', text: plain || href, href, children }, end }
 }
 
 const place_link_pattern = new RegExp(place_link_source, 'uy')
