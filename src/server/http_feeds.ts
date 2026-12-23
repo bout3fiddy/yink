@@ -13,7 +13,7 @@ import {
   type SqlValue,
 } from '../shared/data_feed'
 import { time_real, type Time, type TimerHandle } from '../shared/time'
-import { body_grant, json_error } from './http_body'
+import { body_grant, body_reader, body_revoked, json_error } from './http_body'
 import type { SqliteFeedStore } from './sqlite_feed'
 
 const query_body_bytes_max = 128 * 1024
@@ -154,25 +154,67 @@ function feed_stream_response(
   })
 }
 
+type FeedQueryBody =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly response: Response }
+
+const query_too_large = () =>
+  json_error(413, 'query_too_large', 'Query batch exceeds size limit.')
+
+async function feed_query_body(request: Request): Promise<FeedQueryBody> {
+  assert(query_body_bytes_max > 0, 'query body has a positive byte bound')
+  const chunks: Uint8Array[] = []
+  let length = 0
+  let release = () => {}
+  try {
+    const body = body_reader(request)
+    release = body.release
+    const reader = body.reader
+    if (reader) {
+      for (;;) {
+        const part = await reader.read()
+        if (part.done) break
+        length += part.value.byteLength
+        if (length > query_body_bytes_max) {
+          await reader.cancel().catch(() => {})
+          break
+        }
+        chunks.push(part.value)
+      }
+    }
+  } catch {
+    return {
+      ok: false,
+      response: json_error(400, 'invalid_body', 'Could not read query payload.'),
+    }
+  } finally {
+    release()
+  }
+  const denied = body_revoked(request)
+  if (denied) return { ok: false, response: denied }
+  if (length > query_body_bytes_max) return { ok: false, response: query_too_large() }
+  assert(length <= query_body_bytes_max, 'query body stays within its byte bound')
+  const text = new TextDecoder().decode(
+    chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, length),
+  )
+  if (Buffer.byteLength(text, 'utf8') > query_body_bytes_max) {
+    return { ok: false, response: query_too_large() }
+  }
+  return { ok: true, text }
+}
+
 async function feed_query_response(
   request: Request,
   name: string,
   store: SqliteFeedStore,
 ): Promise<Response> {
   assert(feed_name_valid(name), 'query feed name is valid')
-  let raw_text: string
-  try {
-    raw_text = await request.text()
-  } catch {
-    return json_error(400, 'invalid_body', 'Could not read query payload.')
-  }
-  if (Buffer.byteLength(raw_text, 'utf8') > query_body_bytes_max) {
-    return json_error(413, 'query_too_large', 'Query batch exceeds size limit.')
-  }
+  const body = await feed_query_body(request)
+  if (!body.ok) return body.response
 
   let parsed_json: unknown
   try {
-    parsed_json = JSON.parse(raw_text)
+    parsed_json = JSON.parse(body.text)
   } catch {
     return json_error(400, 'invalid_json', 'Expected JSON query batch.')
   }
