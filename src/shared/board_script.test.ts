@@ -287,6 +287,20 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
   expect(told_proto.name).toBe('knob')
 })
 
+test('metadata is kept while its JSON fits the byte budget', () => {
+  const one = { a: 'x'.repeat(script_meta_bytes_max - 8) }
+  expect(new TextEncoder().encode(JSON.stringify(one)).length).toBe(script_meta_bytes_max)
+  expect(script_meta(one)).toEqual(one)
+
+  const two = { a: 'x'.repeat(1000), b: 'y'.repeat(1033) }
+  expect(new TextEncoder().encode(JSON.stringify(two)).length).toBe(script_meta_bytes_max)
+  expect(script_meta(two)).toEqual(two)
+
+  const over = { a: 'x'.repeat(1000), b: 'y'.repeat(1034) }
+  expect(new TextEncoder().encode(JSON.stringify(over)).length).toBe(script_meta_bytes_max + 1)
+  expect(script_meta(over)).toEqual({ a: 'x'.repeat(1000) })
+})
+
 test('temporary paths accept points plus bounded palette and width, never markup', () => {
   const point = { x: 7, y: -3 }
   const line = [point, point]

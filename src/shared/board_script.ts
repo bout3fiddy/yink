@@ -167,12 +167,14 @@ export function script_meta(meta: unknown): Record<string, unknown> {
   const held = meta !== null && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
   const told: Record<string, unknown> = {}
   let bytes = 2
+  let separator = 0
 
   for (const [key, value] of Object.entries(held)) {
     if (key === script_key || key === 'sketch') continue
 
     const json = JSON.stringify(value)
-    const entry = json === undefined ? null : byte_length(JSON.stringify(key) + json) + 2
+    const entry =
+      json === undefined ? null : byte_length(JSON.stringify(key) + json) + 1 + separator
 
     if (entry === null || bytes + entry > script_meta_bytes_max) continue
 
@@ -183,6 +185,7 @@ export function script_meta(meta: unknown): Record<string, unknown> {
       writable: true,
     })
     bytes += entry
+    separator = 1
   }
 
   assert(bytes <= script_meta_bytes_max, 'a meta told is bounded')
