@@ -28,6 +28,7 @@ const named = (text) => shapes.find((shape) => shape.text.startsWith(text))
 let network = null
 const report = () => {
   if (network !== null && named('Script')) board.label(named('Script').id, network)
+  if (named('Target')) board.label(named('Target').id, 'At ' + named('Target').x)
 }
 board.on('scene', (now) => { shapes = now; report() })
 board.on('tap', async ({ id }) => {
@@ -87,6 +88,8 @@ test('a script runs where it is started, cut off from the network, and edits und
     await ipad.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(200)
     await expect(painted(stage, scene, 'Target')).toContainText('Target')
+    // The script hears of the undo a moment after the board: it moves the shape from there.
+    await expect(label(ipad, 'At 200')).toBeVisible()
 
     // What it hides is hidden on this screen alone.
     await tap_shape(ipad, scene, 'Button')
