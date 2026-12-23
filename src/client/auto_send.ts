@@ -73,6 +73,8 @@ export type ChatLine = {
 
   // Sends the recording that waits in the chat, with all its field holds; null with none there.
   readonly voice: ((picture: CropDraft | undefined) => void) | null
+  readonly chat_id?: string | null
+  readonly voice_key?: string
 }
 
 // The chat's recorder while it records.
@@ -82,13 +84,20 @@ export type ChatMicrophone = {
   readonly restart: () => void
   readonly close: () => void
 
-  // Ends the recording and leaves it with its chat, to be sent. Says whether it is there.
-  readonly keep: () => Promise<boolean>
+  // Ends the recording and leaves it with its chat, to be sent. Says whether it is there, by
+  // the sound of the recording.
+  readonly keep: () => Promise<boolean | string>
 }
 
 // A chat's recording put away as a take began, with what was drawn for it: it goes before the
 // take. `kept_ms` is when its chat had it.
-type Owed = { readonly ink: readonly TLShapeId[]; kept_ms: number | null }
+type Owed = {
+  readonly ink: readonly TLShapeId[]
+  readonly chat_id: string | null
+  readonly lane: string | null
+  voice_key: string | undefined
+  kept_ms: number | null
+}
 
 const is_ink = (record: TLRecord) =>
   record.typeName === 'shape' && (record.type === 'draw' || record.type === 'highlight')
@@ -237,7 +246,7 @@ export class AutoSend {
     const phase = board?.take.phase.get() ?? 'idle'
     if (board) {
       this.stop_seen(board.take)
-      this.one_recording(board.take, microphone)
+      this.one_recording(board.take, microphone, chat)
     }
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting') return
@@ -336,7 +345,11 @@ export class AutoSend {
   // held was thrown away. The one begun last goes on. A chat's recording gives way with its words
   // kept, and they go first; a take gives way stopped, and goes by itself as any does. One of the
   // chat's that opens late, or that we asked for after a message, is not the person's last press.
-  private one_recording(take: TalkTake, microphone: ChatMicrophone | null): void {
+  private one_recording(
+    take: TalkTake,
+    microphone: ChatMicrophone | null,
+    chat: ChatLine | null,
+  ): void {
     const was = this.recorded
     const now = this.host.elapsed_ms()
     const phase = take.phase.get()
@@ -353,12 +366,22 @@ export class AutoSend {
     if (!this.spoke) return microphone.close()
 
     this.spoke = false
-    const owed: Owed = { ink: [...this.ink.keys()], kept_ms: null }
+    const owed: Owed = {
+      ink: [...this.ink.keys()],
+      chat_id: chat?.chat_id ?? null,
+      lane: chat?.lane ?? null,
+      voice_key: undefined,
+      kept_ms: null,
+    }
     this.owed = owed
     void microphone.keep().then((kept) => {
       if (this.owed !== owed) return
-      if (kept) owed.kept_ms = this.host.elapsed_ms()
-      else this.owed = null
+      if (!kept) {
+        this.owed = null
+        return
+      }
+      if (typeof kept === 'string') owed.voice_key = kept
+      owed.kept_ms = this.host.elapsed_ms()
     }, (error: unknown) => {
       this.owed = null
       throw error
@@ -369,16 +392,34 @@ export class AutoSend {
   // from by the person meanwhile, it is theirs, and waits with its chat if it is still there.
   private async owed_go(chat: ChatLine, editor: Editor, owed: Owed): Promise<void> {
     if (owed.kept_ms === null) return
-    if (chat.voice === null) {
+    const same_chat = (chat.chat_id ?? null) === owed.chat_id && chat.lane === owed.lane
+    if (!same_chat) {
+      this.owed = null
+      return
+    }
+    const voice = chat.voice
+    const wrong =
+      voice !== null && owed.voice_key !== undefined && chat.voice_key !== owed.voice_key
+    if (voice === null || wrong) {
       if (this.host.elapsed_ms() - owed.kept_ms > kept_shown_ms) this.owed = null
       return
     }
 
+    const key = owed.voice_key ?? chat.voice_key
     const ink = owed.ink.filter((id) => this.ink.has(id))
     this.owed = null
     this.sending = true
     try {
-      chat.voice(await this.picture(editor, ink, this.marked(editor, ink)))
+      const picture = await this.picture(editor, ink, this.marked(editor, ink))
+      const current = this.chat
+      if (current === null || current.voice === null) return
+      if ((current.chat_id ?? null) !== owed.chat_id || current.lane !== owed.lane) return
+      const same_voice =
+        key === undefined
+          ? current.voice_key === undefined && current.voice === voice
+          : current.voice_key === key
+      if (!same_voice) return
+      current.voice(picture)
       this.ink_forget(ink)
     } finally {
       this.sending = false

@@ -70,7 +70,16 @@ export function use_auto_chat(auto: AutoSend | null, props: Chat): void {
       if (picture) composer.picture_add(picture)
       composer.send()
     }
-    const voice = composer.voice ? voice_go : null
-    auto.chat = { free, agents: chat.agents, lane: lane ?? null, aside: composer.aside, voice }
+    const waiting = composer.voice
+    const voice = waiting ? voice_go : null
+    auto.chat = {
+      free,
+      agents: chat.agents,
+      lane: lane ?? null,
+      aside: composer.aside,
+      voice,
+      chat_id: composer.at ?? null,
+      ...(waiting ? { voice_key: waiting.audio } : {}),
+    }
   })
 }

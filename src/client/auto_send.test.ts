@@ -457,3 +457,64 @@ test('a take gives way to the recording begun after it, and both go', async () =
     auto.dispose()
   }
 })
+
+test('a recording taken away while its picture is captured is not sent', async () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  const state = { phase: 'idle', heard: null as Heard | null }
+  const went: string[] = []
+  const held: { id: string }[] = []
+  const take = {
+    phase: { get: () => state.phase },
+    held: { get: () => held },
+    sends_itself: false,
+    stop: () => { state.phase = 'idle' },
+    sent: () => {},
+  }
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => state.heard, forget: () => { state.heard = null } },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  type Chat = NonNullable<AutoSend['chat']>
+  const chat: { -readonly [Key in keyof Chat]: Chat[Key] } = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async () => ({ kind: 'sent' }),
+  }
+  const voice = () => {
+    went.push('voice')
+    chat.voice = null
+  }
+  auto.chat = chat
+  auto.microphone = {
+    send: () => {},
+    restart: () => {},
+    close: () => { auto.microphone = null },
+    keep: async () => {
+      auto.microphone = null
+      chat.voice = voice
+      return true
+    },
+  }
+  const tick = async () => {
+    now += 100
+    judge!()
+    await microtasks_drain()
+  }
+  try {
+    state.heard = { quiet: 0, speaking: true, done: null, words: '' }
+    await tick()
+    state.phase = 'running'
+    state.heard = null
+    await tick()
+    expect(chat.voice).not.toBeNull()
+    judge!()
+    auto.chat = { ...chat, voice: null }
+    await microtasks_drain()
+    expect(went).toEqual([])
+  } finally {
+    auto.dispose()
+  }
+})

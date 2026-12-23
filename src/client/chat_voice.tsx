@@ -20,6 +20,7 @@ import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
 import { icon_microphone, icon_pause } from './icons'
 import { page_holds } from './page_hold'
+import { slot_get, slot_release } from './composer_slots'
 import { use_queue_words } from './voice_queue'
 import {
   formats,
@@ -171,6 +172,19 @@ function recording_discard(owner: Owner) {
   owner.set({ phase: 'idle' })
 }
 
+async function recording_kept(owner: Owner, save: () => Promise<boolean>) {
+  const current = owner.get()
+  if (current.phase !== 'recording' && current.phase !== 'paused') return false
+  const { session, chat } = current
+  if (!(await save())) return false
+  const slot = slot_get(session, chat)
+  try {
+    return slot.view.draft.voice?.audio ?? true
+  } finally {
+    slot_release(slot)
+  }
+}
+
 // One recording at a time, from the press that starts it to the end that keeps it or
 // throws it away. The row opens with the press: its bars move once the microphone has opened
 // and sound is being recorded.
@@ -233,7 +247,7 @@ function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope 
   const said = trouble || (dead ? silent_text : null)
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
   // Ends it and keeps it with its chat. Says whether the chat has it.
-  const keep = async () => (recording() ? save() : false)
+  const keep = () => recording_kept(owner, save)
   const acts = { recording, start, pause, resume, discard, finish, keep }
   return { ...mends, ...acts, capture, said, trouble_set }
 }
