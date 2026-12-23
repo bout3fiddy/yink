@@ -302,7 +302,7 @@ export function points_keyed(props: Readonly<Record<string, unknown>>) {
   const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
   const key = (n: number) =>
     points.length <= 62 ? `a${digits[n]}` : `b${digits[Math.floor(n / 62)]}${digits[n % 62]}`
-  const keyed = points.map((point, n) => {
+  const keyed = Array.from(points, (point, n) => {
     const { x, y } = (point ?? {}) as { x?: unknown; y?: unknown }
     return [key(n), { id: key(n), index: key(n), x, y }] as const
   })

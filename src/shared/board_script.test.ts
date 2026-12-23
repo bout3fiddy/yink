@@ -3,6 +3,7 @@ import {
   budget_full,
   budget_spend,
   pose_back,
+  points_keyed,
   script_edit_changes_max,
   script_props_bytes_max,
   script_edit_read,
@@ -75,6 +76,24 @@ test('an edit is taken whole and within bounds, or not at all', () => {
   ]) {
     expect(script_edit_read(edit)).toBeNull()
   }
+})
+
+test('sparse line points reach schema refusal without throwing', () => {
+  const props = structuredClone({ points: Array(2) })
+  const request = script_request_read({
+    kind: 'edit',
+    call: 1,
+    edit: { update: [{ id: 'shape:a', props }] },
+  })
+  expect(request?.kind).toBe('edit')
+  if (request?.kind !== 'edit') return
+
+  expect(points_keyed(request.edit.update[0]!.props!)).toEqual({
+    points: {
+      a0: { id: 'a0', index: 'a0', x: undefined, y: undefined },
+      a1: { id: 'a1', index: 'a1', x: undefined, y: undefined },
+    },
+  })
 })
 
 test('only the requests a page knows are read from a script', () => {
