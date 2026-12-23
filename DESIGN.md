@@ -44,8 +44,8 @@ Our own style comes first. Borrow structure from other systems, never their look
   rule does, and rules are rare.
 - **Fewer fills and pills.** An action is a word, green where it is the one to take. A chosen
   row has a tick or pale moss, never a solid fill.
-- **Plain words.** A label says what the thing is, in words said aloud. No dot separators, no
-  dashes joining clauses, no slashes.
+- **Plain words.** A label says what the thing is, in words said aloud. No dot separators,
+  typed or drawn (space sets a row of words apart), no dashes joining clauses, no slashes.
 - **No decoration by blur.** No glow, soft shadow or fade for its own sake. A hard cut sideways;
   a fade only where more waits.
 - **A finger.** Every target is 44 points. An icon-only control has a spoken name.

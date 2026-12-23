@@ -81,22 +81,16 @@
 .dw-dot--blue { background: var(--dw-blue); }
 .dw-dot--grey { background: var(--ink-quiet); }
 
-/* Plain-word controls with subtle dots */
+/* Plain-word controls, set apart by space alone */
 .dw-words {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 20px;
   flex-shrink: 0;
 }
 
-.dw-mid {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--ink-quiet);
-  align-self: center;
-  flex-shrink: 0;
-  user-select: none;
+.dw-words--groups {
+  gap: 32px;
 }
 
 .dw-word {
@@ -513,8 +507,8 @@
   z-index: var(--layer-tools);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 20px;
+  gap: 24px;
+  padding: 10px 24px;
   border-radius: var(--round);
   background: var(--sheet);
   box-shadow: var(--lift);

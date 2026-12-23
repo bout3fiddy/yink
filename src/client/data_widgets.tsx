@@ -3,7 +3,7 @@
 // metadata and read-only SQLite queries evaluated through DataFeedStore.
 
 import './data_widgets.css'
-import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
 import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
@@ -121,21 +121,19 @@ function ControlWords(props: { store: DataFeedStore; feed: string; control: Cont
   return (
     <div className="dw-words dw-hit" role="group" {...click}>
       {items.map((item, i) => (
-        <Fragment key={`${item.label}-${i}`}>
-          {i > 0 && <span className="dw-mid" aria-hidden="true" />}
-          <button
-            type="button"
-            className="dw-word"
-            disabled={item.disabled}
-            data-active={!item.disabled && current === item.value && item.value !== ''}
-            onClick={() => {
-              if (item.disabled) return
-              store.patch({ ...(item.reset ?? {}), [control.key]: item.value })
-            }}
-          >
-            {item.label}
-          </button>
-        </Fragment>
+        <button
+          key={`${item.label}-${i}`}
+          type="button"
+          className="dw-word"
+          disabled={item.disabled}
+          data-active={!item.disabled && current === item.value && item.value !== ''}
+          onClick={() => {
+            if (item.disabled) return
+            store.patch({ ...(item.reset ?? {}), [control.key]: item.value })
+          }}
+        >
+          {item.label}
+        </button>
       ))}
     </div>
   )
@@ -168,7 +166,7 @@ function HeaderWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           )}
         </div>
         {meta.controls && meta.controls.length > 0 && (
-          <div className="dw-words dw-hit" style={{ gap: 18 }}>
+          <div className="dw-words dw-words--groups dw-hit">
             {meta.controls.map((c, idx) => (
               <ControlWords key={`${c.key}-${idx}`} store={store} feed={meta.feed} control={c} />
             ))}
@@ -598,12 +596,9 @@ export function DataNavOverlay() {
   return (
     <nav className="dw-nav" aria-label="Canvas views" {...click}>
       {back && (
-        <>
-          <button type="button" className="dw-nav__word dw-nav__back" onClick={() => store.back()}>
-            ← {back.label}
-          </button>
-          <span className="dw-mid" aria-hidden="true" />
-        </>
+        <button type="button" className="dw-nav__word dw-nav__back" onClick={() => store.back()}>
+          ← {back.label}
+        </button>
       )}
       <button
         type="button"
@@ -616,17 +611,15 @@ export function DataNavOverlay() {
       {views
         .filter((v) => !v.home)
         .map((v) => (
-          <Fragment key={v.id}>
-            <span className="dw-mid" aria-hidden="true" />
-            <button
-              type="button"
-              className="dw-nav__word"
-              data-active={active === v.id}
-              onClick={() => store.go(v.id)}
-            >
-              {v.label}
-            </button>
-          </Fragment>
+          <button
+            key={v.id}
+            type="button"
+            className="dw-nav__word"
+            data-active={active === v.id}
+            onClick={() => store.go(v.id)}
+          >
+            {v.label}
+          </button>
         ))}
     </nav>
   )
