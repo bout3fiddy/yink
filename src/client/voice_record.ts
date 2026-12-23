@@ -246,21 +246,26 @@ function audio_context(): typeof AudioContext | undefined {
 // The context hears the track into an analyser, which a destination keeps running.
 function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   const context = new Context()
-  const analyser = context.createAnalyser()
-  analyser.fftSize = 1024
-  context.createMediaStreamSource(stream).connect(analyser)
-  analyser.connect(context.createMediaStreamDestination())
-  void context.resume()
-  const wave = new Float32Array(analyser.fftSize)
+  try {
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 1024
+    context.createMediaStreamSource(stream).connect(analyser)
+    analyser.connect(context.createMediaStreamDestination())
+    void context.resume()
+    const wave = new Float32Array(analyser.fftSize)
 
-  // The loudest sample just now, or null while the context does not run.
-  const peak = () => {
-    if (context.state !== 'running') return null
+    // The loudest sample just now, or null while the context does not run.
+    const peak = () => {
+      if (context.state !== 'running') return null
 
-    analyser.getFloatTimeDomainData(wave)
-    return samples_peak(wave)
+      analyser.getFloatTimeDomainData(wave)
+      return samples_peak(wave)
+    }
+    return { context, peak }
+  } catch (error) {
+    void context.close()
+    throw error
   }
-  return { context, peak }
 }
 
 // Whether the last recording's context was deaf. It stays so for recordings on end, an hour on
@@ -345,31 +350,44 @@ export function meter(
   }
 
   const { context, peak } = context_listening(stream, Context)
-  const untap = tap_ear(stream, live, levels)
-  const sampled = meter_sampler(stream, live, levels, context, peak)
-  let stopped = false
-  let stop_timer = timers.every(1000 / levels_per_second, sampled.tick)
-  const pause = () => {
-    sampled.pause()
-    stop_timer()
-    stop_timer = noop
-  }
-  const resume = () => {
-    if (stopped || stop_timer !== noop) return
-    stop_timer = timers.every(1000 / levels_per_second, sampled.tick)
-  }
-  const stop = () => {
-    if (stopped) return
-    stopped = true
-    stop_timer()
-    stop_timer = noop
-    untap()
-    sampled.stop()
-    let_go()
+  let untap: Stop = noop
+  let sampled: ReturnType<typeof meter_sampler> | undefined
+  try {
+    const release = tap_ear(stream, live, levels)
+    untap = release
+    const listening = meter_sampler(stream, live, levels, context, peak)
+    sampled = listening
+    let stopped = false
+    let stop_timer = timers.every(1000 / levels_per_second, listening.tick)
+    const pause = () => {
+      listening.pause()
+      stop_timer()
+      stop_timer = noop
+    }
+    const resume = () => {
+      if (stopped || stop_timer !== noop) return
+      stop_timer = timers.every(1000 / levels_per_second, listening.tick)
+    }
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      stop_timer()
+      stop_timer = noop
+      release()
+      listening.stop()
+      let_go()
+      void context.close()
+    }
+    return {
+      stream, levels, pause, resume, stop, dead: listening.dead, hearing: listening.hearing,
+    }
+  } catch (error) {
+    try {
+      untap()
+      sampled?.stop()
+    } catch {}
     void context.close()
-  }
-  return {
-    stream, levels, pause, resume, stop, dead: sampled.dead, hearing: sampled.hearing,
+    throw error
   }
 }
 
