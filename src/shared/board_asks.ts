@@ -97,7 +97,9 @@ export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from
   assert(event.asked === undefined, 'only the person asks')
 
   if (!event_state_terminal(event.state)) {
-    return event.question === undefined ? 'working' : 'attention'
+    return event.question !== undefined && event.question.chosen === undefined
+      ? 'attention'
+      : 'working'
   }
 
   const state = kept_state(ask_kept(event), tracked_from_ms)
