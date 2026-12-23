@@ -165,15 +165,13 @@ export function tidy_run(
       return () => {}
     }
     let out = ''
-    let exited = false
-    let stopped = false
+    let [exited, stopped] = [false, false]
     const abort = () => worker_ref?.stop()
     tidy_feed(child, board, before, abort, (chunk) => {
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
     })
     // Reaped, the child's group number may be another's: closing its output ends the run (#132).
-    // A program it was starting as it was stopped can miss the signal and hold that output open.
     child.once('exit', () => {
       exited = true
       if (stopped) child.stdout!.destroy()
