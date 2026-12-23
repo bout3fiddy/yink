@@ -204,10 +204,6 @@
   padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
 }
 
-.folders__naming {
-  padding-left: calc(var(--rail-lane) - 12px);
-}
-
 /* Narrow space (phone or beside an open chat): one column so pages stay clear and clickable. */
 @container (max-width: 760px) {
   .board-home__body {

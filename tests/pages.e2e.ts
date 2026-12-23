@@ -3,7 +3,7 @@
 // may be named, by the person or by the agent that made it, and every screen sees the name. A pen
 // finds its pages on the board's home; the Mac keeps its stone with their pictures.
 
-import { expect, test, type Page } from './journey'
+import { expect, test, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
@@ -288,6 +288,64 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await front_is(ipad, 'Pages, page 2 of 2')
     const name = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPage().name)
     expect(await name).toBe('Page 2')
+  })
+})
+
+// Where a name's first letter stands, and its face: of words as drawn, or of the field over them.
+const name_place = (name: Locator) =>
+  name.evaluate((node) => {
+    const style = getComputedStyle(node)
+    const box = node.getBoundingClientRect()
+    const x = Math.round(box.left + parseFloat(style.paddingLeft))
+    const y = Math.round(box.top + box.height / 2)
+    return { x, y, size: style.fontSize, weight: style.fontWeight }
+  })
+
+// The Mac's field for a page's name once touched the picture over it, hid the page's number and
+// moved the name; a new folder's stood a step in from the folders, and a folder's name thinned.
+test('a name is typed exactly where it stands', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    await page_add(ipad)
+    await page_turn(stage, /^Page 2/)
+    for (const size of [{ width: 1280, height: 800 }, { width: 720, height: 900 }]) {
+      await stage.setViewportSize(size)
+      await (await pill(stage)).click()
+      const pages = stage.getByRole('dialog', { name: 'Pages' })
+      const field = pages.getByRole('textbox', { name: 'Name of page 2' })
+      await pages.getByRole('button', { name: /^(Name|Rename) / }).click()
+      await field.fill('Storyline')
+      await field.press('Enter')
+      const name = pages.locator('[data-here="true"] :is(.pages__called, .pages__title-text)')
+      await expect(name).toHaveText('Storyline')
+      await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+      const stood = await name_place(name)
+      await pages.getByRole('button', { name: 'Rename Storyline' }).click()
+      await expect(field).toBeFocused()
+      expect(await name_place(field)).toEqual(stood)
+      await shot_checked(stage, `name-typed-${size.width}.png`)
+      await field.press('Escape')
+      await expect(pages.getByRole('button', { name: 'Rename Storyline' })).toBeFocused()
+      await stage.keyboard.press('Escape')
+      await expect(pages).toHaveCount(0)
+    }
+
+    const tree = await board_home_open(ipad)
+    const folder = ipad.getByRole('textbox', { name: 'Folder name' })
+    await ipad.getByRole('button', { name: 'New folder' }).click()
+    const typed = await name_place(folder)
+    await shot_checked(ipad, 'name-folder-new.png')
+    await folder.fill('Sketches')
+    await folder.press('Enter')
+    const named = tree.locator('.rail__project-name', { hasText: 'Sketches' })
+    const stood = await name_place(named)
+    expect(typed.x).toBe(stood.x)
+    await named.click({ button: 'right' })
+    await ipad.getByRole('menuitem', { name: 'Rename' }).click()
+    await expect(folder).toBeFocused()
+    expect(await name_place(folder)).toEqual(stood)
+    await shot_checked(ipad, 'name-folder.png')
   })
 })
 

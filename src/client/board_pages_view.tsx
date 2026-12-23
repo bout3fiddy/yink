@@ -589,7 +589,7 @@ function PageItem(props: ItemProps) {
       </button>
       {naming ? (
         <PageNaming
-          page={page}
+          {...{ page, day, day_shown, whole }}
           done={(name) => {
             rename(name)
             named()
@@ -619,20 +619,25 @@ type WordsProps = {
   here: boolean
   whole: boolean
   pencil?: boolean
+
+  // The field its name is typed in, in the name's own place.
+  field?: ReactNode
 }
 
 // In the grid, the page's number and its name, or the day it was started. In the list, its
 // name over its number, day and whether it is in front. A page that can be named shows a
-// pencil while it is in front.
-function PageWords({ page, day, day_shown, here, whole, pencil: named }: WordsProps) {
+// pencil while it is in front. Named, only its name turns into the field: the rest stands.
+function PageWords(props: WordsProps) {
+  const { page, day, day_shown, here, whole, pencil: named, field } = props
   const pencil = named === true && <span className="pages__pencil">{icon_rename_small}</span>
 
   if (!whole) {
     return (
       <span className="pages__words">
         <span className="pages__number">{page.number}</span>
-        {page.name !== null && <span className="pages__called">{page.name}</span>}
-        {page.name === null && day_shown && day !== null && (
+        {field}
+        {!field && page.name !== null && <span className="pages__called">{page.name}</span>}
+        {!field && page.name === null && day_shown && day !== null && (
           <span className="pages__day">{day}</span>
         )}
         {pencil}
@@ -647,7 +652,7 @@ function PageWords({ page, day, day_shown, here, whole, pencil: named }: WordsPr
   return (
     <span className="pages__words">
       <span className="pages__lead">
-        <span className="pages__title-text">{page_title(page)}</span>
+        {field ?? <span className="pages__title-text">{page_title(page)}</span>}
         {pencil}
       </span>
       {below !== '' && (
@@ -657,21 +662,41 @@ function PageWords({ page, day, day_shown, here, whole, pencil: named }: WordsPr
   )
 }
 
-type NamingProps = {
-  page: PageListed
+type NamingProps = Pick<WordsProps, 'page' | 'day' | 'day_shown' | 'whole'> & {
   done: (name: string | null) => void
   cancel: () => void
 }
 
 // The name typed where it stands. Return or leaving the field keeps it, and so does putting
 // the pages away; Escape keeps the name it had. A name left empty is the page's number again.
-function PageNaming({ page, done, cancel }: NamingProps) {
+function PageNaming({ done, cancel, ...words }: NamingProps) {
+  const { page, whole } = words
   const [draft, draft_set] = useState(page.name ?? '')
   const finish = use_name_finish((keep) => {
     if (keep) done(page_name_clean(draft))
     else cancel()
   }, 'keep')
 
+  const field = (
+    <input
+      className="pages__input"
+      aria-label={`Name of page ${page.number}`}
+      value={draft}
+      maxLength={page_name_length_max}
+      autoFocus
+      enterKeyHint="done"
+      placeholder={whole ? `Page ${page.number}` : 'Name'}
+      onChange={(event) => draft_set(event.target.value)}
+      onFocus={(event) => event.target.select()}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+
+        event.stopPropagation()
+        finish(false)
+      }}
+    />
+  )
   return (
     <form
       className="pages__naming"
@@ -680,24 +705,7 @@ function PageNaming({ page, done, cancel }: NamingProps) {
         finish(true)
       }}
     >
-      <input
-        className="pages__input"
-        aria-label={`Name of page ${page.number}`}
-        value={draft}
-        maxLength={page_name_length_max}
-        autoFocus
-        enterKeyHint="done"
-        placeholder={`Page ${page.number}`}
-        onChange={(event) => draft_set(event.target.value)}
-        onFocus={(event) => event.target.select()}
-        onBlur={() => finish(true)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-
-          event.stopPropagation()
-          finish(false)
-        }}
-      />
+      <PageWords {...words} here field={field} />
     </form>
   )
 }

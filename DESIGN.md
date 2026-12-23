@@ -374,7 +374,9 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   green. Rose stays for recording and what cannot be undone.
 - **Empty**: says what will be here and how it comes, in one line. In a pane a heading and a
   line under it; in a section one line in small lead. An empty area that earns nothing goes.
-- **A field**: a well, `--blotter`, `--corner-m`, at least 44 tall.
+- **A field**: a well, `--blotter`, `--corner-m`, at least 44 tall. A name typed where it stands
+  keeps its place, face and weight, and what is beside it: in a list the row is its well; under
+  a page's picture it has no box, only a green rule.
 - **Failure**: says what went wrong and what to do, in the place it went wrong.
 - **Phone**: a side panel becomes a sheet from the foot; a row of controls becomes a list. Never
   shrink the iPad design.

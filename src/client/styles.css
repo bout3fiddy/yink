@@ -4165,6 +4165,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   margin-left: -12px;
   padding-left: 12px;
   border-radius: var(--round);
+  font-weight: 600;
 }
 
 .rail__naming {
@@ -4691,32 +4692,35 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   min-width: 0;
 }
 
-/* Typed in the label's place, over the space around it, so nothing below moves: it takes the
-   label's own line, and what hangs under it is inside the scroll's padding, never cut off. */
+/* The name typed where it stands: the same place, face and colour, the page's number still
+   before it, with no box; a green rule under it says it is being typed. Its reach runs into the
+   space around it, as the name's does, so nothing beside it moves. Sixteen pixels: Safari on
+   the iPad zooms the page into any smaller field it focuses. */
 .pages__input {
-  display: block;
+  flex: 1;
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--control);
-  margin: -8px 0 -12px;
-  padding: 0 10px;
+  min-width: 0;
+  margin: -10px 0;
+  padding: 10px 0;
   border: 0;
-  border-radius: var(--corner-m);
-  corner-shape: var(--corner);
-  background: var(--blotter);
-  color: var(--ink);
-  font: var(--text-body);
-  font-weight: 600;
-  /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
-
+  border-radius: 0;
+  background: linear-gradient(var(--green), var(--green)) 0 calc(100% - 6px) / 100%
+    var(--stroke-firm) no-repeat;
+  color: var(--green);
+  font: inherit;
   -webkit-user-select: text;
   user-select: text;
   touch-action: manipulation;
 }
 
+/* Its rule is its focus. */
+.pages .pages__input:focus-visible {
+  outline: 0;
+}
+
 .pages__input::placeholder {
   color: var(--lead);
-  font-weight: 400;
 }
 
 /* Beside the open chat the box stands over what is left of the board, not under the chat: there
@@ -4834,6 +4838,11 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-weight: 600;
 }
 
+/* The rule keeps clear of the line that stands under the name here. */
+.pages[data-whole='true'] .pages__input {
+  background-position-y: calc(100% - 9px);
+}
+
 /* In the list the name takes the rest of the row, its whole height, to be pressed. */
 .pages[data-whole='true'] .pages__front {
   flex: none;
@@ -4847,13 +4856,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   align-self: stretch;
   margin: 0;
   padding: 0;
-}
-
-.pages[data-whole='true'] .pages__input {
-  min-height: 44px;
-  margin: 0;
-  font: var(--text-body);
-  font-weight: 600;
 }
 
 /* On an upright phone the stone is one of the top row's: 40px round, on a 44px reach, the

@@ -216,7 +216,7 @@ export function PagesTree(props: TreeProps) {
     >
       {shown.projects.map((project) => folder_section(parts, project))}
       {props.naming && (
-        <div className="rail__naming folders__naming">
+        <div className="rail__naming">
           <NameField
             initial=""
             label="Folder name"
