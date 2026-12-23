@@ -42,7 +42,7 @@ type FeedHandle = {
 
 function normalize_row(raw: Record<string, unknown>): SqlRow {
   assert(raw !== null && typeof raw === 'object', 'row is an object')
-  const row: Record<string, SqlValue> = {}
+  const row = Object.create(null) as Record<string, SqlValue>
   for (const [k, v] of Object.entries(raw)) {
     if (v === null || v === undefined) row[k] = null
     else if (typeof v === 'string' || typeof v === 'number') row[k] = v
