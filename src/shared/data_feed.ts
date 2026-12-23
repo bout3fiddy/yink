@@ -301,6 +301,7 @@ export function data_widget_read(meta: unknown): DataWidgetMeta | null {
   if (!is_plain_object(w)) return null
   if (typeof w.kind !== 'string' || !widget_kinds.has(w.kind)) return null
   if (typeof w.feed !== 'string' || !feed_name_valid(w.feed)) return null
+  if (widget_problem(w) !== null) return null
   assert(widget_kinds.has(w.kind), 'returned widget kind is valid')
   return w as unknown as DataWidgetMeta
 }
