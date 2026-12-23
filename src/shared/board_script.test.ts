@@ -145,6 +145,18 @@ test('only the requests a page knows are read from a script', () => {
   }
 })
 
+test('a choose value is kept whole or refused, never truncated', () => {
+  const option = 'a'.repeat(40)
+  expect(script_request_read({ kind: 'choose', control: 'view', value: option })).toEqual({
+    kind: 'choose',
+    control: 'view',
+    value: option,
+  })
+  expect(
+    script_request_read({ kind: 'choose', control: 'view', value: option + 'b' }),
+  ).toBeNull()
+})
+
 test('undefined or missing entries in a script request are refused', () => {
   const missing = Array(1) as unknown[]
   const refused: unknown[] = [

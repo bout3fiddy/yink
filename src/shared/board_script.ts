@@ -483,8 +483,11 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   }
 
   if (kind === 'choose') {
-    return typeof control === 'string' && typeof chosen === 'string' && control.length <= 40
-      ? { kind, control, value: chosen.slice(0, 40) }
+    return typeof control === 'string' &&
+      typeof chosen === 'string' &&
+      control.length <= 40 &&
+      chosen.length <= 40
+      ? { kind, control, value: chosen }
       : null
   }
 
