@@ -45,7 +45,7 @@ function home_plain(root: HTMLElement): boolean {
   if (place_named(window.location.search) !== 'home') return false
   if (root.querySelector('main.home .lines') === null) return false
 
-  return document.querySelector('dialog[open], .bottom-sheet, .rail-scrim') === null
+  return document.querySelector('dialog[open], .bottom-sheet, .rail-scrim, .drawer') === null
 }
 
 function snapshot_take(): void {
