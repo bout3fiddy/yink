@@ -183,7 +183,12 @@ function answer_spoken(text: string): YesAnswer | null {
   if (asks.length === 0 || asks.length > yes_asks_max) return null
 
   const own = offers_read(last)
-  const only = !last.includes('](') && own.length > 0 && words_bare(last) === own.join(' ')
+  const said = said_read(last)
+  const only =
+    !last.includes('](') &&
+    own.length > 0 &&
+    said.length === own.length &&
+    said.every((one, index) => one === own[index])
   const lead = only ? text.slice(0, text.length - last.length).trimEnd() : text
   assert(text.endsWith(last) || !only, 'the paragraph that asks is the last')
   assert(asks.every((ask) => yes_text_valid(ask.text)), 'a question read can be sent back')
@@ -194,7 +199,7 @@ function answer_spoken(text: string): YesAnswer | null {
 const words_bare = (text: string) =>
   text.replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1').replace(/\*\*|__/gu, '').trim()
 
-function offers_read(part: string): string[] {
+function said_read(part: string): string[] {
   assert(!part.includes('\n\n'), 'a paragraph is read at a time')
 
   if (/^\s*(?:```|>|\||Comments on shapes:)/u.test(part)) return []
@@ -202,7 +207,11 @@ function offers_read(part: string): string[] {
   const lines = part.split('\n').map((line) => words_bare(line).replace(/^(?:\d[.)]|[-*]) +/u, ''))
   const said = lines.flatMap((line) => line.split(/(?<=[.!?:;]) +/u))
   assert(said.length >= lines.length, 'every line says something, if nothing')
-  return said.filter(
+  return said
+}
+
+function offers_read(part: string): string[] {
+  return said_read(part).filter(
     (one) => offer_pattern.test(one) && !either_pattern.test(one) && yes_text_valid(one),
   )
 }
