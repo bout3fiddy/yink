@@ -63,8 +63,9 @@ test('touch never draws a focus ring; Tab does', async ({ browser }) => {
     expect(await ringed(ipad)).toEqual([])
 
     // Before any press the browser decides, for focus moved with no key the page can hear.
+    // The button takes the focus only once the board has loaded and it is enabled.
     await ipad.reload()
-    await expect(field(ipad)).toBeVisible()
+    await expect(selection_button(ipad)).toBeEnabled()
     await selection_button(ipad).focus()
     expect(await selection_button(ipad).evaluate((e) => e.matches(':focus-visible'))).toBe(true)
     expect(await ringed(ipad)).toHaveLength(1)
