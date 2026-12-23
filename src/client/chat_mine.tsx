@@ -159,7 +159,7 @@ export function Waiting(props: ChatProps) {
 
 // A request in an agent's hands says so in the place of its answer, under it: its receipt is
 // then only the time. Before that, and when something is wrong, the receipt says where it is.
-function receipt_words(mine: Mine): string {
+export function receipt_words(mine: Mine): string {
   const time = time_of(mine.at_ms)
   const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'
   assert(time !== '', 'a receipt has its time')

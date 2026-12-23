@@ -15,7 +15,7 @@ import { useValue, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { about_valid, about_words } from '../shared/board_about'
 import type { AgentNow } from '../shared/board_agents_now'
-import type { Ask } from '../shared/board_asks'
+import { ask_wants_yes, type Ask } from '../shared/board_asks'
 import { folder_of, type FolderTree } from '../shared/page_folders'
 import { pages_max } from '../shared/page_name'
 import { lane_ask, page_turned_by_hand } from './agent_open'
@@ -28,7 +28,7 @@ import { Button } from './button'
 import { use_features } from './features_data'
 import { FileGlyph, FileIconAction, FileLineSaid, file_title } from './file_card'
 import { follow_page_turned } from './follow_bindings'
-import { asks_now, asks_with_unread, use_ticks } from './home_asks'
+import { asks_now, asks_with_unread, asks_yes, use_ticks } from './home_asks'
 import { ago_words, use_latest } from './home_latest'
 import { AgentLine, ask_unread, Waiting } from './home_lines'
 import { agents_listed } from './home_summary'
@@ -96,7 +96,7 @@ function use_board_news(session: string) {
   const latest = use_latest()
   const flags = use_features()
   const { tick, ticked } = use_ticks()
-  const own = (latest?.asks ?? []).filter(
+  const own = asks_yes(latest?.asks ?? [], flags?.yes_thumbs === true).filter(
     (ask) => ask.board === session && (flags?.workflows === true || ask.workflow !== true),
   )
   const asks = asks_with_unread(ticked(own), latest?.entries ?? [], [{ id: session }])
@@ -114,7 +114,11 @@ function page_marks(waiting: readonly Ask[], agents: readonly AgentNow[]) {
   return (page: string): PageMarks => {
     const here = waiting.filter((ask) => ask.page === page)
     const marks = here.flatMap((ask): PageMarks['tally']['marks'][number][] =>
-      ask.state === 'attention' ? ['question'] : ask_unread(ask) ? ['answer'] : [],
+      ask.state === 'attention' || ask_wants_yes(ask)
+        ? ['question']
+        : ask_unread(ask)
+          ? ['answer']
+          : [],
     )
     const there = agents.filter((agent) => agent.page === page)
     return {

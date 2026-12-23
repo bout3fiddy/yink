@@ -6,6 +6,7 @@
 
 import { assert } from './assert'
 import { answer_pinned } from './agent_marks'
+import { answer_yes } from './answer_yes'
 import { member_label_valid } from './board_member'
 import {
   answers_latest,
@@ -95,8 +96,11 @@ function line_cut(line: string): string {
 // The opening words of an answer: its first line that says anything, plain, on one line. An
 // answer that ends with comments pinned to shapes opens with the words before them, and one
 // that is only such comments opens with the first of them.
-export function latest_text(reply: string): string {
-  assert(typeof reply === 'string', 'an answer is text')
+// Questions it ends with are left out, unless it is nothing else.
+export function latest_text(answer: string): string {
+  assert(typeof answer === 'string', 'an answer is text')
+  const yes = answer_yes(answer)
+  const reply = yes === null ? answer : yes.lead.trim() === '' ? yes.asks[0]!.text : yes.lead
   const pinned = answer_pinned(reply)
   const lead = pinned === null ? reply : pinned.lead
   const words = pinned !== null && lead.trim() === '' ? pinned.comments[0]!.text : lead

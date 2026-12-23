@@ -9,6 +9,7 @@ import { assert } from './assert'
 import { title_length_max, title_valid } from './agent_marks'
 import { member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
+import { answer_yes, yes_asks_max, yes_text_valid } from './answer_yes'
 import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
@@ -42,7 +43,16 @@ export type Ask = {
 
   // A workflow's run, named by its workflow: Home leaves it out while workflows are off.
   readonly workflow?: true
+
+  // Its answer ends with questions for a thumb (answer_yes.ts): the first, how many there are,
+  // and whether it is the only one and a plain yes answers it. Only while it waits.
+  readonly yes?: AskYes
 }
+
+// Whether an ask waits for a thumb: its answer asks something and has not been checked.
+export const ask_wants_yes = (ask: Ask) => ask.yes !== undefined && ask.state === 'check'
+
+export type AskYes = { readonly text: string; readonly count: number; readonly plain: boolean }
 
 // A week of asks is what Home counts; one still open, or waiting to be checked, stays however
 // old it is.
@@ -145,6 +155,32 @@ const ask_named = (event: BoardEvent) => ({
 const kept_state = (kept: AskKept, tracked_from_ms: number): AskState =>
   kept.closed || kept.checked_at_ms !== null || kept.ended_ms < tracked_from_ms ? 'done' : 'check'
 
+function ask_yes(event: BoardEvent): { yes?: AskYes } {
+  assert(event_state_terminal(event.state), 'an answer asks once it is whole')
+  const asks = event.state === 'updated' ? answer_yes(event.message ?? '')?.asks : undefined
+
+  if (asks === undefined) return {}
+
+  const [first] = asks
+  assert(first !== undefined, 'an answer that asks has a question')
+  const plain = asks.length === 1 && first.choices === undefined
+  return { yes: { text: first.text, count: asks.length, plain } }
+}
+
+const ask_yes_valid = (value: unknown): value is AskYes => {
+  const yes = value as Partial<AskYes> | null
+  return (
+    !!yes &&
+    typeof yes === 'object' &&
+    yes_text_valid(yes.text) &&
+    count_valid(yes.count) &&
+    yes.count >= 1 &&
+    yes.count <= yes_asks_max &&
+    typeof yes.plain === 'boolean' &&
+    (!yes.plain || yes.count === 1)
+  )
+}
+
 function kept_ask(board: string, kept: AskKept, tracked_from_ms: number): Ask {
   assert(board_id_pattern.test(board), 'asks are of a board')
   assert(ask_kept_valid(kept), 'a kept ask was checked when read')
@@ -173,7 +209,7 @@ export function board_asks(
     const read = { seq: answer?.seq ?? null, chat: answer?.chat ?? null }
 
     if (event_state_terminal(event.state)) {
-      return { ...kept_ask(board, ask_kept(event), tracked_from_ms), ...read }
+      return { ...kept_ask(board, ask_kept(event), tracked_from_ms), ...read, ...ask_yes(event) }
     }
 
     const state = ask_state(event, tracked_from_ms)
@@ -305,6 +341,7 @@ export const ask_valid = (value: unknown): value is Ask => {
     typeof ask === 'object' &&
     (ask.turn === undefined || turn_valid(ask.turn)) &&
     (ask.workflow === undefined || ask.workflow === true) &&
+    (ask.yes === undefined || (ask_yes_valid(ask.yes) && ask.ended_ms !== null)) &&
     typeof ask.board === 'string' &&
     board_id_pattern.test(ask.board) &&
     typeof ask.id === 'string' &&

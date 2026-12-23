@@ -9,7 +9,14 @@ import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
-import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
+import {
+  agent_ask,
+  asks_listed,
+  asks_now,
+  asks_with_unread,
+  asks_yes,
+  use_ticks,
+} from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
@@ -79,7 +86,13 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const list = sessions.list ?? []
   const { tick, ticked, untickable } = use_ticks()
   const flags = use_features()
-  const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
+  const shown = ticked(
+    asks_listed(
+      asks_yes(latest?.asks ?? [], flags?.yes_thumbs === true),
+      list,
+      flags?.workflows === true,
+    ),
+  )
   const asks = asks_with_unread(shown, latest?.entries ?? [], list)
   const views = use_page_views(flags, all_todos, 'home')
   const { todo, flow, ask_set: open_set } = views

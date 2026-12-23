@@ -5,13 +5,16 @@
 // Everything is rendered as React text: no message can become markup, run code, or fetch.
 
 import { answer_pinned } from '../shared/agent_marks'
+import { answer_yes, type YesAsk } from '../shared/answer_yes'
 import {
+  createContext,
   useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from 'react'
 import { assert, unreachable } from '../shared/assert'
@@ -37,10 +40,16 @@ import { Button } from './button'
 
 // An answer that pins comments to shapes reads as its words, then the comments as the
 // numbered list they are on the canvas. One that links its places in its sentences reads as
-// its words alone, each place pressed where it is said.
+// its words alone, each place pressed where it is said. The questions it ends with stand after
+// it as `YesRows` gives them for this very answer, and elsewhere as a list to read.
 export function AnswerText({ text }: { text: string }) {
+  const given = useContext(YesRows)
+  const yes = useMemo(() => answer_yes(text), [text])
   const pinned = useMemo(() => answer_pinned(text), [text])
-  const blocks = useMemo(() => markup_blocks(pinned?.lead ?? text), [pinned, text])
+  const rows = yes !== null && given?.text === text ? given.rows : null
+  const words = pinned?.lead ?? yes?.lead ?? text
+  const read = yes === null || rows !== null ? words : `${words}\n\n${asks_listed(yes.asks)}`
+  const blocks = useMemo(() => (read.trim() === '' ? [] : markup_blocks(read)), [read])
   const listed = pinned !== null && pinned.inline !== true
   return (
     <Places.Provider value={pinned?.comments ?? []}>
@@ -49,10 +58,23 @@ export function AnswerText({ text }: { text: string }) {
           <BlockView key={index} block={block} />
         ))}
         {listed && <SlipComments comments={pinned.comments} />}
+        {rows}
       </div>
     </Places.Provider>
   )
 }
+
+// An answer's questions as they are pressed, given by the chat or sheet that can send them.
+export type YesRowsGiven = { readonly text: string; readonly rows: ReactNode }
+export const YesRows = createContext<YesRowsGiven | null>(null)
+
+const asks_listed = (asks: readonly YesAsk[]) =>
+  asks
+    .map(({ text, choices }, at) => {
+      const between = choices === undefined ? '' : ` ${choices.join(' or ')}?`
+      return `${at + 1}. ${text}${between}`
+    })
+    .join('\n')
 
 export function SlipText({ text }: { text: string }) {
   const comments = useMemo(() => comments_parse(text), [text])

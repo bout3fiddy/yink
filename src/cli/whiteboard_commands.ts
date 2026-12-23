@@ -31,7 +31,9 @@ import {
   type Binding,
 } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
-import { browser_open } from './board_process'
+import { browser_open, data_directory, home_root } from './board_process'
+import { context_home } from './context_files'
+import { feature_is_on } from './features_kept'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
@@ -144,7 +146,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
         return usage(command, 'Use workflow version 2: read argv.stream and cancel it when done.')
       }
 
-      return directives(options.binding)
+      const home = context_home(data_directory(), path.join(home_root, 'data'))
+      return directives(options.binding, feature_is_on('yes_thumbs', home))
     }
 
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)

@@ -7,13 +7,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
-import type { Ask } from '../shared/board_asks'
+import { ask_wants_yes, type Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { Button } from './button'
 import { StepWords } from './chat_inline'
 import { news_unread } from './chat_lanes'
-import { reads_stored } from './chat_state'
+import { reads_stored, yes_from_afar } from './chat_state'
 import { ask_is_message } from './home_asks'
+import { YesThumb } from './yes_rows'
 import { ago_words } from './home_latest'
 import {
   agents_listed,
@@ -262,7 +263,12 @@ const ask_id = (ask: Ask) => `${ask.board} ${ask.id}`
 // Who an ask is from and where: asks, answered, or said, on a board.
 function from_words(ask: Ask, where: string): string {
   const who = ask.who ?? 'An agent'
-  const did = ask.state === 'attention' ? 'asks' : ask_is_message(ask) ? 'said' : 'answered'
+  const many = ask_wants_yes(ask) && ask.yes!.count > 1
+
+  if (many) return `${who} asks ${ask.yes!.count} things on ${where}`
+
+  const asks = ask.state === 'attention' || ask_wants_yes(ask)
+  const did = asks ? 'asks' : ask_is_message(ask) ? 'said' : 'answered'
   return `${who} ${did} on ${where}`
 }
 
@@ -283,7 +289,9 @@ type WaitProps = {
 // One thing that waits on the person: what it is, in ink, who and where under it, and when. An
 // answer swipes right to be checked; a question only gives, as it wants words.
 export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, seen }: WaitProps) {
-  const lane = seen ? 'seen' : ask.state === 'attention' ? 'asks' : 'answer'
+  const wants = ask_wants_yes(ask)
+  const lane = seen ? 'seen' : ask.state === 'attention' || wants ? 'asks' : 'answer'
+  const thumb = use_home_yes(ask)
   const can =
     onCheck !== undefined && ask.state === 'check' && ask.ended_ms !== null && !ask_is_message(ask)
   const row = useRef<HTMLButtonElement>(null)
@@ -323,15 +331,49 @@ export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, see
           >
             <Disc who={ask.who} board={ask.board} />
             <span className="lines__words">
-              <span className="lines__what">{ask.title}</span>
-              <span className="lines__who">{from_words(ask, where)}</span>
+              <span className="lines__what">
+                {wants && ask.yes!.count === 1 ? ask.yes!.text : ask.title}
+              </span>
+              <span className="lines__who">{thumb.told ?? from_words(ask, where)}</span>
             </span>
             <span className="lines__when">{ago_words(ask.ended_ms ?? ask.at_ms, now_ms)}</span>
           </Button>
         </div>
       </Fold>
+      {wants && ask.yes!.plain && !shut && (
+        <span className="lines__thumb" data-place="yes-thumbs">
+          <YesThumb
+            text={ask.yes!.text}
+            on={thumb.on}
+            disabled={thumb.on}
+            press={thumb.press}
+          />
+        </span>
+      )}
     </li>
   )
+}
+
+// Yes to an answer's one question, said from its line. It stays full until Home hears of the
+// reply, which takes the line away; not sent, it can be pressed again, and the line says why.
+function use_home_yes(ask: Ask) {
+  const [on, on_set] = useState(false)
+  const [told, told_set] = useState<string | null>(null)
+  const press = async () => {
+    on_set(true)
+    told_set(null)
+    const outcome = await yes_from_afar(ask.board, `${ask.id}:answer`, ask.who)
+
+    if (outcome.kind === 'sent') return
+
+    on_set(outcome.kind === 'waiting')
+    told_set(
+      outcome.kind === 'refused'
+        ? outcome.message
+        : 'Not confirmed. Open its chat to send it again.',
+    )
+  }
+  return { on, told, press: () => void press() }
 }
 
 type OpenedProps = {

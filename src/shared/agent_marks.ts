@@ -27,6 +27,7 @@
 //
 //   Four ideas are on the page.
 
+import { answer_yes } from './answer_yes'
 import { assert } from './assert'
 import { selection_count_max } from './chat_selection'
 import {
@@ -51,8 +52,10 @@ const block_start = `\n\n${comments_header}\n`
 const focus_pattern = /^(.*?)\s*\[(shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128})*)\]$/su
 
 // The comments an answer pins and the words before them, or null for an answer with none.
-export function answer_pinned(text: string): Pinned | null {
-  assert(typeof text === 'string', 'an answer is text')
+// Questions it ends with come after them, and are read apart.
+export function answer_pinned(answer: string): Pinned | null {
+  assert(typeof answer === 'string', 'an answer is text')
+  const text = answer_yes(answer)?.lead ?? answer
   const at = text.lastIndexOf(block_start)
   const lead = at < 0 ? '' : text.slice(0, at)
   const comments = comments_parse(at < 0 ? text : text.slice(at + 2))

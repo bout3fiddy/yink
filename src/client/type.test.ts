@@ -21,6 +21,7 @@ const waits = new Set([
   '.chat__question-text',
   '.ask-sheet__question',
   '.board-home__about',
+  '.yes__line > p',
 ])
 
 type Declaration = { sheet: string; selector: string; property: string; value: string }

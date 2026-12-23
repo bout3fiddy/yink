@@ -4,7 +4,7 @@
 
 import { assert } from '../shared/assert'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
-import type { Ask } from '../shared/board_asks'
+import { ask_wants_yes, type Ask } from '../shared/board_asks'
 import { ago_words } from './home_latest'
 
 const seen_key = 'yink.home.seen'
@@ -54,7 +54,7 @@ function seen_words(seen_ms: number, now_ms: number): string {
   return today ? `at ${clock.format(seen_ms)}` : ago_words(seen_ms, now_ms)
 }
 
-const asked = (ask: Ask) => ask.state === 'attention'
+const asked = (ask: Ask) => ask.state === 'attention' || ask_wants_yes(ask)
 const when = (ask: Ask) => ask.ended_ms ?? ask.at_ms
 
 // What waits on the person, as one sentence: what came since the last visit, by who, else how

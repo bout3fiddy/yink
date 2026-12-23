@@ -10,7 +10,8 @@
 // A question the agent asks stays in the thread, where it was asked. A line also stands under
 // a recording while it is being heard.
 
-import { MineMessage, time_of } from './chat_mine'
+import { answer_yes } from '../shared/answer_yes'
+import { MineMessage, receipt_words, time_of } from './chat_mine'
 import { agent_tint } from './agent_color'
 import { Here } from './agent_presence'
 import { AgentDisc } from './agent_disc'
@@ -37,9 +38,19 @@ import {
 } from './chat_lanes'
 import type { Chat } from './chat_state'
 import { composer_ready, type Composer } from './chat_state'
-import { row_key, thread_entries, type Answer, type Entry } from './chat_thread'
+import {
+  receipt_trouble,
+  row_key,
+  thread_entries,
+  type Answer,
+  type Entry,
+  type Mine,
+} from './chat_thread'
 import { ChatComposer } from './chat_composer'
-import { AnswerText } from './chat_message'
+import { AnswerText, YesRows } from './chat_message'
+import { yes_only, yes_thread, type YesThread } from './chat_yes'
+import { YesTold, YesWaiting } from './yes_rows'
+import { use_features } from './features_data'
 import { PlaceWalk } from './place_walk'
 import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
@@ -168,6 +179,8 @@ function Conversation(props: ChatProps) {
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
   const carry = carry_here(props, room)
   const size = entries.length * 100_000 + growth
+  const yes_on = use_features()?.yes_thumbs === true
+  const yes = yes_on ? yes_thread(entries, named, lane_names(lane, room)) : null
   const follow = use_follow(size, lane, last?.type === 'answer', carry !== null)
   use_read_away(follow.scroller)
   const root = use_keyboard_inset()
@@ -178,7 +191,7 @@ function Conversation(props: ChatProps) {
   const shows = listing ? 'list' : in_people ? 'people' : `chat:${lane}`
   use_chat_turn(root, shows, listing || in_people ? shows : carry ? `carry:${carry.chat}` : 'field')
   use_sent_glide(root, shows)
-  const view = { ...props, rooms, room, named }
+  const view = { ...props, rooms, room, named, yes }
 
   return (
     <div className="chat" ref={root}>
@@ -771,9 +784,42 @@ function standing_text(props: ViewProps): Standing | null {
   return null
 }
 
-type EntryProps = ViewProps & { entry: Entry; before: Entry | undefined }
+type EntryProps = ViewProps & { entry: Entry; before: Entry | undefined; yes: YesThread | null }
 
-function ChatEntry({ entry, before, ...props }: EntryProps) {
+// The agents' names not repeated before every message sent to the chat on screen.
+const lane_names = (lane: string | null, room: Room | null) =>
+  lane === null || room === null ? [] : room.names
+
+// The person's own message. Thumbs alone are shown filled where they were pressed, and with
+// words, the words are its slip; one in trouble is shown whole, with its ways on.
+function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesThread | null }) {
+  const rest = yes?.rest.get(mine.key)
+
+  if (yes_only(mine, rest)) return null
+
+  const words = rest === undefined || receipt_trouble(mine.state) ? mine.text : rest || null
+  const in_lane = lane_names(props.lane, props.room)
+  return <MineMessage {...props} mine={{ ...mine, text: words }} in_lane={in_lane} />
+}
+
+// The questions an answer ends with: with thumbs to press while they wait, else as told.
+function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps) {
+  const asks = yes === null || answer.writing ? undefined : answer_yes(answer.text)?.asks
+
+  if (yes === null || asks === undefined) return null
+
+  if (yes.open?.key === answer.key) {
+    const { session } = composer_props
+    return <YesWaiting session={session} open={yes.open} send={composer.yes} />
+  }
+
+  const told = yes.told.get(answer.key)
+  const alone = told !== undefined && yes_only(told.by, yes.rest.get(told.by.key))
+  const when = alone ? `You, ${receipt_words(told.by)}` : null
+  return <YesTold asks={asks} picks={told?.picks ?? null} when={when} />
+}
+
+function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
   const day = day_of(entry.at_ms)
   const new_day = before === undefined || day_of(before.at_ms) !== day
   return (
@@ -784,21 +830,19 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
         </li>
       )}
       {entry.type === 'mine' ? (
-        <MineMessage
-          mine={entry}
-          {...props}
-          in_lane={props.lane === null || props.room === null ? [] : props.room.names}
-        />
+        <EntryMine mine={entry} yes={yes} {...props} />
       ) : entry.type === 'asked' ? (
         <AskedLine asked={entry} agents={props.named} time_of={time_of} />
       ) : (
-        <AnswerMessage
-          answer={entry}
-          agents={props.named}
-          onOpenCanvas={props.onOpenCanvas}
-          stop={props.stop}
-          {...(props.actions && { actions: props.actions })}
-        />
+        <YesRows.Provider value={{ text: entry.text, rows: yes_rows(entry, yes, props) }}>
+          <AnswerMessage
+            answer={entry}
+            agents={props.named}
+            onOpenCanvas={props.onOpenCanvas}
+            stop={props.stop}
+            {...(props.actions && { actions: props.actions })}
+          />
+        </YesRows.Provider>
       )}
     </>
   )

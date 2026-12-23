@@ -1495,6 +1495,24 @@
       "paper": "Ca3I",
       "file": "workflow_view.tsx",
       "draws": ["WorkflowsView"]
+    },
+    {
+      "name": "YesLine",
+      "paper": "Ca7P",
+      "file": "yes_rows.tsx",
+      "draws": ["YesLine"]
+    },
+    {
+      "name": "YesTold",
+      "paper": "Ca7R",
+      "file": "yes_rows.tsx",
+      "draws": ["YesTold"]
+    },
+    {
+      "name": "YesWaiting",
+      "paper": "Ca7Q",
+      "file": "yes_rows.tsx",
+      "draws": ["YesWaiting", "YesThumb"]
     }
   ]
 }

@@ -75,6 +75,12 @@
   padding-left: 12px;
 }
 
+/* Yes to its question, at the line's end. */
+.lines__thumb {
+  flex: none;
+  padding-top: 2px;
+}
+
 /* An answer swipes right to be checked (swipe_check.ts). The line covers what its swipe shows,
    so it stands on the page's own colour, the wash of a hover laid over it. */
 .fold.lines__fold {

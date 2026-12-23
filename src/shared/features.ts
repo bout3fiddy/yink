@@ -87,6 +87,17 @@ export const features = {
     commands: [],
     places: [],
   },
+  // An agent ends its answer with questions, and the person says yes to each with a thumb, in
+  // the chat, on an ask's sheet and on Home's waiting line (shared/answer_yes.ts).
+  yes_thumbs: {
+    on: false,
+    asked: '2026-12-23',
+    decide_by: '2027-01-23',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: ['yes-thumbs'],
+  },
   // Board-scoped guest multiplayer: 1-time QR, Knock-to-Admit, guest gate, and Draft & Approve.
   multiplayer: {
     on: true,

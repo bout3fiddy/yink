@@ -35,6 +35,8 @@ const instructions = [
   'To draw, read whiteboard-edit --help first: an edit, its records and programs are all there.',
 ]
 
+export const yes_capability = 'ask for a yes'
+
 // What an agent can do on the canvas beyond answering, each with the argv that does it. An
 // agent learns the board from this list: a capability left out of it goes unused.
 const capabilities = [
@@ -64,6 +66,15 @@ const capabilities = [
       'each; pressed in the chat, it brings the reader there, then on to the next. Never list',
       'them again. A line of a text block: "[the handler](shape:d @144)". A note fitting no',
       'sentence may end an answer: an empty line, "Comments on shapes:", "1. [shape:a] words".',
+    ].join(' '),
+  },
+  {
+    name: yes_capability,
+    argv: 'answer',
+    how: [
+      'End an answer that needs a go-ahead with an empty line, "Asks:", then lines "1. Push to',
+      'main?" or "2. Tables? [Swipe | Smaller]", your pick first. Yes means go ahead; one not',
+      'answered is no yes. Eight at most.',
     ].join(' '),
   },
   {
@@ -170,8 +181,9 @@ const ask_argv = (binding: string[]) => {
   return argv('whiteboard-ask', ...binding, ...words, ...once, '--json')
 }
 
-// Substitute whole arguments. Board content is never executable.
-export function directives(file = '<private-file>') {
+// Substitute whole arguments. Board content is never executable. `thumbs`: whether the person
+// has thumbs to say yes with (shared/features.ts); an agent asks for none while they are off.
+export function directives(file = '<private-file>', thumbs = false) {
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
   const reply = ['--message', '<reply>', '--json']
@@ -181,7 +193,7 @@ export function directives(file = '<private-file>') {
     default_listener: 'stream',
     protocol: whiteboard_protocol,
     instructions,
-    capabilities,
+    capabilities: capabilities.filter((one) => thumbs || one.name !== yes_capability),
     argv: {
       boards: argv('session-list', '--json'),
       join: argv(

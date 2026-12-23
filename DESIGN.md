@@ -281,6 +281,7 @@ shape, type and resting colour. Its kinds:
 | `danger` | What cannot be undone. Asks once. |
 | `pill` | A word that never changes. Never a name or a count: they grow. |
 | `pill-quiet` | The same, quieter. |
+| `yes` | A thumb: yes to what an agent asks. Full on pale moss once said. |
 | `icon` | An icon alone, with an `aria-label`. |
 | `disc` | An icon in a top row: the way back, the chat's agents. |
 | `close` | Closes a sheet. |
@@ -336,6 +337,12 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   does it (`swipe_check.ts`): a round evergreen action grows in the gap and its tick draws; past
   the line it rides the edge; let go, the line is thrown, folds, and "Checked … Undo" stands for
   five seconds. A question only gives. A tap still opens the ask's sheet.
+- **An agent's questions** (`YesWaiting`, `YesTold`): the last lines of its answer, in
+  `--text-waits`, each with a green thumb at its right. A question with choices has its words
+  under it, the agent's own pick first, in green. The last one answered sends them all; there is
+  no thumbs down, as what is not a yes is typed. Said, the thumb is full on pale moss and the
+  time stands under it, with no slip of the person's. On Home a line with one question has the
+  thumb at its end.
 - **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
   step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
 - **A live plot** (`PlotWidget`, on the canvas): its heading names what is measured, with its

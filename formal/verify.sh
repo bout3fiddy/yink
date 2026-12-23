@@ -544,6 +544,12 @@ mutate PlaceTurn LoseNewer Latest
 mutate PlaceTurn KeepDetail Selected
 mutate PlaceTurn SuppressEcho Latest
 
+check Thumbs Thumbs pass
+mutate Thumbs HoldLast Pressable
+mutate Thumbs DropHeld Honest
+mutate Thumbs YesToRest Honest
+mutate Thumbs FreshRetry Once
+
 check UpdateDot UpdateDot pass
 mutate UpdateDot KeepOld Owned
 mutate UpdateDot BothAsk Shared

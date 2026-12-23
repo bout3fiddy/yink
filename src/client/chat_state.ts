@@ -53,6 +53,8 @@ import {
   type Reads,
 } from './chat_lanes'
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
+import { yes_chat, yes_held_lines, type YesOpen } from './chat_yes'
+import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
@@ -827,10 +829,12 @@ function use_composer(props: ComposerProps) {
   const aside = (
     ...args: [string, Selection | undefined, (request_id: string) => void, CropDraft?]
   ) => (view.readable ? composer_aside(flight, ...args) : aside_unreadable)
+  const yes = (open: YesOpen, picks: YesPicks) =>
+    view.readable ? composer_yes(flight, open, picks) : aside_unreadable
   const returned_set = (returned: SlotView['returned']) => slot_set(slot, { returned })
   const locals = composer_locals(view.sent, view.draft.pending, view.busy, view.doubt)
   const { readable, stored, busy, refusal, returned } = view
-  const acts = { send, send_led, retry, discard, without, change, carry, aside, returned_set }
+  const acts = { send, send_led, retry, discard, without, change, carry, aside, yes, returned_set }
   const shown = { ...view.draft, readable, stored, busy, refusal, locals, returned, thumbs }
   return { ...shown, at: on, film, ...acts, ...carried }
 }
@@ -998,6 +1002,14 @@ type Flight = {
   film: Pick<Film, 'arriving' | 'frame_of' | 'film_of'>
 }
 
+// What a message made beside the field needs of the chat it goes to, on screen or not.
+type AsideFlight = {
+  props: Pick<ComposerProps, 'session' | 'online' | 'linked' | 'editor' | 'viewing_context'> & {
+    chat: Pick<Chat, 'refresh'>
+  }
+  slot: Slot
+}
+
 // A pinned selection is a complete message even without words or a live editor selection.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props
@@ -1036,7 +1048,10 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   try {
     const { text, selection, crop, voice, crops, video } = current
-    const said = lead === undefined ? text : words_join(lead, text.trim())
+    // The thumbs pressed so far go with the words, before them.
+    const yes = yes_held_lines(session, yes_open(flight))
+    const typed = yes === '' ? text : words_join(yes, text.trim())
+    const said = lead === undefined ? typed : words_join(lead, typed.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
     request = send_prepare(
       words,
@@ -1102,12 +1117,13 @@ async function composer_retry(flight: Flight) {
 // The person lets the message that waits go: as far as this device knows it was never sent.
 // What it held comes back to the field, as a refusal brings it, before what was written since,
 // so nothing is lost. Should the board have it after all, its chat shows it.
-function composer_discard({ props, slot, thumbs_kept }: Flight): void {
+function composer_discard(flight: Flight): void {
+  const { slot, thumbs_kept } = flight
   const request = slot.view.draft.pending
 
   if (slot.view.busy || request === null) return
 
-  const back = request_handed_back(slot.view.draft, request, request_words(props, request))
+  const back = request_handed_back(slot.view.draft, request, request_words(flight, request))
 
   if (back === null) {
     return slot_set(slot, { refusal: 'Send or remove the new recording first.' })
@@ -1136,8 +1152,32 @@ export function request_handed_back(field: Draft, request: Send, words: string):
 
 // A request's words as they were typed: sent in a chat of several, they went with its agent's
 // name first, and come back without it.
-function request_words({ lane, chat }: ComposerProps, request: Send): string {
-  return lane_words(request.text ?? '', chat.agents, lane === null ? [] : [lane])
+// The thumbs it carried are held where they were pressed, and do not come back as words.
+function request_words(flight: Flight, request: Send): string {
+  const { lane, chat } = flight.props
+  const words = lane_words(request.text ?? '', chat.agents, lane === null ? [] : [lane])
+  const open = yes_open(flight)
+  return (open && yes_replied(open.asks, words)?.rest) ?? words
+}
+
+// The questions that wait in the chat the field writes in, past whatever this device has had
+// confirmed there. A request still pending is not a reply yet.
+function yes_open({ props, slot }: Pick<Flight, 'props' | 'slot'>): YesOpen | null {
+  if (props.chat.items === null) return null
+
+  return yes_chat(props.chat, composer_locals(slot.view.sent, null, false, ''), props.lane).open
+}
+
+// Yes to all an answer asks, sent beside the field: what is being written there stays.
+// Refused, the field says why, and the thumb is there to press again.
+async function composer_yes(flight: Flight, open: YesOpen, picks: YesPicks) {
+  const { agents } = flight.props.chat
+  const text = lane_addressed(yes_reply(open.asks, picks), agents, flight.props.lane)
+  const outcome = await composer_aside(flight, text, undefined, () => undefined)
+
+  if (outcome.kind === 'refused') slot_set(flight.slot, { refusal: outcome.message })
+
+  return outcome
 }
 
 // What became of a message sent beside the field: the board has it, nobody knows yet and it
@@ -1157,7 +1197,7 @@ const aside_unreadable: Promise<AsideOutcome> = Promise.resolve({
 // field, and whatever is attached to it, are left exactly as they were. `begun` is told the
 // request's id before it is saved, so its maker can tell after a reload what became of it.
 async function composer_aside(
-  flight: Flight,
+  flight: AsideFlight,
   text: string,
   selection: Selection | undefined,
   begun: (request_id: string) => void,
@@ -1206,7 +1246,7 @@ async function composer_aside(
   return composer_flown(flight, request, (outcome) => aside_told(flight, request, outcome))
 }
 
-function aside_told({ props, slot }: Flight, request: Send, outcome: Outcome): AsideOutcome {
+function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcome): AsideOutcome {
   const after = slot.view.draft
   assert(after.pending?.request_id === request.request_id, 'only its own request settles')
 
@@ -1240,7 +1280,7 @@ async function composer_fly(flight: Flight, request: Send, origin: Origin) {
 // as it changes, and the board's own copy of the request, read before its answer came, would
 // otherwise settle it first: on 2026-12-14 that left the sent words in the field.
 async function composer_flown<T>(
-  { props, slot }: Flight,
+  { props, slot }: AsideFlight,
   request: Send,
   settle: (outcome: Outcome) => T,
 ): Promise<T> {
@@ -1302,7 +1342,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   if (outcome.ok === false) {
     // From the field the words never left it. From above it, they are put back before what
     // has been written since, so nothing is lost.
-    const back = from_field ? '' : request_words(props, request)
+    const back = from_field ? '' : request_words(flight, request)
     const field = from_field ? current : { ...current, selection: undefined }
     const returned = request_handed_back(field, request, back)
 
@@ -1341,6 +1381,45 @@ function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) 
   slot_keep(slot, cleared, { doubt: '', sent })
   props.chat.refresh()
 }
+
+// Yes to the one question of an answer, from Home, where its chat is not on screen. The chat is
+// read first: the answer may have been replied to since, or its agent have left.
+export async function yes_from_afar(
+  session: string, answer: string, who: string | null,
+): Promise<AsideOutcome> {
+  const said = await chat_fetch(session, null, AbortSignal.timeout(yes_read_ms)).catch(() => null)
+
+  if (said === null || 'denied' in said) return yes_refused('Lost the computer.')
+
+  const chat = chat_news(null, said)
+
+  if (chat === null) return yes_refused('Lost the computer.')
+
+  const { members } = chat
+
+  if (who !== null && !members.some((one) => one.label === who)) {
+    return yes_refused(`${who} has left this chat.`)
+  }
+
+  const entries = thread_entries(chat.items ?? [], [], null, chat.messages, members, chat.asked)
+  const lane = lane_open(chat_rooms(entries, members, reads_none), members, who)
+  const slot = slot_get(session, composer_chat(lane, members))
+  const { open } = yes_chat(chat, composer_locals(slot.view.sent, null, false, ''), lane)
+
+  if (open?.key !== answer || open.asks.length !== 1 || open.asks[0]!.choices !== undefined) {
+    slot_release(slot)
+    return yes_refused('This was answered already.')
+  }
+
+  const text = lane_addressed(yes_reply(open.asks, [0]), chat.agents, lane)
+  const there = { session, online: true, linked: true, editor: null, chat: { refresh: () => {} } }
+  const outcome = await composer_aside({ props: there, slot }, text, undefined, () => undefined)
+  slot_release(slot)
+  return outcome
+}
+
+const yes_read_ms = 15_000
+const yes_refused = (message: string): AsideOutcome => ({ kind: 'refused', message })
 
 function words_join(earlier: string, later: string): string {
   const joined = earlier === '' || later === '' ? earlier + later : `${earlier}\n\n${later}`

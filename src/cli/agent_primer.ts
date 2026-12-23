@@ -9,12 +9,12 @@ import { context_home } from './board_context'
 import { data_directory, home_root } from './board_process'
 import { feature_is_on } from './features_kept'
 import { edit_essentials } from './help'
-import { directives, working_rules } from './whiteboard_directives'
+import { directives, working_rules, yes_capability } from './whiteboard_directives'
 
 // The primer's own words are held to a budget, so that what an agent reads before its first
 // stroke does not grow back to the help it replaced. The binding is apart from it: its path is
 // as long as the Mac makes it, and is said once. Each command names it by this word.
-export const primer_chars_max = 10_600
+export const primer_chars_max = 10_750
 export const binding_word = '<binding>'
 
 // One copyable, tested one-edit living sketch included in the primer when sketches are on.
@@ -57,7 +57,8 @@ export function primer(
   home: string | null = context_home(data_directory(), path.join(home_root, 'data')),
 ): string {
   assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')
-  const outcome = directives(binding_word)
+  const thumbs = feature_is_on('yes_thumbs', home)
+  const outcome = directives(binding_word, thumbs)
   assert(outcome.kind === 'success', 'the directives are made')
   const { argv, capabilities } = outcome.data as {
     argv: Record<string, string[]>
@@ -91,8 +92,9 @@ export function primer(
       'shapes to read-only SQLite SELECTs (zero tokens once live); test edits with ' +
       'yink feed-query --edit <f> --json. See yink feed-query --help.',
   )
-  const kept = capabilities.filter((capability) => capabilities_kept.includes(capability.name))
-  assert(kept.length === capabilities_kept.length, 'every capability named is in the directives')
+  const wanted = thumbs ? [...capabilities_kept, yes_capability] : capabilities_kept
+  const kept = capabilities.filter((capability) => wanted.includes(capability.name))
+  assert(kept.length === wanted.length, 'every capability named is in the directives')
   const text = [
     'Yink board commands. Use --help only for scripts, view controls, takes, feeds or errors.',
     '',

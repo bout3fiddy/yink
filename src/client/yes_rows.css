@@ -1,0 +1,77 @@
+/* The questions at the end of an agent's answer (yes_rows.tsx): lines, not boxes, each with its
+   thumb at the right, where a thumb is. */
+
+.yes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yes__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.yes__line > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  color: var(--ink);
+  font: var(--text-waits);
+  overflow-wrap: anywhere;
+}
+
+.yes__line[data-choices='true'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.yes__line[data-choices='true'] > p {
+  padding-bottom: 0;
+}
+
+.yes__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.yes__told {
+  background: var(--moss);
+  color: var(--green);
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+}
+
+.yes__chose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  color: var(--green);
+  font: var(--text-label);
+}
+
+/* Its thumb stands under the thumbs of the lines, each in the middle of its 44. */
+.yes__all {
+  align-self: flex-end;
+  margin-right: 10px;
+}
+
+.yes__note {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* In an ask's sheet, the questions with their thumbs take the place of those only read. */
+.ask-sheet__yes > div:first-child:not(:empty) + .yes {
+  display: none;
+}

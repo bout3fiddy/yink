@@ -31,6 +31,14 @@ test('agents learn sketches by default and a local switch can still hide them', 
   expect(primer('a', home)).toBe(text)
 })
 
+test('agents are told to ask for a thumb only while thumbs are on', () => {
+  expect(primer('a', home)).not.toContain('Asks:')
+  feature_switch(home, 'yes_thumbs', true)
+  const text = primer('a', home)
+  expect(text).toContain('Asks:')
+  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+})
+
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {
   expect(features_switched(home)).toEqual({})
   expect(features_switched(null)).toEqual({})

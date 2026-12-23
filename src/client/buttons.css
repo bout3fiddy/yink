@@ -3,6 +3,7 @@
 
     a word       main, action, quiet, danger   label type, no fill, 44 tall
     a pill       pill, pill-quiet              a word that never changes: 44 tall, 16 each side
+    a yes        yes                           44 round, a thumb in green, on moss once said
     an icon      icon, disc                    44 round; a disc drawn in it is 40
     close        close                         44, a plain grey cross
     send         send                          the one green disc: it sends
@@ -140,6 +141,7 @@
    is the one green disc. */
 .button:where(
     [data-kind='icon'],
+    [data-kind='yes'],
     [data-kind='disc'],
     [data-kind='close'],
     [data-kind='send']
@@ -168,6 +170,15 @@
 
 .button:where([data-kind='send']):disabled {
   background-color: var(--ink-quiet);
+}
+
+/* Yes: a green thumb, on pale moss once it is said. It stays so while it is on its way. */
+.button:where([data-kind='yes']) {
+  color: var(--green);
+}
+
+.button:where([data-kind='yes'][aria-pressed='true']) {
+  background: var(--moss);
 }
 
 .button:where([data-kind='icon'], [data-kind='close']):disabled {
@@ -242,6 +253,7 @@
   /* A hover weighs nothing more, so a chosen row stays chosen under the pointer. */
   .button:where(
       [data-kind='icon'],
+      [data-kind='yes'][aria-pressed='false'],
       [data-kind='close'],
       [data-kind='row'],
       [data-kind='stop-edged'],

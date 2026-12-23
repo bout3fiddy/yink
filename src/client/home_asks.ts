@@ -86,6 +86,10 @@ export function asks_listed(
   return asks.filter((ask) => listed.has(ask.board) && (workflows || ask.workflow !== true))
 }
 
+// The asks as a page shows them while thumbs are off: answers, and nothing asked.
+export const asks_yes = (asks: readonly Ask[], on: boolean): readonly Ask[] =>
+  on ? asks : asks.map(({ yes: _, ...ask }) => ask)
+
 // One open ask per echoed turn. A pending question takes priority over newer
 // messages. Older hosts and requests awaiting an echo still group by agent.
 function work_key(ask: Ask): string {

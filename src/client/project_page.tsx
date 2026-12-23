@@ -13,6 +13,7 @@ import {
   asks_listed,
   asks_who,
   asks_with_unread,
+  asks_yes,
   boards_asks,
   boards_in,
   use_ticks,
@@ -136,7 +137,8 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     `project-${project?.id ?? 'gone'}`,
   )
   const { todo, flow, ask_set: open_set } = views
-  const listed = ticked(asks_listed(latest?.asks ?? [], boards, flow.enabled))
+  const thumbs = use_features()?.yes_thumbs === true
+  const listed = ticked(asks_listed(asks_yes(latest?.asks ?? [], thumbs), boards, flow.enabled))
   const asks = asks_with_unread(listed, latest?.entries ?? [], boards)
   return (
     <>

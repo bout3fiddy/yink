@@ -16,14 +16,25 @@ import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { chat_pin_set } from './chat_pin'
-import { AnswerText, SlipText } from './chat_message'
+import { createPortal } from 'react-dom'
+import { answer_yes } from '../shared/answer_yes'
+import { AnswerText, SlipText, YesRows } from './chat_message'
+import { yes_chat } from './chat_yes'
+import { YesTold, YesWaiting } from './yes_rows'
 import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
 import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
 import { use_linked } from './use_linked'
-import { ask_is_message, ask_item_read, ask_key, state_words, took_words } from './home_asks'
+import {
+  ask_is_message,
+  ask_message_seq,
+  ask_item_read,
+  ask_key,
+  state_words,
+  took_words,
+} from './home_asks'
 import { place_words } from './home_latest'
 import { BoardAgents, Here } from './agent_presence'
 import { Disc } from './home_work'
@@ -67,12 +78,16 @@ function AskPanel(props: Props) {
   const shown = use_shown(asked, use_board_item(asked && { ...asked, by: 'id' }))
   const body = use_sheet_turn(ask === null || shown === null ? null : ask_key(shown.ask))
   const side = use_media(ask_side_query)
-  const reply = use_features()?.ask_reply === true
+  const flags = use_features()
+  const reply = flags?.ask_reply === true
+  const thumbs = reply && flags.yes_thumbs
+  const [yes_at, yes_at_set] = useState<HTMLElement | null>(null)
 
   if (shown === null) return null
 
   const { ask: one, read } = shown
   const item = read?.item ?? null
+  const first = read?.response
   const board = list.find((each) => each.id === one.board)
   const lane = `${one.board} ${one.who ?? ''}`
   // At work as the request was read: as the ask ends its tray stays until the answer is read.
@@ -93,7 +108,7 @@ function AskPanel(props: Props) {
         foot={
           reply ? (
             <div className="ask-sheet__foot" data-reply="true">
-              {ask && <Reply key={lane} {...props} ask={one} first={read?.response} />}
+              {ask && <Reply key={lane} {...props} {...{ yes_at }} ask={one} first={first} />}
             </div>
           ) : (
             <Foot {...props} ask={one} page={page} />
@@ -110,7 +125,9 @@ function AskPanel(props: Props) {
             {item !== null && at_work && <Work item={item} board={one.board} who={one.who} />}
             <PlaceGo.Provider value={go}>
               {item !== null && at_work && <Drafted item={item} />}
-              {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
+              <YesRows.Provider value={thumbs ? yes_place(item?.reply, yes_at_set) : null}>
+                {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
+              </YesRows.Provider>
             </PlaceGo.Provider>
           </div>
         </Grow>
@@ -118,6 +135,22 @@ function AskPanel(props: Props) {
       </BottomSheet>
     </div>
   )
+}
+
+// Where an answer's questions stand in the sheet: the reply under it, which can send, puts them
+// there with their thumbs, and until it does they are read.
+function yes_place(text: string | null | undefined, at: (element: HTMLElement | null) => void) {
+  const asks = text ? answer_yes(text)?.asks : undefined
+
+  if (!text || asks === undefined) return null
+
+  const rows = (
+    <div className="ask-sheet__yes">
+      <div ref={at} />
+      <YesTold asks={asks} picks={null} when={null} />
+    </div>
+  )
+  return { text, rows }
 }
 
 type Shown = { ask: Ask; read: SheetItem | null | undefined }
@@ -514,7 +547,9 @@ function Words(props: FootProps) {
 // turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
 // no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
 // board of several, there is no telling which, and the chat is the place for it.
-function Reply({ ask, asks, onOpen, first }: Props & { ask: Ask; first?: ChatResponse }) {
+type ReplyProps = Props & { ask: Ask; first?: ChatResponse; yes_at: HTMLElement | null }
+
+function Reply({ ask, asks, onOpen, first, yes_at }: ReplyProps) {
   const { who } = ask
   useState(() => who !== null && chat_lane_keep(ask.board, who))
   const linked = use_linked(ask.board)
@@ -540,12 +575,36 @@ function Reply({ ask, asks, onOpen, first }: Props & { ask: Ask; first?: ChatRes
     )
   }
 
+  const { composer, lane } = talk
+  const { open } = yes_chat(talk.chat, composer.locals, lane)
+  const waits = open !== null && open.key === answer_key(ask)
   return (
-    <ChatComposer role="draw" title="" linked={linked} online {...talk} onOpenCanvas={no_canvas} />
+    <>
+      {yes_at !== null &&
+        waits &&
+        createPortal(
+          <YesWaiting session={ask.board} open={open} send={composer.yes} />,
+          yes_at,
+        )}
+      <ChatComposer
+        role="draw"
+        title=""
+        linked={linked}
+        online
+        {...talk}
+        onOpenCanvas={no_canvas}
+      />
+    </>
   )
 }
 
 const no_canvas = () => undefined
+
+// The key the chat's thread gives this ask's answer (chat_thread.ts).
+const answer_key = (ask: Ask) => {
+  const seq = ask_message_seq(ask)
+  return seq === null ? `${ask.id}:answer` : `agent:${seq}`
+}
 
 type SheetTarget = { phase: 'visible' } | { phase: 'retargeting'; request: string }
 
