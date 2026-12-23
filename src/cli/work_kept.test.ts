@@ -37,7 +37,9 @@ test('work kept beside a binding is read back by the next host there, written wh
       turn: { id: id(1), part: 'answer' },
     } as const
     const failed = { kind: 'ack', id: id(3), state: 'failed', message: 'Not run again.' } as const
-    const kept = [{ id: id(2) }, { id: id(1), answer }, { id: id(3), answer: failed }]
+    const kept = [
+      { id: id(2) }, { id: id(1), answer }, { id: id(3), answer: failed }, { id: id(4), cut: 1 },
+    ]
     work_store(file).write(kept)
     expect(work_store(file).read()).toEqual(kept)
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
@@ -58,6 +60,9 @@ test('work kept that cannot be read is none, never a reason not to start', () =>
       JSON.stringify([{ id: id(1), answer: { kind: 'write', line: '{}' } }]),
       JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(2), state: 'updated' } }]),
       JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(1), state: 'working' } }]),
+      JSON.stringify([{ id: id(1), cut: 0 }]),
+      JSON.stringify([{ id: id(1), cut: 9 }]),
+      JSON.stringify([{ id: id(1), cut: 1, answer: { kind: 'ack', id: id(1), state: 'failed' } }]),
     ]
 
     for (const text of damaged) {

@@ -34,12 +34,13 @@ function processes() {
   }).split('\n')
 }
 
-// The host handles SIGTERM, closes its listener and stops its helpers.
+// The host leaves its board on SIGINT, closes its listener and stops its helpers. On SIGTERM it
+// would keep its place, and the board would start it again.
 // Only signal a live host with its own log inside this disposable board.
 export function hosts_stop(root: string) {
   for (const pid of host_pids(root)) {
     try {
-      process.kill(pid, 'SIGTERM')
+      process.kill(pid, 'SIGINT')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
     }

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { AssertionError } from '../shared/assert'
 import { event_message_valid, reply_size_bytes_max, turn_fits } from '../shared/whiteboard'
 import { file_replace } from '../server/storage'
-import { work_kept_max, type WorkKept, type WorkStore } from './agent_host_core'
+import { cuts_max, work_kept_max, type WorkKept, type WorkStore } from './agent_host_core'
 import { private_text } from './whiteboard_file'
 
 export { work_kept_file } from '../server/agent_sleep'
@@ -25,8 +25,12 @@ export function work_store(file: string): WorkStore {
           const id = one?.id
           if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/u.test(id) || ids.has(id)) return []
           ids.add(id)
-          const { answer } = one
-          if (Object.keys(one).length !== (answer === undefined ? 1 : 2)) return []
+          const { answer, cut } = one
+          const fields = 1 + Number(answer !== undefined) + Number(cut !== undefined)
+          if (Object.keys(one).length !== fields || fields > 2) return []
+          if (cut !== undefined && !(Number.isSafeInteger(cut) && cut >= 1 && cut <= cuts_max)) {
+            return []
+          }
           if (answer === undefined) continue
 
           if (answer?.kind !== 'ack' || answer.id !== id) return []

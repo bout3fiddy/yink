@@ -10,7 +10,7 @@
 // Run: bun run build && npx playwright test tests/agent_host.e2e.ts
 
 import { expect, test, type Page } from './journey'
-import { hosts_started, hosts_stop } from './agent_processes'
+import { host_pids, hosts_started, hosts_stop } from './agent_processes'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,6 +27,7 @@ import {
   command,
   field,
   ipad_portrait,
+  messages,
   mine,
   navigation_ms,
   pill_name,
@@ -522,6 +523,85 @@ test('a running agent still replies when the board restarts on a new port', asyn
   } finally {
     if (grace === undefined) delete process.env.TLDRAW_SYNC_DAEMON_GONE_MS
     else process.env.TLDRAW_SYNC_DAEMON_GONE_MS = grace
+    await page.close()
+    cleanup()
+  }
+})
+
+// On 2026-12-23 one agent's pkill, meant for a test run of its own, ended five others on five
+// boards: each left its board, its request failed, and the work stood still until it was noticed.
+// Stopped from outside, an agent keeps its place, its conversation and its request, and goes on.
+test('an agent stopped from outside goes on with its work by itself', async ({ browser }) => {
+  const { root, cleanup } = agent_board()
+  const page = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  const sessions = () => fs.readFileSync(path.join(root, 'cut-runs'), 'utf8').trim().split('\n')
+  // The program a host runs, by its place under that host.
+  const program = (host: number) => {
+    const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).stdout
+    const rows = listed.trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number))
+    return rows.find(([, parent]) => parent === host)?.[0]
+  }
+  const work = async (words: string, count: number) => {
+    await field(page).fill(`cut: ${words}`)
+    await send_button(page).click()
+    await expect.poll(() => fs.existsSync(path.join(root, 'cut-runs')) && sessions().length, {
+      timeout: joined_ms,
+    }).toBe(count)
+    await expect(page.getByText('Run the gate').first()).toBeVisible({ timeout: joined_ms })
+  }
+
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Kept')
+    const session = String(created.session.id)
+    const members = () => command(root, 'whiteboard-members', '--session', session).members
+    await page.goto(String(created.stage_url))
+    await chat_open(page)
+    await page.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    const joined = members()
+    const [host] = host_pids(root, session)
+
+    // Its program alone is killed: the same host opens the same conversation.
+    await work('the first fix', 1)
+    const first = program(host!)
+    process.kill(first!, 'SIGTERM')
+    const [conversation] = sessions()
+    await expect(answers(page, `Went on with the first fix in ${conversation}.`)).toBeVisible({
+      timeout: joined_ms,
+    })
+    expect(host_pids(root, session)).toEqual([host])
+    expect(program(host!)).not.toBe(first)
+
+    // The host is killed: the board starts another in its place, with nobody asked.
+    await work('the second fix', 2)
+    process.kill(host!, 'SIGTERM')
+    await expect(answers(page, `Went on with the second fix in ${conversation}.`)).toBeVisible({
+      timeout: joined_ms,
+    })
+    await expect.poll(() => host_pids(root, session)).toHaveLength(1)
+    const [next] = host_pids(root, session)
+    expect(next).not.toBe(host)
+    expect(sessions()).toEqual([conversation, conversation])
+    expect(members()).toEqual(joined)
+    await expect(page.getByText('stopped working')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Run again' })).toHaveCount(0)
+    await shot(page, 'went-on')
+
+    // Killed with no request in hand while a helper of its own works, it sees to that too.
+    await field(page).fill('helper: Compare the brakes')
+    await send_button(page).click()
+    await expect(answers(page, 'Started a helper.')).toBeVisible({ timeout: joined_ms })
+    process.kill(program(next!)!, 'SIGTERM')
+    await expect(messages(page).getByText('Checked on my helper.')).toBeVisible({ timeout: joined_ms })
+
+    // A program that dies each time it starts cannot work: tried a few times, it is let go.
+    await field(page).fill('dies: at once')
+    await send_button(page).click()
+    await expect(page.getByText('Claude stopped working.')).toBeVisible({ timeout: joined_ms })
+    await expect.poll(members, { timeout: joined_ms }).toEqual([])
+    await expect.poll(() => host_pids(root, session), { timeout: joined_ms }).toEqual([])
+  } finally {
     await page.close()
     cleanup()
   }

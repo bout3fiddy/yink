@@ -12,6 +12,9 @@ import {
   relisten_after,
   relisten_ms_first,
   relisten_ms_max,
+  return_ms_short,
+  returns_after,
+  returns_max,
   step_text,
   stopped_along_message,
   type HostAction,
@@ -558,4 +561,17 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
   const state = core as unknown as { said: Map<string, string>; spoken: Map<string, string> }
   expect(state.said.size).toBe(0)
   expect(state.spoken.size).toBe(0)
+})
+
+test('a program stopped from outside comes back, and one that cannot stay up is let go', () => {
+  // On 2026-12-23 one agent's pkill ended five others that had worked for hours.
+  expect(returns_after(0, 5 * 3600_000)).toBe(1)
+  expect(returns_after(returns_max, return_ms_short)).toBe(1)
+
+  let returns: number | null = 0
+  for (let n = 1; n <= returns_max; n++) {
+    returns = returns_after(returns!, 200)
+    expect(returns).toBe(n)
+  }
+  expect(returns_after(returns!, 200)).toBeNull()
 })

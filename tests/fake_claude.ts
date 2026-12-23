@@ -11,6 +11,9 @@
 //   "Your drawer gave back" -> the host's own message: draws it and answers "Drew it myself."
 //   anything else    -> reads a file, then answers with the words
 //
+//   "cut:"           -> takes a step that lasts until the program is killed; told that it was,
+//                       it goes on and answers with the words and the session it is in
+//   "dies:"          -> ends at once, each time it is started
 //   "busy:"          -> accepts steering before the turn ends
 //   "helper:"        -> starts a helper and answers, then resumes when that helper ends
 //
@@ -141,6 +144,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text.includes('Choose a name')) {
     const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')
     result(read ? 'Ash' : 'Pip')
+  } else if (text.startsWith('You were stopped from outside, and')) {
+    result('Checked on my helper.')
   } else if (text.startsWith('Your drawer gave back')) {
     tool('Bash', { command: 'yink whiteboard-edit', description: 'Draw it myself' })
     await Bun.sleep(300)
@@ -191,6 +196,15 @@ for await (const line of createInterface({ input: process.stdin })) {
     tool('Read', { file_path: '/repo/preview.log' })
     await Bun.sleep(200)
     result(words.replace(/^.*fail:\s*/su, ''), 'error_during_execution')
+  } else if (words.includes('dies:')) {
+    process.exit(1)
+  } else if (words.includes('cut:')) {
+    if (text.includes('You were stopped from outside while')) {
+      result(`Went on with ${words.replace(/^.*cut:\s*/su, '')} in ${session_id}.`)
+    } else {
+      appendFileSync(join(process.env.BOARD_DATA_DIR!, 'cut-runs'), `${session_id}\n`)
+      tool('Bash', { command: 'bun run gate', description: 'Run the gate' })
+    }
   } else if (words.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

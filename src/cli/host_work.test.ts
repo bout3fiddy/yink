@@ -11,6 +11,8 @@ import { codex_answers } from './codex_bridge'
 import {
   HostCore,
   carried_message,
+  cut_note,
+  cuts_max,
   request_words,
   type HostAction,
   type HostRequest,
@@ -581,4 +583,83 @@ test('a command asked about is shown whole, however long', () => {
   })
   if (action?.kind !== 'ask') throw new Error('the person was not asked')
   expect(question_of(action, '/board')).toMatchObject({ detail: command })
+})
+
+// The words of each message handed to the agent.
+const words_handed = (actions: HostAction[]) =>
+  written(actions).map((line) => String(line.message.content[0].text))
+
+test('an agent stopped from outside goes on with its work unasked, three times at most', () => {
+  const { store, kept } = disk()
+  const core = new HostCore(counter(), undefined, undefined, store)
+  begun(core, { id: id(1), state: 'received', text: 'Fix it and push' })
+
+  for (let n = 1; n <= cuts_max; n++) {
+    core.cut()
+    expect(kept()).toEqual([{ id: id(1), cut: n }])
+    expect(core.busy()).toBe(false)
+    expect(core.idle()).toBe(false)
+    expect(core.returned()).toEqual([{ kind: 'recall', id: id(1) }])
+    const actions = core.recalled(id(1), null)
+    const [words] = words_handed(actions)
+    expect(words).toContain('Fix it and push')
+    expect(words).toContain(cut_note)
+    expect(kept()).toEqual([{ id: id(1) }])
+    core.claude(replay(written(actions)[0].uuid))
+  }
+
+  core.cut()
+  expect(core.returned()).toEqual([{ kind: 'recall', id: id(1) }])
+  expect(core.recalled(id(1), null)).toMatchObject([{ kind: 'unsure', id: id(1) }])
+})
+
+test('the next host goes on with work marked as cut, and asks of any other', () => {
+  const { store, kept } = disk()
+  const uuid = counter()
+  const core = new HostCore(uuid, undefined, undefined, store)
+  begun(core, { id: id(1), state: 'received', text: 'Fix it' })
+  core.cut()
+
+  const next = new HostCore(uuid, undefined, undefined, store)
+  const again = { id: id(1), state: 'working', text: 'Fix it' }
+  expect(next.request(again)).toEqual([{ kind: 'recall', id: id(1) }])
+  const handed = next.recalled(id(1), null)
+  expect(words_handed(handed)[0]).toContain(cut_note)
+  next.claude(replay(written(handed)[0].uuid))
+  expect(next.claude(result('Fixed.'))).toMatchObject([{ state: 'updated', message: 'Fixed.' }])
+
+  // A host lost without a word marked nothing: whether its work was done is not known.
+  begun(next, { id: id(2), state: 'received', text: 'Send it' })
+  expect(kept()).toContainEqual({ id: id(2) })
+  const last = new HostCore(uuid, undefined, undefined, store)
+  last.request({ id: id(2), state: 'working', text: 'Send it' })
+  expect(last.recalled(id(2), null)).toMatchObject([{ kind: 'unsure', id: id(2) }])
+})
+
+test('a cut keeps what the person stopped ended, an answer owed, and each sender apart', () => {
+  const { store, kept } = disk()
+  const core = new HostCore(counter(), undefined, undefined, store)
+  begun(core, { id: id(1), state: 'received', text: 'Paint it' })
+  const [answer] = core.claude(result('Painted.'))
+  begun(core, { id: id(2), state: 'received', text: 'Sign it' })
+  begun(core, { id: id(3), state: 'received', text: 'Frame it' })
+  core.stop(id(3))
+  core.request({ id: id(4), state: 'received', guest_name: 'Sam', text: 'My turn' })
+
+  core.cut()
+  expect(kept()).toEqual([{ id: id(1), answer: answer as Ack }, { id: id(2), cut: 1 }])
+  const actions = core.returned()
+  expect(actions[0]).toEqual({ kind: 'recall', id: id(2) })
+  expect(words_handed(actions)).toHaveLength(1)
+  expect(words_handed(actions)[0]).toContain('Sam, a guest,')
+  expect(words_handed(actions)[0]).not.toContain(cut_note)
+
+  // The guest's turn goes on alone; the work that was cut waits for it, still marked.
+  expect(core.recalled(id(2), null)).toEqual([])
+  expect(kept()).toContainEqual({ id: id(2), cut: 1 })
+  core.claude(replay(written(actions)[0].uuid))
+  const [resumed] = words_handed(core.claude(result('Hello Sam.')))
+  expect(resumed).toContain('Sign it')
+  expect(resumed).toContain(cut_note)
+  expect(core.request({ id: id(3), state: 'working', text: 'Frame it' })).toEqual([])
 })

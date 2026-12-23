@@ -10,17 +10,25 @@ EXTENDS Naturals, FiniteSets
 \* tell whether it was done: it asks the vendor's run, then the person, and
 \* runs it again only on the person's word. A restart ends the vendor's run;
 \* what that run recorded stays.
+\* An agent stopped from outside, by a signal to its program or its host, is
+\* not lost so: its host marks what was in hand as cut and opens the same
+\* conversation again, where the agent reads what it had done. That work goes
+\* on unasked, GoMax times at most; stopped again after that, the person is
+\* asked as before.
 CONSTANTS Ids, Managed, DropReplay, CutAll, AllowStale,
           DropOnEnd, DropOnRefusal, DropOnRestart, AnswerFirst, NeedAnchor,
-          RerunUnknown, AskFirst, TakeOld
+          RerunUnknown, AskFirst, TakeOld,
+          GoMax, ForgetCut, GoOnUnknown, GoForever
 VARIABLES log, live, seen, sending, inspected, pending, reviewed, stale, retired,
-          work, rec, made, runs, vendor, anchor
+          work, rec, made, runs, vendor, anchor, goes, owed
 \* work: in the host's hands, "none", "running" or "asking" the person.
-\* rec: what the host keeps on disk, "none", "begun" or the "answer".
+\* rec: what the host keeps on disk, "none", "begun", "cut" or the "answer".
+\* goes: times cut work went on unasked. owed: it was cut and is to go on, for
+\* the properties only.
 \* made, runs: answers given and times the host handed it over unasked, for
 \* the properties only. vendor: "done" once the vendor's run recorded an
 \* answer. anchor: the request its turn began with.
-hosts == <<work, rec, made, runs, vendor, anchor>>
+hosts == <<work, rec, made, runs, vendor, anchor, goes, owed>>
 vars == <<log, live, seen, sending, inspected, pending, reviewed, stale, retired, hosts>>
 Agents == {1, 2}
 \* The host is followed for two requests; a third, in DEEP, has only Ack.
@@ -37,6 +45,7 @@ Init ==
   /\ work = [i \in Ids |-> "none"] /\ rec = [i \in Ids |-> "none"]
   /\ made = [i \in Ids |-> FALSE] /\ runs = [i \in Ids |-> 0]
   /\ vendor = [i \in Ids |-> "none"] /\ anchor = [i \in Ids |-> i]
+  /\ goes = [i \in Ids |-> 0] /\ owed = [i \in Ids |-> FALSE]
 
 \* The digest, change count, listener activity and incarnation are abstracted
 \* by inspected. Any journal write invalidates an outstanding inspection.
@@ -81,6 +90,8 @@ Unknown(i) == rec[i] = "begun" \/ (rec[i] = "none" /\ log[i].phase = "working")
 Doing(i) ==
   CASE work[i] # "none" -> "hold"
     [] rec[i] = "answer" -> "answer"
+    [] rec[i] = "cut" /\ vendor[i] = "done" -> "recall"
+    [] rec[i] = "cut" \/ (Unknown(i) /\ GoOnUnknown /\ goes[i] < GoMax) -> "go"
     [] Unknown(i) /\ RerunUnknown -> "run"
     [] Unknown(i) /\ vendor[i] = "done" /\ ~AskFirst -> "recall"
     [] Unknown(i) -> "ask"
@@ -104,16 +115,18 @@ Respond(i, lost) ==
       taken == ~lost /\ gives /\ Takes(i, p, j)
   IN /\ i \in Hosted /\ Open(log[i]) /\ log[i].lane \in live \cap seen[i]
      /\ log' = [log EXCEPT ![i].phase = IF taken THEN "answered" ELSE p]
-     /\ work' = [work EXCEPT ![i] = CASE d = "run" -> "running"
+     /\ work' = [work EXCEPT ![i] = CASE d \in {"run", "go"} -> "running"
                                       [] d = "ask" -> "asking"
                                       [] OTHER -> work[i]]
      /\ rec' = [rec EXCEPT ![i] = CASE taken -> "none"
                                     [] gives -> "answer"
-                                    [] d = "run" -> "begun"
+                                    [] d \in {"run", "go"} -> "begun"
                                     [] OTHER -> rec[i]]
      /\ made' = [made EXCEPT ![i] = made[i] \/ d = "recall"]
      /\ runs' = [runs EXCEPT ![i] = IF d = "run" THEN runs[i] + 1 ELSE runs[i]]
-     /\ vendor' = [vendor EXCEPT ![i] = IF d = "run" THEN "none" ELSE vendor[i]]
+     /\ goes' = [goes EXCEPT ![i] = IF d = "go" THEN goes[i] + 1 ELSE goes[i]]
+     /\ owed' = [owed EXCEPT ![i] = owed[i] /\ d \notin {"go", "recall"}]
+     /\ vendor' = [vendor EXCEPT ![i] = IF d \in {"run", "go"} THEN "none" ELSE vendor[i]]
      /\ anchor' = [anchor EXCEPT ![i] = j]
      /\ Wrote
      /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired>>
@@ -129,7 +142,7 @@ Ends(i) ==
   /\ work[i] = "running" /\ vendor[i] = "none"
   /\ vendor' = [vendor EXCEPT ![i] = "done"]
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
-  /\ UNCHANGED <<work, rec, made, runs, anchor>>
+  /\ UNCHANGED <<work, rec, made, runs, anchor, goes, owed>>
 
 \* A turn of one host ends: its requests are answered together, each under
 \* the request the turn began with.
@@ -141,7 +154,7 @@ Finish(S) ==
   /\ rec' = [i \in Ids |-> IF i \in S /\ ~DropOnEnd THEN "answer" ELSE rec[i]]
   /\ made' = [i \in Ids |-> made[i] \/ i \in S]
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
-  /\ UNCHANGED <<runs, vendor>>
+  /\ UNCHANGED <<runs, vendor, goes, owed>>
 
 \* The host sends a kept answer. Taken, its reply can still be lost. Refused,
 \* by the board or on the way, the host keeps it; lost, nothing changes.
@@ -155,7 +168,7 @@ Post(i) ==
      \/ /\ DropOnRefusal /\ rec' = [rec EXCEPT ![i] = "none"]
         /\ UNCHANGED <<log, inspected>>
   /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired>>
-  /\ UNCHANGED <<work, made, runs, vendor, anchor>>
+  /\ UNCHANGED <<work, made, runs, vendor, anchor, goes, owed>>
 
 \* The host stops and is started again: what it held in hand is gone, and
 \* what it kept on disk is not.
@@ -166,7 +179,20 @@ Crash(a) ==
   /\ rec' = [i \in Ids |->
                IF log[i].lane = a /\ DropOnRestart /\ rec[i] = "answer" THEN "none" ELSE rec[i]]
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
-  /\ UNCHANGED <<made, runs, vendor, anchor>>
+  /\ UNCHANGED <<made, runs, vendor, anchor, goes, owed>>
+
+\* The agent of a host is stopped from outside, and the host knows it: its work
+\* in hand is marked before anything else. A host stopped with it is a Crash
+\* that follows. A question already before the person stays there.
+Cut(a) ==
+  LET hit == {i \in Ids : log[i].lane = a /\ work[i] = "running"}
+      on == {i \in hit : goes[i] < GoMax \/ GoForever}
+  IN /\ hit # {}
+     /\ work' = [i \in Ids |-> IF i \in hit THEN "none" ELSE work[i]]
+     /\ rec' = [i \in Ids |-> IF i \in on /\ ~ForgetCut THEN "cut" ELSE rec[i]]
+     /\ owed' = [i \in Ids |-> owed[i] \/ i \in on]
+     /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
+     /\ UNCHANGED <<made, runs, vendor, anchor, goes>>
 
 \* The person says whether to run it again; if not, it ends as it is, and that
 \* end is the answer.
@@ -176,7 +202,7 @@ Choose(i, yes) ==
   /\ rec' = [rec EXCEPT ![i] = IF yes THEN "begun" ELSE "answer"]
   /\ made' = [made EXCEPT ![i] = made[i] \/ ~yes] /\ anchor' = [anchor EXCEPT ![i] = i]
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
-  /\ UNCHANGED <<runs, vendor>>
+  /\ UNCHANGED <<runs, vendor, goes, owed>>
 
 \* A full journal lets go of an ended request another turn began with.
 Retire(i) ==
@@ -217,7 +243,7 @@ Next ==
   \/ FinishSend
   \/ /\ sending = 0
      /\ \/ Restart \/ Recover
-        \/ \E a \in Agents : Crash(a)
+        \/ \E a \in Agents : Crash(a) \/ Cut(a)
         \/ \E S \in (SUBSET Ids) \ {{}} : Finish(S)
         \/ \E i \in Ids : Ends(i)
         \/ /\ pending = {}
@@ -245,6 +271,12 @@ KeptUntilHeard == \A i \in Ids :
 OneRun == \A i \in Ids : runs[i] <= 1
 \* The person is asked only when the vendor's run has no answer to give.
 PersonLast == \A i \in Ids : work[i] = "asking" => vendor[i] = "none"
+\* Work cut from outside goes on, and the person is not asked of it; work whose
+\* end is unknown for any other reason never goes on by itself; and none goes on
+\* for ever.
+CutGoesOn == \A i \in Ids : work[i] = "asking" => ~owed[i]
+OnlyCut == [][\A i \in Ids : goes'[i] # goes[i] => owed[i]]_vars
+Bounded == \A i \in Ids : goes[i] <= GoMax
 \* Sent again with nothing lost, a kept answer ends its request.
 Delivers == [][\A i \in Ids : Respond(i, FALSE) => rec'[i] # "answer"]_vars
 =============================================================================

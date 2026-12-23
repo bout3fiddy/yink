@@ -200,6 +200,9 @@ mutate Claims NeedAnchor Delivers
 mutate Claims RerunUnknown OneRun
 mutate Claims AskFirst PersonLast
 mutate Claims TakeOld Stable
+mutate Claims ForgetCut CutGoesOn
+mutate Claims GoOnUnknown OnlyCut
+mutate Claims GoForever Bounded
 
 check Revisions Revisions pass
 mutate Revisions AckEarly Durable

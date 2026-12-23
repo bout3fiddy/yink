@@ -20,13 +20,18 @@ import {
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
-// Written before handing work over, then replaced with the answer before sending it.
-export type WorkKept = { readonly id: string; readonly answer?: Ack }
+// Written before handing work over, then replaced with the answer before sending it. Work the
+// agent was stopped in from outside is marked with how many times it has been cut so.
+export type WorkKept = { readonly id: string; readonly answer?: Ack; readonly cut?: number }
 export type WorkStore = {
   read(): readonly WorkKept[]
   write(kept: readonly WorkKept[]): void
 }
 export const work_kept_max = 256
+
+// An agent stopped from outside goes on with a request this many times by itself. Stopped in it
+// once more, the person is asked: the request itself may be what stops it.
+export const cuts_max = 3
 
 export type HostAction =
   | { kind: 'write'; line: string }
@@ -124,6 +129,20 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
   if (gone.reason !== 'daemon_gone' && gone.ran_ms >= relisten_ms_max) return relisten_ms_first
 
   return Math.min(waited_ms * 2, relisten_ms_max)
+}
+
+// A program nobody here ended was stopped from outside: it is started again at once, in its own
+// conversation. One that keeps ending soon after it starts cannot work, and is let go as before.
+// How many times in a row it has come back, or null when it is not to.
+export const return_ms_short = 60_000
+export const returns_max = 3
+
+export function returns_after(returns: number, ran_ms: number): number | null {
+  assert(ran_ms >= 0, 'a program ran for a while')
+  assert(returns >= 0 && returns <= returns_max, 'the returns before this were bounded')
+
+  if (ran_ms >= return_ms_short) return 1
+  return returns < returns_max ? returns + 1 : null
 }
 
 // An earlier chat, as an agent that carries it on reads it: by the name of the agent that began
@@ -229,6 +248,9 @@ export class HostCore {
   // Waiting for the vendor's run, then for the person's choice under its question key.
   private readonly recovering = new Map<string, { request: HostRequest; key?: string }>()
 
+  // How many times each request in hand was cut, for as long as it is in hand.
+  private readonly cuts = new Map<string, number>()
+
   private naming = false
   private naming_echoed = false
 
@@ -264,6 +286,7 @@ export class HostCore {
   }
 
   private remember_finished(id: string): void {
+    this.cuts.delete(id)
     this.finished.delete(id)
     this.finished.add(id)
     if (this.finished.size > work_kept_max) {
@@ -357,6 +380,12 @@ export class HostCore {
       return this.recovered({ kind: 'ack', id, state: 'updated', message })
     }
 
+    // Its conversation holds what the agent had done, so it goes on, and nobody is asked.
+    if (this.kept.some((one) => one.id === id && one.cut !== undefined)) {
+      this.recovering.delete(id)
+      return this.dispatch(pending.request, [])
+    }
+
     pending.key = this.uuid()
     return [{ kind: 'unsure', id, key: pending.key }]
   }
@@ -386,6 +415,8 @@ export class HostCore {
       this.sender === null || (this.sender === 'person' && personal(request)),
       'only the person steers their own turn',
     )
+    const cut = this.kept.find((one) => one.id === request.id)?.cut
+    if (cut !== undefined) this.cuts.set(request.id, cut)
     if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
     this.sent.set(uuid, request)
@@ -396,7 +427,8 @@ export class HostCore {
 
     const told = this.context(request)
     const words = request_words(request, this.person())
-    const text = told === null ? words : `${words}\n\n${told}`
+    const parts = [words, cut === undefined ? null : cut_note, told]
+    const text = parts.filter((part) => part !== null).join('\n\n')
     return { kind: 'write', line: user_line(uuid, text) }
   }
 
@@ -527,10 +559,7 @@ export class HostCore {
   // redelivery. Recover even an unechoed message, but hand waiting senders over as usual.
   restarted(): HostAction[] {
     const actions: HostAction[] = []
-    for (const id of this.stopped) {
-      if (!this.owned.has(id)) this.remember_finished(id)
-    }
-    this.keep([...this.stopped])
+    this.stopped_forget()
     for (const request of [...this.turn.requests, ...this.sent.values()]) {
       const { id } = request
       if (this.owned.delete(id) || this.stopped.has(id)) continue
@@ -539,6 +568,41 @@ export class HostCore {
     }
     this.hand_clear()
     return [...actions, ...this.released()]
+  }
+
+  // What the person stopped has ended on the board already: it is never taken up again.
+  private stopped_forget() {
+    for (const id of this.stopped) {
+      if (!this.owned.has(id)) this.remember_finished(id)
+    }
+    this.keep([...this.stopped])
+  }
+
+  // The agent was stopped from outside, and its conversation is kept. The requests in hand are
+  // marked on disk before anything else, so whichever host opens that conversation next, this one
+  // or its successor, goes on with them (formal/Claims.tla, Cut).
+  cut(): void {
+    this.stopped_forget()
+    const hand = [...this.turn.requests, ...this.sent.values()]
+      .filter(({ id }) => !this.owned.has(id) && !this.stopped.has(id))
+    const marked = hand.map(({ id }): WorkKept => {
+      const cut = (this.cuts.get(id) ?? 0) + 1
+      return cut > cuts_max ? { id } : { id, cut }
+    })
+    this.keep(hand.map(({ id }) => id), marked)
+    for (const request of hand) this.recovering.set(request.id, { request })
+    this.hand_clear()
+    this.owned.clear()
+    assert(!this.busy(), 'nothing is in the hand of an agent that was stopped')
+  }
+
+  // The same host opens the conversation again: each request cut is looked up as any whose end
+  // is not known, and what waited behind them is handed over.
+  returned(): HostAction[] {
+    const looked = [...this.recovering].flatMap(([id, { key }]): HostAction[] =>
+      key === undefined ? [{ kind: 'recall', id }] : [],
+    )
+    return [...looked, ...this.released()]
   }
 
   private hand_clear() {
@@ -563,6 +627,7 @@ export class HostCore {
     this.held.length = 0
     this.hand_clear()
     this.owned.clear()
+    this.cuts.clear()
     return failed
   }
 
@@ -774,6 +839,22 @@ export class HostCore {
     return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
   }
 }
+
+// Told with a request the agent was stopped in, after the person's words.
+export const cut_note = [
+  'You were stopped from outside while you had this request in hand. Your conversation was kept:',
+  'go on from where it ends, and do not start over. The step you were in may or may not have',
+  'happened, so check before you do it again. Commands and helpers you left running may have',
+  'ended. If you had not begun this request, begin it now.',
+].join(' ')
+
+// Told alone, when the agent was stopped with no request in hand and work of its own going on.
+export const cut_own_note = [
+  'You were stopped from outside, and your conversation was kept. Commands and helpers you left',
+  'running have ended without their results reaching you. Check what became of them, start again',
+  'any whose result you still need, and finish what you told the person you would do. Your answer',
+  'to this message is said on the board, so keep it to what the person needs to know.',
+].join(' ')
 
 const personal = (request: HostRequest) =>
   request.guest_name === undefined && request.asked_by === undefined

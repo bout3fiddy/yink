@@ -106,12 +106,16 @@ import {
 import { work_kept_file, work_store } from './work_kept'
 import {
   HostCore,
+  cut_own_note,
+  cuts_max,
   earlier_lines,
   type Earlier,
   type HostAction,
   type HostRequest,
   type ListenerGone,
   relisten_after,
+  returns_after,
+  returns_max,
 } from './agent_host_core'
 import { DrawerCore, lane_pick, type DrawerAction } from './drawer_core'
 import {
@@ -152,8 +156,8 @@ const ack_tries = 3
 
 export { lines } from '../server/agent_lines'
 
-// A resumed session's id, as each engine names it, handed to a host taking over.
-const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+// The person's own ways to end a host run from a terminal. SIGTERM is any process's.
+const signals = ['SIGINT', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 type Ask = Extract<HostAction, { kind: 'ask' | 'unsure' }>
@@ -637,6 +641,12 @@ class AgentHost {
 
   // The host keeps its workflow's place until the board has its ending.
   private run_phase: 'none' | 'taken' | 'settled' = 'none'
+
+  // How many times in a row its program was stopped soon after it started, and came back.
+  private returns = 0
+
+  // How many times it was stopped in work of its own since the board last asked it something.
+  private own_cuts = 0
   private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
@@ -686,6 +696,7 @@ class AgentHost {
 
     if (adopt === undefined) this.claude_start()
 
+    process.on('SIGTERM', () => void this.host_stopped('SIGTERM'))
     for (const signal of signals) process.on(signal, () => void this.leave_and_end(0, signal))
 
     const joined =
@@ -923,6 +934,8 @@ class AgentHost {
 
   private async claude_gone(code: number | null) {
     this.log(`${this.place.agent.name} exited ${code}`)
+    if (this.claude_returned()) return
+
     const message = `${this.place.agent.name} stopped working.`
 
     this.run_phase = 'none'
@@ -930,6 +943,41 @@ class AgentHost {
 
     await Promise.all(this.acks.values())
     await this.leave_and_end(1, 'claude exited')
+  }
+
+  // Its program was stopped from outside, by a kill meant for another or a Mac short of memory.
+  // Its place on the board and its conversation are kept: it goes on with what it had in hand,
+  // or with the work of its own that ended with it. On 2026-12-23 one agent's pkill ended five
+  // others on five boards, and all their work stood still until the person asked why.
+  private claude_returned(): boolean {
+    assert('engine' in this.thinker, 'only a program that ran is gone')
+    const { engine } = this.thinker
+    const id = this.thinker_resume()
+    const returns = returns_after(this.returns, Math.max(0, Date.now() - engine.started_ms))
+    if (this.admission.phase !== 'joined' || id === undefined || returns === null) return false
+
+    this.returns = returns
+    const own = this.core.in_hand().length === 0 && (this.helpers_busy() || this.core.busy())
+    this.core.cut()
+    this.thinker = { phase: 'hibernated', resume: id }
+    this.helpers_gone()
+    this.log(`stopped from outside: going on (${id}), ${returns} of ${returns_max}`)
+    this.act(this.core.returned())
+    if (own && this.own_cuts++ < cuts_max) this.act(this.core.own(cut_own_note))
+    return true
+  }
+
+  // This host was stopped from outside. Its place is kept, and its work marked, in the record of
+  // one asleep: the board starts a host on it at once when it holds a request, else when asked.
+  private async host_stopped(signal: string) {
+    const id = this.thinker_resume()
+    const kept = this.binding !== null && fs.existsSync(this.binding_file)
+    if (this.ending || id === undefined || !kept || this.run_phase !== 'none') {
+      return this.leave_and_end(0, signal)
+    }
+
+    this.core.cut()
+    this.asleep_end(id, `${signal}: asleep`)
   }
 
   private async name_chosen(
@@ -1323,6 +1371,7 @@ class AgentHost {
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
+    this.own_cuts = 0
     this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
@@ -1966,12 +2015,17 @@ class AgentHost {
   // Asleep, an agent has no process: the host leaves its record for the board (agent_sleep.ts),
   // which starts a host on it again when it is asked, and goes, keeping its place on the board.
   private sleep_now(board: 'connected' | 'offline' = 'connected') {
-    const id = this.claude?.resume_id() ?? this.thinker.resume
-    const binding = this.binding
-    if (this.ending || id === null || binding === null || this.local_busy()) return
+    const id = this.thinker_resume()
+    if (this.ending || id === undefined || this.binding === null || this.local_busy()) return
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
 
+    this.asleep_end(id, 'asleep', board)
+  }
+
+  private asleep_end(id: string, why: string, board: 'connected' | 'offline' = 'connected') {
     const { agent, model, session, about } = this.place
+    const binding = this.binding
+    assert(binding !== null && !this.ending, 'one that sleeps keeps its place on the board')
     this.listener?.sleeping(true)
     sleep_write(this.binding_file, {
       session,
@@ -1990,7 +2044,7 @@ class AgentHost {
       if (sleep_claim(sleep_file(this.binding_file)) !== null) return
     }
 
-    this.end(0, `asleep (${id})`, 'kept')
+    this.end(0, `${why} (${id})`, 'kept')
   }
 
   private async idle_tick() {
