@@ -75,7 +75,7 @@ const models_none: Models = { ask: async () => null, save: () => false, settings
 // How long the page waits for an agent's program to say what it offers, the first time.
 export const models_wait_ms = 8_000
 
-type Starting = { agent: string; at_ms: number; members: number }
+type Starting = { agent: string; at_ms: number; before: readonly string[] }
 
 // An agent the person started, as the board came to know it: who was there before, and the one
 // that joined after who is not a workflow run's own agent, once that is sure.
@@ -166,9 +166,10 @@ export function agents_offer(registry: BoardRegistry, session: string) {
   const elapsed = state.devices.time.elapsed_ms()
   assert(starting === undefined || starting.at_ms <= elapsed, 'a start is in the past')
   const phase = starting === undefined ? 'ready'
-    : registry.members(session).length > starting.members ? 'joined'
-    : elapsed - starting.at_ms > starting_ms_max ? 'expired'
-    : 'reserved'
+    : registry.members(session).some((member) => !starting.before.includes(member.id))
+      ? 'joined'
+      : elapsed - starting.at_ms > starting_ms_max ? 'expired'
+      : 'reserved'
 
   if (phase === 'joined' || phase === 'expired') state.starting.delete(session)
 
@@ -353,7 +354,7 @@ export async function agent_start_route(
   const starting = {
     agent: agent.name,
     at_ms: state.devices.time.elapsed_ms(),
-    members: registry.members(session).length,
+    before: registry.members(session).map((member) => member.id),
   }
   state.starting.set(session, starting)
   state.started.set(session, { agent: agent.name, before: labels(registry, session), label: null })
