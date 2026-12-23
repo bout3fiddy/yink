@@ -223,7 +223,10 @@ class Swipe {
   up(event: PointerEvent) {
     if (event.pointerId !== this.id) return
     this.id = -1
-    if (this.axis !== 'x') return
+    if (this.axis !== 'x') {
+      if (this.x !== 0) this.run('home')
+      return
+    }
     this.speed = this.release_speed(event.timeStamp)
     const ended = event.type === 'pointerup'
     if (!ended) this.axis = ''
