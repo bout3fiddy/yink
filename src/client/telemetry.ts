@@ -100,7 +100,7 @@ export class TelemetryBuffer {
     let bytes = 64
 
     for (const record of this.records.slice(0, telemetry_batch_records_max)) {
-      bytes += JSON.stringify(record).length + 1
+      bytes += new TextEncoder().encode(JSON.stringify(record)).byteLength + 1
 
       if (bytes > telemetry_body_bytes_max) break
 
