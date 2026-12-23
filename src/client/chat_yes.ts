@@ -99,7 +99,7 @@ export function yes_chat(chat: YesChat, locals: readonly Local[], lane: string |
   const { members, messages, asked } = chat
   const all = thread_entries(chat.items ?? [], locals, null, messages, members, asked)
   const rooms = chat_rooms(all, members, reads_none)
-  const lane_names = lane === null ? [] : (room_open(rooms, lane)?.names ?? [])
+  const lane_names = room_open(rooms, lane)?.names ?? []
   return yes_thread(lane_entries(all, lane, reads_none), chat_named(members, rooms), lane_names)
 }
 

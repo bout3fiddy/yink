@@ -180,7 +180,7 @@ function Conversation(props: ChatProps) {
   const carry = carry_here(props, room)
   const size = entries.length * 100_000 + growth
   const yes_on = use_features()?.yes_thumbs === true
-  const yes = yes_on ? yes_thread(entries, named, lane_names(lane, room)) : null
+  const yes = yes_on ? yes_thread(entries, named, lane_names(room)) : null
   const follow = use_follow(size, lane, last?.type === 'answer', carry !== null)
   use_read_away(follow.scroller)
   const root = use_keyboard_inset()
@@ -787,8 +787,7 @@ function standing_text(props: ViewProps): Standing | null {
 type EntryProps = ViewProps & { entry: Entry; before: Entry | undefined; yes: YesThread | null }
 
 // The agents' names not repeated before every message sent to the chat on screen.
-const lane_names = (lane: string | null, room: Room | null) =>
-  lane === null || room === null ? [] : room.names
+const lane_names = (room: Room | null) => room?.names ?? []
 
 // The person's own message. Thumbs alone are shown filled where they were pressed, and with
 // words, the words are its slip; one in trouble is shown whole, with its ways on.
@@ -798,7 +797,7 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
   if (yes_only(mine, rest)) return null
 
   const words = rest === undefined || receipt_trouble(mine.state) ? mine.text : rest || null
-  const in_lane = lane_names(props.lane, props.room)
+  const in_lane = lane_names(props.room)
   return <MineMessage {...props} mine={{ ...mine, text: words }} in_lane={in_lane} />
 }
 
