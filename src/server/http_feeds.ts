@@ -54,7 +54,7 @@ function parse_batch(body: unknown): FeedQueryItem[] | null {
     const obj = item as Record<string, unknown>
     if (typeof obj.id !== 'string' || obj.id.length === 0 || obj.id.length > 128) return null
     if (typeof obj.sql !== 'string' || obj.sql.trim() === '') return null
-    const params: Record<string, SqlValue> = {}
+    const params = Object.create(null) as Record<string, SqlValue>
     if (obj.params !== undefined) {
       if (!obj.params || typeof obj.params !== 'object' || Array.isArray(obj.params)) return null
       for (const [k, v] of Object.entries(obj.params as Record<string, unknown>)) {
