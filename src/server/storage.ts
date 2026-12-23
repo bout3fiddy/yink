@@ -480,14 +480,23 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
       const size = Number(board_file_header(head).split(' ')[4])
       return head.indexOf(newline) + 1 + size === stat.size ? head : new Uint8Array()
     }
-  } else if (!fs.existsSync(file)) return null
-  else if (name.endsWith('.state') || name.endsWith('.archive')) {
-
-    // Nine normalized canvas versions.
-    const max_bytes = 32 * 1024 * 1024
-    const stat = fs.statSync(file)
-
-    if (!stat.isFile() || stat.size > max_bytes) throw new StorageError(`Invalid ${name} size.`)
+  } else {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!stat) return null
+    if (name.endsWith('.state') || name.endsWith('.archive')) {
+      // Nine normalized canvas versions.
+      const max_bytes = 32 * 1024 * 1024
+      if (!stat.isFile() || stat.size > max_bytes) {
+        throw new StorageError(`Invalid ${name} size.`)
+      }
+    } else if (!stat.isFile()) throw new StorageError(`Invalid ${name} file.`)
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+    const descriptor = fs.openSync(file, flags)
+    try {
+      return new Uint8Array(fs.readFileSync(descriptor))
+    } finally {
+      fs.closeSync(descriptor)
+    }
   }
 
   return new Uint8Array(fs.readFileSync(file))

@@ -98,6 +98,40 @@ test('session cleanup never follows directory links or recursively removes unkno
   }
 })
 
+test('legacy board reads refuse file links without changing ordinary reads', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-legacy-read-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'board-legacy-outside-'))
+  try {
+    const disk = disk_open(root)
+    const secret = path.join(outside, 'secret')
+    fs.writeFileSync(secret, 'outside board data')
+    for (const name of [
+      'drawing.image',
+      'drawing.frame',
+      'cleaned.state',
+      'ideas.state',
+      'interpretation.archive',
+      'ideas.archive',
+      'canvas.archive',
+      'agent_canvas.archive',
+      'takeover.key',
+    ] as const) {
+      const file = path.join(root, name)
+      fs.symlinkSync(secret, file)
+      expect(() => disk.read(name)).toThrow()
+      fs.unlinkSync(file)
+      expect(disk.read(name)).toBeNull()
+      const bytes = new TextEncoder().encode(name)
+      fs.writeFileSync(file, bytes)
+      expect(disk.read(name)).toEqual(bytes)
+      fs.unlinkSync(file)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
+
 test('a full journal with selected shapes and replies reopens on the real disk', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-chat-'))
 
