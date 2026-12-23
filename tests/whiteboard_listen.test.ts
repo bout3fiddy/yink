@@ -1048,8 +1048,9 @@ test('a spool hands each request to one waiter once, across replays and restarts
   const flags = ['--jsonl', '--spool', spool]
   const next = () => cli('whiteboard-next', '--spool', spool)
   const kept = async (count: number) => {
-    const ready = () =>
-      fs.existsSync(spool) ? fs.readdirSync(path.join(spool, 'ready')).length : -1
+    // The spool's folder is there a moment before the one for ready requests inside it.
+    const inbox = path.join(spool, 'ready')
+    const ready = () => (fs.existsSync(inbox) ? fs.readdirSync(inbox).length : -1)
 
     for (let tries = 0; tries < 200 && ready() !== count; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 20))
