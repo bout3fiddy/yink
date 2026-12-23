@@ -106,7 +106,11 @@ function use_jump_state({ sessions, active, onChoose }: Props) {
     } else if (event.key === 'ArrowUp' && count > 0) {
       event.preventDefault()
       cursor_set((prev) => (prev - 1 + count) % count)
-    } else if (event.key === 'Enter' && chosen >= 0) {
+    } else if (
+      event.key === 'Enter' &&
+      chosen >= 0 &&
+      (event.target as HTMLElement).tagName !== 'BUTTON'
+    ) {
       event.preventDefault()
       pick(results.flat[chosen]!)
     }
