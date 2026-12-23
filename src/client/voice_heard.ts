@@ -7,7 +7,7 @@
 import { assert } from '../shared/assert'
 import { levels_per_second } from '../shared/chat_voice'
 
-const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm']
 
 // Below this, the recorder heard nothing: an open microphone hears the room well above it.
 export const heard_floor = 1e-4
