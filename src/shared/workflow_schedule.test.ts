@@ -212,3 +212,20 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   expect(schedule_within(mon_sched, first_midnight, first_midnight, rollback)).toBe(true)
   expect(schedule_ended(mon_sched, Date.UTC(2026, 0, 12, 17, 0), rollback)).toBe(true)
 })
+
+test('a rollback longer than a day keeps the first midnight and skips its repeat', () => {
+  const zone = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 1, 12) ? 13 * 60 : -12 * 60)
+  const first = Date.UTC(2026, 0, 1, 11)
+  expect(schedule_day_start_ms('2026-01-02', zone)).toBe(first)
+  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 10), zone)).toBe(first)
+  expect(schedule_after([5], 0, first, zone)).toBe(Date.UTC(2026, 0, 9, 12))
+  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 16, 30), zone)).toBe(
+    Date.UTC(2026, 0, 9, 12),
+  )
+
+  const early = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 1, 11, 30) ? 13 * 60 : -12 * 60)
+  expect(schedule_day_start_ms('2026-01-02', early)).toBe(first)
+  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 11, 30), early)).toBe(
+    Date.UTC(2026, 0, 9, 12),
+  )
+})

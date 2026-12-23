@@ -57,19 +57,22 @@ export function schedule_after(
   const local_now = after_ms + zone(after_ms) * 60_000
   const local_midnight = Math.floor(local_now / day_ms) * day_ms
 
-  for (let ahead = 0; ahead <= 8; ahead++) {
+  for (let ahead = 0; ahead <= 9; ahead++) {
     const local_day = local_midnight + ahead * day_ms
     const weekday = new Date(local_day).getUTCDay() as Weekday
     if (!days.includes(weekday)) continue
     const due_ms = local_due_ms(local_day, minute, zone)
 
     if (due_ms > after_ms) {
-      assert(due_ms - after_ms <= 8 * day_ms, 'a due time comes within the week')
+      assert(
+        due_ms + zone(due_ms) * 60_000 - local_now <= 11 * day_ms,
+        'a due time comes within the week',
+      )
       return due_ms
     }
   }
 
-  assert(false, 'some day of the next nine is due')
+  assert(false, 'some day of the next ten is due')
 }
 
 const day_names = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays']
@@ -176,8 +179,13 @@ function day_start_ms(local: number, zone: ZoneOffset): number {
   const first = local - zone(local) * 60_000
   const second = local - zone(first) * 60_000
   let start_ms = second + zone(second) * 60_000 >= local ? second : first
-  const prior = local - zone(start_ms - day_ms) * 60_000
-  if (prior < start_ms && prior + zone(prior) * 60_000 >= local) start_ms = prior
+  const prior_bases = [local, start_ms]
+  for (let back = day_ms; back <= 8 * day_ms; back += day_ms) {
+    for (const base of prior_bases) {
+      const prior = local - zone(base - back) * 60_000
+      if (prior < start_ms && prior + zone(prior) * 60_000 >= local) start_ms = prior
+    }
+  }
   const before_ms = start_ms - 60_000
   if (before_ms + zone(before_ms) * 60_000 >= local) {
     const earlier = local - zone(before_ms) * 60_000
