@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { release_notes, release_too_soon, version_next } from './release_plan'
+import {
+  release_commit_wanted, release_notes, release_too_soon, version_next,
+} from './release_plan'
 
 test('the next number steps from the current one', () => {
   expect(version_next('2.0.0', 'patch')).toBe('2.0.1')
@@ -42,4 +44,13 @@ test('a release within a day of the last is too soon, and one a day after is not
   expect(release_too_soon(null, 5)).toBe(false)
   expect(release_too_soon(1000, 1000 + day_ms - 1)).toBe(true)
   expect(release_too_soon(1000, 1000 + day_ms)).toBe(false)
+})
+
+// Publishing asks for every job in one run on main. A commit fast-forwarded from a branch has
+// only the Mac's there, so 2.1.0, taken up on one, was tagged and then refused (2026-12-23).
+test('a release has a commit of its own at the head of main', () => {
+  expect(release_commit_wanted(true, 'Release 2.0.0.', '2.1.0')).toBe(true)
+  expect(release_commit_wanted(false, 'Release 2.1.0.\n', '2.1.0')).toBe(false)
+  expect(release_commit_wanted(false, 'Wake test: a path on a Mac', '2.1.0')).toBe(true)
+  expect(release_commit_wanted(false, 'Release 2.1.0.1.', '2.1.0')).toBe(true)
 })

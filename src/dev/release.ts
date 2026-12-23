@@ -12,14 +12,18 @@
 // it puts the number in package.json, pushes that to main, waits for the whole gate to pass
 // on it, and only then pushes the tag v<number>, with the notes, which GitHub builds and
 // publishes (.github/workflows/release.yml refuses a commit the gate did not pass). A number
-// already on main without its tag, from a release the gate stopped, is taken up again.
+// already on main without its tag, from a release the gate stopped, is taken up again, on a
+// release commit of its own when main has moved: publishing asks for every job in one run on
+// main, and a commit that was tested on a branch first has only the Mac's there.
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { command, git, run_await, stop } from './gate_github'
 import { gate_report } from './gate_report'
-import { release_notes, release_too_soon, version_next } from './release_plan'
+import {
+  release_commit_wanted, release_notes, release_too_soon, version_next,
+} from './release_plan'
 
 const published_ms_max = 15 * 60_000
 const poll_ms = 20_000
@@ -62,14 +66,20 @@ out sooner: say --urgent.`)
   return { version, bump: true, notes }
 }
 
-// The number goes to main as a commit of its own, which the gate then tests as any other.
-function bump_push(tree: string, plan: Plan): void {
+function version_write(tree: string, version: string): void {
   const file = path.join(tree, 'package.json')
   const text = fs.readFileSync(file, 'utf8')
-  const bumped = text.replace(/"version": "[^"]*"/, `"version": "${plan.version}"`)
+  const bumped = text.replace(/"version": "[^"]*"/, `"version": "${version}"`)
   if (bumped === text) stop('package.json kept its version: nothing was written.')
   fs.writeFileSync(file, bumped)
-  git_in(tree, ['commit', '--quiet', '-am', `Release ${plan.version}.\n\n${plan.notes}`])
+}
+
+// A release goes to main as a commit of its own, which the gate then tests whole. A number
+// already there is said again by a commit that changes no file.
+function release_push(tree: string, plan: Plan): void {
+  if (plan.bump) version_write(tree, plan.version)
+  const words = `Release ${plan.version}.\n\n${plan.notes}`
+  git_in(tree, ['commit', '--quiet', '--allow-empty', '-am', words])
   const pushed = command('git', ['-C', tree, 'push', 'origin', 'HEAD:refs/heads/main'])
   if (!pushed.ok) stop(`Main moved meanwhile: nothing was released. Run it again.\n${pushed.out}`)
 }
@@ -94,7 +104,8 @@ async function release(tree: string, asked: string, flags: Flags): Promise<numbe
   console.log(`Releasing ${plan.version}${plan.bump ? '' : ', already on main without its tag'}:`)
   console.log(plan.notes)
   if (flags.dry_run) return 0
-  if (plan.bump) bump_push(tree, plan)
+  const subject = git_in(tree, ['log', '-1', '--format=%s'])
+  if (release_commit_wanted(plan.bump, subject, plan.version)) release_push(tree, plan)
   const sha = git_in(tree, ['rev-parse', 'HEAD'])
   const run = await run_await(sha, 'main')
   const report = gate_report(run)

@@ -51,3 +51,9 @@ const day_ms = 24 * 60 * 60 * 1000
 export function release_too_soon(last_ms: number | null, now_ms: number): boolean {
   return last_ms !== null && now_ms - last_ms < day_ms
 }
+
+// Whether a release still needs a commit of its own at the head of main: for a new number, and
+// for one taken up again once main has moved past its commit.
+export function release_commit_wanted(bump: boolean, subject: string, version: string): boolean {
+  return bump || subject.trim() !== `Release ${version}.`
+}
