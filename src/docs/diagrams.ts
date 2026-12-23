@@ -50,9 +50,9 @@ const overview: Diagram = {
       card('host', 'board', [540, 70, 180, 110], 'Agent host',
         'One per awake agent, with optional drawer and idle notes.'),
       card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
-        'Your own sign-in, working in the folder you chose.'),
+        'Your own sign-in, starting in the board’s folder.'),
       card('ear', 'agent', [540, 355, 180, 110], 'Transcription',
-        'Shared daemon: local Whisper or hosted API, plus transcript cleanup.'),
+        'Shared daemon: a local model or hosted API, plus transcript cleanup.'),
     ]),
     zone('Elsewhere', [760, 0, 200, 480], [
       card('handshake', 'cloud', [772, 70, 176, 144], 'Handshake & Names',

@@ -826,7 +826,7 @@ Permissions (prompted interactively once if omitted): "auto" (recommended and de
 non-interactive mode) lets the agent's built-in reviewer approve safe actions and prompts on the
 board for the rest; "ask" prompts Allow/Deny on the board before actions; "never-ask" runs without
 prompts. With uv on Apple silicon or Linux, voice uses a shared local transcriber (tools/hear.py:
-mlx-whisper on Apple silicon, faster-whisper on Linux) or OpenAI/Groq with your key in
+Qwen3-ASR on Apple silicon, faster-whisper on Linux) or OpenAI/Groq with your key in
 ~/.config/tldraw-sync/voice.toml. On machines without Apple silicon or an NVIDIA GPU, install asks
 which transcriber to use (--voice and YINK_VOICE_KEY skip the prompt). Finally, it claims
 this computer's handshake address under yink.app (saved in https.name and https.door) and
