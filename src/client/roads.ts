@@ -9,6 +9,7 @@ import { device_kind } from '../shared/telemetry'
 import { LineHistory } from './line_history'
 import { line_meet_soon } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
+import { page_holds } from './page_hold'
 
 // How long the page's first word to its computer waits for the worker that carries its
 // pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
@@ -258,7 +259,8 @@ export function road_send(
     gone.abort()
     plainly?.abort()
   }
-  return { done, abort }
+  const release = page_holds(() => true)
+  return { done: done.finally(release), abort }
 }
 
 function sent_plainly(

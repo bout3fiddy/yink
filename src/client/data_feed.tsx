@@ -1,6 +1,6 @@
 // Domain-agnostic client store for live SQLite canvas feeds:
 // - Generic per-viewer local state (Record<string, string>) in tldraw atoms
-// - Automatic SSE subscription per feed referenced on the current page
+// - One change stream per feed referenced on the current page (feed_stream.ts)
 // - Microtask-batched read-only SQL queries + localStorage offline cache
 // - Generic camera navigation router + back stack over Yink's camera_glide
 
@@ -11,7 +11,6 @@ import {
   data_widget_read,
   feed_batch_max,
   feed_query_url,
-  feed_stream_url,
   state_defaults_read,
   view_anchor_read,
   type FeedBatchResponse,
@@ -21,6 +20,7 @@ import {
   type SqlValue,
   type ViewAnchorMeta,
 } from '../shared/data_feed'
+import { feed_follow } from './feed_stream'
 import { page_write, reply_unused } from './page_generation'
 import { camera_glide } from './view_glide'
 
@@ -36,6 +36,13 @@ type ActiveQuery = {
   readonly sql: string
   readonly params: Readonly<Record<string, SqlValue>>
 }
+
+// Which state of a feed an answer is of. The count starts again with the computer's program, so
+// alone it could name two states.
+type FeedMark = Pick<FeedPingEvent, 'rev' | 'updated_ms'>
+
+const mark_same = (a: FeedMark | undefined, b: FeedMark | undefined) =>
+  a?.rev === b?.rev && a?.updated_ms === b?.updated_ms
 
 const cache_prefix = 'yink.data-feed.v1.'
 
@@ -101,9 +108,7 @@ export function sql_param_names(sql: string): readonly string[] {
 
 export class DataFeedStore {
   readonly state = atom<Readonly<Record<string, string>>>('data feed state', {})
-  readonly revs = atom<ReadonlyMap<string, number>>('data feed revs', new Map())
   readonly results = atom<ReadonlyMap<string, FeedQueryResult>>('data feed results', new Map())
-  readonly connected = atom<ReadonlyMap<string, boolean>>('data feed connected', new Map())
   readonly active_view = atom<string>('data feed view', 'all')
   readonly history = atom<readonly NavHistoryEntry[]>('data feed history', [])
   private readonly editor_atom = atom<Editor | null>('data feed editor', null)
@@ -111,7 +116,9 @@ export class DataFeedStore {
   private stop_editor_watch: (() => void) | null = null
   private readonly streams = new Map<string, () => void>()
   private readonly mounted = new Map<string, { q: ActiveQuery; count: number }>()
-  private readonly fetched_rev = new Map<string, number>()
+  // The newest state heard of each feed, and the one each query's answer is of.
+  private readonly newest = new Map<string, FeedMark>()
+  private readonly fetched = new Map<string, FeedMark>()
   private readonly pending_feeds = new Set<string>()
   private flush_scheduled = false
   private cache_loaded = false
@@ -209,10 +216,7 @@ export class DataFeedStore {
     } else {
       this.mounted.set(key, { q: { key, feed, sql, params }, count: 1 })
     }
-    const rev = this.revs.get().get(feed) ?? 0
-    if (this.fetched_rev.get(key) !== rev || !this.results.get().has(key)) {
-      this.schedule_flush(feed)
-    }
+    if (!this.current(feed, key)) this.schedule_flush(feed)
     return {
       key,
       unregister: () => {
@@ -307,56 +311,19 @@ export class DataFeedStore {
   }
 
   private open_stream(name: string): () => void {
-    let closed = false
-    let source: EventSource | null = null
-    let retry: ReturnType<typeof setTimeout> | null = null
+    return feed_follow(name, (ping) => {
+      if (this.disposed) return
+      this.newest.set(name, ping)
+      // Also when nothing changed: what could not be asked while the way was lost is asked now.
+      this.schedule_flush(name)
+    })
+  }
 
-    const set_conn = (ok: boolean) => {
-      const next = new Map(this.connected.get())
-      if (next.get(name) === ok) return
-      next.set(name, ok)
-      this.connected.set(next)
-    }
-
-    const connect = () => {
-      if (closed || this.disposed || typeof EventSource === 'undefined') return
-      source?.close()
-      source = new EventSource(feed_stream_url(name))
-      source.onopen = () => {
-        if (!closed) set_conn(true)
-      }
-      source.addEventListener('rev', (ev) => {
-        if (closed) return
-        try {
-          const ping = JSON.parse((ev as MessageEvent).data) as FeedPingEvent
-          set_conn(true)
-          const cur = this.revs.get().get(name) ?? -1
-          if (ping.rev !== cur) {
-            const next = new Map(this.revs.get())
-            next.set(name, ping.rev)
-            this.revs.set(next)
-            this.schedule_flush(name)
-          }
-        } catch {
-          // Ignore malformed ping.
-        }
-      })
-      source.onerror = () => {
-        if (closed) return
-        set_conn(false)
-        source?.close()
-        source = null
-        retry = setTimeout(connect, 4_000)
-      }
-    }
-
-    connect()
-    return () => {
-      closed = true
-      if (retry) clearTimeout(retry)
-      source?.close()
-      source = null
-    }
+  // Whether a query's answer is of the newest state heard of its feed.
+  private current(feed: string, key: string): boolean {
+    const fetched = this.fetched.get(key)
+    if (fetched === undefined || !this.results.get().has(key)) return false
+    return mark_same(fetched, this.newest.get(feed))
   }
 
   private schedule_flush(feed: string): void {
@@ -373,13 +340,12 @@ export class DataFeedStore {
 
   private async flush_feed(feed: string): Promise<void> {
     if (this.disposed) return
-    const target_rev = this.revs.get().get(feed) ?? 0
     const batch: FeedQueryItem[] = []
     const id_to_key = new Map<string, string>()
     let idx = 0
     for (const { q } of this.mounted.values()) {
       if (q.feed !== feed) continue
-      if (this.fetched_rev.get(q.key) === target_rev && this.results.get().has(q.key)) continue
+      if (this.current(feed, q.key)) continue
       const wire_id = `q${idx++}`
       id_to_key.set(wire_id, q.key)
       batch.push({ id: wire_id, sql: q.sql, params: q.params })
@@ -387,8 +353,7 @@ export class DataFeedStore {
     if (batch.length === 0) return
 
     try {
-      const found = new Map<string, FeedQueryResult>()
-      let latest_rev = target_rev
+      const found = new Map<string, { result: FeedQueryResult; mark: FeedMark }>()
       for (let start = 0; start < batch.length; start += feed_batch_max) {
         const chunk = batch.slice(start, start + feed_batch_max)
         const res = await page_write(feed_query_url(feed), {
@@ -398,25 +363,24 @@ export class DataFeedStore {
         })
         if (!res.ok || this.disposed) return reply_unused(res)
         const payload = (await res.json()) as FeedBatchResponse
-        latest_rev = payload.rev
+        const mark = { rev: payload.rev, updated_ms: payload.updated_ms }
+        const newest = this.newest.get(feed)
+        if (!newest || mark.updated_ms >= newest.updated_ms) this.newest.set(feed, mark)
         for (const [wire_id, result] of Object.entries(payload.results)) {
           const key = id_to_key.get(wire_id)
-          if (!key) continue
-          found.set(key, result)
-          this.fetched_rev.set(key, payload.rev)
+          if (key) found.set(key, { result, mark })
         }
       }
-      // Another batch may have answered since this one was asked: add to what is there now.
-      const next_results = new Map([...this.results.get(), ...found])
+      // Another batch may have answered since this one was asked: add to what is there now, but
+      // for what it answered of a newer state.
+      const next_results = new Map(this.results.get())
+      for (const [key, { result, mark }] of found) {
+        if (mark.updated_ms < (this.fetched.get(key)?.updated_ms ?? 0)) continue
+        next_results.set(key, result)
+        this.fetched.set(key, mark)
+      }
       this.results.set(next_results)
       write_cache(this.session, next_results)
-
-      const cur_rev = this.revs.get().get(feed)
-      if (cur_rev !== latest_rev) {
-        const next_revs = new Map(this.revs.get())
-        next_revs.set(feed, latest_rev)
-        this.revs.set(next_revs)
-      }
     } catch {
       // Offline: keep cached query results visible.
     }

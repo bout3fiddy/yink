@@ -19,6 +19,7 @@ import type { ChatProps } from './chat_pane'
 import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
 import { icon_microphone, icon_pause } from './icons'
+import { page_holds } from './page_hold'
 import { use_queue_words } from './voice_queue'
 import {
   formats,
@@ -176,6 +177,7 @@ function recording_discard(owner: Owner) {
 function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope | null) {
   const [owner] = useState<Owner>(() => atom<Capture>('chat recorder', { phase: 'idle' }))
   const capture = useValue(owner)
+  useEffect(() => page_holds(() => owner.get().phase !== 'idle'), [owner])
   const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
   const [waking, waking_set] = useState(false)

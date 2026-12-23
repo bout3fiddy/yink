@@ -3,13 +3,14 @@
 // metadata and read-only SQLite queries evaluated through DataFeedStore.
 
 import './data_widgets.css'
-import { type CSSProperties, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
 import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
 import { LeafWidget } from './data_leaf'
 import { CodeWidget, TrackWidget } from './data_live'
 import { PlotWidget } from './data_plot'
+import { kept_look } from './kept_page'
 import { keep_click, num, row_patch, str, use_board_tap } from './data_widget_parts'
 
 function dot_class(tone: string): string {
@@ -29,6 +30,18 @@ function scaled(shape: TLGeoShape, scale = 1): CSSProperties | undefined {
   if (scale === 1) return undefined
   const { w, h } = shape.props
   return { width: w / scale, height: h / scale, transform: `scale(${scale})` }
+}
+
+// In the place of a block this app cannot draw, which would else be blank paper. A newer app is
+// fetched meanwhile, so the next opening is that one.
+export function WidgetNewer({ shape }: { shape: TLGeoShape }) {
+  useEffect(kept_look, [])
+  const { w: width, h: height } = shape.props
+  return (
+    <HTMLContainer style={{ width, height }}>
+      <p className="dw-newer">Reopen Yink to see this</p>
+    </HTMLContainer>
+  )
 }
 
 export function DataWidgetShape(props: {

@@ -291,6 +291,7 @@ export function state_defaults_read(meta: unknown): Readonly<Record<string, stri
 }
 
 const widget_kinds = new Set<string>(widget_kind_list)
+const plot_form_names = new Set<string>(plot_form_list)
 
 export function data_widget_read(meta: unknown): DataWidgetMeta | null {
   assert(widget_kinds.size === widget_kind_list.length, 'widget kind set matches list')
@@ -301,6 +302,17 @@ export function data_widget_read(meta: unknown): DataWidgetMeta | null {
   if (typeof w.feed !== 'string' || !feed_name_valid(w.feed)) return null
   assert(widget_kinds.has(w.kind), 'returned widget kind is valid')
   return w as unknown as DataWidgetMeta
+}
+
+// A block made for a newer app than this one: a widget of a kind, or a plot of a form, that this
+// app has no name for. It cannot be drawn here, and must say so.
+export function data_widget_newer(meta: unknown): boolean {
+  assert(plot_form_list.length > 0, 'plots have forms')
+  if (!is_plain_object(meta) || !is_plain_object(meta.widget)) return false
+  const { kind, feed, form } = meta.widget
+  if (typeof kind !== 'string' || typeof feed !== 'string' || !feed_name_valid(feed)) return false
+  if (!widget_kinds.has(kind)) return true
+  return kind === 'plot' && typeof form === 'string' && !plot_form_names.has(form)
 }
 
 export function data_bound_read(meta: unknown): DataBoundMeta | null {

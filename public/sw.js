@@ -70,10 +70,13 @@ self.addEventListener('fetch', (event) => {
 //
 // `board_shown`: what page it is, said as soon as it can hear. The computer may have answered
 // before that, when no page was there to be told.
+//
+// `board_look`: a page open for a while asks whether the computer has a newer one by now.
 self.addEventListener('message', (event) => {
-  const { board_keep, board_shown } = event.data || {}
+  const { board_keep, board_shown, board_look } = event.data || {}
   if (typeof board_shown === 'string') {
-    event.waitUntil(page_compared(board_shown, event.source).catch(() => undefined))
+    const compare = () => page_compared(board_shown, event.source).catch(() => undefined)
+    event.waitUntil(board_look ? compare().then(page_looked).then(compare) : compare())
   }
   if (board_keep !== undefined) event.waitUntil(page_asked(board_keep.code).catch(() => undefined))
 })
@@ -91,6 +94,14 @@ async function page_asked(code) {
   // Keep the code in the very cache that has the page. Never reopen one just for the code.
   if (!cache || turned_away || started < answer_last || typeof code !== 'string') return
   await cache.put(app_code, new Response(code))
+}
+
+// The computer's own page, kept in place of the one here if it is another. A computer that does
+// not answer changes nothing.
+async function page_looked() {
+  const started = ++answer_started
+  const answer = await fetch('/', { cache: 'no-store' }).catch(() => null)
+  if (answer !== null) await page_keep(answer, started)
 }
 
 async function page_compared(shown, page) {

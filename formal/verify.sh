@@ -719,6 +719,8 @@ mutate KeptPage HardcodeHeaders HeadersKept
 mutate KeptPage SkipHeaderUpdate HeadersKept
 mutate KeptPage IgnoreHandshakeRefusal Forgotten
 mutate KeptPage StaleAfterRefusal Forgotten
+mutate KeptPage LoseUnsent Unlost
+mutate KeptPage AskOnlyOnOpening CaughtUp
 
 check Composers Composers pass
 mutate Composers CrossChat Separate

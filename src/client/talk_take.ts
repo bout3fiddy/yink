@@ -274,6 +274,9 @@ export class TalkTake implements TakeShown {
   readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
 
+  // Only this page knows of a take until it is sent or thrown away.
+  readonly unsent = () => this.phase.get() !== 'idle' || this.held.get().length > 0
+
   // A stopped take goes by itself (`auto_send.ts`), so it does not open the chat to wait there.
   sends_itself = false
   // The takes read from the board as their words come, each with the way to give up its read.

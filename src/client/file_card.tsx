@@ -9,7 +9,7 @@ import { useContext, type ReactNode } from 'react'
 import { HTMLContainer, resizeBox, useEditor, type TLGeoShape, type TLResizeInfo } from 'tldraw'
 import { assert } from '../shared/assert'
 import { pdf_hash, pdf_type } from '../shared/artifact'
-import { data_bound_read, data_widget_read } from '../shared/data_feed'
+import { data_bound_read, data_widget_newer, data_widget_read } from '../shared/data_feed'
 import { CardGeoShapeUtil } from './card_geo'
 import { download_for, type Download } from './download'
 import { use_features } from './features_data'
@@ -22,7 +22,7 @@ import {
 } from './file_downloads'
 import { icon_check_small, icon_download, icon_retry } from './icons'
 import { LiveComponent, live_min } from './live_component'
-import { DataBoundShape, DataWidgetShape } from './data_widgets'
+import { DataBoundShape, DataWidgetShape, WidgetNewer } from './data_widgets'
 import { TalkBoard } from './talk_board'
 import { Button } from './button'
 
@@ -38,6 +38,7 @@ export class FileGeoShapeUtil extends CardGeoShapeUtil {
     return (
       shape.meta.live === undefined &&
       data_widget_read(shape.meta) === null &&
+      !data_widget_newer(shape.meta) &&
       data_bound_read(shape.meta) === null &&
       super.canEdit(shape)
     )
@@ -46,6 +47,7 @@ export class FileGeoShapeUtil extends CardGeoShapeUtil {
   override component(shape: TLGeoShape) {
     const drawn = super.component(shape)
 
+    if (data_widget_newer(shape.meta)) return <WidgetNewer shape={shape} />
     const widget = data_widget_read(shape.meta)
     if (widget !== null) return <DataWidgetShape shape={shape} meta={widget} drawn={drawn} />
     const bound = data_bound_read(shape.meta)

@@ -2,66 +2,11 @@
 // The app opened again, as from its icon: Home is on the screen from the device itself, before
 // the app's script runs and with no network at all. A newer build takes its place, and a device
 // the computer turns away is emptied. The rules are formal/KeptPage.tla's.
-import { expect, test, type BrowserContext, type Page } from './journey'
-import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { child_stop } from './board_child'
+import { canvas_editor } from './canvas_editor'
+import { expect, test, type Page } from './journey'
+import { first_visit, paired, weather } from './paired_host'
 
-test.use({ trace: 'off', viewport: { width: 390, height: 844 }, hasTouch: true })
-
-type Host = { handshake: string; code: string; boards: { id: string; name: string }[] }
-type Run = { host: Host; context: BrowserContext; tell: (word: 'unpair' | 'away' | 'back') => Promise<void> }
-
-const trusted = { args: ['--ignore-certificate-errors'] }
-// Home's two sentences on how things stand: there only once Home has its data.
-const weather = (page: Page) => page.locator('.lines__weather')
-
-const it = test.extend<{ run: Run }>({
-  run: async ({ playwright, browserName }, use) => {
-    const root = mkdtempSync(join(tmpdir(), 'home-open-'))
-    const child = spawn('bun', ['tests/fixtures/paired_open_host.ts', join(root, 'boards')], {
-      stdio: ['pipe', 'pipe', 'inherit'],
-    })
-    const said = createInterface({ input: child.stdout! })[Symbol.asyncIterator]()
-    const options = browserName === 'chromium' ? trusted : {}
-    const browser = await playwright[browserName].launch(options)
-    try {
-      const host = JSON.parse((await said.next()).value as string) as Host
-      const context = await browser.newContext({
-        viewport: { width: 390, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true,
-      })
-      context.setDefaultTimeout(20_000)
-      const tell = async (word: string) => {
-        child.stdin!.write(word + '\n')
-        await said.next()
-      }
-      await use({ host, context, tell })
-    } finally {
-      await browser.close()
-      await child_stop(child)
-      rmSync(root, { recursive: true, force: true })
-    }
-  },
-})
-
-// The first visit: paired, Home up to date, and all of it kept.
-async function first_visit({ host, context }: Run): Promise<void> {
-  const page = await context.newPage()
-  await page.goto(`${host.handshake}/?device=${host.code}`)
-  await expect(weather(page)).toBeVisible()
-  await expect
-    .poll(() => page.evaluate(() => caches.match('/kept/page').then((kept) => kept !== undefined)), {
-      timeout: 40_000,
-    })
-    .toBe(true)
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('yink.kept.home') !== null))
-    .toBe(true)
-  await page.close()
-}
+const it = test.extend(paired)
 
 it('Home opens whole with no network, before the app runs, and a board opens from it', async ({ run }) => {
   await first_visit(run)
@@ -153,6 +98,81 @@ it('a newer build takes the place of the kept one', async ({ run }) => {
   await expect(page.locator('meta[name="older"]')).toHaveCount(0)
   await expect(weather(page)).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
+})
+
+// Put away for a minute and come back to, as the browser tells the page of it.
+const come_back = (page: Page) =>
+  page.evaluate(() => {
+    const seen = (now: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: now })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    seen('hidden')
+    const clock = Date.now
+    Date.now = () => clock() + 60_000
+    seen('visible')
+  })
+
+// The strokes the computer has not answered for.
+const unsent = () => {
+  const { tlsync } = window as unknown as { tlsync: { speculativeChanges: { added: object } } }
+  return Object.keys(tlsync.speculativeChanges.added).length
+}
+
+// Loaded anew, a page has lost this mark.
+const marked = (page: Page) => page.evaluate(() => 'same_page' in window)
+const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { same_page: true }))
+
+it('a page left open takes a newer build when come back to, and loses no stroke to it', async ({
+  run,
+}) => {
+  await first_visit(run)
+  const { host, context } = run
+  const page = await context.newPage()
+  await page.goto(`${host.handshake}/s/${host.boards[0]!.id}`)
+  await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
+  await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open')
+  await page.locator('.tl-canvas').tap({ position: { x: 200, y: 500 } })
+  await mark(page)
+
+  // The computer is started again as a newer build. The page in hand stays as it is.
+  await run.tell('newer')
+  const editor = await canvas_editor(page)
+  const stroke = (id: string) =>
+    editor.evaluate(async (each, name) => {
+      each.createShape({ id: `shape:${name}` as never, type: 'geo', x: 40, y: 200 })
+      // The sync library is told of it on the next frame.
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    }, id)
+  await stroke('sent')
+  await expect.poll(() => page.evaluate(unsent)).toBe(0)
+
+  // One drawn with no way to the computer is only on this page: it is not taken away.
+  // Coming back makes the connection again, so here its answer is not heard.
+  await page.evaluate(() => {
+    const { tlsync } = window as unknown as { tlsync: Record<string, unknown> }
+    Object.assign(tlsync, { isConnectedToRoom: false, didReconnect: () => undefined })
+  })
+  await stroke('unsent')
+  await expect.poll(() => page.evaluate(unsent)).toBe(1)
+  await come_back(page)
+  await expect
+    .poll(() => page.evaluate(() => caches.match('/assets/newer.js').then((kept) => !!kept)))
+    .toBe(true)
+  await page.waitForTimeout(1500)
+  expect(await marked(page)).toBe(true)
+
+  // Sent once there is a way again, and only then is the page the newer one, strokes and all.
+  await page.evaluate(() => {
+    type Client = { didReconnect?: unknown; resetConnection(hard: boolean): void }
+    const { tlsync } = window as unknown as { tlsync: Client }
+    delete tlsync.didReconnect
+    tlsync.resetConnection(true)
+  })
+  await expect(page.locator('meta[name="newer"]')).toHaveCount(1)
+  await expect(page.locator('[data-shape-id="shape:sent"]')).toBeVisible()
+  await expect(page.locator('[data-shape-id="shape:unsent"]')).toBeVisible()
+  expect(await marked(page)).toBe(false)
 })
 
 it('a device turned away is emptied and shown how to pair', async ({ run }) => {

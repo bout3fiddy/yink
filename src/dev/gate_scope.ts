@@ -29,7 +29,7 @@ const focused_max = 4
 // Code under client/ can also run without a screen. Keep the simulator, handshake
 // and worker inputs on the full path. The unit job checks this against their bundles.
 const integration = new Set([
-  'drawing_uploader', 'native_local_history', 'page_generation', 'native_timeline',
+  'drawing_uploader', 'native_local_history', 'page_generation', 'page_hold', 'native_timeline',
   'native_history_flow', 'native_history', 'sync_resume', 'sync_join', 'sync_inbox',
   'direct_line', 'board_pages', 'native_views', 'staged_socket',
 ])

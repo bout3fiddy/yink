@@ -349,6 +349,8 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   failed is rosehip. A file is a leaf, line 1 at the stem: a vein is a large function, a hole a
   place a claim points at, a stitched hole a fix. The beetle walks while the file is read and sits
   by the hole after that. It never points at a line the data does not name.
+- **A block from a newer Yink** (`WidgetNewer`, on the canvas): an app too old to draw it says
+  "Reopen Yink to see this", in lead at body size, where the block would be. Never a blank.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
   things to set end with Done.
 - **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss.

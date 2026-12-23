@@ -31,6 +31,7 @@ import { page_id_pattern } from '../shared/take'
 import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
+import { page_holds, strokes_unsent } from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
@@ -222,10 +223,15 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   useLayoutEffect(() => {
     if (store) prepare_page(store, screen, session)
   }, [store, screen, session])
-  useEffect(() => {
-    if (store !== null) socket.current?.watch((id) => store.has(id as TLRecord['id']))
-  }, [store])
+  useEffect(() => (store ? store_watched(store, socket.current) : undefined), [store])
   return board
+}
+
+// The last batch of an opening is seen to arrive in the store, and the page holds what is drawn
+// there until the computer has it.
+function store_watched(store: { has(id: TLRecord['id']): boolean }, socket: StagedSocket | null) {
+  socket?.watch((id) => store.has(id as TLRecord['id']))
+  return page_holds(strokes_unsent)
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.

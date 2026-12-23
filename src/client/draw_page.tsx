@@ -64,6 +64,7 @@ import { use_auto_board, use_auto_chat, use_chat_scope } from './use_auto_send'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
+import { page_holds } from './page_hold'
 import { page_turned_by_hand } from './agent_open'
 import { BoardHome } from './board_home'
 import { board_home_close, board_home_set, use_board_home } from './board_home_open'
@@ -414,6 +415,7 @@ function use_talk_take(
     take.bind_scope(scope)
   }, [take, scope])
   useEffect(() => () => take.dispose(), [take])
+  useEffect(() => page_holds(take.unsent), [take])
 
   // A stopped take is a draft in the chat: the chat opens on the pen's, to be sent or thrown away.
   useEffect(() => {

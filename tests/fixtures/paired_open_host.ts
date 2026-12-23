@@ -5,9 +5,11 @@
 // and a pairing code.
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage, TLRecord } from '@tldraw/tlschema'
 import { png_encode } from '../../src/server/png_scale'
+import { SqliteFeedStore } from '../../src/server/sqlite_feed'
 import { BoardRegistry } from '../../src/server/board_registry'
 import { index_key } from '../../src/server/canvas_records'
 import { Devices } from '../../src/server/devices'
@@ -59,6 +61,30 @@ function small_payload(): string {
   })
 }
 
+// A live dashboard: a block whose words are the feed's, and one of a kind made after this app.
+function dashboard_payload(): string {
+  const small = JSON.parse(small_payload()) as { documents: { state: TLRecord }[] }
+  const block = (id: string, y: number, widget: object) => {
+    const [state] = scene_records([
+      {
+        type: 'geo', geo: 'rectangle', id, parent: null, rotation: 0, opacity: 1,
+        visible_when: [], on_tap: null, x: 20, y, w: 330, h: 60, text: '', color: 'black',
+        label_color: 'black', fill: 'none', dash: 'none', size: 's', font: 'sans',
+        align: 'middle', vertical_align: 'middle',
+      },
+    ])
+    const meta = { ...state!.meta, widget: { feed: 'paired', ...widget } }
+    const parentId = PageRecordType.createId('page')
+    return { state: { ...state!, meta, parentId }, lastChangedClock: 1 }
+  }
+  const counted = { kind: 'header', sql: `SELECT 'Count ' || n AS title FROM counts` }
+  small.documents.push(
+    block('count', 120, counted) as never,
+    block('later', 220, { kind: 'orrery' }) as never,
+  )
+  return JSON.stringify(small)
+}
+
 const root = process.argv[2]!
 mkdirSync(root, { mode: 0o700 })
 const disk = disk_open(root)
@@ -73,6 +99,7 @@ const boards: { id: string; name: string; pages: number; bytes: number }[] = []
 for (const [name, pages, payload] of [
   ['small', 1, small_payload()],
   ['real', real_pages, real_board_payload('real')],
+  ...(process.env.BOARD_DASHBOARD === '1' ? [['dashboard', 1, dashboard_payload()] as const] : []),
 ] as const) {
   const made = registry.create(name, 'paired-' + name)
   if (made.kind !== 'created') throw new Error(made.kind)
@@ -109,6 +136,7 @@ direct_peers({ stun: [], ...(trial && { rtc: native }) })
 if (trial) console.error('RTC peer ' + adapter + ' on ' + mode)
 const common = {
   registry,
+  feeds: new SqliteFeedStore(join(root, 'feeds')),
   machine_key: machine_key(disk),
   hostname: '127.0.0.1',
   port: 0,
@@ -122,11 +150,24 @@ const common = {
 const local = await server_start(common)
 const port = await port_free()
 const handshake = 'https://127.0.0.1:' + port
-const relay = await server_start({
-  ...common,
-  handshake_origin: () => handshake,
-  relay_origin: handshake,
-})
+const relay_start = (static_files = common.static_files) =>
+  server_start({
+    ...common, static_files, handshake_origin: () => handshake, relay_origin: handshake,
+  })
+let relay = await relay_start()
+// The same app as a newer build would be: its page names one more file.
+function newer_files() {
+  const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+  const files = new Map(common.static_files)
+  const page = files.get('/index.html')!
+  const html = text(page.bytes)
+    .replace(' /assets/draw_page', ' /assets/newer.js /assets/draw_page')
+    .replace('<title>', '<meta name="newer" content="yes"><title>')
+  files.set('/index.html', { ...page, bytes: new TextEncoder().encode(html) })
+  files.set('/assets/newer.js', { bytes: new Uint8Array(), type: 'text/javascript' })
+  return files
+}
+
 const certificate = test_pair('localhost')
 const front = () => handshake_stand_in(port, '127.0.0.1', certificate, relay.port!)
 let fronted = front()
@@ -140,15 +181,20 @@ console.log(
 )
 
 // What home_open.e2e.ts does to the computer, said on this process's input, each answered by
-// a line: it turns its devices away, or the way to it goes and comes back.
-const done: Record<string, () => void> = {
+// a line: it turns its devices away, the way to it goes and comes back, or it takes a newer build.
+const done: Record<string, () => void | Promise<void>> = {
   unpair: () => devices.forget_all(),
   away: () => fronted.stop(),
   back: () => void (fronted = front()),
+  newer: async () => {
+    fronted.stop()
+    relay = await relay_start(newer_files())
+    fronted = front()
+  },
 }
 for await (const line of console) {
   const word = line.trim()
   if (done[word] === undefined) continue
-  done[word]()
+  await done[word]()
   console.log(JSON.stringify({ done: word }))
 }

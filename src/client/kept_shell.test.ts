@@ -317,6 +317,35 @@ test('same HTML with changed headers refreshes cache without spurious newer relo
   expect(third!.headers.get('content-security-policy')).toBe("default-src 'self'; report-to v2")
 })
 
+// --- A page left open ---
+
+test('a page open for days hears of a newer build when it asks, if the Mac is there', async () => {
+  let build = html_of(['/assets/one.js'])
+  let away = false
+  const sw = worker(async (asked) => {
+    if (away) throw new TypeError('no way there')
+    return url_path(asked).startsWith('/assets/')
+      ? new Response('app()')
+      : new Response(build, { headers: { 'content-type': 'text/html' } })
+  })
+  await sw.open('/draw')
+  const page = sw.client_open()
+  const asks = { board_shown: `${generation_id}|/assets/one.js`, board_look: true }
+  await sw.message(asks, page)
+  expect(page.messages).toEqual([])
+
+  build = html_of(['/assets/two.js'])
+  away = true
+  await sw.message(asks, page)
+  expect(page.messages).toEqual([])
+  expect(await sw.kept_page()!.clone().text()).toContain('/assets/one.js')
+
+  away = false
+  await sw.message(asks, page)
+  expect(page.messages).toContainEqual({ board_page: 'newer' })
+  expect(await sw.kept_page()!.clone().text()).toContain('/assets/two.js')
+})
+
 // --- Refusal handling end-to-end ---
 
 test('direct Mac 403 refusal empties app and media caches and notifies open pages', async () => {
