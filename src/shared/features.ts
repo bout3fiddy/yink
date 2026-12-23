@@ -88,9 +88,10 @@ export const features = {
     places: [],
   },
   // An agent ends its answer with questions, and the person says yes to each with a thumb, in
-  // the chat, on an ask's sheet and on Home's waiting line (shared/answer_yes.ts).
+  // the chat, on an ask's sheet and on Home's waiting line (shared/answer_yes.ts). On for everyone
+  // since 2026-12-23.
   yes_thumbs: {
-    on: false,
+    on: true,
     asked: '2026-12-23',
     decide_by: '2027-01-23',
     needs: null,

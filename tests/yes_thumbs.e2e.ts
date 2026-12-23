@@ -1,8 +1,9 @@
 // The person says yes to what an agent asks with a thumb, as they asked on 2026-12-23: they
-// kept typing "yes, go ahead". Behind the `yes_thumbs` flag. An answer ends with questions; a
-// thumb answers each, the last one sends them all as one message the agent reads in words, and
-// what is not a yes is typed, with the thumbs pressed so far. On Home an answer with one
-// question has its thumb on its line. Switched off, the questions are a list to read.
+// kept typing "yes, go ahead". On by default; the `yes_thumbs` switch turns it off. An answer
+// ends with questions; a thumb answers each, the last one sends them all as one message the
+// agent reads in words, and what is not a yes is typed, with the thumbs pressed so far. On Home
+// an answer with one question has its thumb on its line. Switched off, the questions are a list
+// to read.
 //
 // Run: bun run build && npx playwright test tests/yes_thumbs.e2e.ts
 
@@ -46,6 +47,9 @@ test('yes is a thumb, in the chat and on Home', async ({ browser }) => {
     await ipad.setViewportSize(ipad_landscape)
 
     // Switched off, nothing is there to press, and the questions read as a list.
+    expect(cli('feature-off', '--name', 'yes_thumbs')).toMatchObject({ code: 'feature_off' })
+    await ipad.reload()
+    await chat_open(ipad)
     await chat_send(ipad, 'Draw the tide table.')
     await answer(one)
     await expect(answers(ipad, 'Shall I add the legend?')).toBeVisible({ timeout: navigation_ms })
