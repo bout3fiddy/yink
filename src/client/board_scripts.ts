@@ -245,6 +245,9 @@ export function labels_take(labels: Map<string, string>, id: string, text: strin
 // A script hides shapes on the board alone: a run never holds more than the board has.
 export function hides_take(editor: Editor, hidden: Set<string>, ids: readonly string[]): void {
   assert(ids.length <= script_ids_max, 'a request names few shapes')
+  for (const held of hidden) {
+    if (editor.getShape(held as TLShapeId) === undefined) hidden.delete(held)
+  }
   for (const id of ids) if (editor.getShape(id as TLShapeId) !== undefined) hidden.add(id)
 }
 
