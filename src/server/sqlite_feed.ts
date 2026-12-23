@@ -114,7 +114,7 @@ export class SqliteFeedStore {
     const handle = this.ensure_handle(name)
     this.check_handle(handle, true)
 
-    const results: Record<string, FeedQueryResult> = {}
+    const results = Object.create(null) as Record<string, FeedQueryResult>
     const slice = queries.slice(0, feed_batch_max)
     assert(slice.length <= feed_batch_max, 'batch size is bounded')
 
