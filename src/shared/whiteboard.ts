@@ -266,7 +266,7 @@ export const recovery_question = {
 }
 
 // What turns or hides the words shown: a question carrying it is not shown as it runs (#168).
-const unshown = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u
+const unshown = /[\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&
   value.trim() !== '' &&
