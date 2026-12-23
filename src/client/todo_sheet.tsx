@@ -11,6 +11,7 @@ import { board_home_hold } from './board_home_open'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
+import { chat_pin_clear, chat_pin_get } from './chat_pin'
 import { AnswerText } from './chat_message'
 import { chat_lane_keep } from './chat_state'
 import { ConfirmDelete } from './confirm_delete'
@@ -144,6 +145,8 @@ function BoardRows(props: {
             className="settings__row"
             onClick={() => {
               props.onClose()
+              const pinned = chat_pin_get()
+              if (pinned !== null && pinned.board !== one.board) chat_pin_clear()
               chat_open_keep('draw', true)
               if (one.who !== null) chat_lane_keep(one.board!, one.who)
               board_home_hold(one.board!)
