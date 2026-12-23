@@ -421,7 +421,10 @@ async function draft_cancel_route(
   const lookup = ctx.registry.board(session)
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const draft_id = String((body.value as { draft_id?: unknown } | null)?.draft_id ?? '')
+  const draft_id = (body.value as { draft_id?: unknown } | null)?.draft_id
+  if (typeof draft_id !== 'string' || draft_id.length === 0) {
+    return json_error(400, 'invalid_draft', 'Name the draft to cancel.')
+  }
   if (!lookup.board.multiplayer.draft_cancel(draft_id, ctx.guest.id)) {
     return json_error(404, 'unknown_draft', 'No such pending draft.')
   }
