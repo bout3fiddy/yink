@@ -491,6 +491,11 @@
   box-shadow: 0 0 0 2px var(--rose), var(--lift-near);
 }
 
+/* Work is going on here now. */
+.dw-stone[data-now='true'] {
+  box-shadow: 0 0 0 4px var(--sprout), var(--lift-near);
+}
+
 .dw-stone__name {
   font: var(--text-label);
   font-weight: 600;

@@ -21,6 +21,7 @@ const leaf = `SELECT 'leaf' AS kind, 'file ' || ${run} AS label, 0 AS line, 90 A
   UNION ALL SELECT 'part', 'save', 40, 20, ''
   UNION ALL SELECT 'mark', inside, line, 1, '' FROM marks WHERE run = ${run}`
 const code = `SELECT 12 AS n, '  const run = ' || ${run} AS text, 'mark' AS tone`
+const dials = `SELECT 'Machines free' AS label, '9 of 10' AS value_text, 0.9 AS ratio, 10 AS steps`
 
 const shape = (id: string, y: number, h: number, widget: object, meta = {}) => ({
   id: `shape:new-${id}`,
@@ -63,6 +64,7 @@ test('the board follows the work by itself, and a finger follows another lane', 
       shape('lanes', 210, 100, { kind: 'track', feed, sql: lanes }),
       shape('leaf', 330, 300, { kind: 'leaf', feed, sql: leaf }),
       shape('code', 650, 60, { kind: 'code', feed, sql: code }),
+      shape('dials', 730, 160, { kind: 'dials', feed, sql: dials }),
     ]
     const edit = path.join(root, 'work.json')
     fs.writeFileSync(edit, JSON.stringify({ base_sequence, adds, updates: [], deletes: [] }))
@@ -75,6 +77,10 @@ test('the board follows the work by itself, and a finger follows another lane', 
     await expect(ipad.locator('.dv-stop[data-state="now"]')).toContainText(/Prove1:\d\d/)
     await expect(ipad.locator('.dl-beetle')).toHaveAttribute('data-does', 'walk')
     await expect(ipad.locator('.dl-hole')).toHaveCount(0)
+
+    const dial = ipad.getByRole('listitem').filter({ hasText: 'Machines free' })
+    await expect(dial).toContainText('9 of 10')
+    await expect(dial.locator('path[data-full="true"]')).toHaveCount(9)
 
     put(8, 'now')
     db.exec("INSERT INTO marks VALUES (8, 'save', 44);")

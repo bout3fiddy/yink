@@ -1,0 +1,61 @@
+/* Dials for what is left or in use (data_dials.tsx). */
+
+.dv-dials {
+  display: flex;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  user-select: none;
+}
+
+.dv-dial {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.dv-dial__face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 100px;
+}
+.dv-dial__face svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 112px;
+  height: 112px;
+  fill: none;
+  stroke-width: 8;
+}
+.dv-dial__face path {
+  stroke: var(--rule);
+}
+.dv-dial__face path[data-full='true'] {
+  stroke: var(--green);
+}
+.dv-dial[data-tone='blue'] path[data-full='true'] {
+  stroke: var(--dw-blue);
+}
+.dv-dial[data-tone='rose'] path[data-full='true'] {
+  stroke: var(--rose);
+}
+.dv-dial[data-tone='now'] path[data-full='true'] {
+  stroke: var(--sprout);
+}
+
+.dv-dial__face strong {
+  position: relative;
+  padding-top: 12px;
+  font: var(--text-heading);
+  font-variant-numeric: tabular-nums;
+}
+.dv-dial__name {
+  font: var(--text-label);
+}

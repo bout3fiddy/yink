@@ -71,6 +71,7 @@ export const widget_kind_list = [
   'bars',
   'table',
   'plot',
+  'dials',
   'track',
   'code',
   'leaf',

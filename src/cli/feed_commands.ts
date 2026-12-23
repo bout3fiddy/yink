@@ -357,6 +357,7 @@ const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   table: ['label', 'count', 'ratio', 'pct'],
   plot: ['x', 'y'],
   spans: ['x', 'x2', 'label'],
+  dials: ['label', 'value_text', 'ratio'],
   track: ['label', 'state'],
   code: ['text', 'tone'],
   leaf: ['kind', 'label', 'lines'],

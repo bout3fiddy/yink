@@ -274,6 +274,9 @@ meta.widget: {kind, feed, sql?, footer_sql?, params?, title?, subtitle?, control
     spans    rows: x, x2 (ms), label, sub?, tone?, now?(1), selected?(1)   bars of time, packed
              into as few rows as fit
     At most 200 rows.
+  dials   (h:150; 2-6 side by side) what is left or in use, as three quarters of a ring
+    rows: label, value_text (inside the ring), ratio (0..1), sub?, tone?(green|blue|rose|now),
+          steps? (2-24 whole things, one step of the ring for each)
   track   (h:92; lanes ~52px each) steps of one piece of work, a clock on the one being done
     rows: label, state (done|now|fail|wait), note?, since_ms? (the clock's start)
     with lane, lane_label, lane_sub?, selected?, set_key?…: one short line for each lane
@@ -289,6 +292,7 @@ meta.bind: {feed, sql, params?, select_key?, select_value?, tap_set?:{k:v}, go_v
   select_key/select_value highlight the stone when state[select_key] === select_value;
   tap_set is a {key: value} object applied on click/select (go_view optionally glides camera).
   sql rows[0]: label, sub?, heat? (0..1 rosehip tint),
+               now?(1) (bright green ring: work is going on here),
                muted?(1) (faded tone for zero-data nodes; overrides heat; NOT for alerts)
 
 Arrow binding between two movable stones (add in the same edit's adds array):

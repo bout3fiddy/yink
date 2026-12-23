@@ -344,6 +344,9 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   Words stay in ink and lead, on faint level rules with no box or frame. A mouse at rest or a
   tap reads the nearest mark; a drag still moves the paper. A dashboard opens on its home view,
   which fits one screen and answers what to do next; the rest is a word away in its bar.
+- **Dials** (`DialsWidget`, on the canvas): what is left or in use, a figure inside three quarters of
+  a ring. A few whole things, such as machines, are steps of the ring. A bound stone where work
+  goes on now wears the sprout's ring.
 - **Work going on** (`TrackWidget`, `CodeWidget`, `LeafWidget`, on the canvas): one step moves, the
   one being done, in the sprout's green with a clock beside it; a step done is evergreen, one that
   failed is rosehip. A file is a leaf, line 1 at the stem: a vein is a large function, a hole a

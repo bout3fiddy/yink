@@ -7,6 +7,7 @@ import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
 import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
+import { DialsWidget } from './data_dials'
 import { LeafWidget } from './data_leaf'
 import { CodeWidget, TrackWidget } from './data_live'
 import { PlotWidget } from './data_plot'
@@ -96,6 +97,8 @@ function WidgetDispatch(props: {
       return <TableWidget store={store} meta={meta} />
     case 'plot':
       return <PlotWidget store={store} meta={meta} w={shape_w} h={props.shape_h} />
+    case 'dials':
+      return <DialsWidget store={store} meta={meta} />
     case 'track':
       return <TrackWidget store={store} meta={meta} />
     case 'code':
@@ -583,6 +586,7 @@ export function DataBoundShape(props: {
         data-selected={selected}
         data-unseen={unseen}
         data-hot={hot}
+        data-now={num(row?.now) === 1}
       >
         <span className="dw-stone__name">{label}</span>
         {sub && <span className="dw-stone__sub">{sub}</span>}
