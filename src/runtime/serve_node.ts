@@ -25,6 +25,8 @@ const connection_idle_ms = 10_000
 const socket_heard_ms = 60_000
 // A peer this far behind in reading has stopped; it is let go, and opens afresh.
 const socket_backlog_bytes_max = 16 * 1024 * 1024
+// What a visitor may send behind an upgrade before it is answered.
+const early_bytes_max = 64 * 1024
 // A refused upgrade is answered from memory; a longer answer goes without its body.
 const refusal_bytes_max = 64 * 1024
 
@@ -229,16 +231,20 @@ class NodeServer<T> implements Server<T> {
     }
 
     this.upgrades.set(request, { phase: 'offered' })
+    const early = early_read(socket)
     Promise.resolve()
       .then(() => this.options.fetch(request, this))
       .then(async (response) => {
         const upgrade = this.upgrades.get(request)
         this.upgrades.delete(request)
         socket.off('close', abort)
+        const sent = early()
         if (socket.destroyed) return void (await response?.body?.cancel())
         if (upgrade?.phase !== 'taken') return refusal_send(socket, response)
         const { data } = upgrade
-        this.sockets.handleUpgrade(incoming, socket, head, (open) => this.socket_open(open, data))
+        const first = Buffer.concat([head, sent])
+        this.sockets.handleUpgrade(incoming, socket, first, (open) => this.socket_open(open, data))
+        socket.resume()
       })
       .catch(() => {
         this.upgrades.delete(request)
@@ -356,6 +362,28 @@ async function response_send(response: Response, outgoing: http.ServerResponse, 
 
   // A page that has gone ends what was being sent to it; that is no error of the board's.
   await pipeline(Readable.fromWeb(response.body as never), outgoing).catch(() => undefined)
+}
+
+// Node reads nothing from an upgraded connection until someone does, and so never hears that
+// the visitor left. Read it while the answer is awaited, and close it when they go. What came
+// early is given back for the WebSocket: little is sent before an answer, so it is bounded.
+function early_read(socket: Socket): () => Buffer {
+  const chunks: Buffer[] = []
+  let bytes = 0
+  const left = () => void socket.destroy()
+  const take = (chunk: Buffer) => {
+    chunks.push(chunk)
+    if ((bytes += chunk.byteLength) > early_bytes_max) left()
+  }
+  socket.on('data', take)
+  socket.once('end', left)
+  return () => {
+    socket.pause()
+    socket.off('data', take)
+    socket.off('end', left)
+    assert(socket.destroyed || bytes <= early_bytes_max, 'what came early is bounded')
+    return Buffer.concat(chunks, bytes)
+  }
 }
 
 // A refused upgrade is answered on the bare connection, which is then closed: nothing more is
