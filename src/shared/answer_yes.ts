@@ -182,7 +182,7 @@ const spoken_parts_max = 3
 
 // Read where an answer closes: its last few paragraphs, never code, a quote or a table.
 function answer_spoken(text: string): YesAnswer | null {
-  const parts = code_marked(text.split('\n')).join('\n').split(/\n{2,}/u)
+  const parts = code_marked(text.split('\n')).join('\n').split(/(?:\r?\n){2,}/u)
   assert(parts.length > 0, 'an answer has a last paragraph')
   const last = parts.at(-1)!
   const found = parts.slice(-spoken_parts_max).flatMap((part) => offers_read(part))
