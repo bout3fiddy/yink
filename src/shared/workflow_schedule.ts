@@ -111,7 +111,7 @@ const days_named: Record<string, readonly Weekday[]> = {
 // Days as typed: "daily", "weekdays", "weekends", or short names such as "mon,thu".
 export function schedule_days_read(text: string): Weekday[] | null {
   const said = text.trim().toLowerCase()
-  const named = days_named[said]
+  const named = Object.hasOwn(days_named, said) ? days_named[said] : undefined
 
   if (named !== undefined) {
     assert(schedule_days_valid(named), 'a named set of days is valid')
