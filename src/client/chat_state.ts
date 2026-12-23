@@ -38,6 +38,7 @@ import {
   type Send,
 } from './chat_delivery'
 import {
+  chat_named,
   chat_rooms,
   lane_addressed,
   lane_chat,
@@ -48,6 +49,7 @@ import {
   reads_by_lane,
   reads_compact,
   reads_none,
+  room_open,
   unread_total,
   type Joined,
   type Reads,
@@ -1201,7 +1203,18 @@ export function request_handed_back(field: Draft, request: Send, words: string):
 // The thumbs it carried are held where they were pressed, and do not come back as words.
 function request_words(flight: Flight, request: Send): string {
   const { lane, chat } = flight.props
-  const words = lane_words(request.text ?? '', chat.agents, lane === null ? [] : [lane])
+  const entries = thread_entries(
+    chat.items ?? [],
+    composer_locals(flight.slot.view.sent, null, false, ''),
+    null,
+    chat.messages,
+    chat.members,
+    chat.asked,
+  )
+  const rooms = chat_rooms(entries, chat.members, reads_none)
+  const names = chat_named(chat.members, rooms)
+  const lane_names = room_open(rooms, lane)?.names ?? []
+  const words = lane_words(request.text ?? '', names, lane_names)
   const open = yes_open(flight)
   return (open && yes_replied(open.asks, words)?.rest) ?? words
 }
