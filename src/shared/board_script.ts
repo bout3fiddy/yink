@@ -485,7 +485,13 @@ export function script_request_read(value: unknown): ScriptRequest | null {
       : null
   }
 
-  if (kind === 'failed') return { kind, message: String(message).slice(0, 200) }
+  if (kind === 'failed') {
+    try {
+      return { kind, message: String(message).slice(0, 200) }
+    } catch {
+      return null
+    }
+  }
 
   if (kind === 'hush' || kind === 'end') return { kind }
 
