@@ -130,7 +130,6 @@ const feed_stream_open = (
       pending = null
       assert(!pending && payload.feed === name, 'pending revision is taken once for this feed')
       send?.(event(payload))
-      stop?.()
     },
     cancel() { stop?.() },
   })
