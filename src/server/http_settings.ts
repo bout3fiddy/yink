@@ -42,6 +42,7 @@ import {
   prompt_read,
 } from './agents_config'
 import type { BoardRegistry } from './board_registry'
+import type { HomeFile } from './home_file'
 import {
   body_discard, body_read, body_revoked, body_timeout, body_wait, json_error, lookup_error,
 } from './http_body'
@@ -51,8 +52,9 @@ const path_settings = '/api/settings'
 const path_prompt = '/api/settings/prompt'
 const path_agent = '/api/settings/agent'
 const path_voice = '/api/settings/voice'
+const path_voice_keep = '/api/settings/voice-keep'
 const path_board_prompt = '/api/board/prompt'
-const paths_setting = [path_prompt, path_agent, path_voice]
+const paths_setting = [path_prompt, path_agent, path_voice, path_voice_keep]
 export const settings_paths = [path_settings, ...paths_setting, path_board_prompt]
 
 // 8000 characters, each at most six bytes as JSON writes it, and the braces around them.
@@ -100,6 +102,7 @@ export function boards_about(ids: readonly string[]): ReadonlyMap<string, string
 // at from elsewhere (the handshake server's), as the QR picks it.
 export type SettingsOptions = {
   readonly registry: BoardRegistry
+  readonly home_file?: HomeFile
   readonly handshake_origin?: () => string | null
 
   // Whether the asker may change a setting, and whether a secret sent now is heard by no one
@@ -160,12 +163,14 @@ async function settings_answer(
 
       return posted
         ? json_error(405, 'method_not_allowed', 'Change one setting at its own address.')
-        : settings_response(link)
+        : settings_response(link, options.home_file)
     }
 
     if (!posted) return json_error(405, 'method_not_allowed', 'Use POST to change a setting.')
 
-    const kept = await setting_post(request, url.pathname, served.check, unheard, registry.clock())
+    const kept = await setting_post(
+      request, url.pathname, served.check, unheard, registry.clock(), options.home_file,
+    )
 
     const what = url.pathname.slice(path_settings.length + 1)
 
@@ -179,7 +184,7 @@ async function settings_answer(
   }
 }
 
-function settings_response(link: string | null): Response {
+function settings_response(link: string | null, file?: HomeFile): Response {
   const read = agents_read()
   const agents = (Array.isArray(read) ? read : []).map((agent) => ({
     name: agent.name,
@@ -194,7 +199,7 @@ function settings_response(link: string | null): Response {
   return json_no_store({
     prompt,
     agents,
-    voice: { hear: voice_hear_read() },
+    voice: { hear: voice_hear_read(), keep: file?.setting_get('voice_keep') !== 'off' },
     link,
     version: package_json.version,
   })
@@ -222,6 +227,7 @@ async function setting_post(
   check: KeyCheck,
   unheard: boolean,
   time: Time,
+  file?: HomeFile,
 ) {
   assert(pathname !== path_settings && pathname !== path_board_prompt, 'one setting is posted')
   const body = await body_read(request, settings_request_size_bytes_max)
@@ -235,6 +241,8 @@ async function setting_post(
   if (pathname === path_prompt) return prompt_keep(value)
 
   if (pathname === path_agent) return agent_keep(value)
+
+  if (pathname === path_voice_keep) return recordings_keep(value, file)
 
   assert(pathname === path_voice, 'every setting posted is handled')
   return voice_keep(value, request, check, unheard, time)
@@ -307,6 +315,24 @@ function agent_keep(value: Record<string, unknown>): Response {
   assert(Array.isArray(kept), 'the agents file still reads')
   assert(kept.find((agent) => agent.name === name)?.permissions === mode, 'it asks as chosen')
   return json_no_store({ status: 'success', code: 'agent_kept' })
+}
+
+// `{"keep": false}`: whether voice messages a board receives from now on are kept (voice_keep.ts).
+// Kept is how it starts, so only no is written down.
+function recordings_keep(value: Record<string, unknown>, file?: HomeFile): Response {
+  const { keep } = value
+
+  if (typeof keep !== 'boolean') return json_error(400, 'invalid_keep', 'Send keep: true or false.')
+
+  if (file === undefined) return json_error(503, 'settings_unserved', 'Nothing keeps this setting.')
+
+  assert(served !== null, 'a setting is changed where settings are served')
+
+  if (keep) file.setting_delete('voice_keep')
+  else file.setting_set('voice_keep', 'off')
+
+  assert((file.setting_get('voice_keep') !== 'off') === keep, 'the choice reads back')
+  return json_no_store({ status: 'success', code: 'recordings_kept' })
 }
 
 const agents_sentence = (problem: { error: string }) =>

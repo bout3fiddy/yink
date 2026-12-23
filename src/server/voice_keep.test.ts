@@ -398,6 +398,53 @@ test('days past those kept go, and today stays', async () => {
   expect(fs.readdirSync(directory).sort()).toEqual([recent, today])
 })
 
+test('turned off, no recording is kept, and those kept before still go in time', async () => {
+  const directory = folder()
+  let on = true
+  let at = now
+  const keep = new VoiceKeep({ directory, now_ms: () => at, log: () => undefined, on: () => on })
+  expect(keep.keep(note('1'.repeat(64)))).toBe(true)
+  on = false
+  expect(keep.keep(note('2'.repeat(64)))).toBe(false)
+  keep.tidy()
+  await keep.settled()
+  const day = path.join(directory, telemetry_day(now))
+  expect(fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1)
+  at = now + (voice_days_kept - 1) * day_ms
+  keep.tidy()
+  await keep.settled()
+  expect(fs.existsSync(day)).toBe(true)
+  at += day_ms
+  keep.tidy()
+  await keep.settled()
+  expect(fs.existsSync(day)).toBe(false)
+  expect(fs.readdirSync(path.join(directory, 'blobs'))).toEqual([])
+  on = true
+  expect(keep.keep(note('2'.repeat(64)))).toBe(true)
+  await keep.settled()
+  expect(fs.existsSync(path.join(directory, telemetry_day(at), 'notes.jsonl'))).toBe(true)
+})
+
+test('a tidy that failed is tried again the same day', async () => {
+  const directory = folder()
+  const old = path.join(directory, telemetry_day(now - voice_days_kept * day_ms))
+  fs.mkdirSync(old)
+  const lines: string[] = []
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: (line) => lines.push(line) })
+  const failing = spyOn(blob_files, 'readdir_async').mockRejectedValueOnce(new Error('EIO'))
+  try {
+    keep.tidy()
+    await keep.settled()
+    expect(lines).toEqual(['voice keep: not tidied: EIO'])
+    expect(fs.existsSync(old)).toBe(true)
+    keep.tidy()
+    await keep.settled()
+  } finally {
+    failing.mockRestore()
+  }
+  expect(fs.existsSync(old)).toBe(false)
+})
+
 test('a day that fits beside a full today stays, whatever today holds already', async () => {
   const directory = folder()
   const today = telemetry_day(now)

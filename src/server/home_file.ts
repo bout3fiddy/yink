@@ -73,6 +73,7 @@ export const profile_bytes = (name: string) => {
 function setting_valid(key: unknown, value: unknown): boolean {
   if (typeof key !== 'string' || !key || typeof value !== 'string') return false
   if (Buffer.byteLength(value) > home_setting_bytes_max) return false
+  if (key === 'voice_keep') return value === 'off'
   return key !== 'profile_name' || person_name_clean(value) === value
 }
 

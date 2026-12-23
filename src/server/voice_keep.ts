@@ -53,6 +53,9 @@ type Deps = {
   readonly blob_root?: string
   readonly now_ms: () => number
   readonly log: (line: string) => void
+
+  // Whether new recordings are kept, as Settings has it. Those kept before still go in time.
+  readonly on?: () => boolean
 }
 
 function store_paths(directory: string, blob_root?: string) {
@@ -76,6 +79,8 @@ export class VoiceKeep {
   // Files in today's folder that no indexed row names: counted until replaced.
   private bare = new Map<string, number>()
   private chain: Promise<void> = Promise.resolve()
+  // The day old recordings were last looked over by tidy().
+  private tidied: string | null = null
 
   constructor(deps: Deps) {
     assert(path.isAbsolute(deps.directory), 'voice is kept in a definite place')
@@ -86,12 +91,15 @@ export class VoiceKeep {
     this.deps = deps
   }
 
-  // Takes a recording if the queue has room; a replay of one taken already is passed by.
+  // Takes a recording if the person has them kept and the queue has room; a replay of one taken
+  // already is passed by.
   keep(note: VoiceNote): boolean {
     assert(
       note.audio.length > 0 && note.audio.length === note.ref.bytes,
       'the recording kept is the one received',
     )
+    if (this.deps.on?.() === false) return false
+
     const key = note.ref.sha256
     const bytes = note.audio.length
     const owed = this.seen.get(key)
@@ -121,6 +129,26 @@ export class VoiceKeep {
       })
     assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
     return true
+  }
+
+  // Once a day, asked often: old recordings go though no new one opens a day, as when the
+  // person has them kept no longer. A day that could not be tidied is tried again.
+  tidy(): void {
+    const { directory, blob_root, now_ms, log } = this.deps
+    const day = telemetry_day(now_ms())
+    assert(day_pattern.test(day), 'a day is named by its date')
+    assert(path.isAbsolute(directory), 'voice is tidied in a definite place')
+
+    if (day === this.tidied) return
+
+    this.tidied = day
+    this.chain = this.chain
+      .then(() => voice_prune(directory, day, log, blob_root, this.index ?? undefined))
+      .catch((error: Error) => {
+        if (this.tidied === day) this.tidied = null
+        log(`voice keep: not tidied: ${error.message.slice(0, 99)}`)
+      })
+    assert(this.tidied === day, 'a day is tidied once')
   }
 
   // Resolves once everything taken so far is written or passed by.

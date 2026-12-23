@@ -13,7 +13,7 @@ import { code_pairs_max, Devices } from './devices'
 import { agents_serve } from './http_agents'
 import { server_start } from './http'
 import { test_pair } from './own_https_fixture'
-import { pairing_create, pairing_terminal, type Pairing } from './pairing'
+import { pairing_create, pairing_guest, pairing_terminal, type Pairing } from './pairing'
 import { tailnet_discovery } from './tailnet'
 
 const quiet_zone_modules = 4
@@ -55,6 +55,26 @@ test('codes for many hosts and ports all scan', () => {
       expect(decode(pairing)).toBe(`http://${host}:${port}/`)
     }
   }
+})
+
+test('a guest comes by the number of a home network card, or else by the pairing itself', () => {
+  type Cards = NonNullable<Parameters<typeof pairing_guest>[2]>
+  const card = (address: string, internal = false) =>
+    [{ address, internal, family: 'IPv4' }] as unknown as NonNullable<Cards[string]>
+  const page = '/s/14e353d61400000b'
+  const named = pairing_create('mac.local', 5173)
+  const cards = {
+    lo0: card('127.0.0.1', true), utun4: card('10.8.0.2'), bridge100: card('192.168.64.1'),
+    en5: card('100.101.1.2'), en0: card('192.168.1.20'),
+  }
+  const guest = pairing_guest(named, page, cards)
+  expect(guest.url).toBe(`http://192.168.1.20:5173${page}`)
+  expect(decode(guest)).toBe(guest.url)
+  const { en0, ...away } = cards
+  expect(en0).toHaveLength(1)
+  expect(pairing_guest(named, page, away).url).toBe(`http://mac.local:5173${page}`)
+  const numbered = pairing_create('172.16.4.4', 5173)
+  expect(pairing_guest(numbered, page, cards).url).toBe(`http://172.16.4.4:5173${page}`)
 })
 
 test('the code is square and holds only modules', () => {

@@ -13,6 +13,7 @@ export type Pairing = { readonly url: string; readonly modules: readonly string[
 const modules_count_min = 21
 const modules_count_max = 177
 const quiet_zone_modules = 4
+const address_private_pattern = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
 
 export function pairing_create(host: string, port: number): Pairing {
   assert(host.length > 0, 'host is not empty')
@@ -63,6 +64,36 @@ export function pairing_secure(origin: string, page: string): Pairing {
   )
   assert(page === path_draw || page.startsWith('/s/'), 'a stage QR leads to the pen')
   return pairing_encode(`${origin}${page}`)
+}
+
+// A guest's way to one board, at this computer's number on its own network. The handshake
+// server lets in paired devices alone, and many phones cannot look up a Bonjour name; the number
+// may change with the network, which an invite of ten minutes does not outlive. Where no such
+// number is found, the pairing's own host.
+export function pairing_guest(
+  pairing: Pairing,
+  page: string,
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
+): Pairing {
+  assert(page.startsWith('/s/') || page === path_draw, 'a guest comes to a board')
+  const { hostname, port } = new URL(pairing.url)
+  const address = hostname.endsWith('.local') ? address_home(interfaces) : null
+
+  if (address === null) return pairing_board(pairing, page)
+
+  assert(address !== hostname, 'a number is not a Bonjour name')
+  return pairing_encode(`http://${address}${port && `:${port}`}${page}`)
+}
+
+// The first private address of a wired or wireless card: never a tunnel's, nor a container's.
+function address_home(interfaces: ReturnType<typeof networkInterfaces>): string | null {
+  const names = Object.keys(interfaces).filter((name) => /^(en|eth|wl)/.test(name))
+  const found = names
+    .flatMap((name) => interfaces[name] ?? [])
+    .find(({ family, internal, address }) =>
+      family === 'IPv4' && !internal && address_private_pattern.test(address))
+  assert(found === undefined || !found.internal, 'another device cannot reach a loopback')
+  return found?.address ?? null
 }
 
 function pairing_encode(url: string): Pairing {

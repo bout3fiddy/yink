@@ -1652,7 +1652,6 @@ function route_multiplayer(
     guest,
     secure: request_secure(url, relay !== null),
     pairing: options.pairing,
-    handshake_origin: options.handshake_origin?.() ?? null,
   })
 }
 

@@ -158,7 +158,7 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
         <span className="mp-code__crop" data-at="bottom-right" aria-hidden="true" />
         <QrCode modules={modules} look="crisp" title="Guest invite QR code" />
       </div>
-      <p className="mp-code__or">Scan with a phone’s camera, or send the link</p>
+      <p className="mp-code__or">Works only on your Wi‑Fi</p>
       <TimeLeft expires_ms={invite.expires_ms} />
       <div className="mp-code__do">
         <Button kind="main" onClick={copy}>

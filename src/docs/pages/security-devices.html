@@ -70,9 +70,10 @@ for you. <strong>Remove</strong> or <strong>End the room</strong> revokes the gu
 its WebSocket connections immediately. A page that reconnects takes back only its own
 connection: one that reuses another person’s session ID is refused, so a guest cannot push you or
 another guest off the board.</p>
-<p>The handshake server turns away anyone without a device cookie or a pairing code, so an invite
-link under <code>yink.app</code> answers 404 for a guest. A guest reaches the board server itself,
-by its address on your local network.</p>
+<p>The handshake server turns away anyone without a device cookie or a pairing code, guests
+included. An invite therefore leads to the board server itself, by its address on your local
+network, over plain HTTP: others on that network could read what passes between the guest and the
+board.</p>
 <h2 id="unpair">Losing a device</h2>
 <p>Revoke an individual device under <strong>Devices</strong> in
 <a href="home-settings.html">Settings</a>. Revoking stops its access at once: requests already on

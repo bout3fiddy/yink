@@ -25,6 +25,7 @@ import {
   SaidRow,
   Section,
   SettingsFrame,
+  SwitchRow,
 } from './settings_parts'
 import { text_copy } from './text_copy'
 import { update_waits, use_update, type Update } from './update_data'
@@ -102,7 +103,7 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
         </div>
         <div className="settings__column">
           <DevicesSection onPair={() => view_set({ at: 'pair' })} />
-          <MacSection settings={settings} onVoice={() => view_set({ at: 'voice' })} />
+          <MacSection settings={settings} onView={view_set} onKept={reload} />
         </div>
       </div>
     </SettingsFrame>,
@@ -264,9 +265,9 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
   )
 }
 
-type MacProps = { settings: Settings; onVoice: () => void }
+type MacProps = { settings: Settings; onView: (view: View) => void; onKept: () => void }
 
-function MacSection({ settings, onVoice }: MacProps) {
+function MacSection({ settings, onView, onKept }: MacProps) {
   const [copied, copied_set] = useState(false)
   const { voice, version } = settings
 
@@ -282,8 +283,9 @@ function MacSection({ settings, onVoice }: MacProps) {
         <OpenRow
           name="Voice heard by"
           value={voice.hear === null ? 'Not set' : hear_words[voice.hear]}
-          onOpen={onVoice}
+          onOpen={() => onView({ at: 'voice' })}
         />
+        <KeepRow kept={voice.keep} onKept={onKept} />
         {link !== null && (
           <Button kind="row" className="settings__row" onClick={() => void copy()}>
             <span className="settings__row-name">Link</span>
@@ -297,6 +299,27 @@ function MacSection({ settings, onVoice }: MacProps) {
         <UpdateRow />
       </div>
     </Section>
+  )
+}
+
+// Whether voice messages stay on the computer a while after they are heard. The switch turns
+// under the finger, and back if the computer would not have it.
+function KeepRow({ kept, onKept }: { kept: boolean; onKept: () => void }) {
+  const [chosen, chosen_set] = useState(kept)
+  const { refusal, save } = use_preference(onKept)
+  const on = refusal === null ? chosen : kept
+  const turn = () => {
+    chosen_set(!on)
+    void save('/api/settings/voice-keep', { keep: !on })
+  }
+  return (
+    <>
+      <SwitchRow on={on} label="Keep voice messages" className="settings__row" onToggle={turn}>
+        <span className="settings__row-name">Keep voice messages</span>
+        <span className="settings__row-value">{on ? '14 days' : ''}</span>
+      </SwitchRow>
+      {refusal !== null && <p className="settings__refusal">{refusal}</p>}
+    </>
   )
 }
 

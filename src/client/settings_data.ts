@@ -19,7 +19,7 @@ export type AgentSet = {
 export type Settings = {
   readonly prompt: string
   readonly agents: readonly AgentSet[]
-  readonly voice: { readonly hear: Hear | null }
+  readonly voice: { readonly hear: Hear | null; readonly keep: boolean }
   readonly link: string | null
   readonly version: string
 }

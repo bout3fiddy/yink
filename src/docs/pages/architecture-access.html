@@ -32,7 +32,8 @@ to a Knock-to-Admit door, issuing an in-memory 4-hour guest pass
 deny-by-default route gate restricts guests to their single board, keeps
 <a href="architecture-storage.html#feeds">data feeds</a> from them, locks owner shapes, stamps guest
 shapes with <code>meta.guest</code>, and freezes guest asks under a SHA-256 hash until you approve
-them. Guest invites work only against the board server’s own address. The handshake server admits
+them. An invite link always leads to the board server’s own address on the local network: a private
+IPv4 address of a wired or wireless card, or else the pairing host. The handshake server admits
 paired devices only.</p>
 <h2 id="more">Related pages</h2>
 <ul>

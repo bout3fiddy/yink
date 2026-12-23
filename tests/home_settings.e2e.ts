@@ -148,7 +148,18 @@ test.describe('Home and Settings beside an open chat', () => {
       await expect(mac.getByRole('button', { name: /^Update to 9\.9\.9/ })).toContainText(
         'The board restarts. Agents carry on.',
       )
+
+      // Voice messages are kept a while, until this switch says not; the computer remembers.
+      const keep = mac.getByRole('switch', { name: 'Keep voice messages' })
+      await expect(keep).toBeChecked()
+      await expect(keep).toContainText('14 days')
       await shot(ipad, '2-settings')
+      const told = ipad.waitForResponse('**/api/settings/voice-keep')
+      await keep.click()
+      await expect(keep).not.toBeChecked()
+      expect((await told).status()).toBe(200)
+      await ipad.reload()
+      await expect(keep).not.toBeChecked()
 
       // An agent's row opens how it asks before it acts; the choice is kept in agents.toml.
       await settings.getByRole('button', { name: /^Claude/ }).click()

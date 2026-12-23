@@ -201,6 +201,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
       blob_root: options.data_directory,
       now_ms: time_real.now_ms,
       log: (line) => console.error(line),
+      on: () => file.setting_get('voice_keep') !== 'off',
     }),
     feeds: new SqliteFeedStore(path.join(options.data_directory, 'feeds')),
     on_fatal,
@@ -221,7 +222,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   // Agents asleep have no process: the board keeps them on and starts one when it is asked.
   // Opened once the server listens so recovery wakes reach a live port and port_busy spawns none.
   new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
-  sweep_install(options.data_directory, registry, work, on_fatal)
+  sweep_install(options.data_directory, registry, work, shared.voice_keep, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
   shutdown_install(
@@ -338,6 +339,7 @@ function sweep_install(
   root: string,
   registry: BoardRegistry,
   work: HttpWork,
+  voice: VoiceKeep,
   on_fatal: (error: Error) => void,
 ): void {
   assert(path.isAbsolute(root), 'the sweep keeps to the data directory')
@@ -350,6 +352,7 @@ function sweep_install(
       for (const failure of registry.boards_close_idle()) console.error(failure)
 
       bindings_prune(path.join(root, 'bindings'), registry.bindings_live())
+      voice.tidy()
     } catch (error) {
       if (error instanceof AssertionError) return on_fatal(error)
 

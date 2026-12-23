@@ -24,6 +24,7 @@ import { Devices } from './devices'
 import { Guests } from './guests'
 import { device_sockets_close_one, server_start, socket_minimal } from './http'
 import { agents_serve } from './http_agents'
+import { HomeFile } from './home_file'
 import { guest_socket_track, guests_reset, guests_store } from './http_guest_gate'
 import { settings_serve } from './http_settings'
 import { whiteboard_route } from './http_whiteboard'
@@ -126,7 +127,7 @@ function body_watch(request: Request, on_part: () => void) {
   }) as typeof stream.getReader
 }
 
-async function server_watched(registry: BoardRegistry, end: End) {
+async function server_watched(registry: BoardRegistry, end: End, home_file: HomeFile) {
   // An answer is told in the turn that the route gives it, which is before a client has it.
   const serve = Bun.serve
   let opened: Opened = () => {}
@@ -151,6 +152,7 @@ async function server_watched(registry: BoardRegistry, end: End) {
   }) as never)
   const server = await server_start({
     registry,
+    home_file,
     port: 0,
     hostname: '127.0.0.1',
     machine_key,
@@ -233,23 +235,19 @@ async function world() {
   fs.mkdirSync(home)
   // The person's own settings files are out of reach, and what is kept is seen in `left`.
   process.env.XDG_CONFIG_HOME = path.join(home, 'config')
-  settings_serve(home, async () => {
-    await later()
-    await later()
-    return true
-  })
+  settings_serve(home, () => later().then(later).then(() => true))
   const guests = guests_reset(new Guests())
   feature_switch(home, 'multiplayer', true)
   const devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
-  const env = registry_environment_simulated(time_real)
-  const registry = BoardRegistry.open(env)
+  const store = HomeFile.open(path.join(root, 'data'), { home })
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const made = registry.create('Posters')
   if (made.kind !== 'created') throw new Error('the board was not made')
 
   const end: End = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
   const { token, guest_token } = people_let_in(guests, devices, made.session.id, end)
-  const { server, opened, heard } = await server_watched(registry, end)
+  const { server, opened, heard } = await server_watched(registry, end, store)
   const origin = `http://127.0.0.1:${server.port}`
   const json = { 'content-type': 'application/json' }
   const mac = { authorization: `Bearer ${machine_key}`, ...json }
@@ -282,6 +280,7 @@ async function world() {
     left: () => [
       ...files_read(home),
       ...[
+        store.settings_all(),
         registry.list(),
         registry.todos.read(0),
         registry.workflows().read(),
@@ -291,6 +290,7 @@ async function world() {
     ],
     close() {
       server.stop(true)
+      // The settings stay open: an answer that comes late still looks at what is left.
       registry.destroy()
       settings_serve(null)
     },
@@ -349,6 +349,9 @@ const kinds: Record<string, Kind> = {
   },
   'a key for hearing': {
     path: '/api/settings/voice', body: () => ({ hear: 'groq', key: 'gsk_test_0123456789abcdef' }),
+  },
+  'keeping voice messages': {
+    path: '/api/settings/voice-keep', body: () => ({ keep: false }),
   },
   'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },
   'words to a board': {

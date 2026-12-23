@@ -85,6 +85,7 @@ beforeEach(async () => {
     machine_key,
     static_files: static_files_load(statics),
     pairing: pairing_create('127.0.0.1', 5173),
+    handshake_origin: () => `https://${'b'.repeat(26)}.yink.app`,
     on_fatal: (error) => {
       throw error
     },
@@ -116,7 +117,10 @@ async function post(url: string, body: unknown, headers: Record<string, string> 
 async function admit_guest(session: string, name: string) {
   const inv_res = await post(`/api/multiplayer/invite?session=${session}`, {}, mac)
   expect(inv_res.status).toBe(200)
-  const { code } = (await json_of(inv_res)) as { code: string }
+  const { code, url } = (await json_of(inv_res)) as { code: string; url: string }
+  // The handshake server turns guests away: the link never leads there.
+  expect(new URL(url).protocol).toBe('http:')
+  expect(url).toEndWith(`/s/${session}?guest=${code}`)
 
   const knock_res = await post('/api/multiplayer/knock', { code, name })
   expect(knock_res.status).toBe(200)

@@ -23,7 +23,7 @@ import { body_discard, body_read, body_revoked, json_error, lookup_error } from 
 import { guest_cookie_header, guests_store } from './http_guest_gate'
 import { guest_public, type GuestSession } from './guests'
 import { json_no_store } from './http_sessions'
-import { pairing_board, pairing_secure, type Pairing } from './pairing'
+import { pairing_guest, type Pairing } from './pairing'
 import { profile_name_read, profile_name_write } from './profile'
 
 const small_body_bytes_max = 16 * 1024
@@ -36,7 +36,6 @@ export type MultiplayerContext = {
   readonly guest: GuestSession | null
   readonly secure: boolean
   readonly pairing: Pairing
-  readonly handshake_origin: string | null
 }
 
 export async function multiplayer_route(
@@ -223,12 +222,9 @@ async function invite_create_route(
   if (ctx.registry.find(session) === null) return lookup_error({ kind: 'not_found' })
 
   const { code, expires_ms } = guests_store().invite_create(session)
-  const page = board_draw_path(session)
-  const base = ctx.handshake_origin
-    ? pairing_secure(ctx.handshake_origin, page).url
-    : pairing_board(ctx.pairing, page).url
-  const invite_url = `${base}?guest=${code}`
+  const invite_url = `${pairing_guest(ctx.pairing, board_draw_path(session)).url}?guest=${code}`
   assert(invite_url.includes(`?guest=${code}`), 'invite link carries the 1-time code')
+  assert(invite_url.startsWith('http://'), 'a guest comes to this computer itself')
   return json_no_store({ code, url: invite_url, expires_ms })
 }
 

@@ -19,6 +19,7 @@ import {
   prompt_config_path,
 } from './agents_config'
 import { BoardRegistry } from './board_registry'
+import { HomeFile } from './home_file'
 import { server_start, static_files_load } from './http'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
@@ -51,6 +52,7 @@ const agents_text = [
   '',
 ].join('\n')
 let registry: BoardRegistry
+let store: HomeFile
 let server: Awaited<ReturnType<typeof server_start>>
 let origin: string
 let checks: string[] = []
@@ -82,6 +84,7 @@ beforeEach(async () => {
     return key === key_good ? true : key === key_bad ? false : null
   })
   registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  store = HomeFile.open(fs.mkdtempSync(path.join(directory, 'data-')))
   server = await server_start({
     registry,
     port: 0,
@@ -90,6 +93,7 @@ beforeEach(async () => {
     static_files: static_files_load(statics),
     pairing: pairing_create('test.local', 5173),
     handshake_origin: () => handshake,
+    home_file: store,
     on_fatal: (error) => {
       throw error
     },
@@ -100,6 +104,7 @@ beforeEach(async () => {
 afterEach(() => {
   server.stop(true)
   registry.destroy()
+  store.close()
   settings_serve(null)
 })
 
@@ -141,7 +146,7 @@ test('settings read back the prompt, the agents, the voice, the link and the ver
       { name: 'Claude', model: 'fable', permissions: 'ask', folder: '~/Projects/thing' },
       { name: 'ChatGPT', model: null, permissions: 'ask', folder: '~' },
     ],
-    voice: { hear: null },
+    voice: { hear: null, keep: true },
     link: null,
     version: package_json.version,
   })
@@ -241,6 +246,20 @@ test('a file laid out in a way not foreseen is never rewritten', async () => {
   expect(agents_read()).toHaveLength(1)
 })
 
+test('voice messages are kept until the person says not, and again when they say so', async () => {
+  const kept = async () => ((await settings()).voice as { keep: boolean }).keep
+  const keep_post = (keep: unknown, asker = mac) =>
+    post('/api/settings/voice-keep', { keep }, asker)
+  await refused(await keep_post('off'), 400, 'invalid_keep')
+  expect(await kept()).toBe(true)
+  expect((await keep_post(false)).status).toBe(200)
+  expect(await kept()).toBe(false)
+  expect(store.setting_get('voice_keep')).toBe('off')
+  expect((await keep_post(true)).status).toBe(200)
+  expect(await kept()).toBe(true)
+  expect(store.setting_get('voice_keep')).toBeNull()
+})
+
 test('hearing here is kept without a key, and a service with a key it takes', async () => {
   const here = await post('/api/settings/voice', { hear: 'here' })
   expect(await json(here)).toEqual({ status: 'success', code: 'voice_kept', checked: true })
@@ -257,7 +276,7 @@ test('hearing here is kept without a key, and a service with a key it takes', as
   expect(fs.statSync(voice_config_path()).mode & 0o777).toBe(0o600)
 
   const read = await (await fetch(`${origin}/api/settings`)).text()
-  expect(JSON.parse(read).voice).toEqual({ hear: 'groq' })
+  expect(JSON.parse(read).voice).toEqual({ hear: 'groq', keep: true })
   expect(read).not.toContain(key_good)
   expect(read).not.toContain('key')
 })
@@ -286,7 +305,7 @@ test('a refused key keeps the old file, and no answer holds a key', async () => 
   await refused(await post('/api/settings/voice', { hear: 'whisper' }), 400, 'invalid_hear')
   expect(checks).toEqual(['openai', 'groq'])
   expect(fs.readFileSync(voice_config_path(), 'utf8')).toBe(before)
-  expect((await settings()).voice).toEqual({ hear: 'openai' })
+  expect((await settings()).voice).toEqual({ hear: 'openai', keep: true })
 })
 
 test('a key the service could not be asked about is kept unchecked, as install does', async () => {
