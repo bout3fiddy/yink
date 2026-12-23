@@ -6,7 +6,9 @@ import {
 } from './gate_changes'
 import { mac_jobs, main_jobs } from './gate_report'
 import { branch_plan, candidate, main_plan, sim_affected } from './gate_scope'
-import { mac_unit_file, quick_files, run_pool, sim_unit_files, unit_groups } from './gate_unit'
+import {
+  mac_unit_file, quick_files, run_pool, sim_unit_files, unit_command, unit_groups,
+} from './gate_unit'
 
 const plan = (...paths: string[]) => candidate(paths.map((path) => ({ path, edit: true })))
 
@@ -253,4 +255,12 @@ test('run_pool bounds concurrency and preserves order across chunks', async () =
   })
   expect(peak).toBe(2)
   expect(results).toEqual([10, 20, 30, 40, 50])
+})
+
+test('unit groups side by side draw ports from separate sets', () => {
+  const groups = unit_groups([...quick_files, 'src/a.test.ts'])
+  const lanes = groups.map((_, n) => unit_command(['./a.test.ts'], n).env.TEST_PARALLEL_INDEX)
+  // Sixteen sets: see board_port.
+  expect(groups.length).toBeLessThanOrEqual(16)
+  expect(new Set(lanes).size).toBe(groups.length)
 })

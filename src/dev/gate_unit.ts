@@ -89,9 +89,12 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
 
 // Bun rejects .only in CI. Apply the same check to these local units without
 // changing the parent environment (local browsers must still take the queue).
-export function unit_command(files: string[]) {
+// Groups running side by side draw their boards' ports from separate sets (tests/board_child.ts):
+// from one set, two now and then chose the same port and a board did not start.
+export function unit_command(files: string[], lane = 0) {
   if (!files.length) throw new Error('Empty unit test group')
-  return { cmd: [process.execPath, 'test', ...files], env: { ...process.env, CI: 'true' } }
+  const env = { ...process.env, CI: 'true', TEST_PARALLEL_INDEX: String(lane) }
+  return { cmd: [process.execPath, 'test', ...files], env }
 }
 
 export async function run_pool<T>(
@@ -112,9 +115,9 @@ export async function run_pool<T>(
   return results
 }
 
-async function run(files: string[]) {
+async function run(files: string[], lane = 0) {
   const child = Bun.spawn({
-    ...unit_command(files),
+    ...unit_command(files, lane),
     stdout: 'inherit',
     stderr: 'inherit',
   })
@@ -143,7 +146,7 @@ if (import.meta.main) {
   // and sockets, so oversubscribing a 3-core runner causes 5s timeout flakes.
   const limit = process.platform === 'darwin' ? Math.min(3, cpus) : Math.min(5, cpus + 1)
   const workers = Math.max(1, limit)
-  const results = await run_pool(queue, workers, run)
+  const results = await run_pool(queue, workers, (files) => run(files, queue.indexOf(files)))
   if (timed.length) results.push(await run(timed))
   if (results.some((status) => status !== 0)) process.exit(1)
 }
