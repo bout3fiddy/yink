@@ -224,7 +224,12 @@ function AtTheDoor({ knocks, empty, onAdmit, onDeny }: DoorProps) {
           <Button kind="quiet" onClick={() => onDeny(knock.id)}>
             Deny
           </Button>
-          <Button kind="firm" aria-label={`Let ${knock.name} in`} onClick={() => onAdmit(knock.id)}>
+          <Button
+            kind="firm"
+            data-tap="Let in"
+            aria-label={`Let ${knock.name} in`}
+            onClick={() => onAdmit(knock.id)}
+          >
             Let in
           </Button>
         </div>
@@ -256,7 +261,12 @@ function InTheRoom({
               Guest since {since_format.format(guest.admitted_ms)}
             </span>
           </span>
-          <Button kind="danger" aria-label={`Remove ${guest.name}`} onClick={() => onRemove(guest)}>
+          <Button
+            kind="danger"
+            data-tap="Remove"
+            aria-label={`Remove ${guest.name}`}
+            onClick={() => onRemove(guest)}
+          >
             Remove
           </Button>
         </div>
@@ -301,7 +311,12 @@ export function GuestsLine({ guests, knocks, onManage, onAdmit }: LineProps) {
           : `${names_said(names)} ${names.length === 1 ? 'is' : 'are'} here`}
       </span>
       {knock && (
-        <Button kind="action" aria-label={`Let ${knock.name} in`} onClick={() => onAdmit(knock.id)}>
+        <Button
+          kind="action"
+          data-tap="Let in"
+          aria-label={`Let ${knock.name} in`}
+          onClick={() => onAdmit(knock.id)}
+        >
           Let in
         </Button>
       )}
@@ -486,7 +501,7 @@ export function GuestsStone(props: {
     : `${names_said(names)} ${names.length === 1 ? 'is' : 'are'} here`
   return (
     <div className="mp-pill" data-knock={knock !== undefined}>
-      <Button kind="action" aria-label={label} onClick={props.onOpen}>
+      <Button kind="action" data-tap="Guests" aria-label={label} onClick={props.onOpen}>
         <PersonDisc name={knock?.name ?? names[0]!} />
         <span className="mp-pill__words">{label}</span>
       </Button>

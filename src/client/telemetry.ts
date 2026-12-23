@@ -54,6 +54,9 @@ const kinds_worded = new Set([
   'play-edged', 'day', 'date', 'word',
 ])
 const roles_worded = new Set(['tab', 'menuitem', 'radio', 'option', 'switch'])
+const kinds_own_words = new Set([
+  'main', 'firm', 'action', 'quiet', 'danger', 'pill', 'pill-quiet',
+])
 
 // A name as kept: before any colon, which is where a label goes on to quote the person's words
 // ("Done: <title>"), its numbers as #, and a few words at most.
@@ -68,7 +71,9 @@ export function control_named(facts: ControlFacts): { name: string; kind: string
   const worded = (facts.kind !== null && kinds_worded.has(facts.kind)) ||
     (facts.role !== null && roles_worded.has(facts.role))
   const text = worded && facts.text.split(/\s+/).filter(Boolean).length <= 4 ? facts.text : ''
-  const said = facts.tap ?? facts.aria ?? facts.title ?? facts.placeholder ?? text
+  const own_words = facts.kind !== null && kinds_own_words.has(facts.kind)
+  const said =
+    facts.tap ?? (own_words ? text : facts.aria ?? facts.title ?? facts.placeholder ?? text)
   const comp = facts.classes.split(/\s+/).find((one) => one !== '' && one !== 'button') ?? ''
   return { name: control_name(said), kind: telemetry_word(kind), comp: telemetry_word(comp) }
 }
