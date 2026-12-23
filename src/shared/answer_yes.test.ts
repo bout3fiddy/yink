@@ -105,3 +105,21 @@ test('yes to all takes the choice the agent put first', () => {
   for (const bad of [[0], [0, 2], [2, 0], [0, -1], [0, 0.5], null, 'x'])
     expect(yes_picks_valid(asks, bad)).toBe(false)
 })
+
+test('code is read as code, whatever fence the chat accepts', () => {
+  for (const text of [
+    '~~~\nShall I go?\n~~~',
+    '   ```\nShall I go?\n   ```',
+    'Here:\n   ```\nShall I go?\n   ```',
+    '```\nAsks:\n1. Shall I go?',
+    '~~~\nAsks:\n1. Shall I go?\n~~~',
+  ]) {
+    expect(answer_yes(text)).toBeNull()
+  }
+
+  expect(answer_yes('```\ncode\n``` \n\nShall I go?')).toEqual({
+    lead: '```\ncode\n```',
+    asks: [{ text: 'Shall I go?' }],
+    spoken: true,
+  })
+})

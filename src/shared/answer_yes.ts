@@ -46,6 +46,9 @@ const header_pattern = /^\**asks\**:?\**$/iu
 const line_pattern = /^(\d)[.)] +(\S.*)$/u
 const choices_pattern = /^(.*\S) \[([^[\]]+)\]$/u
 const unplain = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+const fence_open_pattern = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/
+const fence_close_pattern = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
+const code_mark = '\u0000'
 
 const plain = (text: string, max: number) =>
   text !== '' && text === text.trim() && Array.from(text).length <= max && !unplain.test(text)
@@ -82,8 +85,10 @@ export type YesAnswer = {
 export function answer_yes(text: string): YesAnswer | null {
   assert(typeof text === 'string', 'an answer is text')
   const lines = text.trimEnd().split('\n')
-  const at = lines.map((line) => header_pattern.test(line.trim())).lastIndexOf(true)
-  const asks = at < 0 ? null : asks_read(lines.slice(at + 1))
+  const prose = code_marked(lines)
+  assert(prose.length === lines.length, 'code marking keeps lines aligned')
+  const at = prose.map((line) => header_pattern.test(line.trim())).lastIndexOf(true)
+  const asks = at < 0 ? null : asks_read(prose.slice(at + 1))
 
   if (asks === null) return answer_spoken(text.trimEnd())
 
@@ -112,6 +117,44 @@ function asks_read(block: readonly string[]): readonly YesAsk[] | null {
   return asks
 }
 
+function code_lines(lines: readonly string[]): boolean[] {
+  const code = lines.map(() => false)
+  let fence: string | null = null
+
+  for (const [index, line] of lines.entries()) {
+    const bare = line.endsWith('\r') ? line.slice(0, -1) : line
+
+    if (fence === null) {
+      const open = fence_open_pattern.exec(bare)
+      if (open === null) continue
+      fence = open[2]!
+      assert(fence.length >= 3, 'a fence is three marks or more')
+      code[index] = true
+      continue
+    }
+
+    code[index] = true
+    const close = fence_close_pattern.exec(bare)
+    if (close !== null && close[1]![0] === fence[0] && close[1]!.length >= fence.length) {
+      fence = null
+    }
+  }
+
+  assert(code.length === lines.length, 'every line is code or prose')
+  return code
+}
+
+function code_marked(lines: readonly string[]): string[] {
+  const code = code_lines(lines)
+  assert(code.length === lines.length, 'every line is code or prose')
+  const marked = lines.map((line, index) => (code[index] ? code_mark : line))
+  assert(
+    marked.every((line, index) => code[index] === true || line === lines[index]),
+    'prose is kept as written',
+  )
+  return marked
+}
+
 // A question as it reads: the marks an agent dresses its words with are not shown.
 export const yes_shown = (text: string) => text.replace(/\*\*|`/gu, '')
 
@@ -131,7 +174,8 @@ const spoken_parts_max = 3
 
 // Read where an answer closes: its last few paragraphs, never code, a quote or a table.
 function answer_spoken(text: string): YesAnswer | null {
-  const parts = text.replace(/^```[^]*?(?:^```$|(?![^]))/gmu, '```').split(/\n{2,}/u)
+  const parts = code_marked(text.split('\n')).join('\n').split(/\n{2,}/u)
+  assert(parts.length > 0, 'an answer has a last paragraph')
   const last = parts.at(-1)!
   const found = parts.slice(-spoken_parts_max).flatMap((part) => offers_read(part))
   const asks = [...new Set(found)].map((one): YesAsk => ({ text: one }))
