@@ -1005,3 +1005,18 @@ test('what an agent says while it works is kept apart from its answer, with when
   const reopened = BoardEvents.open(disk)
   expect(chat_item(reopened.chat().events[0]!).said).toHaveLength(2)
 })
+
+test('an agent-sent request keeps its marker in the chat item', () => {
+  const event = {
+    id: '00000000-0000-4000-8000-000000000000',
+    kind: 'sketch_notify',
+    sketch_hash: '',
+    created_at_ms: 1,
+    state: 'updated',
+    request_id: '00000000-0000-7000-8000-000000000000',
+    text: 'Push it.',
+    agent_sent: true,
+    include_sketch: false,
+  } satisfies Parameters<typeof chat_item>[0]
+  expect(chat_item(event).agent_sent).toBe(true)
+})

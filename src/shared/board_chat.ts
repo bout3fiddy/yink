@@ -83,6 +83,8 @@ export type ChatItem = {
   readonly selected_count?: number
   readonly text: string | null
 
+  readonly agent_sent?: true
+
   // The workflow whose run it is: the chat names the workflow as who asked, not the person.
   readonly workflow?: WorkflowMark
 
@@ -241,6 +243,7 @@ export function chat_item(
     ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
     ...(event.workflow && { workflow: event.workflow }),
+    ...(event.agent_sent && { agent_sent: true }),
     sketch_hash: sketch ? event.sketch_hash : null,
     shapes_count: sketch ? (event.shapes_count ?? null) : null,
     created_at_ms: event.created_at_ms,
@@ -373,6 +376,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
         item.selected_count <= selection_count_max)) &&
     (item.text === null || (request_text_valid(item.text) && (item.text as string).length > 0)) &&
     (item.workflow === undefined || workflow_mark_valid(item.workflow)) &&
+    (item.agent_sent === undefined || item.agent_sent === true) &&
     nullable(item.sketch_hash, string_valid) &&
     (item.sketch_hash === null || document_hash_pattern.test(item.sketch_hash as string)) &&
     nullable(item.shapes_count, count_valid(0)) &&

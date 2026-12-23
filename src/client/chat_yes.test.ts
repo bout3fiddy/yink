@@ -66,3 +66,13 @@ test('an answer that asks nothing leaves the questions waiting; a new one takes 
   const newer = yes_thread(thread_entries([answered], [], null, [asked]), [], [])
   expect(newer.open?.key).toBe('agent:2')
 })
+
+test('an agent-sent request does not answer for the person', () => {
+  const text = yes_reply(asks, yes_picks_all(asks))
+  const items = [answered, item(2, { text, agent_sent: true })]
+  const thread = read(items)
+  const sent = thread_entries(items, [], null).at(-1) as Mine
+  expect(thread.told.has(`${id(1)}:answer`)).toBe(false)
+  expect(thread.open?.key).toBe(`${id(1)}:answer`)
+  expect(yes_only(sent, thread.rest.get(id(2)))).toBe(false)
+})

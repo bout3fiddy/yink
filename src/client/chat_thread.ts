@@ -41,6 +41,8 @@ export type Mine = {
 
   // Sent by a workflow's run, not by the person: the chat names the workflow as who asked.
   readonly workflow?: WorkflowMark;
+
+  readonly agent_sent?: true;
   readonly include_sketch: boolean;
   readonly cropped?: true;
 
@@ -316,6 +318,7 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     lane,
     text: retired ? (item.text ?? "Interpret my sketch") : item.text,
     ...(item.workflow && { workflow: item.workflow }),
+    ...(item.agent_sent && { agent_sent: true }),
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
     ...(item.pictures_count !== undefined && {

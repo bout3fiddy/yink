@@ -69,7 +69,7 @@ export function yes_thread(
   for (const entry of entries) {
     if (entry.type === 'answer') open = answer_open(entry) ?? open
 
-    if (entry.type !== 'mine' || entry.workflow !== undefined) continue
+    if (entry.type !== 'mine' || entry.workflow !== undefined || entry.agent_sent === true) continue
 
     const words = entry.text === null ? '' : lane_words(entry.text, names, lane_names)
     const replied = open === null ? null : yes_replied(open.asks, words)
