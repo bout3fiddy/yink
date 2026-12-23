@@ -897,6 +897,21 @@ export type RecordHost = {
   on_end(run: Stop): Stop
 }
 
+function recording_begin(
+  taped: ReturnType<typeof pieces_recorder>,
+  input: ReturnType<typeof microphone_mending>,
+  stream: MediaStream,
+) {
+  try {
+    taped.begin(stream, 0)
+  } catch (error) {
+    for (const { recorder } of taped.pieces) recorder.ondataavailable = null
+    taped.pieces.forEach(piece_stop)
+    input.stop()
+    throw error
+  }
+}
+
 function recording_build(
   session: string,
   format: string,
@@ -926,7 +941,7 @@ function recording_build(
   const input = microphone_mending(
     held, clock.live, full, turns, timers, host.open_microphone, host.tap_ear,
   )
-  taped.begin(held.stream, 0)
+  recording_begin(taped, input, held.stream)
   let stop_limit: Stop = noop
   const limit_start = () => {
     stop_limit = timers.every(250, () => {
