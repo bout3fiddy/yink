@@ -93,6 +93,7 @@ export class SqliteFeedStore {
     assert(handle.listeners.has(listener), 'listener registered on handle')
     return () => {
       handle.listeners.delete(listener)
+      this.release_handle(handle)
       if (!this.has_listeners() && this.sweep_timer !== null) {
         this.time.timeout_clear(this.sweep_timer)
         this.sweep_timer = null
@@ -171,6 +172,14 @@ export class SqliteFeedStore {
     return false
   }
 
+  private release_handle(handle: FeedHandle): void {
+    assert(handle.name.length > 0, 'released handle carries a feed name')
+    if (this.handles.get(handle.name) !== handle) return
+    if (handle.listeners.size > 0 || handle.db !== null || handle.rev > 0) return
+    this.handles.delete(handle.name)
+    assert(!this.handles.has(handle.name), 'unused feed handle released')
+  }
+
   private ensure_handle(name: string): FeedHandle {
     assert(feed_name_valid(name), 'feed name matches allowed pattern')
     let handle = this.handles.get(name)
@@ -242,11 +251,15 @@ export class SqliteFeedStore {
       close_db(handle)
       handle.ino = 0
       handle.data_version = 0
+      this.release_handle(handle)
       return
     }
 
     const reopened = this.ensure_open(handle, main.ino)
-    if (!handle.db) return
+    if (!handle.db) {
+      this.release_handle(handle)
+      return
+    }
 
     const dv = read_data_version(handle.db, handle.data_version)
     if (dv === null) return
