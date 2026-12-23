@@ -5,7 +5,14 @@
 
 import { assert } from './assert'
 import { latest_text, latest_text_length_max } from './board_latest'
-import { member_id_valid, member_label_valid, type BoardMember } from './board_member'
+import {
+  chats_by_id,
+  member_chat,
+  member_id_valid,
+  member_label_valid,
+  member_valid,
+  type BoardMember,
+} from './board_member'
 import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
@@ -20,6 +27,7 @@ export type AgentNow = {
   readonly board: string
   readonly id: string
   readonly name: string
+  readonly chat?: string
   readonly state: AgentState
 
   // The question it asks, or what it says it is doing; none when idle.
@@ -43,7 +51,11 @@ export type AgentAsked = {
   readonly state: string
   readonly created_at_ms: number
   readonly unpolled?: boolean
-  readonly claim?: { readonly id: string }
+  readonly claim?: {
+    readonly id: string
+    readonly label?: string
+    readonly chat?: string
+  }
   readonly message?: string
   readonly question?: { readonly text: string; readonly chosen?: number }
   readonly steps?: readonly {
@@ -59,6 +71,7 @@ const idle = (board: string, member: BoardMember, page: string | null): AgentNow
   board,
   id: member.id,
   name: member.label,
+  chat: member_chat(member),
   state: 'idle',
   text: '',
   page,
@@ -83,6 +96,22 @@ function page_last(events: readonly AgentAsked[], member: string): string | null
 
 // The agents of one board that are there (`present`), each with the request it has in hand, if
 // any: the newest it claimed that has not ended.
+function members_read(
+  members: readonly BoardMember[],
+  events: readonly AgentAsked[],
+): readonly BoardMember[] {
+  const heard: BoardMember[] = []
+  for (const event of events) {
+    const claim = event.claim
+    if (claim !== undefined && member_valid(claim)) heard.push(claim)
+  }
+  const read = chats_by_id([...heard, ...members])
+  const resolved = members.map(read)
+  assert(heard.length <= events.length, 'a claim is heard once')
+  assert(resolved.length === members.length, 'every agent is read')
+  return resolved
+}
+
 export function board_agents_now(
   board: string,
   members: readonly BoardMember[],
@@ -90,7 +119,7 @@ export function board_agents_now(
   events: readonly AgentAsked[],
 ): readonly AgentNow[] {
   assert(board_id_pattern.test(board), 'the agents are of a board')
-  const agents = members
+  const agents = members_read(members, events)
     .filter((member) => present(member.id))
     .map((member) => {
       const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
@@ -136,6 +165,7 @@ const agent_valid = (value: unknown): value is AgentNow => {
     board_id_pattern.test(agent.board) &&
     member_id_valid(agent.id) &&
     member_label_valid(agent.name) &&
+    (agent.chat === undefined || member_id_valid(agent.chat)) &&
     agent_states.includes(agent.state as AgentState) &&
     typeof agent.text === 'string' &&
     agent.text.length <= 4 * latest_text_length_max &&

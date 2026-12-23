@@ -126,8 +126,20 @@ export function board_origin_label(
   return `${title} in ${top_unique ? top : chain[0]!.name}`
 }
 
-function entry_matches_agent(entry: LatestEntry, agent: AgentNow): boolean {
-  return entry.board === agent.board && (entry.who === agent.name || entry.chat === agent.id)
+function agent_chat(agent: AgentNow): string {
+  return agent.chat ?? agent.id
+}
+
+function local_room_chat(input: GlobalChatsInput, room: Room): string {
+  if (room.here === null) return room.lane
+  const agent = input.agents.find(
+    (one) => one.board === input.chat_board && one.name === room.here,
+  )
+  return agent === undefined ? room.lane : agent_chat(agent)
+}
+
+function entry_matches_chat(entry: LatestEntry, agent: AgentNow, chat: string): boolean {
+  return entry.board === agent.board && entry.chat === chat
 }
 
 function sort_other_active(a: GlobalChatItem, b: GlobalChatItem): number {
@@ -151,11 +163,10 @@ type BuildContext = {
   readonly active_items: GlobalChatItem[]
   readonly earlier_items: GlobalChatItem[]
   readonly seen_active: Set<string>
-  readonly seen_earlier: Set<string>
 }
 
 function collect_local_rooms(ctx: BuildContext): void {
-  const { input, title_of, active_items, earlier_items, seen_active, seen_earlier } = ctx
+  const { input, title_of, active_items, earlier_items, seen_active } = ctx
   const { screen_board, chat_board, local_rooms, local_named, open_lane, boards, projects } = input
   const chat_title = title_of(chat_board)
   const chat_origin = board_origin_label(chat_board, boards, projects)
@@ -164,8 +175,9 @@ function collect_local_rooms(ctx: BuildContext): void {
   for (const room of local_rooms) {
     const name = room_name(room)
     const active = room.here !== null
+    const chat = local_room_chat(input, room)
     const item: GlobalChatItem = {
-      key: `${chat_board}:${room.lane}`,
+      key: `${chat_board}:${chat}`,
       board: chat_board,
       board_title: chat_title,
       origin: chat_origin,
@@ -187,10 +199,9 @@ function collect_local_rooms(ctx: BuildContext): void {
     }
     if (active) {
       active_items.push(item)
-      seen_active.add(`${chat_board}:${name}`)
+      seen_active.add(item.key)
     } else {
       earlier_items.push(item)
-      seen_earlier.add(`${chat_board}:${name}`)
     }
   }
 }
@@ -203,11 +214,12 @@ function collect_other_active(ctx: BuildContext): void {
   for (const agent of agents) {
     if (agent.board === chat_board || !board_map.has(agent.board)) continue
 
-    const dedupe = `${agent.board}:${agent.name}`
-    if (seen_active.has(dedupe)) continue
-    seen_active.add(dedupe)
+    const chat = agent_chat(agent)
+    const key = `${agent.board}:${chat}`
+    if (seen_active.has(key)) continue
+    seen_active.add(key)
 
-    const matching = entries.filter((entry) => entry_matches_agent(entry, agent))
+    const matching = entries.filter((entry) => entry_matches_chat(entry, agent, chat))
     const newest = matching[0] ?? null
     const unread = news_unread(
       matching.map((entry) => [entry.seq, entry.chat] as const),
@@ -223,12 +235,12 @@ function collect_other_active(ctx: BuildContext): void {
           : (newest?.at_ms ?? null)
 
     active_items.push({
-      key: `${agent.board}:${agent.name}`,
+      key,
       board: agent.board,
       board_title: title_of(agent.board),
       origin: board_origin_label(agent.board, boards, projects),
       project_words: board_project_words(projects, agent.board),
-      lane: agent.name,
+      lane: chat,
       names: [agent.name],
       name: agent.name,
       active: true,
@@ -247,38 +259,47 @@ function collect_other_active(ctx: BuildContext): void {
 }
 
 function collect_other_earlier(ctx: BuildContext): void {
-  const { input, board_map, title_of, earlier_items, seen_active, seen_earlier } = ctx
+  const { input, board_map, title_of, earlier_items, seen_active } = ctx
   const { screen_board, chat_board, boards, projects, entries, named_by_board } = input
+  const grouped = new Map<string, { chat: string; entries: LatestEntry[] }>()
 
   for (const entry of entries) {
     if (entry.board === chat_board || !board_map.has(entry.board) || entry.who === null) continue
 
-    const dedupe = `${entry.board}:${entry.who}`
-    if (seen_active.has(dedupe) || seen_earlier.has(dedupe)) continue
-    seen_earlier.add(dedupe)
+    const chat = entry.chat ?? entry.who
+    const key = `${entry.board}:${chat}`
+    if (seen_active.has(key)) continue
 
-    const lane = entry.chat ?? entry.who
-    const named = named_by_board[entry.board] ?? [entry.who]
+    const group = grouped.get(key)
+    if (group === undefined) grouped.set(key, { chat, entries: [entry] })
+    else group.entries.push(entry)
+  }
+
+  for (const [key, group] of grouped) {
+    const newest = group.entries[0]!
+    const names = [...new Set(group.entries.map((entry) => entry.who!).reverse())]
+    const named = [...(named_by_board[newest.board] ?? [])]
+    for (const name of names) if (!named.includes(name)) named.push(name)
     earlier_items.push({
-      key: `${entry.board}:${lane}`,
-      board: entry.board,
-      board_title: title_of(entry.board),
-      origin: board_origin_label(entry.board, boards, projects),
-      project_words: board_project_words(projects, entry.board),
-      lane,
-      names: [entry.who],
-      name: entry.who,
+      key,
+      board: newest.board,
+      board_title: title_of(newest.board),
+      origin: board_origin_label(newest.board, boards, projects),
+      project_words: board_project_words(projects, newest.board),
+      lane: group.chat,
+      names,
+      name: names.at(-1) ?? newest.who!,
       active: false,
       connected: false,
       working: false,
       asking: false,
       sleeping: false,
-      last: entry.text !== '' ? entry.text : null,
-      at_ms: entry.at_ms,
+      last: newest.text !== '' ? newest.text : null,
+      at_ms: newest.at_ms,
       unread: 0,
       current: false,
-      on_screen_board: screen_board !== null && entry.board === screen_board,
-      named: named.includes(entry.who) ? named : [...named, entry.who],
+      on_screen_board: screen_board !== null && newest.board === screen_board,
+      named,
     })
   }
 }
@@ -297,7 +318,6 @@ export function global_chats_build(input: GlobalChatsInput): GlobalChatsData {
     active_items: [],
     earlier_items: [],
     seen_active: new Set<string>(),
-    seen_earlier: new Set<string>(),
   }
   collect_local_rooms(ctx)
   collect_other_active(ctx)
