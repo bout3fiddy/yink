@@ -54,6 +54,22 @@ test('a note run writes the note and the words it read; one stopped keeps nothin
   expect(seen_read(folder)).toEqual({ Plan: words_hash(plan) })
 })
 
+test('a stopped note run ends though a program it started missed the signal', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'note-missed-')))
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const ready = path.join(home, 'ready')
+    const script = `(trap '' TERM; touch '${ready}'; sleep 20) & wait`
+    const run = note_run(['sh', '-c', script], folder, 'Mechanics', page('Plan', ['a', 'b', 'c']))
+    await until(() => fs.existsSync(ready))
+    run.stop()
+    expect(await run.done).toBe(false)
+    expect(note_read(folder, 'Plan')).toBeNull()
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 async function until(read: () => boolean, timeout_ms = 3000): Promise<void> {
   const end = Date.now() + timeout_ms
   while (!read()) {

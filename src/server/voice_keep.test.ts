@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { blob_files } from './storage'
 import { telemetry_day } from './telemetry_store'
 import {
   VoiceKeep,
@@ -430,6 +431,8 @@ test('over its bytes, the oldest days go first', async () => {
 })
 
 test('a recording sent again while many others wait is still passed by', async () => {
+  // Refuse each write at once. Asking the disk 4,097 times took a busy Mac over five seconds.
+  const refused = spyOn(blob_files, 'mkdir_async').mockRejectedValue(new Error('no disk'))
   const keep = new VoiceKeep({
     directory: '/dev/null/voice',
     now_ms: () => now,
@@ -447,7 +450,12 @@ test('a recording sent again while many others wait is still passed by', async (
 
   expect(keep.keep(first)).toBe(false)
   expect(keep.keep(last)).toBe(false)
-  await keep.settled()
+  try {
+    await keep.settled()
+    expect(refused).toHaveBeenCalled()
+  } finally {
+    refused.mockRestore()
+  }
 })
 
 test(

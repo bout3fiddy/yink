@@ -166,14 +166,17 @@ export function tidy_run(
     }
     let out = ''
     let exited = false
+    let stopped = false
     const abort = () => worker_ref?.stop()
     tidy_feed(child, board, before, abort, (chunk) => {
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
     })
     // Reaped, the child's group number may be another's: closing its output ends the run (#132).
+    // A program it was starting as it was stopped can miss the signal and hold that output open.
     child.once('exit', () => {
       exited = true
+      if (stopped) child.stdout!.destroy()
     })
     child.on('error', () => {
       exited = true
@@ -190,6 +193,7 @@ export function tidy_run(
       finish(live && code === 0 && tidy_write(folder, before, out))
     })
     return () => {
+      stopped = true
       if (!exited) kill_group(child.pid)
       else child.stdout!.destroy()
     }

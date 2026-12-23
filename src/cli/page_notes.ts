@@ -118,6 +118,7 @@ export function note_run(
     })
     let out = ''
     let exited = false
+    let stopped = false
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
     child.stdin!.on('error', () => {})
@@ -127,6 +128,12 @@ export function note_run(
       worker_ref?.stop()
       run.exited()
       finish(false)
+    })
+    // A program it was starting as it was stopped can miss that signal and hold the output
+    // open. Reaped, the group number may be another's: closing the output ends the run (#132).
+    child.once('exit', () => {
+      exited = true
+      if (stopped) child.stdout!.destroy()
     })
     child.on('close', (code) => {
       exited = true
@@ -138,7 +145,9 @@ export function note_run(
       finish(live && code === 0 && note_save(folder, page, out))
     })
     return () => {
+      stopped = true
       if (!exited) kill_group(child.pid)
+      else child.stdout!.destroy()
     }
   })
   if (worker_ref === null) {
