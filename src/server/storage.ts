@@ -464,14 +464,16 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
 
     if (!stat) return null
 
-    if (name === 'events.state' && stat.isFile() && journal_sqlite(file)) {
+    const plain = stat.isFile() && stat.nlink === 1
+
+    if (name === 'events.state' && plain && journal_sqlite(file)) {
       return events_read(file, stat.size, header)
     }
 
-    if (!stat.isFile() || stat.size > file_size_limits[name]!) {
+    if (!plain || stat.size > file_size_limits[name]!) {
       if (header) return new Uint8Array()
       // Follow and to-do stores start fresh on oversized damaged files rather than blocking boards.
-      if (stat.isFile() && (name === 'follow.state' || name === 'todos.state')) return null
+      if (plain && (name === 'follow.state' || name === 'todos.state')) return null
       throw new StorageError(`Invalid ${name} file.`)
     }
 
@@ -483,13 +485,14 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
   } else {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
     if (!stat) return null
+    const plain = stat.isFile() && stat.nlink === 1
     if (name.endsWith('.state') || name.endsWith('.archive')) {
       // Nine normalized canvas versions.
       const max_bytes = 32 * 1024 * 1024
-      if (!stat.isFile() || stat.size > max_bytes) {
+      if (!plain || stat.size > max_bytes) {
         throw new StorageError(`Invalid ${name} size.`)
       }
-    } else if (!stat.isFile()) throw new StorageError(`Invalid ${name} file.`)
+    } else if (!plain) throw new StorageError(`Invalid ${name} file.`)
     const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
     const descriptor = fs.openSync(file, flags)
     try {

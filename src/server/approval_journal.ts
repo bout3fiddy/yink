@@ -76,7 +76,7 @@ export function journal_sqlite(file: string): boolean {
   assert(path.basename(file) === 'events.state', 'only the event journal changes format')
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
   if (!stat) return false
-  if (!stat.isFile()) throw Error('Invalid event journal.')
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid event journal.')
   const fd = fs.openSync(file, 'r')
   try {
     const bytes = Buffer.alloc(magic.length)
