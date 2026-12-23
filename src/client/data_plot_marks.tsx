@@ -344,6 +344,16 @@ function column_read(
   }
 }
 
+// A few columns each bear their value, and need no scale. Of many, the tallest alone bears it.
+const columns_told_max = 8
+
+function column_told(totals: readonly number[], index: number): boolean {
+  assert(index >= 0, 'a column has a place')
+  assert(index < totals.length, 'a column has a total')
+  if (totals.length <= columns_told_max) return true
+  return totals[index]! > 0 && totals.indexOf(Math.max(...totals)) === index
+}
+
 function columns_draw(frame: Frame): Drawn {
   const { meta, rows, w, h, active } = frame
   const slots = new Map<string, SqlRow[]>()
@@ -353,13 +363,16 @@ function columns_draw(frame: Frame): Drawn {
   }
   const names = [...slots.keys()]
   const totals = names.map((name) => slots.get(name)!.reduce((sum, row) => sum + num(row.y), 0))
-  const domain = domain_of(totals, 'linear')
-  const top = head_room(meta)
+  // The tallest column bears its value, so it may fill the plot.
+  const domain = [0, Math.max(1e-9, ...totals)] as const
+  const unit = meta.y_unit ?? 'count'
+  const top = head_room(meta) + 12
   const foot = h - axis_h
   const y = scale_to(domain, [foot, top], 'linear')
-  const y_ticks = ticks_of(domain, [foot, top], 'linear', meta.y_unit ?? 'count', tick_room)
-  const left = tick_width(y_ticks)
-  const box = { x: left, y: top, w: Math.max(40, w - left - 4), h: foot - top }
+  const few = names.length <= columns_told_max
+  const y_ticks = few ? [] : ticks_of(domain, [foot, top], 'linear', unit, tick_room)
+  const left = few ? 0 : tick_width(y_ticks)
+  const box = { x: left, y: top, w: Math.max(40, w - left - (few ? 0 : 4)), h: foot - top }
   const slot_w = box.w / Math.max(1, names.length)
   const bar_w = Math.max(3, Math.min(column_w_max, slot_w * 0.7))
   const every = Math.max(1, Math.ceil((Math.max(0, ...names.map(word_w)) + 8) / slot_w))
@@ -377,9 +390,20 @@ function columns_draw(frame: Frame): Drawn {
     marks: (
       <>
         <Axes box={box} x={[]} y={y_ticks} meta={meta} />
+        {few && <line className="dp-base" x1={0} x2={w} y1={foot} y2={foot} />}
         {names.map((name, index) => (
           <g key={name} className="dp-column" data-active={active?.x === middle(index)}>
             <Column rows={slots.get(name)!} x={middle(index) - bar_w / 2} w={bar_w} y={y} />
+            {column_told(totals, index) && (
+              <text
+                className="dp-name dp-halo"
+                x={middle(index)}
+                y={y(totals[index]!) - 6}
+                textAnchor="middle"
+              >
+                {value_text(totals[index]!, unit)}
+              </text>
+            )}
             {(names.length - 1 - index) % every === 0 && (
               <text className="dp-tick" x={middle(index)} y={foot + 19} textAnchor="middle">
                 {name}
@@ -509,7 +533,7 @@ function heat_draw(frame: Frame): Drawn {
                 y={y}
                 width={Math.max(1, cell_w - 2)}
                 height={Math.max(1, cell_h - 2)}
-                rx={4}
+                rx={1}
               />
               <text x={middle - 1} y={y + cell_h / 2 + 4} textAnchor="middle">
                 {cell_text(row, 'label')}

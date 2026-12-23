@@ -32,6 +32,7 @@
   width: 112px;
   height: 112px;
   fill: none;
+  stroke-linecap: butt;
   stroke-width: 8;
 }
 .dv-dial__face path {
@@ -41,7 +42,7 @@
   stroke: var(--green);
 }
 .dv-dial[data-tone='blue'] path[data-full='true'] {
-  stroke: var(--dw-blue);
+  stroke: var(--guest);
 }
 .dv-dial[data-tone='rose'] path[data-full='true'] {
   stroke: var(--rose);

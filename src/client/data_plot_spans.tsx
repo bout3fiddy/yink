@@ -79,7 +79,7 @@ export function spans_draw(frame: Frame): Drawn {
             y={y}
             width={Math.max(1, w - 1)}
             height={bar_h}
-            rx={Math.min(3, bar_h / 2, w / 2)}
+            rx={Math.min(1, w / 2)}
           />
         ))}
       </>

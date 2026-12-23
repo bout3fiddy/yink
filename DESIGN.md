@@ -338,15 +338,17 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   five seconds. A question only gives. A tap still opens the ask's sheet.
 - **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
   step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
-- **A live plot** (`PlotWidget`, on the canvas): its heading says what the rows show, not what is
-  measured. Ink, stone and one evergreen carry the marks; rosehip marks trouble alone. No look
+- **A live plot** (`PlotWidget`, on the canvas): its heading names what is measured, with its
+  unit, and the line under it says how to read it; neither counts on the reader knowing more. Few
+  columns bear their values, of many the tallest does. Ink, stone and one evergreen carry the marks; rosehip marks trouble alone. No look
   tells marks apart by colour only: lines are named at their ends, dots are filled or hollow.
   Words stay in ink and lead, on faint level rules with no box or frame. A mouse at rest or a
   tap reads the nearest mark; a drag still moves the paper. A dashboard opens on its home view,
   which fits one screen and answers what to do next; the rest is a word away in its bar.
 - **Dials** (`DialsWidget`, on the canvas): what is left or in use, a figure inside three quarters of
-  a ring. A few whole things, such as machines, are steps of the ring. A bound stone where work
-  goes on now wears the sprout's ring.
+  a ring. A few whole things, such as machines, are steps of the ring. A bound stone is a
+  flat cell with square corners, as every panel of a dashboard is: no pill, no lift. The one where
+  work goes on now wears the sprout's ring, the chosen one an ink line.
 - **Work going on** (`TrackWidget`, `CodeWidget`, `LeafWidget`, on the canvas): one step moves, the
   one being done, in the sprout's green with a clock beside it; a step done is evergreen, one that
   failed is rosehip. A file is a leaf, line 1 at the stem: a vein is a large function, a hole a
