@@ -43,6 +43,21 @@ const post_ms = 100
 const samples_held_max = rate * 5
 const path = '/api/autosend'
 const away_wait_ms = 2000
+
+function samples_trim(parts: Int16Array[], samples: number): number {
+  while (samples > samples_held_max) {
+    const first = parts[0]!
+    const excess = samples - samples_held_max
+    if (first.length > excess) {
+      parts[0] = first.slice(excess)
+      return samples_held_max
+    }
+    parts.shift()
+    samples -= first.length
+  }
+  return samples
+}
+
 // The microphone's own rate, brought to 16 kHz in the worklet: an iPad's context at 16 kHz
 // gave the models nothing (2026-12-17), so the context keeps the device's rate.
 const processor = `registerProcessor('auto-ear', class extends AudioWorkletProcessor {
@@ -82,6 +97,11 @@ export class ChatEar implements ScopeEar {
   private said: Answer | null = null
   private hears = false
   private sound: Int16Array[] = []
+  private sound_samples = 0
+  private sound_heard = false
+  private waiting: Int16Array[] = []
+  private waiting_samples = 0
+  private waiting_heard = false
   private taken = false
   private posting = false
   private away_until = 0
@@ -113,7 +133,7 @@ export class ChatEar implements ScopeEar {
     this.stop_timer = noop
     for (const untap of [...this.untaps]) untap()
     this.wakes.clear()
-    this.sound = []
+    this.audio_clear()
     this.said = null
     this.loudness = null
     this.hears = false
@@ -132,8 +152,53 @@ export class ChatEar implements ScopeEar {
     this.epoch += 1
     this.taken = true
     this.said = null
-    this.sound = []
+    this.audio_clear()
     if (this.loudness) this.loudness.from = this.loudness.levels.length
+  }
+
+  private sound_clear(): void {
+    this.sound = []
+    this.sound_samples = 0
+    this.sound_heard = false
+  }
+
+  private waiting_clear(): void {
+    this.waiting = []
+    this.waiting_samples = 0
+    this.waiting_heard = false
+  }
+
+  private audio_clear(): void {
+    this.sound_clear()
+    this.waiting_clear()
+  }
+
+  private sound_add(part: Int16Array): void {
+    this.sound.push(part)
+    this.sound_samples += part.length
+    this.sound_heard ||= part.some((sample) => sample !== 0)
+    this.sound_samples = samples_trim(this.sound, this.sound_samples)
+  }
+
+  private sound_move(): void {
+    if (this.sound.length === 0) return
+
+    const parts = this.sound
+    const heard = this.sound_heard
+    this.sound_clear()
+    for (const part of parts) {
+      this.waiting.push(part)
+      this.waiting_samples += part.length
+    }
+    this.waiting_heard ||= heard
+    this.waiting_samples = samples_trim(this.waiting, this.waiting_samples)
+  }
+
+  private waiting_take(): { parts: Int16Array[]; heard: boolean } {
+    const parts = this.waiting
+    const heard = this.waiting_heard
+    this.waiting_clear()
+    return { parts, heard }
   }
 
   tap(stream: MediaStream, live: () => boolean, levels: readonly number[]): () => void {
@@ -147,7 +212,7 @@ export class ChatEar implements ScopeEar {
       this.epoch += 1
       this.said = null
       this.taken = true
-      this.sound = []
+      this.audio_clear()
     }
     this.taps += 1
     let closed = false
@@ -188,7 +253,7 @@ export class ChatEar implements ScopeEar {
       node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         if (closed || !live()) return
 
-        this.sound.push(Int16Array.from(data, (v) => Math.max(-1, Math.min(1, v)) * 32767))
+        this.sound_add(Int16Array.from(data, (v) => Math.max(-1, Math.min(1, v)) * 32767))
       }
       // Safari runs only what reaches the speaker: a silent path keeps the worklet running.
       const silent = context.createGain()
@@ -208,17 +273,19 @@ export class ChatEar implements ScopeEar {
 
   private async post(): Promise<void> {
     for (const wake of this.wakes) wake()
-    if (this.posting || this.sound.length === 0 || this.host.elapsed_ms() < this.away_until) return
+    this.sound_move()
+    if (this.posting || this.waiting.length === 0) return
+    if (this.host.elapsed_ms() < this.away_until) return
 
     const sig = this.host.signal()
-    const parts = this.sound.splice(0)
+    const { parts, heard } = this.waiting_take()
     const whole = new Int16Array(parts.reduce((sum, part) => sum + part.length, 0))
     let at = 0
     for (const part of parts) {
       whole.set(part, at)
       at += part.length
     }
-    this.hears = whole.some((sample) => sample !== 0)
+    this.hears = heard
     this.posting = true
     await this.give(whole.slice(-samples_held_max))
     if (!sig.aborted) this.posting = false
