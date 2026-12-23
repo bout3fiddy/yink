@@ -61,7 +61,7 @@ test('a stroke drawn while an automatic message is in flight is sent next', asyn
   const answer = Promise.withResolvers<void>()
   const sent: string[][] = []
   auto.chat = {
-    free: true, agents: [], lane: null,
+    free: true, agents: [], lane: null, voice: null,
     aside: async (_text, selection) => {
       sent.push([...(selection?.ids ?? [])])
       if (sent.length === 1) await answer.promise
@@ -93,6 +93,8 @@ test('a stroke drawn while an automatic message is in flight is sent next', asyn
   }
 })
 
+const went_aside = async () => ({ kind: 'sent' }) as const
+
 // Stopped by hand, a take is held, and the chat is not opened for it: it goes by itself (#117).
 test('a take stopped by hand goes by itself, once', async () => {
   const id = crypto.randomUUID()
@@ -113,7 +115,7 @@ test('a take stopped by hand goes by itself, once', async () => {
   })
   const asides: string[] = []
   auto.chat = {
-    free: true, agents: [], lane: null,
+    free: true, agents: [], lane: null, voice: null,
     aside: async (text) => { asides.push(text); return { kind: 'sent' } },
   }
   try {
@@ -146,8 +148,9 @@ test('a follow-up said in the linger is not thrown away while the chat is busy',
   })
   auto.microphone = {
     send: (_picture, on) => sent.push(on), restart: () => {}, close: () => closes++,
+    keep: async () => false,
   }
-  auto.chat = { free: true, agents: [], lane: null, aside: async () => ({ kind: 'sent' }) }
+  auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
   try {
     now = 1000
     heard = { quiet: 2, speaking: false, done: 0.9, words: 'first' }
@@ -174,6 +177,7 @@ function restarted(gap_ms: number, at: number[]) {
   const closes: number[] = []
   const microphone = (n: number) => ({
     send: () => void (auto.microphone = null), restart: () => {}, close: () => closes.push(n),
+    keep: async () => false,
   })
   const auto = new AutoSend('default', null, {
     ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
@@ -182,7 +186,7 @@ function restarted(gap_ms: number, at: number[]) {
     every: (_ms, run) => { judge = run; return () => {} },
   })
   auto.microphone = microphone(1)
-  auto.chat = { free: true, agents: [], lane: null, aside: async () => ({ kind: 'sent' }) }
+  auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
   try {
     now = 1000
     judge!()
@@ -228,7 +232,7 @@ function stopping() {
   })
   const asides: string[] = []
   const chat = {
-    free: false, agents: [] as string[], lane: null,
+    free: false, agents: [] as string[], lane: null, voice: null,
     aside: async (text: string) => { asides.push(text); return { kind: 'sent' as const } },
   }
   auto.chat = chat
@@ -321,4 +325,135 @@ test('a closed recording leaves no words for the next to show', () => {
   expect(queue_words()).toBe('private words')
   auto.dispose()
   expect(queue_words()).toBe('')
+})
+
+// The chat's recording and a take beside it: one is heard, so one records, and nothing is lost.
+function beside() {
+  let now = 0
+  let judge: (() => void) | undefined
+  const state = { phase: 'idle', heard: null as Heard | null }
+  const went: string[] = []
+  const held: { id: string }[] = []
+  const take = {
+    phase: { get: () => state.phase }, held: { get: () => held }, sends_itself: false,
+    start: () => { state.phase = 'running' },
+    stop: () => { state.phase = 'idle'; held.push({ id: crypto.randomUUID() }) },
+    discard: () => went.push('take thrown away'),
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) held.splice(held.findIndex((one) => one.id === id), 1)
+    },
+  }
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => state.heard, forget: () => { state.heard = null } },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  type Chat = NonNullable<AutoSend['chat']>
+  const chat: { -readonly [Key in keyof Chat]: Chat[Key] } = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async () => { went.push('take'); return { kind: 'sent' } },
+  }
+  auto.chat = chat
+  const voice = () => { went.push('voice'); chat.voice = null }
+  const record = () => {
+    auto.microphone = {
+      send: () => { went.push('voice'); auto.microphone = null },
+      restart: () => went.push('begun again'),
+      close: () => { went.push('closed'); auto.microphone = null },
+      keep: async () => { auto.microphone = null; chat.voice = voice; return true },
+    }
+  }
+  const tick = async (seconds = 0.1) => {
+    now += seconds * 1000
+    judge!()
+    await microtasks_drain()
+  }
+  return { auto, chat, state, went, take, record, tick }
+}
+
+const speaking: Heard = { quiet: 0, speaking: true, done: null, words: '' }
+const said: Heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+
+test('a recording gives way to a take begun before it went, and goes first', async () => {
+  const { auto, state, went, take, record, tick } = beside()
+  try {
+    record()
+    state.heard = speaking
+    await tick()
+    // The take is heard in its place, and has said nothing yet.
+    take.start()
+    state.heard = null
+    await tick()
+    expect(auto.microphone).toBeNull()
+    await tick()
+    expect(went).toEqual(['voice'])
+    state.heard = said
+    await tick()
+    await tick()
+    expect(went).toEqual(['voice', 'take'])
+    await tick(3)
+    expect(went.filter((one) => one === 'closed' || one === 'begun again')).toEqual([])
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a recording put away for a take while the chat is busy still goes before it', async () => {
+  const { auto, chat, state, went, take, record, tick } = beside()
+  try {
+    record()
+    state.heard = speaking
+    await tick()
+    chat.free = false
+    take.start()
+    state.heard = said
+    await tick()
+    await tick(5)
+    expect(went).toEqual([])
+    chat.free = true
+    await tick()
+    await tick()
+    expect(went).toEqual(['voice', 'take'])
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a recording of nothing closes for a take, which goes as ever', async () => {
+  const { auto, state, went, take, record, tick } = beside()
+  try {
+    record()
+    await tick()
+    take.start()
+    await tick()
+    expect(went).toEqual(['closed'])
+    state.heard = said
+    await tick()
+    expect(went).toEqual(['closed', 'take'])
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a take gives way to the recording begun after it, and both go', async () => {
+  const { auto, state, went, take, record, tick } = beside()
+  try {
+    take.start()
+    state.heard = speaking
+    await tick()
+    await tick(2)
+    record()
+    state.heard = null
+    await tick()
+    await tick()
+    expect(state.phase).toBe('idle')
+    expect(went).toEqual(['take'])
+    state.heard = said
+    await tick()
+    expect(went).toEqual(['take', 'voice'])
+  } finally {
+    auto.dispose()
+  }
 })

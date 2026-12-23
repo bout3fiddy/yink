@@ -25,10 +25,11 @@ import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './st
 import { ChatButton, ChatDrawer, chat_drawer_id } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { chat_named, chat_rooms, type Room } from './chat_lanes'
-import { reads_stored, use_board_chat } from './chat_state'
+import { chat_start_follow, reads_stored, use_board_chat, type StartsOn } from './chat_state'
 import { thread_entries } from './chat_thread'
 import { board_origin_label, global_chats_build } from './global_chats'
 import type { SessionsState } from './board_sessions'
+import { board_default_id, board_label } from '../shared/board_session'
 import { use_latest_while } from './home_latest'
 import { request_page } from './page_in_front'
 import { Lasso, LassoTool } from './lasso'
@@ -548,9 +549,30 @@ function use_draw_chat_toggle(
   return { chat_shown, toggle_chat }
 }
 
+// Beside another board's chat, a new agent starts on the board on screen, and its chat opens.
+function use_starts_on(props: DrawChatProps): StartsOn | undefined {
+  const { board_session: board, chat, sessions, onSelectChat } = props
+  const found = sessions.list?.find((one) => one.id === board)
+  const title = found === undefined ? null : board_label(found)
+  const latest = useRef({ presence: sessions.presence, onSelectChat })
+  latest.current = { presence: sessions.presence, onSelectChat }
+  const elsewhere = board !== chat.session && board !== board_default_id
+  return useMemo(() => {
+    if (board === null || title === null || !elsewhere) return undefined
+
+    const opened = () => {
+      const here = latest.current.presence[board]
+      chat_start_follow(board, [...(here?.listening ?? []), ...(here?.sleeping ?? [])])
+      latest.current.onSelectChat(board, title, null)
+    }
+    return { board, title, opened }
+  }, [board, title, elsewhere])
+}
+
 function DrawChat(props: DrawChatProps) {
   const { chat, board_session, board_ready, canvas, title, other_board, setOpen } = props
-  const talk = use_board_chat(chat, 'board')
+  const starts_on = use_starts_on(props)
+  const talk = use_board_chat({ ...chat, starts_on }, 'board')
   const global_chats = use_draw_global_chats(props, talk)
   use_auto_chat(
     canvas?.talk_board.auto ?? null,

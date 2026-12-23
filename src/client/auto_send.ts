@@ -46,6 +46,8 @@ export const linger = { done: 0, voice: 2 } as const
 const mic_gone_ms = 1500
 // While the last recording is put away, one begun again after a message is awaited this long.
 const mic_asked_ms = 10_000
+// A recording put away for a take shows in its chat within this long, or is no longer there.
+const kept_shown_ms = 1000
 
 // How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
@@ -68,6 +70,9 @@ export type ChatLine = {
     begun: (request_id: string) => void,
     crop?: CropDraft,
   ) => Promise<AsideOutcome>
+
+  // Sends the recording that waits in the chat, with all its field holds; null with none there.
+  readonly voice: ((picture: CropDraft | undefined) => void) | null
 }
 
 // The chat's recorder while it records.
@@ -76,7 +81,14 @@ export type ChatMicrophone = {
   readonly send: (picture: CropDraft | undefined, on: boolean) => void
   readonly restart: () => void
   readonly close: () => void
+
+  // Ends the recording and leaves it with its chat, to be sent. Says whether it is there.
+  readonly keep: () => Promise<boolean>
 }
+
+// A chat's recording put away as a take began, with what was drawn for it: it goes before the
+// take. `kept_ms` is when its chat had it.
+type Owed = { readonly ink: readonly TLShapeId[]; kept_ms: number | null }
 
 const is_ink = (record: TLRecord) =>
   record.typeName === 'shape' && (record.type === 'draw' || record.type === 'highlight')
@@ -88,6 +100,9 @@ export type AutoSendHost = {
   every(ms: number, run: () => void): () => void
   on_dispose?: () => void
 }
+
+// Said, though its words may still be on their way from the models.
+const voiced = (heard: Heard) => heard.speaking || heard.words !== ''
 
 const noop = () => undefined
 let words_owner: AutoSend | null = null
@@ -114,6 +129,11 @@ export class AutoSend {
   private talking_ms = 0
   // The recording a message went from while asking for another, and when.
   private asked: { from: ChatMicrophone; ms: number } | null = null
+  // Whether the chat's recording holds words not yet sent, and what recorded at the last look.
+  private spoke = false
+  private recorded = { chat: false, take: false }
+  private take_ms = 0
+  private owed: Owed | null = null
   private stop_timer: () => void = noop
   private active = false
   private disposed = false
@@ -180,14 +200,19 @@ export class AutoSend {
   // message's, not this one's.
   private forget(ink: readonly TLShapeId[]): void {
     this.ear.forget()
-    for (const id of ink) this.ink.delete(id)
-    this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
+    this.ink_forget(ink)
+    this.spoke = false
     this.spoke_ms = this.host.elapsed_ms()
   }
 
+  private ink_forget(ink: readonly TLShapeId[]): void {
+    for (const id of ink) this.ink.delete(id)
+    this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
+  }
+
   // What the strokes are about: the shapes they cross or go round.
-  private marked(editor: Editor): TLShapeId[] {
-    const about = outlines_of(editor, [...this.ink.keys()]).flatMap(
+  private marked(editor: Editor, ink = [...this.ink.keys()]): TLShapeId[] {
+    const about = outlines_of(editor, ink).flatMap(
       ({ points }) => stroke_pick(editor, points).ids,
     )
     return [...new Set(about)].map((id) => id as TLShapeId).filter((id) => !this.ink.has(id))
@@ -210,7 +235,10 @@ export class AutoSend {
   private async judge(): Promise<void> {
     const { board, microphone, chat } = this
     const phase = board?.take.phase.get() ?? 'idle'
-    if (board) this.stop_seen(board.take)
+    if (board) {
+      this.stop_seen(board.take)
+      this.one_recording(board.take, microphone)
+    }
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting') return
 
@@ -218,20 +246,18 @@ export class AutoSend {
     const heard = talking ? this.ear.heard() : null
     this.words_show(heard)
     if (heard?.speaking) this.voice_ms = now
+    this.spoke_note(heard, phase === 'running')
 
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
     if (this.gone(microphone, talking, now)) this.lingers = null
 
-    // Nothing has followed the last message for as long as it was given: the microphone closes.
-    // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
-    const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
-    const still = talking && this.ink.size === 0 && !heard?.speaking && !heard?.words
-    if (this.lingers !== null && still && idle >= this.lingers) {
+    if (talking && this.lingered(heard, now)) {
       this.lingers = null
       return this.mic_close(board, microphone)
     }
 
     if (!chat.free) return
+    if (board && this.owed !== null) return this.owed_go(chat, board.editor, this.owed)
     if (board && this.stopped.length > 0) return this.stopped_go(chat, board.take)
 
     const said = heard !== null && heard.words !== ''
@@ -277,6 +303,20 @@ export class AutoSend {
     }
   }
 
+  // While a take runs, what is heard is the take's.
+  private spoke_note(heard: Heard | null, taking: boolean): void {
+    if (this.microphone === null) this.spoke = false
+    else if (!taking) this.spoke ||= heard !== null && voiced(heard)
+  }
+
+  // Nothing has followed the last message for as long as it was given: the microphone closes.
+  // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
+  private lingered(heard: Heard | null, now: number): boolean {
+    const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
+    const still = this.ink.size === 0 && (heard === null || !voiced(heard))
+    return this.lingers !== null && still && idle >= this.lingers
+  }
+
   // Whether the microphone was closed: away longer than a new recording takes to begin. One asked
   // for is awaited while the last is put away, and what it is given counts from when it hears.
   private gone(microphone: ChatMicrophone | null, talking: boolean, now: number): boolean {
@@ -290,6 +330,59 @@ export class AutoSend {
     if (talking) this.talking_ms = now
     const awaited = this.asked !== null && now - this.asked.ms < mic_asked_ms
     return !talking && !awaited && now - this.talking_ms > mic_gone_ms
+  }
+
+  // The chat's recorder and a take do not record together: only one is heard, and what the other
+  // held was thrown away. The one begun last goes on. A chat's recording gives way with its words
+  // kept, and they go first; a take gives way stopped, and goes by itself as any does. One of the
+  // chat's that opens late, or that we asked for after a message, is not the person's last press.
+  private one_recording(take: TalkTake, microphone: ChatMicrophone | null): void {
+    const was = this.recorded
+    const now = this.host.elapsed_ms()
+    const phase = take.phase.get()
+    const both = { chat: microphone !== null, take: phase === 'starting' || phase === 'running' }
+    this.recorded = both
+    if (both.take && !was.take) this.take_ms = now
+    if (microphone === null || !both.take || (was.chat && was.take)) return
+
+    this.lingers = null
+    const pressed_last = was.take && this.asked === null && now - this.take_ms >= mic_gone_ms
+    if (pressed_last) return take.stop()
+
+    this.asked = null
+    if (!this.spoke) return microphone.close()
+
+    this.spoke = false
+    const owed: Owed = { ink: [...this.ink.keys()], kept_ms: null }
+    this.owed = owed
+    void microphone.keep().then((kept) => {
+      if (this.owed !== owed) return
+      if (kept) owed.kept_ms = this.host.elapsed_ms()
+      else this.owed = null
+    }, (error: unknown) => {
+      this.owed = null
+      throw error
+    })
+  }
+
+  // The recording put away for a take goes, before the take does. Sent, taken away or turned
+  // from by the person meanwhile, it is theirs, and waits with its chat if it is still there.
+  private async owed_go(chat: ChatLine, editor: Editor, owed: Owed): Promise<void> {
+    if (owed.kept_ms === null) return
+    if (chat.voice === null) {
+      if (this.host.elapsed_ms() - owed.kept_ms > kept_shown_ms) this.owed = null
+      return
+    }
+
+    const ink = owed.ink.filter((id) => this.ink.has(id))
+    this.owed = null
+    this.sending = true
+    try {
+      chat.voice(await this.picture(editor, ink, this.marked(editor, ink)))
+      this.ink_forget(ink)
+    } finally {
+      this.sending = false
+    }
   }
 
   // A take held since the last look, and not by us, the person stopped. Every look counts: the

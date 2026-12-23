@@ -138,6 +138,41 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
   })
 })
 
+// Said to the chat, then a take begun before it went: only the take was sent, and the recording
+// was thrown away. Both go, the words said first ahead.
+test('words said to the chat go before a take begun after them', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'the pen is held through Chromium')
+  await board_pad(browser, async ({ ipad, cli, file, root }) => {
+    expect(cli('feature-on', '--name', 'auto_send')).toMatchObject({ code: 'feature_on' })
+    const sent = messages_sent(ipad)
+    const leave = agent_listening(root, file)
+    try {
+      await ipad.reload()
+      await expect(ipad.getByTestId('chat-presence')).toHaveAttribute('data-present', 'true')
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      await pen_take(ipad)
+      await chat_open(ipad)
+      const row = ipad.getByRole('group', { name: 'Recording', exact: true })
+      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+      await expect(row).toBeVisible()
+      await said(ipad)
+      await finger_hold(ipad, rail.getByRole('button', { name: 'Pen', exact: true }), hold_ms + 160)
+      await microphone_wake(ipad)
+      await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
+      await expect.poll(() => sent).toEqual(['"voice"'])
+      await expect(row).toBeHidden()
+      await said(ipad)
+      await expect.poll(() => sent).toEqual(['"voice"', 'Talked while sketching'])
+    } finally {
+      await leave()
+    }
+  })
+})
+
 // The first try of it on an iPad was here, and nothing went: only the board's own page listened.
 test('it goes by itself from the sheet on Home too, and the microphone closes with each message', async ({ browser }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {

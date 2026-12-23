@@ -643,3 +643,66 @@ test('an agent stays at work on Home while a helper it started works', async ({ 
     cleanup()
   }
 })
+
+const fold_rest = (card: ReturnType<Page['locator']>) =>
+  card.evaluate((element) =>
+    Promise.all(
+      element.closest('.fold')!.getAnimations({ subtree: true }).map((one) => one.finished),
+    ),
+  )
+
+// The chat of one board open beside another, a new agent starts on the board on screen: on
+// 2026-12-23 one started from Issues joined the board of the chat, and was asked there instead.
+test.describe('beside another board', () => {
+  test.use({
+    except: { check: 'lifetime', reason: 'An open chat stays beside the board turned to.' },
+  })
+
+  test('an agent started beside another board\'s chat joins the board on screen', async ({ browser }) => {
+    const { root, cleanup } = agent_board()
+    const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+    const ipad = await context.newPage()
+
+    try {
+      await start_disposable(root)
+      const talked = String(command(root, 'session-create', '--name', 'Branding').session.id)
+      const created = command(root, 'session-create', '--name', 'Issues')
+      const seen = String(created.session.id)
+      const names = (session: string): string[] =>
+        command(root, 'whiteboard-members', '--session', session).members
+          .map((one: { label: string }) => one.label)
+      const join = ['--session', talked, '--label', 'Marlow', '--out', path.join(root, 'm.json')]
+      expect(command(root, 'whiteboard-join', ...join).code).toBe('joined')
+      const beside = ['--session', seen, '--label', 'Rook', '--out', path.join(root, 'r.json')]
+      expect(command(root, 'whiteboard-join', ...beside).code).toBe('joined')
+
+      await ipad.goto(`${new URL(String(created.stage_url)).origin}/s/${talked}`)
+      await chat_open(ipad)
+      await ipad.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+      const jump = ipad.getByRole('textbox', { name: 'Jump to a board or chat' })
+      await jump.fill('iss')
+      await jump.press('Enter')
+      await expect(ipad).toHaveURL(new RegExp(`/s/${seen}`))
+      const origin = ipad.locator('.chat__origin-link')
+      await expect(origin).toContainText('Branding')
+
+      await ipad.getByRole('button', { name: 'Start an agent' }).click()
+      const offer = ipad.getByRole('group', { name: 'Start an agent' })
+      await expect(offer).toContainText('Starts on Issues, in a new chat.')
+      await expect(jump).toHaveCount(0)
+      await fold_rest(offer)
+      await shot(ipad, 'starts-on-screen')
+      await offer.getByRole('button', { name: 'Start Claude' }).click()
+      await expect(origin).toHaveCount(0)
+      await expect.poll(() => names(seen).length, { timeout: joined_ms }).toBe(2)
+      expect(names(talked)).toEqual(['Marlow'])
+
+      // The chat that opens turns to the agent started, not to the one already there.
+      const added = names(seen).find((name) => name !== 'Rook')!
+      await expect(pill_name(ipad)).toHaveText(added, { timeout: joined_ms })
+    } finally {
+      await context.close()
+      cleanup()
+    }
+  })
+})

@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { time_real } from '../shared/time'
+import type { CropDraft } from '../shared/chat_crop'
 import type { AutoSend } from './auto_send'
 import { chat_scope, type ChatScope } from './chat_scope'
 import type { ChatProps } from './chat_pane'
@@ -65,6 +66,11 @@ export function use_auto_chat(auto: AutoSend | null, props: Chat): void {
 
     const sends = linked && online && chat.crew.length > 0
     const free = sends && !composer.busy && composer.pending === null
-    auto.chat = { free, agents: chat.agents, lane: lane ?? null, aside: composer.aside }
+    const voice_go = (picture: CropDraft | undefined) => {
+      if (picture) composer.picture_add(picture)
+      composer.send()
+    }
+    const voice = composer.voice ? voice_go : null
+    auto.chat = { free, agents: chat.agents, lane: lane ?? null, aside: composer.aside, voice }
   })
 }

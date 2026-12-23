@@ -492,7 +492,23 @@ function reads_store(session: string, reads: Reads): void {
 // device opens its chat once it joins.
 type LaneSelection =
   | { phase: 'selected' }
-  | { phase: 'waiting'; crew: readonly string[]; at_ms: number }
+  | { phase: 'waiting'; crew: readonly string[]; at_ms: number; there?: true }
+
+// An agent started on a board from the chat of another, by the board: who was there before it.
+// The board's own chat, opened by the start, turns to the agent once the board names it.
+const started_there = new Map<string, LaneSelection>()
+
+type Waiting = Extract<LaneSelection, { phase: 'waiting' }>
+
+// Read only from the start on, a crew does not say who came last: the board does.
+function crew_new({ crew, there }: Waiting, chat: ChatShown): string | undefined {
+  return chat.crew.find((name) => !crew.includes(name) && (!there || name === chat.started))
+}
+
+export function chat_start_follow(board: string, crew: readonly string[]): void {
+  started_there.set(board, { phase: 'waiting', crew, at_ms: Date.now(), there: true })
+}
+
 
 type ChatSurface = 'board' | 'sheet'
 
@@ -542,7 +558,8 @@ function use_chat_lane(
 
     if (kept !== null && kept !== chosen) lane_keep(kept)
   }, [chosen, joined, lane_keep])
-  const selection = useRef<LaneSelection>({ phase: 'selected' })
+  const there = surface === 'board' && !kept ? started_there.get(session) : undefined
+  const selection = useRef<LaneSelection>(there ?? { phase: 'selected' })
   const crew = useRef(chat.crew)
   crew.current = chat.crew
   const follow = useCallback(() => {
@@ -553,17 +570,19 @@ function use_chat_lane(
     if (waiting.phase === 'selected') return
 
     if (Date.now() - waiting.at_ms > follow_ms_max) {
+      started_there.delete(session)
       selection.current = { phase: 'selected' }
       return
     }
 
-    const joined_now = chat.crew.find((name) => !waiting.crew.includes(name))
+    const joined_now = crew_new(waiting, chat)
 
     if (joined_now === undefined) return
 
+    started_there.delete(session)
     selection.current = { phase: 'selected' }
     lane_set(joined_now)
-  }, [chat.crew, lane_set])
+  }, [session, chat.crew, chat.started, lane_set])
   return { lane, lane_set, follow }
 }
 
@@ -646,9 +665,20 @@ type BoardChatProps = {
   viewing_context?: { readonly board: string; readonly page?: string }
   first?: ChatResponse
 
+  // The board on screen, where it is not this chat's: a new agent starts there.
+  starts_on?: StartsOn
+
   // Only these of the board's chats, by the id of the agent that began each, as a workflow's
   // panel shows them. What is read and where a message goes are still the whole board's.
   chats?: readonly string[]
+}
+
+export type StartsOn = {
+  readonly board: string
+  readonly title: string
+
+  // Its chat takes this one's place, to talk to the agent as it joins.
+  readonly opened: () => void
 }
 
 // The board's chat kept to some of its chats, by the id of the agent that began each: their
@@ -718,7 +748,7 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
     (id: string) => void event_stop(session, id).then(refresh, refresh),
     [session, refresh],
   )
-  const agents = use_agent_actions(session, refresh, follow)
+  const agents = use_agent_actions(session, refresh, follow, props.starts_on)
   return {
     chat: shown,
     joined,
@@ -756,11 +786,19 @@ export type AgentActions = {
 
   // The level a working agent thinks at from the person's next message, by its id.
   think: (member: string, effort: Effort) => Promise<AgentOutcome>
+
+  // The board a new agent starts on, by its title, where that is not the chat's own.
+  start_place?: string
 }
 
 export type AgentOutcome = 'done' | 'refused' | 'unpaired' | 'changed'
 
-function use_agent_actions(session: string, refresh: () => void, follow: () => void): AgentActions {
+function use_agent_actions(
+  session: string,
+  refresh: () => void,
+  follow: () => void,
+  starts_on?: StartsOn,
+): AgentActions {
   // A stale picker must fetch a new offer before the person retries.
   const [revision, revise] = useState(0)
   return useMemo(() => {
@@ -772,7 +810,14 @@ function use_agent_actions(session: string, refresh: () => void, follow: () => v
       return outcome ? 'done' : 'refused'
     }
     return {
-      start: (agent, chat, model, effort, about) => {
+      start: async (agent, chat, model, effort, about) => {
+        // One that carries a chat on joins the board that chat is on.
+        if (starts_on !== undefined && chat === undefined) {
+          const { board, opened } = starts_on
+          const outcome = await told(agent_start(board, agent, chat, model, effort, about))
+          if (outcome === 'done') opened()
+          return outcome
+        }
         follow()
         return told(agent_start(session, agent, chat, model, effort, about))
       },
@@ -780,8 +825,9 @@ function use_agent_actions(session: string, refresh: () => void, follow: () => v
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
       models: () => agent_models(session),
       think: (member, effort) => told(agent_think(session, member, effort)),
+      ...(starts_on !== undefined && { start_place: starts_on.title }),
     }
-  }, [session, refresh, follow, revision])
+  }, [session, refresh, follow, revision, starts_on])
 }
 
 // Whether an agent is connected now to hear what is sent, or null until the board has said.

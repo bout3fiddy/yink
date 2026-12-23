@@ -371,11 +371,14 @@ test('two chats on one board judge only their own microphone', async () => {
   const sends: string[] = []
   const listen = (scope: ChatScope, name: string) => {
     const auto = scope.auto_send(null)
-    auto.chat = { free: true, agents: [], lane: null, aside: async () => ({ kind: 'sent' }) }
+    auto.chat = {
+      free: true, agents: [], lane: null, voice: null, aside: async () => ({ kind: 'sent' }),
+    }
     auto.microphone = {
       send: () => { sends.push(name) },
       close: () => {},
       restart: () => {},
+      keep: async () => false,
     }
     return auto.ear
   }

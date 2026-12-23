@@ -232,7 +232,10 @@ function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope 
   }
   const said = trouble || (dead ? silent_text : null)
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
-  return { ...mends, capture, said, trouble_set, recording, start, pause, resume, discard, finish }
+  // Ends it and keeps it with its chat. Says whether the chat has it.
+  const keep = async () => (recording() ? save() : false)
+  const acts = { recording, start, pause, resume, discard, finish, keep }
+  return { ...mends, ...acts, capture, said, trouble_set }
 }
 
 // Turned to another chat, the composer closed, or, on a touch screen, the app put away: the
@@ -382,6 +385,7 @@ function recording_on(recorder: ReturnType<typeof use_recorder>, send: () => voi
       again()
     },
     close: () => recorder.discard(),
+    keep: recorder.keep,
   }
 }
 

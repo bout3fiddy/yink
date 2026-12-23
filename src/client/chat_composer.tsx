@@ -67,7 +67,8 @@ function use_sent_by_itself(voice: Voice, props: ChatProps, own_scope: ChatScope
       if (on) voice.send_on()
       else voice.send()
     }
-    auto.microphone = { send, restart: voice.restart, close: voice.close }
+    const { restart, close, keep } = voice
+    auto.microphone = { send, restart, close, keep }
     return () => void (auto.microphone = null)
   })
 }

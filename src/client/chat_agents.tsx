@@ -80,6 +80,9 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
   return (
     <div ref={turned} className="chat__start">
       <p className="chat__empty-title">No agent here yet.</p>
+      {actions.start_place && (
+        <p className="chat__start-note">{start_line(actions.start_place)}</p>
+      )}
       <div className="chat__start-offer">
         <AgentRows names={startable} verb="Start" models={actions.models} press={press.start} />
       </div>
@@ -268,6 +271,7 @@ export function AgentsCrew(props: CrewProps) {
           startable={startable}
           told={open === 'start' ? told : null}
           models={actions.models}
+          place={actions.start_place}
           cancel={() => show(null)}
           start={(name, model, effort) => done(actions.start(name, undefined, model, effort))}
         />
@@ -301,7 +305,9 @@ function CrewButton({ label, open, press, children }: CrewButtonProps) {
 }
 
 const start_title = 'Start an agent'
-const start_line = 'Each agent gets a new chat.'
+// Beside another board's chat, the agent starts on the board on screen, which is named.
+const start_line = (place: string | undefined) =>
+  place === undefined ? 'Each agent gets a new chat.' : `Starts on ${place}, in a new chat.`
 
 type OfferProps = {
   open: boolean
@@ -310,6 +316,7 @@ type OfferProps = {
   // How the last Start pressed here went, in words, or nothing to say.
   told: string | null
   models: Models
+  place?: string
   cancel: () => void
   start: Start
 }
@@ -317,7 +324,7 @@ type OfferProps = {
 // Each agent set up on the Mac, to start in a chat of its own. On a phone held upright the offer
 // rises from the foot of the chat as wide as the screen, and the plus stays a plus; elsewhere it
 // is a card under the plus, which turns to a cross that puts it away. Escape puts either away.
-function StartOffer({ open, startable, told, models, cancel, start }: OfferProps) {
+function StartOffer({ open, startable, told, models, place, cancel, start }: OfferProps) {
   const phone = use_media(sheet_query)
   const offer = (
     <>
@@ -332,7 +339,7 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
         name="agent-start"
         open={open}
         title={start_title}
-        line={start_line}
+        line={start_line(place)}
         close={cancel}
       >
         {offer}
@@ -355,7 +362,7 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
         }}
       >
         <p className="chat__sheet-title">{start_title}</p>
-        <p>{start_line}</p>
+        <p>{start_line(place)}</p>
         {offer}
       </div>
     </Fold>
