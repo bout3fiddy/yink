@@ -90,7 +90,7 @@ export function request_frame(
 const carried_keys = {
   crop: ['session', 'width', 'height', 'bytes', 'sha256'],
   video: ['session', 'type', 'bytes', 'sha256', 'seconds'],
-  voice: ['session', 'type', 'seconds', 'bytes', 'sha256', 'peaks', 'early'],
+  voice: ['session', 'type', 'seconds', 'bytes', 'sha256', 'peaks', 'early', 'raw'],
 } as const
 
 function known(carried: unknown, keys: readonly string[]): unknown {

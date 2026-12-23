@@ -928,7 +928,9 @@ export function request_words(request: HostRequest, person: string | null = null
   const carried: string[] = []
 
   if (request.voice !== undefined) {
-    carried.push(request.transcript === undefined ? 'a recording, not yet heard' : 'a recording')
+    const sound = 'a recording of sound, such as music, not speech: listen, do not transcribe it'
+    const speech = request.transcript === undefined ? 'a recording, not yet heard' : 'a recording'
+    carried.push((request.voice as { raw?: unknown }).raw === true ? sound : speech)
   }
 
   if (request.crop !== undefined) carried.push('pictures')

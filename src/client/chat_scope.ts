@@ -21,6 +21,7 @@ import {
   voice_ability,
   type Held,
   type Lifetime,
+  type MicrophoneWanted,
   type PrimeEvents,
   type Recording,
   type Stop,
@@ -39,7 +40,7 @@ export type ChatScope = {
   readonly primed: PrimeEvents
   after(ms: number, run: () => void): Stop
   every(ms: number, run: () => void): Stop
-  record(full: () => void, spent?: VoiceSpent): Promise<Recording | null>
+  record(full: () => void, spent?: VoiceSpent, raw?: boolean): Promise<Recording | null>
   auto_send(board: AutoSend['board']): Listening
   pause(): void
   resume(): void
@@ -211,13 +212,14 @@ export function chat_scope(session: string, time: Time = time_real): ChatScope {
   const primer = scope_primer(life, time)
   const ears = scope_ears(session, life)
   const timers: HealTimers = { elapsed_ms: life.elapsed_ms, after: life.after, every: life.every }
-  const open_for = (sig: AbortSignal) => (plain: boolean) => microphone_open(plain, time, sig)
+  const open_for = (sig: AbortSignal) => (plain: MicrophoneWanted) =>
+    microphone_open(plain, time, sig)
   const scope: ChatScope = {
     get signal() { return life.signal },
     primed: primer.events,
     after: life.after,
     every: life.every,
-    record: (full, spent) =>
+    record: (full, spent, raw) =>
       record_in_scope(
         session,
         full,
@@ -231,6 +233,7 @@ export function chat_scope(session: string, time: Time = time_real): ChatScope {
           on_end: life.on_end,
         },
         spent,
+        raw,
       ),
     auto_send: ears.auto_send,
     pause() {

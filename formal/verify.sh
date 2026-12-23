@@ -304,6 +304,12 @@ mutate Speech PartialFinal Words
 mutate Speech KeepInterim Clears
 mutate Speech LeakAudio Privacy
 
+check HoldRecord HoldRecord pass
+mutate HoldRecord AutoSendsHeld ByHand
+mutate HoldRecord HearsHeld Unheard
+mutate HoldRecord StopOnCancel UnderFinger
+mutate HoldRecord LateMicrophone Quiet
+
 check VoiceKeep VoiceKeep pass
 mutate VoiceKeep ByRequest Sealed
 mutate VoiceKeep AddToday Retained

@@ -60,7 +60,7 @@ function use_sent_by_itself(voice: Voice, props: ChatProps, own_scope: ChatScope
   use_auto_chat(own, props)
   const auto = alone ? own : board
   useEffect(() => {
-    if (auto === null || !voice.recording) return
+    if (auto === null || !voice.recording || voice.raw) return
 
     const send = (picture: CropDraft | undefined, on: boolean) => {
       if (picture) composer.picture_add(picture)
@@ -252,7 +252,8 @@ function last_shown({ composer, voice, talk }: LastProps) {
     !!composer.selection ||
     !!composer.crop ||
     filmed ||
-    voice.open
+    // Sound being held brings no Send: it would come up under the finger, and the lift press it.
+    (voice.open && !voice.raw)
   return { voice: speakable, send: content || !speakable }
 }
 

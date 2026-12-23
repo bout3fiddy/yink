@@ -299,7 +299,8 @@ export function ear_open(
     const request = JSON.parse(line) as { id: string; state: string; voice?: Said }
 
     // A request already in hand was heard when it was taken: its agent has the words.
-    if (!request.voice || request.state === 'working') return line
+    // Sound recorded as sound is not speech: the agent is given it as it is.
+    if (!request.voice || request.voice.raw === true || request.state === 'working') return line
 
     const received = request.state === 'received' || (await told(request.id, 'received'))
     const sound = received ? await voice_fetch(binding, port, request.id, signal) : null
@@ -325,7 +326,7 @@ export function ear_open(
   }
 }
 
-type Said = { type: string; early?: unknown }
+type Said = { type: string; early?: unknown; raw?: unknown }
 
 // A recording heard as it was made is named for its draft, so the ear finds what it heard of
 // it then and hears only the rest.

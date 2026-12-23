@@ -99,8 +99,8 @@ export function voice_decode(value: unknown, session: string) {
   if (voice_container(bytes) !== value.type) return null
 
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const { type, seconds, peaks, early } = value
-  const drawn = { ...(peaks && { peaks }), ...(early && { early }) }
+  const { type, seconds, peaks, early, raw } = value
+  const drawn = { ...(peaks && { peaks }), ...(early && { early }), ...(raw && { raw }) }
   const ref: VoiceRef = { session, type, seconds, ...drawn, bytes: bytes.length, sha256 }
   assert(voice_ref_valid(ref, session), 'only a bounded recording follows its reference')
   return { ref, png: value.audio }

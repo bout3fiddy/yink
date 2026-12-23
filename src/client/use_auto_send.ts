@@ -71,7 +71,8 @@ export function use_auto_chat(auto: AutoSend | null, props: Chat): void {
       composer.send()
     }
     const waiting = composer.voice
-    const voice = waiting ? voice_go : null
+    // Sound recorded by holding waits for its person: nothing sends it by itself.
+    const voice = waiting && !waiting.raw ? voice_go : null
     auto.chat = {
       free,
       agents: chat.agents,

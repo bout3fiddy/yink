@@ -73,7 +73,8 @@ export function voice_joined(
   }
   const { session, type } = prior
   const heard = piece.early !== undefined && after === prior.audio && { early: piece.early }
-  const draft = { session, type, seconds, audio: bytes_base64(whole), ...drawn, ...heard }
+  const raw = prior.raw && piece.raw && { raw: piece.raw }
+  const draft = { session, type, seconds, audio: bytes_base64(whole), ...drawn, ...heard, ...raw }
   return voice_draft_valid(draft, session) ? draft : null
 }
 

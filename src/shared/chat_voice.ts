@@ -32,6 +32,8 @@ export type VoiceDraft = {
   // The draft its sound was sent in as it was recorded (`server/voice_early.ts`), for an ear
   // that heard it then.
   early?: string
+  // Sound, not speech: recorded while the microphone was held. No transcriber hears it.
+  raw?: true
 }
 
 export const voice_early_pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -58,11 +60,15 @@ export const voice_peaks_valid = (peaks: unknown): peaks is number[] =>
   peaks.length <= voice_peaks_max &&
   peaks.every((peak) => Number.isInteger(peak) && peak >= 0 && peak <= voice_peak_max)
 
-const drawn_valid = (value: { peaks?: unknown; early?: unknown }, keys: number) => {
+type Drawn = { peaks?: unknown; early?: unknown; raw?: unknown }
+const drawn_valid = (value: Drawn, keys: number) => {
   const drawn = value.peaks !== undefined
   const early = value.early !== undefined
+  const raw = value.raw !== undefined
   return (
-    Object.keys(value).length === keys + Number(drawn) + Number(early) &&
+    Object.keys(value).length === keys + Number(drawn) + Number(early) + Number(raw) &&
+    // Sound alone was never sent ahead for a transcriber.
+    (!raw || (value.raw === true && !early)) &&
     (!drawn || voice_peaks_valid(value.peaks)) &&
     (!early || (typeof value.early === 'string' && voice_early_pattern.test(value.early)))
   )
