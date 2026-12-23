@@ -8,6 +8,7 @@ import {
   feed_batch_max,
   feed_name_valid,
   type FeedBatchRequest,
+  type FeedPingEvent,
   type FeedQueryItem,
   type SqlValue,
 } from '../shared/data_feed'
@@ -66,6 +67,75 @@ function parse_batch(body: unknown): FeedQueryItem[] | null {
   return out
 }
 
+const feed_stream_open = (
+  request: Request,
+  name: string,
+  store: SqliteFeedStore,
+  time: Time,
+): ReadableStream<Uint8Array> => {
+  const encoder = new TextEncoder()
+  let unsubscribe: (() => void) | null = null
+  let keepalive: TimerHandle | null = null
+  let detach: (() => void) | null = null
+  let stop: (() => void) | null = null
+  let send: ((line: string) => void) | null = null
+  let pending: FeedPingEvent | null = null
+  let closed = false
+
+  const event = (payload: FeedPingEvent) =>
+    `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
+  assert(keepalive_ms > 0, 'keepalive interval is positive')
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const close = () => {
+        if (closed) return
+        closed = true
+        pending = null
+        detach?.()
+        detach = null
+        unsubscribe?.()
+        unsubscribe = null
+        if (keepalive !== null) time.timeout_clear(keepalive)
+        keepalive = null
+        assert(unsubscribe === null && keepalive === null, 'stream resources are released')
+        try { controller.close() } catch {}
+      }
+      stop = close
+      send = (line) => {
+        try { controller.enqueue(encoder.encode(line)) } catch { close() }
+      }
+      const stalled = () => controller.desiredSize !== null && controller.desiredSize <= 0
+      const push = (payload: FeedPingEvent) => {
+        if (closed) return
+        if (stalled()) {
+          pending = payload
+          return
+        }
+        send?.(event(payload))
+      }
+      const ping = () => {
+        keepalive = null
+        if (closed) return
+        if (!stalled()) send?.(`: ping ${time.now_ms()}\n\n`)
+        if (!closed) keepalive = time.timeout_set(ping, keepalive_ms, true)
+      }
+      push(store.ping_of(name))
+      unsubscribe = store.subscribe(name, push)
+      keepalive = time.timeout_set(ping, keepalive_ms, true)
+      detach = body_grant(request)?.own(close) ?? null
+    },
+    pull() {
+      if (!pending || closed) return
+      const payload = pending
+      pending = null
+      assert(!pending && payload.feed === name, 'pending revision is taken once for this feed')
+      send?.(event(payload))
+      stop?.()
+    },
+    cancel() { stop?.() },
+  })
+}
+
 function feed_stream_response(
   request: Request,
   name: string,
@@ -73,60 +143,7 @@ function feed_stream_response(
   time: Time,
 ): Response {
   assert(feed_name_valid(name), 'stream feed name is valid')
-  const encoder = new TextEncoder()
-  let unsubscribe: (() => void) | null = null
-  let keepalive: TimerHandle | null = null
-  let detach: (() => void) | null = null
-  let stop: (() => void) | null = null
-  let closed = false
-
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const close = () => {
-        if (closed) return
-        closed = true
-        detach?.()
-        detach = null
-        unsubscribe?.()
-        unsubscribe = null
-        if (keepalive !== null) time.timeout_clear(keepalive)
-        keepalive = null
-        try {
-          controller.close()
-        } catch {}
-      }
-      stop = close
-      const push = (payload: { feed: string; rev: number; updated_ms: number }) => {
-        if (closed) return
-        try {
-          const line =
-            `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
-          controller.enqueue(encoder.encode(line))
-        } catch {
-          close()
-        }
-      }
-      const ping = () => {
-        keepalive = null
-        if (closed) return
-        try {
-          controller.enqueue(encoder.encode(`: ping ${time.now_ms()}\n\n`))
-          keepalive = time.timeout_set(ping, keepalive_ms, true)
-        } catch {
-          close()
-        }
-      }
-      push(store.ping_of(name))
-      unsubscribe = store.subscribe(name, push)
-      keepalive = time.timeout_set(ping, keepalive_ms, true)
-      detach = body_grant(request)?.own(close) ?? null
-    },
-    cancel() {
-      stop?.()
-    },
-  })
-
-  assert(keepalive_ms > 0, 'keepalive interval is positive')
+  const stream = feed_stream_open(request, name, store, time)
   return new Response(stream, {
     status: 200,
     headers: {
