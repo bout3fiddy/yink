@@ -389,9 +389,9 @@ export function script_edit_read(value: unknown): ScriptEdit | null {
 
   if (!keys_only(asked, ['update', 'remove', 'add'])) return null
 
-  const update = asked.update ?? []
-  const remove = asked.remove ?? []
-  const add = asked.add ?? []
+  const update = asked.update === undefined ? [] : asked.update
+  const remove = asked.remove === undefined ? [] : asked.remove
+  const add = asked.add === undefined ? [] : asked.add
 
   if (!Array.isArray(update) || !Array.isArray(add) || !ids_valid(remove, script_ids_max)) {
     return null
