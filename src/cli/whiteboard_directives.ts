@@ -72,9 +72,9 @@ const capabilities = [
     name: yes_capability,
     argv: 'answer',
     how: [
-      'End an answer that needs a go-ahead with an empty line, "Asks:", then lines "1. Push to',
-      'main?" or "2. Tables? [Swipe | Smaller]", your pick first. Yes means go ahead; one not',
-      'answered is no yes. Eight at most.',
+      'End an answer with what you ask, never in a sentence: an empty line, "Asks:", then lines',
+      '"1. Push to main?" or "2. Tables? [Swipe | Smaller]", your pick first. No means do not;',
+      'one not answered is no yes. Eight at most.',
     ].join(' '),
   },
   {

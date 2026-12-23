@@ -37,6 +37,7 @@ import { Users } from '@phosphor-icons/react/dist/csr/Users'
 import { UserPlus } from '@phosphor-icons/react/dist/csr/UserPlus'
 import { EyeSlash } from '@phosphor-icons/react/dist/csr/EyeSlash'
 import { SlidersHorizontal } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
+import { ThumbsDown } from '@phosphor-icons/react/dist/csr/ThumbsDown'
 import { ThumbsUp } from '@phosphor-icons/react/dist/csr/ThumbsUp'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { X } from '@phosphor-icons/react/dist/csr/X'
@@ -166,10 +167,14 @@ export const icon_boards = (
   </svg>
 )
 export const icon_import = glyph(Paperclip, 20)
-// Yes to what an agent asks: an outline to press, full once it is said.
+// Yes and no to what an agent asks: an outline to press, full once it is said.
 export const icon_thumb = glyph(ThumbsUp)
 export const icon_thumb_full = (
   <ThumbsUp size={icon_size_px} weight="fill" aria-hidden="true" focusable="false" />
+)
+export const icon_thumb_down = glyph(ThumbsDown)
+export const icon_thumb_down_full = (
+  <ThumbsDown size={icon_size_px} weight="fill" aria-hidden="true" focusable="false" />
 )
 export const icon_plus = glyph(Plus, 20)
 // The board's pages, one on top of another.

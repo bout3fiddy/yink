@@ -142,6 +142,7 @@
 .button:where(
     [data-kind='icon'],
     [data-kind='yes'],
+    [data-kind='no'],
     [data-kind='disc'],
     [data-kind='close'],
     [data-kind='send']
@@ -179,6 +180,15 @@
 
 .button:where([data-kind='yes'][aria-pressed='true']) {
   background: var(--moss);
+}
+
+.button:where([data-kind='no']) {
+  color: var(--lead);
+}
+
+.button:where([data-kind='no'][aria-pressed='true']) {
+  background: var(--blotter);
+  color: var(--ink);
 }
 
 .button:where([data-kind='icon'], [data-kind='close']):disabled {
@@ -254,6 +264,7 @@
   .button:where(
       [data-kind='icon'],
       [data-kind='yes'][aria-pressed='false'],
+      [data-kind='no'][aria-pressed='false'],
       [data-kind='close'],
       [data-kind='row'],
       [data-kind='stop-edged'],

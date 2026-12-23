@@ -8,6 +8,7 @@
 //   danger    what cannot be undone: a rose word
 //   pill      a word that never changes, on green; pill-quiet, on the blotter
 //   yes       44 round, a green thumb; pressed, full on pale moss: yes to what an agent asks
+//   no        the same turned down, grey; pressed, full in ink on the blotter
 //   icon      44 round; disc, on a 40 stone; close, a grey cross; send, the green disc
 //   stop      the white stone that ends what an agent does; stop-edged, its mark on a line
 //   play-edged  Play on a line, where stop-edged will stand: edged and drawn in green
@@ -35,6 +36,7 @@ export type ButtonKind =
   | 'pill'
   | 'pill-quiet'
   | 'yes'
+  | 'no'
   | 'icon'
   | 'disc'
   | 'close'

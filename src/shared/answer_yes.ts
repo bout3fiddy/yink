@@ -1,4 +1,4 @@
-// Questions an agent ends its answer with, for the person to say yes to with a thumb. They are
+// Questions an agent ends its answer with, for the person to answer with a thumb. They are
 // carried in the words it already sends, last in the answer, so no request, journal or host
 // changes meaning, and an app that knows nothing of them still shows words that read well.
 //
@@ -8,9 +8,12 @@
 //   1. Push to main once tests pass?
 //   2. Wide tables on the phone? [Swipe sideways | Smaller text]
 //
-// A question with no choices is answered yes. One with choices is answered with one of them,
-// and the agent puts the one it would take first. There is no way to press no: what is not a
-// yes is typed.
+// A question with no choices is answered yes or no. One with choices is answered with one of
+// them, and the agent puts the one it would take first.
+//
+// Agents forget the block, and ask in a sentence: "Shall I build it?" So a go-ahead asked for in
+// an answer's last words is read as such a question too (`spoken`). Only what a plain yes or no
+// answers is: which of two, or what and how, stays words.
 //
 // The reply is an ordinary message: each question answered, as it was asked, with its answer
 // after it, then whatever the person typed. The agent reads it with nothing to look up, and the
@@ -25,22 +28,22 @@ import { assert } from './assert'
 export type YesAsk = {
   readonly text: string
 
-  // Two to four words to choose from, the agent's own pick first; none for a plain yes.
+  // A few words to choose from, the agent's own pick first; none for a plain yes or no.
   readonly choices?: readonly string[]
 }
 
-// What the person picked for each question, by its place: a choice, 0 for a plain yes, or null
-// for a question they have not answered.
+// What the person picked for each question, by its place: a choice, 0 for a plain yes and 1 for
+// a plain no, or null for a question they have not answered.
 export type YesPicks = readonly (number | null)[]
 
-export const yes_header = 'Asks:'
 export const yes_asks_max = 8
-export const yes_text_max = 160
-export const yes_choices_max = 4
-export const yes_choice_max = 40
-export const yes_word = 'Yes'
+export const yes_text_max = 240
+export const yes_choices_max = 6
+export const yes_choice_max = 80
+const plain_words = ['Yes', 'No'] as const
 
-const line_pattern = /^(\d)\. (\S.*)$/u
+const header_pattern = /^\**asks\**:?\**$/iu
+const line_pattern = /^(\d)[.)] +(\S.*)$/u
 const choices_pattern = /^(.*\S) \[([^[\]]+)\]$/u
 const unplain = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 
@@ -66,23 +69,37 @@ function ask_read(words: string): YesAsk | null {
     : null
 }
 
-export type YesAnswer = { readonly lead: string; readonly asks: readonly YesAsk[] }
+export type YesAnswer = {
+  readonly lead: string
+  readonly asks: readonly YesAsk[]
 
-// The questions an answer ends with and the words before them, or null for an answer with none.
-// Exact: numbered from 1, a line each, with nothing after them. Anything else stays words.
+  // Asked in its sentences, not in a block. The words before them are then the answer less a
+  // last paragraph that only asks: what is asked in passing stays where it was said.
+  readonly spoken?: true
+}
+
+// The questions an answer ends with and the words before them, or null for one with none.
 export function answer_yes(text: string): YesAnswer | null {
   assert(typeof text === 'string', 'an answer is text')
-  const whole = text.trimEnd()
-  const at = whole.lastIndexOf(`\n\n${yes_header}\n`)
-  const block = at < 0 ? whole : whole.slice(at + 2)
-  const [header, ...lines] = block.split('\n')
+  const lines = text.trimEnd().split('\n')
+  const at = lines.map((line) => header_pattern.test(line.trim())).lastIndexOf(true)
+  const asks = at < 0 ? null : asks_read(lines.slice(at + 1))
 
-  if (header !== yes_header || lines.length === 0 || lines.length > yes_asks_max) return null
+  if (asks === null) return answer_spoken(text.trimEnd())
 
+  assert(asks.length > 0, 'a block asks something')
+  return { lead: lines.slice(0, at).join('\n').trimEnd(), asks }
+}
+
+// Numbered from 1, a line each, with nothing after them. Anything else stays words.
+function asks_read(block: readonly string[]): readonly YesAsk[] | null {
+  const lines = block.map((line) => line.trim()).filter((line) => line !== '')
   const asks: YesAsk[] = []
 
+  if (lines.length === 0 || lines.length > yes_asks_max) return null
+
   for (const [index, line] of lines.entries()) {
-    const match = line_pattern.exec(line.trimEnd())
+    const match = line_pattern.exec(line)
     const ask = match?.[1] === String(index + 1) ? ask_read(match[2]!) : null
 
     // The same question twice could not be told apart in the reply.
@@ -92,17 +109,69 @@ export function answer_yes(text: string): YesAnswer | null {
   }
 
   assert(asks.length === lines.length, 'every line is a question')
-  return { lead: at < 0 ? '' : whole.slice(0, at), asks }
+  return asks
 }
 
-const choices_count = (ask: YesAsk) => ask.choices?.length ?? 1
+// A question as it reads: the marks an agent dresses its words with are not shown.
+export const yes_shown = (text: string) => text.replace(/\*\*|`/gu, '')
+
+// Whether an answer's words, its questions taken out, still ask them.
+export const yes_repeats = (yes: YesAnswer, text: string) =>
+  yes.spoken === true && yes.lead === text.trimEnd()
+
+// A go-ahead asked for in a sentence: "Shall I …?", perhaps after "Once it is green, …".
+const offer_pattern = new RegExp(
+  '^(?:(?:if|when|once|after|so|and|then)\\b[^?]*, )?' +
+    '(?:(?:shall|should|may|can) I|(?:do you|would you) (?:want|like) me to|want me to|' +
+    '(?:is|are) (?:this|that|it|these|those) (?:ok|okay|all right|alright|fine)\\b)[^?]*\\?$',
+  'iu',
+)
+const either_pattern = /\b(?:or|which|what|how|where|who)\b/iu
+const spoken_parts_max = 3
+
+// Read where an answer closes: its last few paragraphs, never code, a quote or a table.
+function answer_spoken(text: string): YesAnswer | null {
+  const parts = text.replace(/^```[^]*?(?:^```$|(?![^]))/gmu, '```').split(/\n{2,}/u)
+  const last = parts.at(-1)!
+  const found = parts.slice(-spoken_parts_max).flatMap((part) => offers_read(part))
+  const asks = [...new Set(found)].map((one): YesAsk => ({ text: one }))
+
+  if (asks.length === 0 || asks.length > yes_asks_max) return null
+
+  const own = offers_read(last)
+  const only = !last.includes('](') && own.length > 0 && words_bare(last) === own.join(' ')
+  const lead = only ? text.slice(0, text.length - last.length).trimEnd() : text
+  assert(text.endsWith(last) || !only, 'the paragraph that asks is the last')
+  assert(asks.every((ask) => yes_text_valid(ask.text)), 'a question read can be sent back')
+  return { lead, asks, spoken: true }
+}
+
+// A sentence's words without the marks that only dress them.
+const words_bare = (text: string) =>
+  text.replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1').replace(/\*\*|__/gu, '').trim()
+
+function offers_read(part: string): string[] {
+  assert(!part.includes('\n\n'), 'a paragraph is read at a time')
+
+  if (/^\s*(?:```|>|\||Comments on shapes:)/u.test(part)) return []
+
+  const lines = part.split('\n').map((line) => words_bare(line).replace(/^(?:\d[.)]|[-*]) +/u, ''))
+  const said = lines.flatMap((line) => line.split(/(?<=[.!?:;]) +/u))
+  assert(said.length >= lines.length, 'every line says something, if nothing')
+  return said.filter(
+    (one) => offer_pattern.test(one) && !either_pattern.test(one) && yes_text_valid(one),
+  )
+}
+
+// What a question can be told, in words.
+export const yes_words = (ask: YesAsk): readonly string[] => ask.choices ?? plain_words
 
 export const yes_picks_none = (asks: readonly YesAsk[]): YesPicks => asks.map(() => null)
 
 // Yes to everything: each question's yes, or the choice its agent put first.
 export const yes_picks_all = (asks: readonly YesAsk[]): YesPicks => asks.map(() => 0)
 
-export const yes_picks_whole = (picks: YesPicks) => picks.every((pick) => pick !== null)
+export const yes_picks_some = (picks: YesPicks) => picks.some((pick) => pick !== null)
 
 export function yes_picks_valid(asks: readonly YesAsk[], value: unknown): value is YesPicks {
   assert(asks.length > 0 && asks.length <= yes_asks_max, 'an answer asks a few things')
@@ -112,7 +181,7 @@ export function yes_picks_valid(asks: readonly YesAsk[], value: unknown): value 
     asks.every((ask, index) => {
       const pick: unknown = value[index]
       const whole = Number.isSafeInteger(pick) && Number(pick) >= 0
-      return pick === null || (whole && Number(pick) < choices_count(ask))
+      return pick === null || (whole && Number(pick) < yes_words(ask).length)
     })
   )
 }
@@ -120,8 +189,8 @@ export function yes_picks_valid(asks: readonly YesAsk[], value: unknown): value 
 function reply_line(asks: readonly YesAsk[], index: number, pick: number): string {
   const ask = asks[index]
   assert(ask !== undefined, 'a question that was asked is answered')
-  assert(pick >= 0 && pick < choices_count(ask), 'a pick is one of its choices')
-  const said = `${ask.text} ${ask.choices?.[pick] ?? yes_word}`
+  assert(pick >= 0 && pick < yes_words(ask).length, 'a pick is one of its choices')
+  const said = `${ask.text} ${yes_words(ask)[pick]!}`
   return asks.length === 1 ? said : `${index + 1}. ${said}`
 }
 
@@ -138,7 +207,7 @@ export function yes_reply(asks: readonly YesAsk[], picks: YesPicks): string {
 export type YesReplied = { readonly picks: YesPicks; readonly rest: string }
 
 // What a message picked, and the words left once its picks are read, or null for one that
-// picked nothing: a yes typed in other words stays words.
+// picked nothing: an answer typed in other words stays words.
 export function yes_replied(asks: readonly YesAsk[], text: string): YesReplied | null {
   assert(asks.length > 0, 'a reply is read against what was asked')
   assert(typeof text === 'string', 'a reply is text')
@@ -154,7 +223,7 @@ export function yes_replied(asks: readonly YesAsk[], text: string): YesReplied |
     else picks[index] = pick_read(asks, asks[index]!, index, line)
   }
 
-  if (picks.every((pick) => pick === null)) return null
+  if (!yes_picks_some(picks)) return null
 
   assert(yes_picks_valid(asks, picks), 'what is read back could have been picked')
   return { picks, rest: rest.join('\n').trim() }
@@ -163,7 +232,7 @@ export function yes_replied(asks: readonly YesAsk[], text: string): YesReplied |
 function pick_read(asks: readonly YesAsk[], ask: YesAsk, at: number, line: string) {
   assert(asks[at] === ask, 'a question is read in its place')
 
-  for (let pick = 0; pick < choices_count(ask); pick += 1) {
+  for (let pick = 0; pick < yes_words(ask).length; pick += 1) {
     if (reply_line(asks, at, pick) === line) return pick
   }
 

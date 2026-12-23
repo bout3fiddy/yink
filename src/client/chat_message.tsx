@@ -5,7 +5,7 @@
 // Everything is rendered as React text: no message can become markup, run code, or fetch.
 
 import { answer_pinned } from '../shared/agent_marks'
-import { answer_yes, type YesAsk } from '../shared/answer_yes'
+import { answer_yes, yes_repeats, type YesAsk } from '../shared/answer_yes'
 import {
   createContext,
   useContext,
@@ -48,7 +48,9 @@ export function AnswerText({ text }: { text: string }) {
   const pinned = useMemo(() => answer_pinned(text), [text])
   const rows = yes !== null && given?.text === text ? given.rows : null
   const words = pinned?.lead ?? yes?.lead ?? text
-  const read = yes === null || rows !== null ? words : `${words}\n\n${asks_listed(yes.asks)}`
+  // With nothing to press, a question asked in a sentence is read where it was said.
+  const said = yes === null || rows !== null || yes_repeats(yes, text)
+  const read = said ? words : `${words}\n\n${asks_listed(yes.asks)}`
   const blocks = useMemo(() => (read.trim() === '' ? [] : markup_blocks(read)), [read])
   const listed = pinned !== null && pinned.inline !== true
   return (
@@ -72,7 +74,7 @@ const asks_listed = (asks: readonly YesAsk[]) =>
   asks
     .map(({ text, choices }, at) => {
       const between = choices === undefined ? '' : ` ${choices.join(' or ')}?`
-      return `${at + 1}. ${text}${between}`
+      return `${asks.length === 1 ? '' : `${at + 1}. `}${text}${between}`
     })
     .join('\n')
 

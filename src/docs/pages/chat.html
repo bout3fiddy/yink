@@ -32,15 +32,19 @@ agent sends several updates during one turn, chat renders them as stops on a ver
 timestamps, folding work steps into expandable counts and ending at a <strong>Stop</strong> button
 while running. On a phone, scrolling down hides the chat header bar for more reading room; scrolling
 up brings it back.</p>
-<h2 id="yes">Say yes with a thumb</h2>
-<p>An agent can end its answer with questions for you. Tap the thumb beside one to say yes, or tap one
-of the choices if the agent gave some. The last answer sends them all in one message, and
-<strong>Yes to all</strong> does it in one tap. Until then, tap again to take one back. To answer only some of them, or to add your own words, type and press
-<strong>Send</strong>: the thumbs you gave go with your words. There is no thumb for no, so type what
-you want instead.</p>
-<p>The thumbs are also on an ask opened from Home. When an agent has only one question, its line under
-<strong>Waiting for you</strong> has a thumb too, and tapping that one sends your yes at once. To turn
-thumbs off on your computer, run <code>yink feature-off --name yes_thumbs</code>.</p>
+<h2 id="yes">Answer with a thumb</h2>
+<p>An agent can end its answer with questions for you. Each has a thumb up for yes and a thumb down
+for no, or the choices the agent gave. When there is only one question, your tap sends the answer at
+once.</p>
+<p>When there are several, tap an answer for each, then press <strong>Send</strong> under them. Until
+then, tap again to take one back. You can leave some out: the agent never takes a question you left
+out as a yes. <strong>Yes to all</strong> answers everything in one tap and sends it. To add your own
+words, type and send as usual: the thumbs you gave go with them.</p>
+<p>A question asked in a sentence, such as “Shall I build it?”, gets thumbs too when a yes or no
+answers it.</p>
+<p>The thumbs are also on an ask opened from Home. When an agent has only one yes or no question, its
+line under <strong>Waiting for you</strong> has a thumb up too, and tapping that one sends your yes at
+once. To turn thumbs off on your computer, run <code>yink feature-off --name yes_thumbs</code>.</p>
 <h2 id="chats">Move between chats</h2>
 <p>Chat stays open when you go to another board. Tap the name at the top of the chat to open
 <strong>Chats</strong>: the agents on this board, those on other boards, earlier chats, and
@@ -77,7 +81,7 @@ already carries <code>transcript</code> from a listener transcriber), and
 8 MiB), or a PDF, MP4 or MOV (up to 512 MiB), with
 <a href="cli-whiteboard-picture.html"><code>whiteboard-picture</code></a>.</p>
 <p>To ask questions the person can answer with a thumb, end the answer with a block like the one
-here. Ask up to eight. For a choice, list two to four in brackets, your own pick first. The reply is
+here. Ask up to eight. For a choice, list two to six in brackets, your own pick first. The reply is
 an ordinary message, such as <code>1. Push to main once tests pass? Yes</code>.</p>
 </div><div class="beside">
 <code-block title="Questions at the end of an answer">

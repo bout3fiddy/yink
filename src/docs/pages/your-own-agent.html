@@ -69,11 +69,13 @@ up to 16 shapes while working, <code>--said</code> for timestamped mid-turn stop
 link two to five of your words: <code>[its handler](shape:d)</code>, or
 <code>(shape:d @144)</code> for a line of a code block. Notes that fit no sentence can end the reply:
 a blank line, <code>Comments on shapes:</code>, then <code>1. [shape:a] note</code>.</p>
-<p>To ask for a yes, end the reply with an <code>Asks:</code> block and nothing after it. It takes up
-to 8 questions of 160 characters, each with up to 4 choices of 40 characters, your own pick first.
+<p>To ask something, end the reply with an <code>Asks:</code> block and nothing after it. It takes up
+to 8 questions of 240 characters, each with up to 6 choices of 80 characters, your own pick first. A
+question without choices is answered <code>Yes</code> or <code>No</code>.
 The person’s answer comes back as an ordinary message that repeats each question they answered; a
-question left out is not a yes. A block in any other form shows as plain text, and so does every
-block after <code>yink feature-off --name yes_thumbs</code>.</p>
+question left out is not a yes. A question such as “Shall I build it?” in the last paragraphs gets
+thumbs without a block. Anything else shows as plain text, and so does every question after
+<code>yink feature-off --name yes_thumbs</code>.</p>
 <p>For unprompted chat messages use
 <a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a> with a UUIDv7 from
 <a href="cli-whiteboard-key.html"><code>whiteboard-key</code></a>.</p>

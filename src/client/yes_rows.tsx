@@ -1,15 +1,19 @@
-// The questions at the end of an agent's answer, a line each with a thumb at its end. A thumb
-// says yes, and the last one sends them all; a question with choices has its words to press in
-// place of the thumb. There is no thumbs down: what is not a yes is typed. Answered, each
-// shows what it was told, and when.
+// The questions at the end of an agent's answer, a line each with a thumb up and a thumb down at
+// its end; a question with choices has its words to press in place of the thumbs. One question
+// alone is sent as it is pressed. Of several, each is pressed, and pressed again to take it
+// back, until Send, or Yes to all. Answered, each shows what it was told, and when.
 
 import { useState } from 'react'
 import { assert } from '../shared/assert'
-import { yes_picks_all, yes_picks_whole, type YesAsk, type YesPicks } from '../shared/answer_yes'
+import {
+  yes_picks_all, yes_picks_some, yes_shown, yes_words, type YesAsk, type YesPicks,
+} from '../shared/answer_yes'
 import type { AsideOutcome } from './chat_state'
 import { use_yes_held, yes_hold, type YesOpen } from './chat_yes'
 import { Button } from './button'
-import { icon_check_small, icon_thumb, icon_thumb_full } from './icons'
+import {
+  icon_check_small, icon_send, icon_thumb, icon_thumb_down, icon_thumb_down_full, icon_thumb_full,
+} from './icons'
 import './yes_rows.css'
 
 export type YesSend = (open: YesOpen, picks: YesPicks) => Promise<AsideOutcome>
@@ -22,10 +26,10 @@ export function YesWaiting({ session, open, send }: WaitingProps) {
   const held = use_yes_held(session, open)
   const [sending, sending_set] = useState<YesPicks | null>(null)
   const fly = async (picks: YesPicks) => {
-    assert(yes_picks_whole(picks), 'only a whole set is sent by a thumb')
+    assert(yes_picks_some(picks), 'an answer sent answers something')
     sending_set(picks)
 
-    // Refused, nothing was sent: the thumb pressed last is there to press again.
+    // Refused, nothing was sent: what was pressed is there to send again.
     await send(open, picks)
     sending_set(null)
   }
@@ -34,7 +38,7 @@ export function YesWaiting({ session, open, send }: WaitingProps) {
 
     const next = held.map((was, at) => (at !== index ? was : was === choice ? null : choice))
 
-    if (yes_picks_whole(next)) void fly(next)
+    if (asks.length === 1) void fly([choice])
     else yes_hold(session, open, next)
   }
   const shown = sending ?? held
@@ -49,15 +53,24 @@ export function YesWaiting({ session, open, send }: WaitingProps) {
         />
       ))}
       {asks.length > 1 && (
-        <Button
-          kind="action"
-          className="yes__all"
-          disabled={sending !== null}
-          onClick={() => void fly(yes_picks_all(asks))}
-        >
-          Yes to all
-          {icon_thumb}
-        </Button>
+        <div className="yes__foot">
+          <Button
+            kind="action"
+            disabled={sending !== null}
+            onClick={() => void fly(yes_picks_all(asks))}
+          >
+            {icon_thumb}
+            Yes to all
+          </Button>
+          <Button
+            kind="send"
+            aria-label="Send answers"
+            disabled={sending !== null || !yes_picks_some(held)}
+            onClick={() => void fly(held)}
+          >
+            {icon_send}
+          </Button>
+        </div>
       )}
     </div>
   )
@@ -69,15 +82,18 @@ function YesLine({ ask, pick, press }: LineProps) {
   if (ask.choices === undefined) {
     return (
       <div className="yes__line">
-        <p>{ask.text}</p>
-        <YesThumb text={ask.text} on={pick !== null} press={() => press(0)} />
+        <p>{yes_shown(ask.text)}</p>
+        <div className="yes__thumbs">
+          <NoThumb text={ask.text} on={pick === 1} press={() => press(1)} />
+          <YesThumb text={ask.text} on={pick === 0} press={() => press(0)} />
+        </div>
       </div>
     )
   }
 
   return (
     <div className="yes__line" data-choices="true">
-      <p>{ask.text}</p>
+      <p>{yes_shown(ask.text)}</p>
       <div className="yes__choices">
         {ask.choices.map((choice, index) => (
           <Button
@@ -101,12 +117,20 @@ export function YesThumb({ text, on, disabled = false, press }: ThumbProps) {
   return (
     <Button
       kind="yes"
-      aria-label={`Yes: ${text}`}
+      aria-label={`Yes: ${yes_shown(text)}`}
       aria-pressed={on}
       disabled={disabled}
       onClick={press}
     >
       {on ? icon_thumb_full : icon_thumb}
+    </Button>
+  )
+}
+
+function NoThumb({ text, on, press }: ThumbProps) {
+  return (
+    <Button kind="no" aria-label={`No: ${yes_shown(text)}`} aria-pressed={on} onClick={press}>
+      {on ? icon_thumb_down_full : icon_thumb_down}
     </Button>
   )
 }
@@ -123,10 +147,10 @@ export function YesTold({ asks, picks, when }: ToldProps) {
         const pick = picks?.[index] ?? null
         return (
           <div key={ask.text} className="yes__line" data-choices={ask.choices !== undefined}>
-            <p>{ask.text}</p>
+            <p>{yes_shown(ask.text)}</p>
             {pick !== null && ask.choices === undefined && (
-              <span className="yes__told" role="img" aria-label="Yes">
-                {icon_thumb_full}
+              <span className="yes__told" role="img" aria-label={yes_words(ask)[pick]}>
+                {pick === 0 ? icon_thumb_full : icon_thumb_down_full}
               </span>
             )}
             {pick !== null && ask.choices !== undefined && (

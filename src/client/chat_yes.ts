@@ -2,7 +2,7 @@
 // still waits for the person's thumbs, what each earlier one was told, and which of the
 // person's messages were only thumbs, so they are shown filled where they were pressed and not
 // said again. Worked out from the thread each time; only thumbs not yet sent are kept, on this
-// device, and never a whole set: the last one sends them all.
+// device, until Send or the person's next words take them along.
 
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
@@ -10,7 +10,6 @@ import {
   answer_yes,
   yes_picks_none,
   yes_picks_valid,
-  yes_picks_whole,
   yes_replied,
   yes_reply,
   type YesAsk,
@@ -148,13 +147,12 @@ function held_read(session: string): Held {
 // The thumbs held for an answer: none unless what was kept is of these very questions.
 export function yes_held(session: string, open: YesOpen): YesPicks {
   const kept = held_read(session)[open.key]
-  const whole = yes_picks_valid(open.asks, kept) && !yes_picks_whole(kept)
-  return whole ? kept : yes_picks_none(open.asks)
+  return yes_picks_valid(open.asks, kept) ? kept : yes_picks_none(open.asks)
 }
 
 export function yes_hold(session: string, open: YesOpen, picks: YesPicks): void {
   assert(yes_picks_valid(open.asks, picks), 'the thumbs held are of these questions')
-  assert(!yes_picks_whole(picks), 'a whole set is sent, never held')
+  assert(open.asks.length > 1, 'one question alone is sent as it is pressed')
   const { [open.key]: _, ...others } = held_read(session)
   const kept = Object.entries(others).slice(-(held_max - 1))
   const next = Object.fromEntries([...kept, [open.key, picks]])

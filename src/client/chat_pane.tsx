@@ -804,9 +804,9 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
 
 // The questions an answer ends with: with thumbs to press while they wait, else as told.
 function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps) {
-  const asks = yes === null || answer.writing ? undefined : answer_yes(answer.text)?.asks
+  const read = yes === null || answer.writing ? null : answer_yes(answer.text)
 
-  if (yes === null || asks === undefined) return null
+  if (yes === null || read === null) return null
 
   if (yes.open?.key === answer.key) {
     const { session } = composer_props
@@ -814,9 +814,13 @@ function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_pr
   }
 
   const told = yes.told.get(answer.key)
+
+  // Asked in a sentence and never pressed, a question is only read, where it was said.
+  if (told === undefined && read.spoken) return null
+
   const alone = told !== undefined && yes_only(told.by, yes.rest.get(told.by.key))
   const when = alone ? `You, ${receipt_words(told.by)}` : null
-  return <YesTold asks={asks} picks={told?.picks ?? null} when={when} />
+  return <YesTold asks={read.asks} picks={told?.picks ?? null} when={when} />
 }
 
 function ChatEntry({ entry, before, yes, ...props }: EntryProps) {

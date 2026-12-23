@@ -17,7 +17,7 @@ import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { chat_pin_set } from './chat_pin'
 import { createPortal } from 'react-dom'
-import { answer_yes } from '../shared/answer_yes'
+import { answer_yes, yes_repeats } from '../shared/answer_yes'
 import { AnswerText, SlipText, YesRows } from './chat_message'
 import { yes_chat } from './chat_yes'
 import { YesTold, YesWaiting } from './yes_rows'
@@ -140,14 +140,14 @@ function AskPanel(props: Props) {
 // Where an answer's questions stand in the sheet: the reply under it, which can send, puts them
 // there with their thumbs, and until it does they are read.
 function yes_place(text: string | null | undefined, at: (element: HTMLElement | null) => void) {
-  const asks = text ? answer_yes(text)?.asks : undefined
+  const yes = text ? answer_yes(text) : null
 
-  if (!text || asks === undefined) return null
+  if (!text || yes === null) return null
 
   const rows = (
     <div className="ask-sheet__yes">
       <div ref={at} />
-      <YesTold asks={asks} picks={null} when={null} />
+      {!yes_repeats(yes, text) && <YesTold asks={yes.asks} picks={null} when={null} />}
     </div>
   )
   return { text, rows }

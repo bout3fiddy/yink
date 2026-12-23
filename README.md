@@ -162,7 +162,7 @@ Invite a friend or teammate onto **one board** without installing Yink. They sca
 
 - **Several agents on one board:** Mix Claude Code, ChatGPT (Codex), and Antigravity on the same canvas, each with its own creature disc, live awake/hibernating status, direct steering, optional **drawer** and idle notes, and cross-board `whiteboard-ask`.
 - **Home:** See what waits for you and who is at work across all boards, and go back to the pages you had open last. Reply or steer from there. The **To do** tab holds follow-ups agents suggest for you.
-- **Yes with a thumb:** When an agent ends its answer with questions, tap a thumb to say yes, or pick one of its choices. Type anything else.
+- **Answer with a thumb:** When an agent asks you something, tap a thumb up or down, or pick one of its choices, then send them together.
 - **Workflows:** An agent writes a recipe, and a fresh agent runs it when you press Play or on a schedule.
 - **Live dashboards:** Numbers, tables and plots on the board, read from a SQLite file on your computer and updated as it changes, with no agent involved.
 - **Live follow across devices:** Your open board, page, chat thread, read marks, and unsent drafts stay in sync across your tablet, phone, and computer, so you can open your phone and pick up right where you left off.

@@ -1,5 +1,5 @@
 /* The questions at the end of an agent's answer (yes_rows.tsx): lines, not boxes, each with its
-   thumb at the right, where a thumb is. */
+   thumbs at the right, where a thumb is: yes outermost, under it Send. */
 
 .yes {
   display: flex;
@@ -39,6 +39,17 @@
   gap: 0 24px;
 }
 
+.yes__choices > .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.yes__thumbs {
+  display: flex;
+  flex: none;
+}
+
 .yes__told {
   background: var(--moss);
   color: var(--green);
@@ -50,6 +61,11 @@
   border-radius: 50%;
 }
 
+.yes__told[aria-label='No'] {
+  background: var(--blotter);
+  color: var(--ink);
+}
+
 .yes__chose {
   display: flex;
   align-items: center;
@@ -59,10 +75,11 @@
   font: var(--text-label);
 }
 
-/* Its thumb stands under the thumbs of the lines, each in the middle of its 44. */
-.yes__all {
-  align-self: flex-end;
-  margin-right: 10px;
+.yes__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .yes__note {

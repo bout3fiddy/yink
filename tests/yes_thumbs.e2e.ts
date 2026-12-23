@@ -1,9 +1,9 @@
 // The person says yes to what an agent asks with a thumb, as they asked on 2026-12-23: they
 // kept typing "yes, go ahead". On by default; the `yes_thumbs` switch turns it off. An answer
-// ends with questions; a thumb answers each, the last one sends them all as one message the
-// agent reads in words, and what is not a yes is typed, with the thumbs pressed so far. On Home
-// an answer with one question has its thumb on its line. Switched off, the questions are a list
-// to read.
+// ends with questions; a thumb up or down answers each, Send sends those pressed as one message
+// the agent reads in words, and words typed take them along. One question alone is sent as it
+// is pressed, also when it was only asked in a sentence. On Home an answer with one question
+// has its thumb on its line. Switched off, the questions are a list to read.
 //
 // Run: bun run build && npx playwright test tests/yes_thumbs.e2e.ts
 
@@ -23,6 +23,9 @@ const three = [
   '2. Wide tables on the phone? [Swipe sideways | Smaller text]', '3. Push to main once tests pass?',
 ].join('\n')
 
+const spoken = 'The table is drawn.\n\n**Shall I add the legend?**'
+const down = (page: Page, text: string) => page.getByRole('button', { name: `No: ${text}` })
+const send = (page: Page) => page.getByRole('button', { name: 'Send answers' })
 const thumb = (page: Page, text: string) => page.getByRole('button', { name: `Yes: ${text}` })
 const waiting = (page: Page) => page.getByRole('group', { name: 'Questions for you' })
 
@@ -73,8 +76,20 @@ test('yes is a thumb, in the chat and on Home', async ({ browser }) => {
     await field(ipad).fill('')
     await shot(ipad, '2-one-said')
 
-    // Thumbs wait on the device until the last: a reload keeps them, and nothing is sent.
+    // Asked in a sentence, it has its thumbs too, and is not said twice. Down is sent as no.
+    await answer(spoken)
+    await expect(thumb(ipad, 'Shall I add the legend?')).toBeVisible({ timeout: navigation_ms })
+    await expect(messages(ipad).getByText('Shall I add the legend?')).toHaveCount(2)
+    await shot(ipad, '2-spoken')
+    await down(ipad, 'Shall I add the legend?').click()
+    expect((await next()).text).toBe('Shall I add the legend? No')
+    await expect(messages(ipad).getByRole('img', { name: 'No' })).toBeVisible()
+
+    // Thumbs wait on the device until Send: a reload keeps them, and nothing is sent.
     await answer(three)
+    await expect(send(ipad)).toBeDisabled({ timeout: navigation_ms })
+    await down(ipad, 'Push to main once tests pass?').click()
+    await expect(send(ipad)).toBeEnabled()
     await thumb(ipad, 'Do charts the same way?').click()
     await ipad.getByRole('button', { name: 'Smaller text' }).click()
     await ipad.reload()
@@ -93,7 +108,8 @@ test('yes is a thumb, in the chat and on Home', async ({ browser }) => {
     }
     await ipad.setViewportSize(ipad_landscape)
 
-    // What is not a yes is typed: the words carry the thumbs, and say nothing of the third.
+    // Pressed again it is taken back. Words typed carry the thumbs, and say nothing of the third.
+    await down(ipad, 'Push to main once tests pass?').click()
     await field(ipad).fill('Not yet, show me first')
     await send_button(ipad).click()
     expect((await next()).text).toBe(
@@ -103,6 +119,19 @@ test('yes is a thumb, in the chat and on Home', async ({ browser }) => {
     await expect(mine(ipad, 'Not yet, show me first')).toBeVisible()
     await expect(messages(ipad).locator('.chat__slip', { hasText: 'charts' })).toHaveCount(0)
     await shot(ipad, '6-typed')
+
+    // Yes to one, no to another, and Send: the one left alone is not in what the agent reads.
+    await answer(three)
+    await thumb(ipad, 'Do charts the same way?').click({ timeout: navigation_ms })
+    await thumb(ipad, 'Push to main once tests pass?').click()
+    await down(ipad, 'Push to main once tests pass?').click()
+    expect(asked()).toEqual([])
+    await send(ipad).click()
+    expect((await next()).text).toBe(
+      '1. Do charts the same way? Yes\n3. Push to main once tests pass? No',
+    )
+    await expect(waiting(ipad)).toHaveCount(0)
+    await shot(ipad, '6-sent')
 
     // A receipt lost on the way: the message is shown whole, and sent again it is the same one.
     await answer(three)
@@ -121,7 +150,7 @@ test('yes is a thumb, in the chat and on Home', async ({ browser }) => {
         '3. Push to main once tests pass? Yes',
     )
     await expect(waiting(ipad)).toHaveCount(0)
-    await expect(messages(ipad).getByRole('img', { name: 'Yes' })).toHaveCount(4)
+    await expect(messages(ipad).getByRole('img', { name: 'Yes' })).toHaveCount(5)
     expect(asked().length).toBe(1)
     await shot(ipad, '7-all')
 

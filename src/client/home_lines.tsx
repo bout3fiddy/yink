@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
+import { yes_shown } from '../shared/answer_yes'
 import { ask_wants_yes, type Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { Button } from './button'
@@ -332,7 +333,7 @@ export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, see
             <Disc who={ask.who} board={ask.board} />
             <span className="lines__words">
               <span className="lines__what">
-                {wants && ask.yes!.count === 1 ? ask.yes!.text : ask.title}
+                {wants && ask.yes!.count === 1 ? yes_shown(ask.yes!.text) : ask.title}
               </span>
               <span className="lines__who">{thumb.told ?? from_words(ask, where)}</span>
             </span>
