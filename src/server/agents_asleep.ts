@@ -457,6 +457,7 @@ export class AgentsAsleep {
     // A claimed record with no listener past wake_wait_ms is a lost host, not an idle agent to
     // keep: retire it regardless of board_open, unread, kept-floor, or idle-time policy.
     const lost = wake.phase === 'scheduled' && !record_exists(file)
+    if (!lost && this.journal_retry.has(session)) return false
     if (!lost) {
       const verdict = idle_verdict(this.registry, session, member)
       assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
