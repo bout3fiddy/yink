@@ -200,11 +200,9 @@ test('clean example receiver shutdown releases its name for the next process', a
     expect(await process_peer.exited).toBe(0)
     example = null
 
-    // Bun on Linux unlinks a socket's path itself as it closes, whatever is there by then.
+    // Bun unlinks a socket's path itself as it closes, whatever is there by then: on Linux
+    // always, on a Mac by 1.5.0. So only a name nobody has taken since can be asked about.
     if (turn === 0) expect(fs.existsSync(endpoint())).toBe(false)
-    else if (process.platform === 'darwin') {
-      expect(fs.readFileSync(endpoint(), 'utf8')).toBe('replacement')
-    }
   }
 })
 
