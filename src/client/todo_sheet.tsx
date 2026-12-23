@@ -11,6 +11,7 @@ import { board_home_hold } from './board_home_open'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
+import { AnswerText } from './chat_message'
 import { chat_lane_keep } from './chat_state'
 import { ConfirmDelete } from './confirm_delete'
 import { Disc } from './home_work'
@@ -356,7 +357,11 @@ export function TodoDetailSheet(props: DetailProps) {
           turned={props.turned}
         >
           <div className="ask-sheet__turn" ref={body}>
-            {one.note !== null && <p className="todo-sheet__note">{one.note}</p>}
+            {one.note !== null && (
+              <div className="todo-sheet__note">
+                <AnswerText text={one.note} />
+              </div>
+            )}
             <DetailRows
               {...{ one, project, projects, board, muted, busy, editing, onClose, onChooseBoard }}
               today={today_iso()}

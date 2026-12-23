@@ -98,7 +98,8 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
           '--title',
           'Decide on the follow flag',
           '--note',
-          'Live follow passed the Mac and iPad journeys on main. Keep it on or drop it.',
+          'Live follow passed the Mac and iPad journeys on main.\n' +
+            '1. Open **Settings** on the iPad.\n2. Keep `follow` on or drop it.',
           '--due',
           tomorrow,
           '--key',
@@ -174,6 +175,12 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       const detail = ipad.getByRole('group', { name: 'Decide on the follow flag' })
       await expect(detail).toBeVisible()
       await expect(detail.getByText(/Live follow passed/)).toBeVisible()
+
+      // What to do reads as an agent's answer does in the chat: steps as a list, marks set.
+      const note = detail.locator('.todo-sheet__note')
+      await expect(note.getByRole('listitem')).toHaveCount(2)
+      await expect(note.locator('strong')).toHaveText('Settings')
+      await expect(note).not.toContainText('**')
       await check_shot(ipad, '2-detail-ipad-wide')
       await detail.getByRole('button', { name: 'Close' }).click()
 

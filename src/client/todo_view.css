@@ -301,9 +301,9 @@
   padding-bottom: 20px;
   border-bottom: var(--stroke-hair) solid var(--rule);
   color: var(--ink);
-  font: var(--text-agent);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .todo-sheet__rows {

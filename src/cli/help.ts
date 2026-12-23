@@ -1036,13 +1036,15 @@ List open and suggested to-dos kept by the running board.`,
     --note <words> [--due <YYYY-MM-DD>] [--key <topic>] [--event <id>] [--replace <id>] [--json]
 Suggest a human-only follow-up for the person to review (Keep or Skip). Capped at 1 per turn,
 2 pending per board, and 6 across Home; expires in 7 days if untouched; skipped topic keys are
-muted for 30 days. --note says exactly what to do, where, and what finishes it.`,
+muted for 30 days. --note says exactly what to do, where, and what finishes it,
+in light Markdown with each step on its own line.`,
   'todo-add': `Usage: yink todo-add [--binding <file> --requested-by <event-id>]
     --title <words> [--note <words>] [--due <YYYY-MM-DD>] [--project <id>]
     [--key <topic>] [--json]
 Add a to-do directly to the open list. Bound agents must pass --requested-by naming the human
 request event that asked for the reminder; unasked follow-ups must use todo-suggest.
-Bound agents must also pass --note: exactly what to do, where, and what finishes it.`,
+Bound agents must also pass --note: exactly what to do, where, and what finishes it, in light
+Markdown with each step on its own line.`,
   'workflow-list': `Usage: yink workflow-list [--binding <file>] [--board <id>] [--json]
 List the workflows, when each runs, the model it runs on if it has its own (after an arrow, its
 fallback), and how its last run ended. --json adds the runs.`,

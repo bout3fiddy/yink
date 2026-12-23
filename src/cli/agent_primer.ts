@@ -82,7 +82,7 @@ export function primer(
         `yink todo-add --binding ${binding_word} --requested-by <event-id> ` +
         `--title <words> --note <what-to-do> [--due YYYY-MM-DD] --json`,
       '  --note is read later, without this chat: the exact steps, where (page, link, file), ' +
-        'and what finishes it; at most 400 characters.',
+        'and what finishes it; at most 400 characters of Markdown, each step on its own line.',
     )
   }
   lines.push(
