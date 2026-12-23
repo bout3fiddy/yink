@@ -276,6 +276,8 @@ function old_files_open(directory: string): OldFiles {
         if (approval) {
           const staging = file + '.tmp'
           journal_save(staging, bytes, true)
+          fs.rmSync(file + '-journal', { force: true })
+          directory_sync(directory)
           fs.renameSync(staging, file)
           directory_sync(directory)
           return
