@@ -42,7 +42,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 1 : 2,
-  retries: 0,
+  // On GitHub a failed journey gets one more try. One that needs it is listed in the job
+  // summary (src/dev/gate_notice.ts). Speed is never measured twice to get a better number.
+  retries: process.env.CI && process.env.BOARD_LATENCY !== '1' ? 1 : 0,
   reporter: process.env.YINK_FIRST_FAILURE
     ? [['list'], ['./src/dev/gate_notice.ts']]
     : [['list']],

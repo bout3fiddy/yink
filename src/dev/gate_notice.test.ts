@@ -31,23 +31,36 @@ test('only the first unexpected outcome names the next step', () => {
   const file = join(dir, 'first')
   const saved = process.env.YINK_FIRST_FAILURE
   const reporter = new Notice()
-  const report = (outcome: string, name: string) => reporter.onTestEnd({
+  const summary = join(dir, 'summary')
+  const saved_summary = process.env.GITHUB_STEP_SUMMARY
+  const report = (outcome: string, name: string, tries = 2) => reporter.onTestEnd({
     outcome: () => outcome, location: { file: name, line: 42 },
-  } as TestCase)
+    retries: 1, results: Array(tries).fill({}),
+  } as unknown as TestCase)
   try {
     process.env.YINK_FIRST_FAILURE = file
+    process.env.GITHUB_STEP_SUMMARY = summary
     for (const outcome of ['skipped', 'expected']) report(outcome, 'tests/skip.e2e.ts')
+    // A first failure has a try left. The second try passes, and is listed.
+    report('unexpected', 'tests/retry.e2e.ts', 1)
+    expect(existsSync(summary)).toBe(false)
+    report('flaky', 'tests/retry.e2e.ts')
+    expect(readFileSync(summary, 'utf8'))
+      .toBe('- Passed only on its second try: `tests/retry.e2e.ts:42`\n')
     expect(existsSync(file)).toBe(false)
     report('unexpected', 'tests/a.e2e.ts')
     report('unexpected', 'tests/b.e2e.ts')
     expect(readFileSync(file, 'utf8')).toBe('tests/a.e2e.ts:42\n')
     new Notice().onTestEnd({
       outcome: () => 'unexpected', location: { file: 'tests/a\nheader=b.e2e.ts', line: 1 },
-    } as TestCase)
+      retries: 0, results: [{}],
+    } as unknown as TestCase)
     expect(readFileSync(file, 'utf8')).toBe('browser\n')
   } finally {
     if (saved === undefined) delete process.env.YINK_FIRST_FAILURE
     else process.env.YINK_FIRST_FAILURE = saved
+    if (saved_summary === undefined) delete process.env.GITHUB_STEP_SUMMARY
+    else process.env.GITHUB_STEP_SUMMARY = saved_summary
     rmSync(dir, { recursive: true, force: true })
   }
 })
