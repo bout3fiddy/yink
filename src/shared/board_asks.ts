@@ -7,7 +7,7 @@
 
 import { assert } from './assert'
 import { title_length_max, title_valid } from './agent_marks'
-import { member_label_valid } from './board_member'
+import { member_id_valid, member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
 import { answer_yes, yes_asks_max, yes_text_valid } from './answer_yes'
 import { board_id_pattern } from './board_session'
@@ -31,6 +31,7 @@ export type Ask = {
   readonly title: string
   readonly state: AskState
   readonly who: string | null
+  readonly who_id?: string
   readonly page: string | null
   readonly page_name: string | null
   readonly at_ms: number
@@ -114,6 +115,7 @@ export type AskKept = {
   readonly id: string
   readonly title: string
   readonly who: string | null
+  readonly who_id?: string
   readonly page: string | null
   readonly page_name: string | null
   readonly at_ms: number
@@ -149,6 +151,7 @@ const ask_named = (event: BoardEvent) => ({
   title:
     event.workflow && title_valid(event.workflow.name) ? event.workflow.name : ask_title(event),
   who: event.claim?.label ?? null,
+  ...(event.claim && { who_id: event.claim.id }),
   page: event.page ?? null,
   page_name: event.page === undefined ? null : (event.page_name ?? null),
   at_ms: event.created_at_ms,
@@ -239,16 +242,23 @@ export function ask_shown(ask: Ask, now_ms: number): boolean {
   return ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms
 }
 
+const ask_agent = (ask: Pick<Ask, 'who' | 'who_id'>) =>
+  ask.who_id === undefined ? `name:${ask.who ?? ''}` : `id:${ask.who_id}`
+
 // An answer the person has gone on from, by asking the same agent again after it came, has
 // been read: nothing is left to check, ticked or not. Only the last answer of each agent waits.
 function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
-  const last = new Map<string | null, number>()
+  const last = new Map<string, number>()
 
-  for (const ask of asks) last.set(ask.who, Math.max(last.get(ask.who) ?? 0, ask.at_ms))
+  for (const ask of asks) {
+    const key = ask_agent(ask)
+    last.set(key, Math.max(last.get(key) ?? 0, ask.at_ms))
+  }
 
-  const read = asks.map((ask): Ask =>
-    ask.state === 'check' && ask.ended_ms! < last.get(ask.who)! ? { ...ask, state: 'done' } : ask,
-  )
+  const read = asks.map((ask): Ask => {
+    const at = last.get(ask_agent(ask))!
+    return ask.state === 'check' && ask.ended_ms! < at ? { ...ask, state: 'done' } : ask
+  })
   assert(read.length === asks.length, 'every ask stays')
   assert(read.every((ask, i) => ask.state === asks[i]!.state || ask.state === 'done'), 'only done')
   return read
@@ -264,7 +274,10 @@ function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): rea
   }
   const carrier = (ask: Ask) =>
     asks
-      .filter((one) => one.who === ask.who && one.at_ms > ask.at_ms && !carried.has(one.id))
+      .filter(
+        (one) =>
+          ask_agent(one) === ask_agent(ask) && one.at_ms > ask.at_ms && !carried.has(one.id),
+      )
       .reduce<Ask | null>((first, one) => (first && first.at_ms <= one.at_ms ? first : one), null)
   const followed = asks.map((ask): Ask => {
     const by = ask.turn?.part === 'carried'
@@ -351,6 +364,8 @@ export const ask_valid = (value: unknown): value is Ask => {
     title_valid(ask.title) &&
     ask_states.includes(ask.state as AskState) &&
     (ask.who === null || member_label_valid(ask.who)) &&
+    (ask.who_id === undefined ||
+      (member_id_valid(ask.who_id) && ask.who !== null)) &&
     (ask.page === null || (typeof ask.page === 'string' && page_id_pattern.test(ask.page))) &&
     (ask.page_name === null ||
       (ask.page !== null &&
@@ -369,7 +384,8 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
   return (
     !!kept &&
     typeof kept === 'object' &&
-    Object.keys(kept).length === 9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) &&
+    Object.keys(kept).length ===
+      9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) + (kept.who_id !== undefined ? 1 : 0) &&
     ask_valid({
       ...kept,
       board: 'default',
