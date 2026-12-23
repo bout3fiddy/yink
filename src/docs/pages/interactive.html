@@ -39,6 +39,21 @@ picking a drawing tool on a touch screen hides controls while you draw.</p>
 <clip name="boards/proto" size="1416x984">“Mock up room booking, so I can tap through it.” A prototype you can tap.</clip>
 <clip name="boards/slides" size="1416x984">“Turn this into a talk.” Slides laid out on the board.</clip>
 </div>
+<h2 id="components">Live React components</h2>
+<p>Ask an agent to put a React component on the canvas, or to place an export from Paper. Press
+<strong>Play</strong> to run it, <strong>Done</strong> to give touch back to the board, and
+<strong>Interact</strong> to use the component again. <strong>Stop</strong> ends the run, as does
+leaving the page. Resizing the shape changes the space the component has; zooming scales it.</p>
+<p><strong>Code</strong> opens its source. Edit it there, paste JSX, or use <strong>Import
+file</strong> for one <code>.tsx</code>, <code>.jsx</code>, <code>.ts</code> or <code>.js</code> file
+of up to 128 KiB. React is included. Other packages, remote images and outside stylesheets are not
+available. Up to four components can run at once on a device.</p>
+<p>Everyone on the board can read the source, so keep secrets out of it. What you type into a running
+component stays on your device. For a component, an agent adds a <code>geo</code> rectangle with
+<code>meta.live</code> holding <code>name</code>, <code>source</code> and optional <code>data</code>
+(up to 8 KiB).</p>
+<p>For numbers and charts that follow your data, see <a href="dashboards.html">Live
+dashboards</a>.</p>
 <h2 id="limits">Good to know</h2>
 <ul>
 <li>Both living sketches and board scripts run in a sandbox with no network, storage, or page DOM

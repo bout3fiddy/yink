@@ -20,8 +20,8 @@ Yink is a shared whiteboard, built on the tldraw SDK, between you on a tablet or
 - Invite a friend onto one board with a one-time QR code and Knock-to-Admit: they draw live without installing Yink, and their agent asks wait for your approval.
 - Undo takes back a whole agent edit in one step. You can erase what it drew, or ask it to tidy what you drew.
 - Several agents can work on one board and ask one another. A board has named pages, and boards are kept in projects.
-- Home tracks active agents, replies to check, and suggested to-dos across every board, while live follow keeps your open board, page, chat thread, and drafts in sync across devices.
-- Reusable skill packs add domain instructions and helper scripts to any board.
+- Home shows what waits for you and who is at work across every board, with suggested to-dos, while live follow keeps your open board, page, chat thread, and drafts in sync across devices.
+- Agents can ask you questions you answer with a tap, run workflows on a schedule, and draw live dashboards from a SQLite file on your computer.
 - Agents: Claude Code, ChatGPT (Codex), or Antigravity, started from the board.
 - Runs on a Mac or a Linux computer. The board opens in the browser of a tablet or phone over direct, encrypted peer-to-peer WebRTC at home and away, with zero board data passing through the cloud.
 - Draw with a finger on a phone. The chat rises halfway from below, with the drawing still in sight above it; pull it up, or away.

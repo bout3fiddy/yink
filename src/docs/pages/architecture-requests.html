@@ -7,11 +7,14 @@ appears.</p>
 <section class="part"><div>
 <h2 id="states">States and idempotency</h2>
 <p><code>queued → received → working → updated</code> (or <code>failed</code>). Each board keeps
-the 64 most recent requests in <code>events.state</code>, archiving retired user asks as one-line
-summaries in <code>asks.state</code> (up to 4,096) and keeping up to 64 standalone
-<code>whiteboard-say</code> posts separately. Explicit <code>@Name</code> addressing claims that
-agent; otherwise the board assigns a free listening agent (or a busy one if all listeners are
-busy).</p>
+the 64 most recent requests in <code>board.sqlite</code>, archiving retired user asks as one-line
+summaries (up to 4,096) and keeping up to 64 standalone <code>whiteboard-say</code> posts
+separately. Explicit <code>@Name</code> addressing claims that agent; otherwise the board assigns a
+free listening agent, or a busy one if all listeners are busy. If every agent is asleep, it
+<a href="architecture-agents.html#idle">wakes</a> the one that worked last.</p>
+<p>An open chat stays with its own board while you look at another. A message sent from there also
+carries the board and page you are viewing, so the agent knows where you are and can read it if
+that matters.</p>
 <p>UUIDv7 <code>request_id</code> keys deduplicate retries (replaying the same payload returns the
 original receipt; mismatched payloads return <code>conflict</code>). While working, an agent can
 stream live <code>draft</code> text, report tool <code>steps</code> (up to 50), post mid-turn
@@ -20,22 +23,29 @@ only what is new), or prompt with Allow/Deny questions. Approved guest asks carr
 <code>guest_name</code> so agents know who wrote them, and agent-to-agent
 <code>whiteboard-ask</code> requests support cross-board questions within a project up to 3 hops
 deep.</p>
+<p>An answer may end with an <code>Asks:</code> block of up to 8 questions, which chat shows with
+thumbs (<a href="chat.html#yes">Say yes with a thumb</a>). The reply is an ordinary message, so
+nothing else in the request changes.</p>
 <h2 id="steering">Steering and stopping</h2>
 <p>Every request goes directly to the selected agent (<a href="architecture-agents.html#desk">Direct
 delivery</a>). Claude Code and Codex receive mid-turn follow-ups from the same person in the active
 turn; Antigravity runs one turn per user event and queues mid-turn messages until the current turn
 ends, and agent-to-agent asks from another sender wait until the current turn finishes. Tapping
 <strong>Stop</strong> marks the request failed/stopped immediately and interrupts the agent (also
-terminating Codex’s spawned shell commands, and restarting Antigravity in the same conversation).</p>
+terminating Codex’s spawned shell commands, and restarting Antigravity in the same
+conversation).</p>
+<p>If something else stops the agent’s program, the request stays open and the host picks up the
+same conversation (<a href="architecture-agents.html#stopped">Stopped from outside</a>). When the
+host cannot tell whether a request finished, it asks before running it again.</p>
 <h2 id="voice">Attachments and pre-hydration</h2>
-<p>A message can carry up to 10 pictures (≤768 KiB each, stored in <code>pictures/</code> by
-SHA-256), one video (≤512 MiB, uploaded ahead of send to <code>videos/</code>), a voice recording
-(≤120 s / 768 KiB; audio streams ahead in memory for early pause-based transcription, never
-transcribed by the board server), up to 4 pen or lasso talk-while-sketching takes (persisted in
-<code>takes.state</code>, up to 8 takes / 2 MiB audio backlog), or an explicit selection of up to 16
-shapes (12 KiB JSON).</p>
+<p>A message can carry up to 10 pictures (≤768 KiB each, stored in <code>blobs/</code> by SHA-256),
+one video (≤512 MiB, uploaded ahead of send), a voice recording (≤120 s / 768 KiB; audio streams
+ahead in memory for early pause-based transcription, never transcribed by the board server), up to 4
+pen or lasso talk-while-sketching takes (kept on disk, up to 8 takes / 2 MiB audio backlog), or an
+explicit selection of up to 16 shapes (12 KiB JSON).</p>
 <p>Before handing visual requests to a thinker or drawer, the agent host pre-hydrates takes
 (phrases, <code>base_sequence</code>, hashes, bounds, and a non-opening board PNG snapshot if a
-local board tab is already open, up to 100 shapes / 10,000 characters) and formats shape selections into
-structured geometry text.</p>
+local board tab is already open, up to 100 shapes / 10,000 characters) and formats shape selections
+into structured geometry text. It waits up to 12 seconds for the last spoken words of a take to be
+transcribed.</p>
 </div></section>

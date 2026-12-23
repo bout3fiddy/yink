@@ -1,16 +1,18 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
-<p class="lede">Interactive drawings use three layers on the canvas: zero-JavaScript view controls,
-role-scoped living sketches, and general page-wide board scripts.</p>
+<p class="lede">A drawing becomes interactive in one of five ways, from view controls and data
+widgets with no JavaScript to scripts and React components that run in a sandbox.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
-<h2 id="layers">Three layers on the canvas</h2>
+<h2 id="layers">Canvas layers</h2>
 <dl class="rows">
 <div><dt>View controls</dt><dd>Declarative <code>view_controls</code> on the document and <code>meta.view</code> (<code>visible_when</code>, <code>on_tap</code>) on shapes. Projected locally through tldraw visibility with no JavaScript; mounted on draw and demo pages (never guest pages) and reset on reload.</dd></div>
+<div><dt>Data widgets</dt><dd><code>meta.widget</code> and <code>meta.bind</code> on ordinary shapes name a <a href="architecture-storage.html#feeds">data feed</a> and a read-only query. The draw page runs the query and draws the result over the shape, with no JavaScript on the canvas. Plots take the forms line, scatter, columns, heat, and spans. Each viewer has their own filters and selections. Guests see the plain shapes. See <a href="dashboards.html">Live dashboards</a>.</dd></div>
 <div><dt>Living sketches</dt><dd>Role-scoped scripts in <code>meta.sketch</code> on a caption shape (enabled by default under the <code>sketches</code> feature flag; disable with <code>yink feature-off --name sketches</code>). Each caption owns a local worker and preview. Independent sketches run together on draw pages.
 Guests can start read-only sketches from the caption. Reloading clears all runs.</dd></div>
 <div><dt>Board scripts</dt><dd>General page-wide scripts in <code>meta.script</code> on shapes or groups. Mounted on draw and demo pages (never guest pages). On live boards, each device remembers up to 32 activated script hashes per board in <code>localStorage</code> and restarts them across reloads until stopped or edited.</dd></div>
+<div><dt>React components</dt><dd>Source in <code>meta.live</code> on a rectangle of at least 260 × 140 (on by default under the <code>components</code> feature flag). Each device starts one with Play, and up to 4 run at once. Guests, renders, and thumbnails show the plain shape.</dd></div>
 </dl>
 <h2 id="runtime">Shared sandbox and runtime</h2>
 <p>Each living sketch or board script runs inside its own hidden
@@ -18,6 +20,9 @@ Guests can start read-only sketches from the caption. Reloading clears all runs.
 (enabling <code>board.paths</code> for living sketches only), sharing the CSS transform/opacity
 <code>ShapePoses</code> painter and Web Audio <code>Tones</code> engine so local visual motion never
 mutates the synced tldraw store.</p>
+<p>A React component (up to 128 KiB of source) is compiled in a short-lived worker and runs in a
+visible sandboxed frame over its shape, with no network. It must start within 10 seconds. It stops
+on page turn, and when its source is edited or its shape is locked or deleted.</p>
 <h2 id="pipeline">Living sketches pipeline</h2>
 <p>When an edit writes <code>meta.sketch</code> via <code>whiteboard-edit</code>, the board server
 validates the schema, checks JavaScript syntax without executing it, rewrites
@@ -34,13 +39,13 @@ move never rests on stale state. Unlike legacy <code>meta.script</code> (whose
 <code>board.edit</code> writes directly from a draw page), a living sketch’s <code>board.edit</code>
 pauses at a local preview until the person presses <strong>Apply move</strong> outside the sandbox,
 posting <code>{id, revision, edit}</code> to <code>POST /api/sketches</code> where the server
-re-verifies every input’s SHA-256 <code>document_hash</code> (returning 409 on drift) and commits one
-journaled, undoable native revision with CAS read guards.</p>
+re-verifies every input’s SHA-256 <code>document_hash</code> (returning 409 on drift) and commits
+one undoable revision.</p>
 <h2 id="limits">Limits and local testing</h2>
 <p>Living sketches stop automatically after 15 minutes, on tab hide, or on page turn; legacy board
 scripts cannot modify locked shapes or shapes carrying scripts.
 <a href="cli-script-try.html"><code>script-try</code></a> tests both <code>meta.sketch</code>
-(including <code>gather</code> and <code>--tap &lt;role&gt;</code>) and <code>meta.script</code> on a
-virtual clock directly on your computer outside the browser sandbox, so only run local files you
+(including <code>gather</code> and <code>--tap &lt;role&gt;</code>) and <code>meta.script</code> on
+a virtual clock directly on your computer outside the browser sandbox, so only run local files you
 trust.</p>
 </div></section>

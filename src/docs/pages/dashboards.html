@@ -1,0 +1,77 @@
+<section class="part"><div>
+<h1>Live dashboards</h1>
+<p class="lede">Ask an agent for a dashboard and it draws one on the board: numbers, tables, plots
+and progress that update as the data changes. After it is drawn, updates use no agent and no
+tokens.</p>
+<p>The data comes from a feed: a SQLite file on your computer that a script or program of yours
+writes to. The board reads the file and never writes to it.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="walkthrough">Try it</h2>
+<ol>
+<li>Tell an agent what you want to see and where the data is, such as “show this week’s test runs
+from <code>runs.csv</code>, and keep it live”.</li>
+<li>The agent makes the feed, checks its queries, and draws the dashboard.</li>
+<li>Tap a filter, a row or a mark on a plot. The parts that depend on it change on your screen
+only.</li>
+<li>When the feed’s file changes, every open board that shows it updates.</li>
+</ol>
+<p>A dashboard can have several views, such as a summary and a page of detail. Their names appear in
+a row over the board: tap one to glide there, and go back the same way.</p>
+<h2 id="widgets">What it can show</h2>
+<dl class="rows">
+<div><dt>Numbers</dt><dd>Headline figures, meters, and dials for what is used or left.</dd></div>
+<div><dt>Lists and tables</dt><dd>Rows to pick from, the detail of the one you picked, and bars.</dd></div>
+<div><dt>Plots</dt><dd>Lines, scatter, stacked columns, heat maps, and bars of time.</dd></div>
+<div><dt>Work</dt><dd>The steps of a job, with a clock on the step in progress.</dd></div>
+<div><dt>Code</dt><dd>Lines of a file with some marked, or a whole file drawn as a leaf.</dd></div>
+<div><dt>Your own drawing</dt><dd>Any box can show a live label, or a tint for how busy it is, and
+arrows can join the boxes.</dd></div>
+</dl>
+<h2 id="feeds">Feeds</h2>
+<p>A feed is <code>feeds/&lt;name&gt;.sqlite</code> in Yink’s data folder, shared by
+all your boards.
+<a href="cli-feed-path.html"><code>feed-path</code></a> prints where to write. Use WAL mode, and the
+board notices each write. Names use lowercase letters, digits, <code>-</code> and <code>_</code>, up
+to 64 characters.</p>
+<h2 id="agents">For agents</h2>
+<ol>
+<li><a href="cli-feed-list.html"><code>feed-list</code></a> and
+<a href="cli-feed-schema.html"><code>feed-schema</code></a> show the feeds, their tables and sample
+rows.</li>
+<li>Put <code>meta.widget</code> on a locked <code>geo</code> shape for a part of the dashboard, or
+<code>meta.bind</code> on a movable one for a live label. <code>meta.view_anchor</code> names a view,
+and <code>meta.state_defaults</code> sets what is picked at first.</li>
+<li>Run <a href="cli-feed-query.html"><code>feed-query --edit</code></a> on the edit. It runs every
+query in it and reports errors and missing columns.</li>
+<li>Apply it with <a href="cli-whiteboard-edit.html"><code>whiteboard-edit</code></a>.</li>
+</ol>
+<p>The help for <a href="cli-feed-query.html"><code>feed-query</code></a> lists every kind of widget
+and the columns it reads.</p>
+</div><div class="beside">
+<code-block title="Make a feed">
+db=$(yink feed-path --feed runs -q)
+sqlite3 "$db" "
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE runs (day TEXT, ok INT);
+  INSERT INTO runs VALUES ('Mon', 42);"
+</code-block>
+<code-block title="Check a query">
+yink feed-query --feed runs \
+  --sql "SELECT day, ok FROM runs" \
+  --json
+</code-block>
+<code-block title="A widget">
+"meta": {"widget": {
+  "kind": "metrics",
+  "feed": "runs",
+  "sql": "SELECT SUM(ok) AS value,
+          'passed' AS label FROM runs"
+}}
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="limits">Limits</h2>
+<p>A query is a single <code>SELECT</code> or <code>WITH</code> statement, up to 4 KiB, and returns at
+most 200 rows. The board opens the file read-only. Guests cannot read feeds.</p>
+</div></section>

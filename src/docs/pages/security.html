@@ -10,17 +10,21 @@ network traffic is documented in <a href="security-data.html">Your data</a>.</p>
 <section class="part"><div>
 <h2 id="layers">Defense layers</h2>
 <dl class="rows">
-<div><dt>Handshake server</dt><dd>Allows only requests with a valid paired cookie or live pairing code; all other requests receive an identical 404. Handles no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
+<div><dt>Handshake server</dt><dd>Answers 404 to any request without a device cookie or pairing code of the right shape. It cannot tell a real one from a made-up one: your computer checks that. Handles no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
 <div><dt>Board server</dt><dd>Verifies the device token and enforces <code>Origin</code> checks on browser writes and WebSocket upgrades (localhost and LAN agent-credential calls allow a missing <code>Origin</code> and reject foreign ones; WebRTC streams check <code>Origin</code> at signaling and strip it on the bridge). <a href="security-devices.html">Devices</a></dd></div>
 <div><dt>Guest gate</dt><dd>A deny-by-default boundary restricts invited guests to one board, locks owner shapes, strips scripts and sketches, and freezes guest asks until you approve them. <a href="security-devices.html#guests">Multiplayer guests</a></dd></div>
-<div><dt>Per-agent keys</dt><dd>Each agent binding is scoped to one board and one member, and can be revoked immediately. <a href="security-agents.html">Agents</a></dd></div>
-<div><dt>Script and sketch sandbox</dt><dd>Living sketches and board scripts run inside a sandboxed iframe with no network, storage, or DOM access; living sketch shared moves also require your confirmation outside the sandbox and server-side input-hash verification. <a href="security-scripts.html">Scripts</a></dd></div>
+<div><dt>Per-agent keys</dt><dd>Each agent binding is scoped to one board and one member, and can be revoked immediately. It is not a wall around an agent that can run commands. <a href="security-agents.html">Agents</a></dd></div>
+<div><dt>Script sandbox</dt><dd>Living sketches, board scripts and live components run inside a sandboxed iframe with no network or storage and no access to the page; living sketch shared moves also require your confirmation outside the sandbox and server-side input-hash verification. <a href="security-scripts.html">Scripts</a></dd></div>
 </dl>
 <h2 id="know">What to know</h2>
 <ul>
 <li><strong>Paired devices have full access.</strong> Any paired device can view and edit boards,
 start or stop agents, change Settings, and approve agent actions. Revoke individual devices in
 Settings, or revoke all devices with <code>yink unpair</code>.</li>
+<li><strong>Programs on this computer are trusted.</strong> Any program that can reach
+<code>localhost</code>, an agent’s shell included, can read boards, start or stop agents, send
+messages, and answer Allow or Deny without a key. See
+<a href="security-devices.html#local">Localhost trust rules</a>.</li>
 <li><strong>Remaining trust in the handshake server.</strong> Board data travels directly between
 your browser and your computer over encrypted WebRTC, bypassing Cloudflare. However, the handshake
 server still serves the frontend code and relays WebRTC signaling (including DTLS certificate
@@ -31,8 +35,10 @@ microphone access matters.</li>
 <li><strong><code>never-ask</code> grants full shell autonomy.</strong> Agents in this mode run
 without approval prompts and can do anything your OS user account can do.</li>
 <li><strong>Agent providers see what agents read.</strong> Board content and local files read by an
-agent are sent to its model provider (Anthropic, OpenAI, or Google), and agents inherit the host’s
-environment variables.</li>
+agent are sent to its model provider (Anthropic, OpenAI, or Google), and agents inherit the board
+server’s environment variables, saved settings included.</li>
+<li><strong>Voice messages are kept.</strong> Your computer keeps the recordings boards receive for
+up to 14 days. See <a href="security-data.html#disk">On disk</a>.</li>
 <li><strong><code>script-try</code> is not sandboxed.</strong> Running <code>script-try</code>
 executes a local board-script or living-sketch file directly on your computer without browser
 sandboxing.</li>

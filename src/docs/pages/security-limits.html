@@ -1,20 +1,22 @@
 <section class="part"><div>
 <h1>Limits and testing</h1>
-<p class="lede">Every unbounded queue and resource has an explicit cap, and security boundaries are
-tested against adversarial inputs.</p>
+<p class="lede">The caps the server enforces, and the tests that check its boundaries.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
 <dl class="rows">
 <div><dt>Boards</dt><dd>64 boards, 32 projects (nested up to 4 levels deep), 40 pages per board, 16 connections per board, 1,024 connections total.</dd></div>
-<div><dt>HTTP requests</dt><dd>2,048 concurrent requests (returns 503 above that). Request bodies over 32 MiB are rejected up front, except video uploads.</dd></div>
+<div><dt>HTTP requests</dt><dd>2,048 concurrent requests, plus 1,024 held open waiting for an answer (returns 503 above that). Request bodies over 32 MiB are rejected up front, except video and PDF uploads.</dd></div>
 <div><dt>Pictures</dt><dd>8 MiB max file size, 8,192 px max dimension, 32 megapixels max, 64 per page (<code>page_pictures_full</code>), and 1,024 pictures / 512 MiB per board.</dd></div>
-<div><dt>Voice &amp; takes</dt><dd>Voice messages up to 768 KiB and 120 s (magic-byte validated). Talk-while-sketching takes up to 30 min, 20 s and 64 shapes per phrase, 600 phrases, 512 KiB per take, 8 kept per board, 4 held per send, 2 MiB audio backlog.</dd></div>
-<div><dt>Video</dt><dd>512 MiB per file, 2 GiB per board, 4 concurrent uploads max; file type validated by magic bytes.</dd></div>
+<div><dt>Voice &amp; takes</dt><dd>Voice messages up to 768 KiB and 120 s (magic-byte validated). Talk-while-sketching takes up to 30 min, 20 s and 64 shapes per phrase, 600 phrases, 512 KiB per take, 8 kept per board, 4 held per send, 2 MiB audio backlog. Received voice messages: 14 days, 128 MiB a day, 512 MiB in all.</dd></div>
+<div><dt>Video and PDF</dt><dd>512 MiB per file, 2 GiB per board, 4 concurrent uploads max; file type validated by magic bytes.</dd></div>
 <div><dt>Chat &amp; replies</dt><dd>User requests up to 4,000 characters (16 KiB JSON payload); agent replies and <code>whiteboard-say</code> posts up to 16 KiB UTF-8; 64 recent requests kept in <code>events.state</code>.</dd></div>
-<div><dt>Agent edits</dt><dd>1 MiB payload, 800 operations, 256 KiB max record; 1 write at a time per board (16 queued); <code>whiteboard-show</code> up to 2,000 lines / 252 KiB per block from a 4 MiB file.</dd></div>
+<div><dt>Agent edits</dt><dd>1 MiB payload, 800 operations, 256 KiB max record; <code>whiteboard-show</code> up to 2,000 lines / 252 KiB per block from a 4 MiB file.</dd></div>
 <div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 20,000 room records (and 20,000 tombstones).</dd></div>
 <div><dt>Living sketches</dt><dd>48 KiB source, 128 bound and gathered shapes, 8 <code>gather</code> roles, 512 guarded input records, 64 local paths / 4,096 path points, 32 KiB confirm body, 15-minute run limit.</dd></div>
+<div><dt>Live components</dt><dd>128 KiB source, 8 KiB data, 256 KiB compiled, 4 running at once per page.</dd></div>
+<div><dt>Data feeds</dt><dd>48 queries per request, 128 KiB body, 4,096 bytes of SQL and 200 rows per query. A query has no time limit.</dd></div>
+<div><dt>Workflows</dt><dd>32 workflows, 64 runs, 3,000 characters per recipe, 2 MiB of state.</dd></div>
 <div><dt>Handshake &amp; rates</dt><dd>64 concurrent streams per client (128 host-side across dual channels), 16 KiB header block, 64 headers, 16 MiB max message. Names Worker: 10 claims/hour per IPv4 or IPv6 <code>/64</code> (1 KiB body); app build fetches: 20/min; router port mappings: 12/min, 64 max open, 2-minute lease.</dd></div>
 <div><dt>Direct connections</dt><dd>Up to 64 concurrent direct connections across paired devices, 16 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, IPv4-mapped IPv6, multicast, or unspecified addresses (&gt;32 candidates or &gt;16 KiB SDP) are rejected.</dd></div>
 <div><dt>Live follow</dt><dd>256 KiB max state, 32 KiB max update body, 8 synced drafts (24,576 characters each).</dd></div>
@@ -24,11 +26,11 @@ tested against adversarial inputs.</p>
 <h2 id="tests">Testing</h2>
 <dl class="rows">
 <div><dt>Board simulation</dt><dd>Runs the real board server and sync clients against a deterministic simulated network, disk, and clock with seeded disconnects, write failures, and crashes. Any failing seed replays identically.</dd></div>
-<div><dt>Handshake simulation</dt><dd>Tests the handshake server and host client together in a seeded world with valid cookies, revoked keys, pairing codes, and unauthenticated visitors to verify unauthorized traffic never reaches the host.</dd></div>
+<div><dt>Handshake simulation</dt><dd>Tests the handshake server and host client together in a seeded world with valid cookies, revoked keys, pairing codes, and strangers. Checks that traffic the handshake server should turn away never reaches the host.</dd></div>
 <div><dt>workerd integration</dt><dd>Runs the real Cloudflare Worker in <code>workerd</code> against a live board server and a malicious host returning HTML, scripts, SVGs, and redirects, asserting none reach the browser.</dd></div>
 <div><dt>Browser tests</dt><dd>End-to-end Playwright tests covering pairing and board workflows in real browsers.</dd></div>
 </dl>
 <h2 id="review">Security review</h2>
-<p>Changes to the handshake server and core board server undergo adversarial security review, and
-every finding gets a regression test that fails before the fix.</p>
+<p>When a bug escapes, the project’s rule is to add a regression test at the boundary that missed
+it. These tests are not an independent security audit.</p>
 </div></section>

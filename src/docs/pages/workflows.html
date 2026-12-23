@@ -23,10 +23,11 @@ board name.</p>
 <div><dt>Edit</dt><dd>Opens a new chat with a fresh agent on the workflow’s board, with
 “Change the workflow …” already typed for you to finish. After a failed run,
 <b>Investigate</b> opens the same kind of chat about that run.</dd></div>
-<div><dt>When</dt><dd><b>Manual</b> is always on. Turn on <b>On a schedule</b> to also run it on
-chosen days at a set time. See <a href="#schedule">Schedules</a>.</dd></div>
+<div><dt>When</dt><dd>It always runs when you press <b>Run</b>. Turn on <b>On a schedule</b> and the
+sheet says when in one sentence, such as “Every weekday at 9 am, starting today, with no end.” Tap a
+green word to change it. See <a href="#schedule">Schedules</a>.</dd></div>
 <div><dt>Model</dt><dd>The agent, model and thinking level that each run uses: any that Start
-offers. See <a href="#model">Model</a>.</dd></div>
+offers, and a fallback if you set one. See <a href="#model">Model</a>.</dd></div>
 <div><dt>Recent runs</dt><dd>Each run’s title, time, length, and who started it: <b>You</b>, an
 agent by name, or <b>Schedule</b>. Open one to see its work log.</dd></div>
 </dl>
@@ -58,10 +59,13 @@ time, and window for when you turn it on again.</p>
 <h2 id="model">Model</h2>
 <p>Each run starts a fresh agent at the workflow’s model and thinking level. That agent takes
 only that run and ends when it does; the agents already on the board never take a run. The agent
-has 2 minutes to take the run, or the run fails. A new workflow gets the first agent Start offers
+has 2 minutes to take the run. A new workflow gets the first agent Start offers
 (Claude, then ChatGPT, then Antigravity, as install sets them up), at the model its program starts
 with. You can choose any agent Start offers, at the models and levels its program offers: Claude,
 ChatGPT, Antigravity, or another you add. With no agent set up, a run fails at once and says so.</p>
+<p>Turn on <strong>Fallback model</strong> to name one other model. If the first agent cannot start,
+or does not take the run in time, the run goes to the fallback. Without a fallback, or if that
+fails too, the run fails and says why. A run that has begun does not change model.</p>
 </div><div class="beside">
 <code-block title="From the CLI">
 yink workflow-list

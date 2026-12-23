@@ -44,11 +44,11 @@ const overview: Diagram = {
     ]),
     zone('Your computer', [256, 0, 484, 480], [
       card('server', 'board', [272, 70, 200, 110], 'Board server',
-        'One process. Sync rooms, journals, chat, to-dos and guests; closes idle boards.'),
+        'One process. Sync rooms, chat, to-dos, workflows and guests; closes idle boards.'),
       card('data', 'store', [272, 355, 200, 110], 'Data folder',
-        'Snapshots, journals, chat, pictures and videos, replaced atomically.'),
+        'A SQLite file per board, plus pictures, videos and read-only data feeds.'),
       card('host', 'board', [540, 70, 180, 110], 'Agent host',
-        'One per started agent, with optional drawer and idle notes.'),
+        'One per awake agent, with optional drawer and idle notes.'),
       card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
         'Your own sign-in, working in the folder you chose.'),
       card('ear', 'agent', [540, 355, 180, 110], 'Transcription',
@@ -92,7 +92,7 @@ const requests: Diagram = {
         'Long-polls the board and shows the agent’s status, then its answer.'),
     ]),
     zone('Board server', [262, 0, 420, 390], [
-      card('journal', 'store', [276, 40, 180, 118], 'events.state',
+      card('journal', 'store', [276, 40, 180, 118], 'board.sqlite',
         'The request is on disk before the receipt is sent.'),
       card('claim', 'board', [522, 40, 146, 118], 'Claim',
         '@Name picks the agent. Otherwise a free one.'),
@@ -120,20 +120,20 @@ const requests: Diagram = {
 
 const edits: Diagram = {
   title: 'An agent changes the drawing',
-  sub: 'checked against what it read, journaled, undoable in one step',
+  sub: 'checked against what it read, saved whole, undoable in one step',
   height: 420,
   zones: [
     zone('Agent', [0, 0, 232, 420], [
       card('scene', 'agent', [12, 40, 208, 110], 'whiteboard-scene',
         'Reads records, a SHA-256 hash for each, and base_sequence.'),
       card('edit', 'agent', [12, 215, 208, 110], 'whiteboard-edit',
-        'Adds, updates, deletes, pages, view_controls and meta.sketch.'),
+        'Adds, updates, deletes, pages, view controls, sketches and widgets.'),
     ]),
     zone('Board server', [262, 0, 440, 420], [
-      card('check', 'board', [280, 215, 186, 110], 'Check',
+      card('check', 'board', [280, 215, 164, 110], 'Check',
         'One write at a time per board. One conflict refuses the whole edit.'),
-      card('journal', 'store', [510, 40, 178, 110], 'native.journal',
-        'The intent is saved with the records before and after.'),
+      card('journal', 'store', [510, 40, 178, 110], 'board.sqlite',
+        'One transaction: the change and the revision that undoes it.'),
       card('room', 'board', [510, 215, 178, 110], 'Sync room',
         'Applies it in one store update.'),
     ]),
@@ -145,54 +145,55 @@ const edits: Diagram = {
   arrows: [
     arrow('scene', 'edit', 'hashes', 'agent', [[116, 150], [116, 215]], [146, 182]),
     arrow('edit', 'check', 'JSON', 'agent', [[220, 270], [280, 270]], [247, 257]),
-    arrow('check', 'journal', '1. record', 'store',
-      [[373, 215], [373, 95], [510, 95]], [420, 95]),
-    arrow('journal', 'room', '2. apply', 'board', [[599, 150], [599, 215]], [635, 182]),
+    arrow('check', 'room', '1. apply', 'board', [[444, 270], [510, 270]], [477, 257]),
+    arrow('room', 'journal', '2. commit', 'store', [[599, 215], [599, 150]], [640, 182]),
     arrow('room', 'screens', '3. push', 'board', [[688, 270], [744, 270]], [717, 257]),
     arrow('screens', 'check', 'undo, redo', 'device',
       [[846, 325], [846, 375], [373, 375], [373, 325]], [610, 375]),
   ],
-  foot: 'Stale hash → exit 5, nothing written. Crash mid-edit → on the next start the pending ' +
-    'revision counts only if the drawing shows it.',
+  foot: 'Stale hash → exit 5, nothing written. Crash mid-edit → the whole edit is there, or none ' +
+    'of it.',
 }
 
 const storage: Diagram = {
   title: 'A save that survives a crash',
-  sub: 'write aside, flush, rename, and verify on every read',
+  sub: 'committed before it is acknowledged',
   height: 420,
   zones: [
     zone('What changes', [0, 0, 232, 420], [
       card('pen', 'device', [12, 40, 208, 100], 'Drawing',
-        'Saved 1 s after changes pause, and 5 s at most.'),
-      card('chat', 'board', [12, 175, 208, 100], 'Chat and requests',
-        'Written before a receipt is returned.'),
+        'Committed before the page hears it is saved.'),
+      card('chat', 'board', [12, 175, 208, 100], 'Requests and edits',
+        'Flushed to disk before a receipt is returned.'),
+      card('media', 'device', [12, 310, 208, 96], 'Pictures and videos',
+        'Named by their SHA-256.'),
     ]),
-    zone('Atomic write', [262, 0, 420, 420], [
-      card('temp', 'store', [276, 40, 176, 100], '1. New file',
-        'Write a .tmp beside the old one and fsync it.'),
-      card('rename', 'store', [492, 40, 176, 100], '2. Rename',
-        'Rename it over the old file and fsync the folder.'),
-      card('envelope', 'store', [276, 175, 392, 100], 'Envelope',
-        'One header line with the kind, size and wyhash checksum. Checked on every read.'),
+    zone('Live files', [302, 0, 316, 420], [
+      card('board', 'store', [316, 40, 288, 235], 'board.sqlite',
+        'One for each board: the canvas, agent revisions, chat, archived asks and takes. ' +
+          'Each change is one transaction.'),
+      card('blobs', 'store', [316, 310, 288, 96], 'blobs/',
+        'Raw bytes, stored once for all boards.'),
     ]),
-    zone('data/ &amp; sessions/&lt;id&gt;/', [716, 0, 244, 420], [
-      card('snapshot', 'board', [730, 40, 218, 76], 'board.snapshot', 'The drawing.'),
-      card('revisions', 'board', [730, 132, 218, 76], 'native.journal', 'Agent revisions.'),
-      card('events', 'board', [730, 224, 218, 76], 'events, asks, takes',
-        'Chat, archived asks, takes.'),
-      card('media', 'board', [730, 316, 218, 90], 'pictures/ videos/',
-        'Raw bytes named by their SHA-256.'),
+    zone('Copies for 1.13.0', [700, 0, 260, 420], [
+      card('snapshot', 'board', [714, 40, 232, 100], 'board.snapshot',
+        'Written 1 s after changes pause, and 5 s at most.'),
+      card('events', 'board', [714, 175, 232, 100], 'Journal and state files',
+        'Agent revisions, chat, archived asks, takes.'),
+      card('links', 'board', [714, 310, 232, 96], 'pictures/ videos/',
+        'Links to the same bytes.'),
     ]),
   ],
   arrows: [
-    arrow('pen', 'temp', 'save', 'device', [[220, 90], [276, 90]], [248, 77]),
-    arrow('chat', 'temp', 'save', 'board',
-      [[220, 225], [248, 225], [248, 115], [276, 115]], [248, 170]),
-    arrow('temp', 'rename', '', 'store', [[452, 90], [492, 90]], [472, 77]),
-    arrow('rename', 'snapshot', 'in place', 'store', [[668, 78], [730, 78]], [699, 65]),
+    arrow('pen', 'board', 'commit', 'device', [[220, 90], [316, 90]], [267, 77]),
+    arrow('chat', 'board', 'commit', 'board', [[220, 225], [316, 225]], [267, 212]),
+    arrow('media', 'blobs', 'store', 'device', [[220, 358], [316, 358]], [267, 345]),
+    arrow('board', 'snapshot', 'copy', 'store', [[604, 90], [714, 90]], [659, 77]),
+    arrow('board', 'events', 'copy', 'store', [[604, 225], [714, 225]], [659, 212]),
+    arrow('blobs', 'links', 'link', 'store', [[604, 358], [714, 358]], [659, 345]),
   ],
-  foot: 'Crash at any point → the old file or the new one. A damaged snapshot or journal stops ' +
-    'the start: the board never starts empty over your work.',
+  foot: 'Crash of the server → every acknowledged change is there. A damaged board file is ' +
+    'refused: the board never opens empty over your work.',
 }
 
 const access: Diagram = {
@@ -284,7 +285,7 @@ const trust: Diagram = {
     ]),
     zone('Cloudflare', [340, 0, 250, 460], [
       card('handshake', 'cloud', [354, 38, 222, 120], 'Handshake server',
-        'Admits paired cookies or live codes. Serves verified app builds. No board data.'),
+        'Passes on requests that show a cookie or code. Serves verified app builds.'),
       card('names', 'cloud', [354, 226, 222, 108], 'Names',
         'Holds your computer’s identity and handshake address. Never board data.'),
     ]),
@@ -322,7 +323,7 @@ const pairing: Diagram = {
     zone('Your computer', [0, 0, 260, 380], [
       card('code', 'board', [14, 40, 232, 110], 'A code',
         'pair mints 128 random bits. Ten minutes, three devices, four codes at once.'),
-      card('registry', 'store', [14, 250, 232, 110], 'devices.registry',
+      card('registry', 'store', [14, 250, 232, 110], 'home.sqlite',
         'Only the SHA-256 of each token, for at most 32 devices.'),
     ]),
     zone('Board server', [350, 0, 260, 380], [
@@ -354,7 +355,7 @@ const handshake: Diagram = {
   zones: [
     zone('Visitor', [0, 0, 176, 430], [
       card('browser', 'device', [12, 60, 152, 110], 'A browser',
-        'A paired cookie, or a live code.'),
+        'Shows a cookie or a pairing code.'),
       card('stranger', 'device', [12, 270, 152, 100], 'Unpaired visitor',
         'No cookie or code.'),
     ]),
@@ -362,7 +363,7 @@ const handshake: Diagram = {
       card('worker', 'cloud', [230, 40, 302, 100], 'Worker',
         'Rejects requests without a cookie or pairing code before waking anything.'),
       card('handshakeobj', 'cloud', [230, 190, 302, 110], 'The handshake server',
-        'One per computer. Checks cookie, code and origin; sets cookies; carries the handshake.'),
+        'One per computer. Checks the origin, sets cookies and carries the handshake.'),
     ]),
     zone('Builds', [586, 0, 170, 430], [
       card('release', 'cloud', [598, 60, 146, 110], 'Release “app”',
@@ -372,21 +373,21 @@ const handshake: Diagram = {
     ]),
     zone('Your computer', [796, 0, 164, 430], [
       card('mac', 'board', [808, 190, 140, 110], 'Board server',
-        'Names its build. Answers the handshake.'),
+        'Names its build. Judges each cookie and code.'),
     ]),
   ],
   arrows: [
     arrow('browser', 'worker', 'HTTPS', 'device', [[164, 90], [230, 90]], [197, 77]),
     arrow('worker', 'stranger', '404', 'cloud',
       [[230, 125], [196, 125], [196, 320], [164, 320]], [196, 230]),
-    arrow('worker', 'handshakeobj', 'admitted', 'cloud', [[381, 140], [381, 190]], [420, 165]),
+    arrow('worker', 'handshakeobj', 'passed on', 'cloud', [[381, 140], [381, 190]], [420, 165]),
     arrow('handshakeobj', 'release', 'fetch', 'cloud',
       [[532, 205], [565, 205], [565, 115], [598, 115]], [565, 160]),
     arrow('handshakeobj', 'keep', 'keep', 'cloud', [[532, 275], [598, 275]], [565, 262]),
     arrow('mac', 'handshakeobj', 'one outbound wss', 'board',
       [[878, 300], [878, 395], [381, 395], [381, 300]], [630, 395], true),
   ],
-  foot: 'Computer offline → paired devices get 503, strangers still 404. Board data goes ' +
+  foot: 'Computer offline → 503. No cookie or code → 404, always. Board data goes ' +
     'straight between page and computer, never here.',
 }
 
@@ -397,7 +398,7 @@ const agents: Diagram = {
   zones: [
     zone('Board server', [0, 0, 250, 484], [
       card('request', 'store', [14, 40, 222, 110], 'The request',
-        'Saved in events.state before its receipt is sent.'),
+        'Saved in board.sqlite before its receipt is sent.'),
       card('members', 'board', [14, 320, 222, 120], 'Members',
         'A key for each agent, made for one board and one member.'),
     ]),
@@ -405,7 +406,7 @@ const agents: Diagram = {
       card('listener', 'board', [324, 40, 282, 92], 'Listener & folder',
         'Transcribes speech, pre-hydrates takes, refreshes brief.md and AGENTS.md.'),
       card('progress', 'agent', [324, 146, 282, 92], 'Direct delivery',
-        'Sends every message to the agent, reports steps, and wakes it on arrival.'),
+        'Sends every message to the agent and reports its steps as it works.'),
       card('drawer', 'agent', [324, 252, 282, 92], 'Drawer & idle notes',
         'Optional drawer for delegated work (+ spares) and notes model while idle.'),
       card('ask', 'board', [324, 358, 282, 86], 'Allow or Deny',
@@ -425,8 +426,8 @@ const agents: Diagram = {
     arrow('cli', 'members', 'key', 'agent',
       [[820, 440], [820, 466], [125, 466], [125, 440]], [460, 466]),
   ],
-  foot: 'Revoke or replace a member → its key stops working at once. Idle agents hibernate ' +
-    '(yellow moon) after 30 min and retire after 48 hours; End or board deletion ends one at once.',
+  foot: 'Revoke or replace a member → its key stops working at once. Idle agents sleep ' +
+    '(zzz) after 30 min, with no process, and retire after 48 hours. A request wakes them.',
 }
 
 const workflows: Diagram = {
@@ -468,7 +469,8 @@ const workflows: Diagram = {
     arrow('state', 'sheet', 'runs', 'device', [[276, 309], [220, 309]], [248, 296]),
   ],
   foot: 'Computer restarts mid-run → the same request is queued again and the board returns the ' +
-    'first receipt. A fresh agent that does not take its run within 2 min → the run fails.',
+    'first receipt. No agent takes the run within 2 min → the fallback model, ' +
+    'if set, is tried once. Then the run fails.',
 }
 
 export const diagrams: Record<string, Diagram> = {

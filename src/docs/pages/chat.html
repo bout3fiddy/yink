@@ -14,8 +14,8 @@ through the chat panel beside the board.</p>
 <h2 id="walkthrough">Try it</h2>
 <ol>
 <li>Open the chat panel and choose an agent at the top. Messages go to whichever agent’s thread is
-active. The Chat button shows a green dot when an agent is awake, a yellow moon when connected
-agents are hibernating, or an open ring when none is connected, plus any unread count.</li>
+active. The Chat button shows a green dot when an agent is awake, an amber moon when the
+agents here are asleep, or an open ring when none is connected, plus any unread count.</li>
 <li>Type a message, tap the paperclip to attach pictures (several at once), a canvas crop, or a
 video, or tap the microphone to record voice. The microphone stays available alongside typed text
 so you can combine both, and tapping it again pauses or resumes the same recording. The microphone
@@ -32,12 +32,30 @@ agent sends several updates during one turn, chat renders them as stops on a ver
 timestamps, folding work steps into expandable counts and ending at a <strong>Stop</strong> button
 while running. On a phone, scrolling down hides the chat header bar for more reading room; scrolling
 up brings it back.</p>
+<h2 id="yes">Say yes with a thumb</h2>
+<p>An agent can end its answer with questions for you. Tap the thumb beside one to say yes, or tap one
+of the choices if the agent gave some. The last answer sends them all in one message, and
+<strong>Yes to all</strong> does it in one tap. Until then, tap again to take one back. To answer only some of them, or to add your own words, type and press
+<strong>Send</strong>: the thumbs you gave go with your words. There is no thumb for no, so type what
+you want instead.</p>
+<p>The thumbs are also on an ask opened from Home. When an agent has only one question, its line under
+<strong>Waiting for you</strong> has a thumb too, and tapping that one sends your yes at once. To turn
+thumbs off on your computer, run <code>yink feature-off --name yes_thumbs</code>.</p>
+<h2 id="chats">Move between chats</h2>
+<p>Chat stays open when you go to another board. Tap the name at the top of the chat to open
+<strong>Chats</strong>: the agents on this board, those on other boards, earlier chats, and
+<strong>People</strong> when you have <a href="multiplayer.html">guests</a>. Type in <strong>Find a
+chat or board</strong> to narrow the list, or start a chat on another board from its foot. The agent
+you write to is told which board and page you are looking at.</p>
 <h2 id="media">Pictures and video on the board</h2>
 <p>Attached pictures and video appear in chat as media tiles; on the sending device, tap a tile to
 open the full-screen swipeable picture viewer or video player. Videos placed on the canvas (via
 <a href="cli-whiteboard-picture.html"><code>whiteboard-picture</code></a>) show a poster frame and
 play full-screen with audio when tapped; closing full screen or reaching the end returns cleanly to
 the board, and tapping again resumes where you left off.</p>
+<p>An agent can also share a file with you. A PDF or video becomes a card on the canvas with
+<strong>Download</strong>, and is listed under <strong>Files</strong> on the
+<a href="boards.html#home">board home</a>.</p>
 <h2 id="pins">Comments, titles and links</h2>
 <p>Agents can pin up to 16 comments to shapes by ending a reply with a
 <code>Comments on shapes:</code> block. Pinned comments appear both in chat and as numbered
@@ -47,13 +65,24 @@ pages, pans to the shapes, and flashes a highlight; for a code block, it also sc
 the referenced line (see <a href="code-references.html">Code references</a>). While working, agents can also frame up to 16
 shapes in hand with <code>whiteboard-ack --at</code>. A leading <code>Title:</code> line names the
 request on Home and is hidden in chat, and local file/line links render as clean references.</p>
+</div></section>
+<section class="part"><div>
 <h2 id="agents">For agents</h2>
 <p>Save attached media before replying using
 <a href="cli-whiteboard-crop.html"><code>whiteboard-crop</code></a> (pass
 <code>--picture &lt;n&gt;</code> for pictures 2 through <code>pictures_count</code>),
 <a href="cli-whiteboard-voice.html"><code>whiteboard-voice</code></a> (skip when the request
 already carries <code>transcript</code> from a listener transcriber), and
-<a href="cli-whiteboard-video.html"><code>whiteboard-video</code></a>. Upload PNGs or MP4/MOV
-videos to place on the canvas with
+<a href="cli-whiteboard-video.html"><code>whiteboard-video</code></a>. Share a PNG (up to
+8 MiB), or a PDF, MP4 or MOV (up to 512 MiB), with
 <a href="cli-whiteboard-picture.html"><code>whiteboard-picture</code></a>.</p>
+<p>To ask questions the person can answer with a thumb, end the answer with a block like the one
+here. Ask up to eight. For a choice, list two to four in brackets, your own pick first. The reply is
+an ordinary message, such as <code>1. Push to main once tests pass? Yes</code>.</p>
+</div><div class="beside">
+<code-block title="Questions at the end of an answer">
+Asks:
+1. Push to main once tests pass?
+2. Wide tables? [Swipe | Smaller text]
+</code-block>
 </div></section>

@@ -36,8 +36,12 @@ handshake server; the <code>Host</code> is <code>127.0.0.1</code>, <code>localho
 <code>[::1]</code>; no proxy headers (<code>Forwarded</code>, <code>X-Forwarded-*</code>,
 <code>Tailscale-*</code>, etc.) are present; and the underlying socket peer address is loopback.
 Requests forwarded through a proxy or external DNS pointing to loopback are not trusted as local.</p>
-<p><code>unpair</code> and access to the machine key are restricted to localhost. Any paired device
-(or a local caller with the machine key) can mint a pairing code or forget a single device.</p>
+<p>A local request needs no key for the boards themselves. Any program on the computer, agents
+included, can read every board, start or stop agents, send messages, and answer Allow or Deny
+prompts. Settings, updates, and pairing or forgetting devices also need the machine key, a file that
+any program running as your user can read.</p>
+<p><code>unpair</code> is restricted to localhost with the machine key. Any paired device (or a
+local caller with the machine key) can mint a pairing code or forget a single device.</p>
 <h2 id="settings">Changing settings</h2>
 <p>Only a paired device or the host computer using its machine key can modify Settings, prompts,
 and updates, and each change is logged with its source (setting your display name at
@@ -56,7 +60,7 @@ token in a separate guest cookie (<code>__Host-tldraw-sync-guest</code> over HTT
 persisted to <code>devices.registry</code>, and expires after 4 hours (or on server restart).</p>
 <p>A deny-by-default guest gate restricts guests to the single board they were admitted to (allowing
 board sync, people chat, draft asks, and talk-while-sketching takes on that board; blocking owner
-routes, settings, board lists, other boards, living sketches, and agent endpoints). The server
+routes, settings, board lists, other boards, living sketches, data feeds, and agent endpoints). The server
 stamps <code>meta.guest</code> onto guest shapes, strips <code>meta.script</code> and
 <code>meta.sketch</code>, locks owner shapes against guest edits, and hides unapproved guest shapes
 from agents. Guests cannot message agents directly: they submit frozen drafts (bound by a SHA-256
@@ -65,8 +69,10 @@ tap <strong>Send to</strong>, carrying <code>guest_name</code> so the agent neve
 for you. <strong>Remove</strong> or <strong>End the room</strong> revokes the guest token and closes
 its WebSocket connections immediately. A page that reconnects takes back only its own
 connection: one that reuses another person’s session ID is refused, so a guest cannot push you or
-another guest off the board. Guest invites currently authenticate directly against the
-board server rather than through the Cloudflare handshake Worker.</p>
+another guest off the board.</p>
+<p>The handshake server turns away anyone without a device cookie or a pairing code, so an invite
+link under <code>yink.app</code> answers 404 for a guest. A guest reaches the board server itself,
+by its address on your local network.</p>
 <h2 id="unpair">Losing a device</h2>
 <p>Revoke an individual device under <strong>Devices</strong> in
 <a href="home-settings.html">Settings</a>. Revoking stops its access at once: requests already on

@@ -2,7 +2,8 @@
 <h1>Voice</h1>
 <p class="lede">The browser on your tablet or phone records audio and sends it to your computer.
 Each agent’s listener then transcribes it with an external speech-to-text program before passing the
-text to the agent. The board server never records or transcribes audio itself.</p>
+text to the agent. The board server does not transcribe audio. It keeps the voice messages it
+receives on your computer for <a href="security-data.html#disk">up to 14 days</a>.</p>
 <p>The installer configures one shared transcription helper (<code>tools/hear.py</code>) for all
 agents, switchable at any time in <strong>Settings → This computer → Voice heard by</strong> (over
 HTTPS) or by editing <code>voice.toml</code>:</p>

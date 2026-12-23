@@ -27,7 +27,7 @@ durably. Stop cleanly with <code>SIGTERM</code> (use <code>--session-stdin</code
 so EOF ends the listener).</p>
 <dl class="rows">
 <div><dt>Always present</dt><dd><code>protocol</code> (<code>4</code>), <code>session</code>, <code>owner</code>, <code>id</code>, <code>kind</code> (<code>"sketch_notify"</code>), <code>created_at_ms</code>, <code>state</code>, <code>arrived_at_ms</code>.</dd></div>
-<div><dt>Context &amp; sender</dt><dd><code>request_id</code>, <code>text</code>, <code>page</code> and <code>page_name</code> (work on this page on multi-page boards), <code>asked_by</code> / <code>asked_from</code> (agent-to-agent asks), <code>guest_name</code> (approved guest asks).</dd></div>
+<div><dt>Context &amp; sender</dt><dd><code>request_id</code>, <code>text</code>, <code>page</code> and <code>page_name</code> (work on this page on multi-page boards), <code>asked_by</code> / <code>asked_from</code> (agent-to-agent asks), <code>guest_name</code> (approved guest asks), <code>viewing_board</code> / <code>viewing_board_name</code> and <code>viewing_page</code> / <code>viewing_page_name</code> (where the person was, when they wrote from another board).</dd></div>
 <div><dt>Media &amp; shapes</dt><dd><code>crop</code> / <code>crops</code> + <code>pictures_count</code> (up to 10), <code>voice</code> + <code>transcript</code> / <code>heard_ms</code> (with <code>--transcriber</code>), <code>video</code>, <code>selection</code> + <code>selected_shapes</code> (up to 16), <code>take</code> / <code>takes</code> (up to 4 sketch/lasso takes with <code>drawn_ms</code>).</dd></div>
 </dl>
 <p>Add <code>--transcriber &lt;program&gt; --transcriber-stays</code> to hear voice notes and live
@@ -64,10 +64,17 @@ whole scene on a words-only request.</p>
 <code>--stream</code> (stream from stdin) or <code>--state working --draft</code>,
 <code>--message-file</code> for multi-line replies, <code>--at "shape:a shape:b"</code> to frame
 up to 16 shapes while working, <code>--said</code> for timestamped mid-turn stops (up to 12), and
-<code>--heard</code> if you transcribed voice yourself. Begin a reply with
-<code>Title: &lt;3–6 words&gt;</code> to name it on Home, and end with a blank line plus
-<code>Comments on shapes:</code> (<code>1. [shape:a] note</code> or
-<code>[shape:d @21] note</code>) to pin comments. For unprompted chat messages use
+<code>--heard</code> if you transcribed voice yourself.</p>
+<p>Begin a reply with <code>Title: &lt;3–6 words&gt;</code> to name it on Home. To point at shapes,
+link two to five of your words: <code>[its handler](shape:d)</code>, or
+<code>(shape:d @144)</code> for a line of a code block. Notes that fit no sentence can end the reply:
+a blank line, <code>Comments on shapes:</code>, then <code>1. [shape:a] note</code>.</p>
+<p>To ask for a yes, end the reply with an <code>Asks:</code> block and nothing after it. It takes up
+to 8 questions of 160 characters, each with up to 4 choices of 40 characters, your own pick first.
+The person’s answer comes back as an ordinary message that repeats each question they answered; a
+question left out is not a yes. A block in any other form shows as plain text, and so does every
+block after <code>yink feature-off --name yes_thumbs</code>.</p>
+<p>For unprompted chat messages use
 <a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a> with a UUIDv7 from
 <a href="cli-whiteboard-key.html"><code>whiteboard-key</code></a>.</p>
 </div><div class="beside">
@@ -76,6 +83,13 @@ yink whiteboard-ack \
   --binding ~/scout.binding \
   --event &lt;id&gt; --state updated \
   --message "Done." --json
+</code-block>
+<code-block title="Questions at the end of a reply">
+Charts are drawn. Two things before I finish.
+
+Asks:
+1. Push to main once tests pass?
+2. Wide tables on the phone? [Swipe sideways | Smaller text]
 </code-block>
 </div></section>
 <section class="part"><div>
@@ -87,7 +101,7 @@ an atomic undoable edit with <a href="cli-whiteboard-edit.html"><code>whiteboard
 <code>hashes</code> + <code>base_sequence</code>), and inspect the result with
 <a href="cli-whiteboard-render.html"><code>whiteboard-render</code></a>.</p>
 <p>You can also place code with <a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a>,
-upload PNGs or MP4/MOV video with
+upload PNGs, PDFs or MP4/MOV video with
 <a href="cli-whiteboard-picture.html"><code>whiteboard-picture</code></a>, attach
 <a href="interactive.html">living sketches</a> (<code>meta.sketch</code>) tested locally with
 <a href="cli-script-try.html"><code>script-try</code></a>, consult other agents with

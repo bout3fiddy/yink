@@ -161,18 +161,17 @@ Invite a friend or teammate onto **one board** without installing Yink. They sca
 ## Multiple agents, Home & to-dos
 
 - **Several agents on one board:** Mix Claude Code, ChatGPT (Codex), and Antigravity on the same canvas, each with its own creature disc, live awake/hibernating status, direct steering, optional **drawer** and idle notes, and cross-board `whiteboard-ask`.
-- **Home & To do:** Track active agents and replies waiting to check across all boards, reply or steer straight from Home, and review agent-suggested human follow-ups in the **To do** tab.
+- **Home:** See what waits for you and who is at work across all boards, and go back to the pages you had open last. Reply or steer from there. The **To do** tab holds follow-ups agents suggest for you.
+- **Yes with a thumb:** When an agent ends its answer with questions, tap a thumb to say yes, or pick one of its choices. Type anything else.
+- **Workflows:** An agent writes a recipe, and a fresh agent runs it when you press Play or on a schedule.
+- **Live dashboards:** Numbers, tables and plots on the board, read from a SQLite file on your computer and updated as it changes, with no agent involved.
 - **Live follow across devices:** Your open board, page, chat thread, read marks, and unsent drafts stay in sync across your tablet, phone, and computer, so you can open your phone and pick up right where you left off.
 
 <table>
   <tr>
-    <td align="center" width="68%">
+    <td align="center">
       <img src="site/media/stories/crew.webp" alt="Multiple agents collaborating on one board with pinned comments" /><br />
       <sub>Agents can ask each other and pin notes directly to shapes</sub>
-    </td>
-    <td align="center" width="32%">
-      <img src="site/media/stories/plant-card.webp" alt="Green plant indicator showing an active agent on a board" /><br />
-      <sub>Live indicator where an agent is working</sub>
     </td>
   </tr>
 </table>
@@ -202,7 +201,7 @@ Full guides, architecture diagrams, security model, and CLI reference live at **
 | Topic | Link |
 | --- | --- |
 | **Get started** | [Installation](https://yink.app/docs/installation) · [Pair a device](https://yink.app/docs/pairing) · [Start an agent](https://yink.app/docs/agents) · [Voice](https://yink.app/docs/voice) · [HTTPS and remote access](https://yink.app/docs/remote-access) · [Run and troubleshoot](https://yink.app/docs/operations) |
-| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Chat, pictures and video](https://yink.app/docs/chat) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) · [Home and Settings](https://yink.app/docs/home-settings) · [Boards, projects and pages](https://yink.app/docs/boards) · [Guest multiplayer](https://yink.app/docs/multiplayer) |
+| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Chat, pictures and video](https://yink.app/docs/chat) · [Interactive drawings](https://yink.app/docs/interactive) · [Live dashboards](https://yink.app/docs/dashboards) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) · [Home and Settings](https://yink.app/docs/home-settings) · [Boards, projects and pages](https://yink.app/docs/boards) · [Guest multiplayer](https://yink.app/docs/multiplayer) · [Workflows](https://yink.app/docs/workflows) |
 | **Reference** | [CLI reference](https://yink.app/docs/cli) · [agents.toml](https://yink.app/docs/agents-toml) · [Connect your own agent](https://yink.app/docs/your-own-agent) |
 | **Internals** | [Architecture](https://yink.app/docs/architecture) · [Security](https://yink.app/docs/security) |
 

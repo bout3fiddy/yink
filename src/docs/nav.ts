@@ -101,6 +101,7 @@ export const groups: Group[] = [
       page('sketch-and-talk', 'Talk while you sketch'),
       page('chat', 'Chat, pictures and video'),
       page('interactive', 'Interactive drawings'),
+      page('dashboards', 'Live dashboards'),
       page('code-references', 'Code references'),
       page('several-agents', 'Several agents'),
       page('home-settings', 'Home and Settings'),

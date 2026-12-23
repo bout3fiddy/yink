@@ -23,8 +23,8 @@ it wakes. If no models are listed, the arrow starts the agent with this computer
 <p>You can type, speak, or sketch to the agent. Messages sent while Claude Code or Codex is busy
 steer the active turn directly; Antigravity runs one turn at a time and queues mid-turn messages
 until the current turn finishes. <strong>Stop</strong> interrupts the current turn while keeping the
-conversation intact. Idle agents shed helpers and hibernate in the background to
-save memory, showing a yellow moon until your next message wakes them transparently (see
+conversation intact. An idle agent goes to sleep: its programs exit to save memory, and its
+disc shows an amber <strong>zzz</strong> until your next message wakes it (see
 <a href="architecture-agents.html#idle">Idle lifecycle</a>).</p>
 <h2 id="sheet">An agent’s sheet</h2>
 <p>Hold (or right-click) an agent’s name in the chat header to open its sheet. It shows what the
@@ -69,7 +69,6 @@ in a single step.</li>
 </div></section>
 <section class="part"><div>
 <h2 id="desk">While it is busy</h2>
-<clip name="stories/plant-card" size="560x680" tall>A plant grows beside the board in the list while its agent works.</clip>
 <p>Every message goes directly to the agent you picked. You can send “also update the docs” during a
 build: Claude Code and Codex read it between steps and can include it in that work (Antigravity
 queues it until the current turn finishes). You can follow the agent’s progress in chat; a long step

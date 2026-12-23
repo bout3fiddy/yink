@@ -1,53 +1,82 @@
 <section class="part"><div>
 <h1>Storage</h1>
-<p class="lede">Boards are stored as plain files in the data directory with no external database.</p>
+<p class="lede">Everything is stored in files in the data directory: a SQLite file for each board,
+and no database server.</p>
 </div></section>
 <diagram name="storage"></diagram>
 <section class="part"><div>
-<h2 id="envelope">File envelope</h2>
+<h2 id="boards">Board files</h2>
 <p>Installed servers store data in <code>~/.tldraw-sync/data</code> (default board directly in
-<code>data/</code>; additional boards under <code>data/sessions/&lt;id&gt;/</code>). Each enveloped
-state file (<code>board.snapshot</code>, <code>native.journal</code>, <code>events.state</code>,
-<code>asks.state</code>, <code>takes.state</code>, <code>sessions.registry</code>,
-<code>devices.registry</code>, <code>follow.state</code>, <code>todos.state</code>,
-<code>wake.registry</code>) begins with a header line carrying the record kind, payload size, and a
-64-bit <code>wyhash</code> checksum, verified on every read. Media files in <code>pictures/</code>
-and <code>videos/</code> are stored as raw bytes named by their SHA-256, and small metadata files
-are plain JSON.</p>
+<code>data/</code>; additional boards under <code>data/sessions/&lt;id&gt;/</code>). Each board is
+one SQLite file, <code>board.sqlite</code>, holding the canvas, agent revisions, chat and requests,
+archived asks, and takes. A stroke is committed before the page hears it is saved, and a request
+before its receipt is sent. Both survive a crash of the server. A power cut can lose the last
+moments of drawing, but not a request or an agent’s edit, which are flushed to disk.</p>
+<p>Pictures and videos from every board are stored once in <code>blobs/</code>, named by their
+SHA-256 and indexed by <code>blobs.sqlite</code>. <code>home.sqlite</code> holds paired devices,
+router port mappings, your display name, and what working agents report of their model and
+usage.</p>
+<p>Yink also keeps copies in the older file format (<code>board.snapshot</code>,
+<code>native.journal</code>, <code>events.state</code>, <code>asks.state</code>,
+<code>takes.state</code>, <code>devices.registry</code>, <code>pictures/</code>,
+<code>videos/</code>), so you can go back to version 1.13.0. The copy of the canvas follows 1 to 5
+seconds after a change. If 1.13.0 has changed one of these files, the next start imports it.</p>
+<h2 id="envelope">File envelope</h2>
+<p>The older copies and the shared state files (<code>sessions.registry</code>,
+<code>follow.state</code>, <code>todos.state</code>, <code>workflows.state</code>,
+<code>summaries.state</code>, <code>wake.registry</code>) begin with a header line carrying the
+record kind, payload size, and a 64-bit <code>wyhash</code> checksum, verified on every read. They
+are replaced whole: written aside, flushed, and renamed into place. Small metadata files are plain
+JSON.</p>
 <p>Screens ask for pictures at the width they draw them. The board makes those smaller copies on a
-worker thread so drawing never waits, keeps up to 48 MiB of them in memory, and never writes them
-to disk. On macOS (Apple silicon) and Linux x64 installations, large RGB and RGBA pictures are
-scaled by a native helper (<code>yink-png</code>) loaded only from the installation folder. Other formats, and
-any helper failure, fall back to the built-in scaler.</p>
+worker thread so drawing never waits, keeps up to 48 MiB of them in memory, and never writes them to
+disk. On macOS (Apple silicon) and Linux x64 installations, large RGB and RGBA pictures are scaled
+by a native helper (<code>yink-png</code>) loaded only from the installation folder. Other formats,
+and any helper failure, fall back to the built-in scaler.</p>
+<h2 id="feeds">Data feeds</h2>
+<p>A data feed is a SQLite file that a program of yours writes at
+<code>data/feeds/&lt;name&gt;.sqlite</code>. The server opens it read-only and never changes it.
+Widgets on the canvas name a feed and a query (<a href="dashboards.html">Live dashboards</a>).</p>
+<ul>
+<li><code>POST /api/feeds/&lt;name&gt;/query</code> runs up to 48 queries at once. Each is a single
+<code>SELECT</code> or <code>WITH</code> statement of at most 4,096 bytes, and returns at most 200
+rows.</li>
+<li><code>GET /api/feeds/&lt;name&gt;/stream</code> tells the page that the file changed, never what
+changed. The page then runs its queries again. The server watches the folder, and checks each feed
+on screen every 1.5 seconds.</li>
+</ul>
+<p>Paired devices read feeds over their direct connection. Guests cannot read them. Each device
+keeps the last results, so a dashboard still shows them while your computer is away.</p>
 <h2 id="folders">Board folders and workspace</h2>
 <p>Alongside the server data directory, <code>~/tldraw-sync/</code> holds human- and agent-readable
-workspace files: each board gets a folder under
-<code>~/tldraw-sync/boards/&lt;Name&gt; (&lt;id&gt;)/</code> containing <code>AGENTS.md</code>,
-<code>CLAUDE.md</code> (importing <code>@AGENTS.md</code>), <code>brief.md</code>,
-<code>pages/</code>, optional
-<code>AGENTS.before-tidy.md</code>, <code>folders.txt</code> for local paths, and any old <code>code</code> link. Shared
-items sit beside it in <code>~/tldraw-sync/parts/</code> (reusable drawings),
-<code>profile.json</code> (your display
-name), and <code>features.json</code> (local feature-flag overrides).</p>
+workspace files: each board gets a folder under <code>~/tldraw-sync/boards/&lt;Name&gt;
+(&lt;id&gt;)/</code> containing <code>AGENTS.md</code>, <code>CLAUDE.md</code> (importing
+<code>@AGENTS.md</code>), <code>brief.md</code>, <code>pages/</code>, optional
+<code>AGENTS.before-tidy.md</code>, <code>folders.txt</code> for local paths, and any old
+<code>code</code> link. Shared items sit beside it in <code>~/tldraw-sync/parts/</code> (reusable
+drawings), <code>profile.json</code> (your display name), and <code>features.json</code> (local
+feature-flag overrides).</p>
 <h2 id="registry">Registry and idle closing</h2>
 <p><code>sessions.registry</code> tracks boards, projects, and members, flushing to disk before the
-server responds. Every 60 seconds the server sweeps idle boards, saving and unloading boards unused
-for 10 minutes while keeping lightweight Home summaries cached in memory (the default board stays
-open). Stale binding files, temporary scene dumps (after 30 minutes), rendered PNGs (after 24
-hours), idle board temp outputs (after 2 days), and ended agent host logs (after 7 days) are pruned
+server responds. Every 60 seconds the server closes boards unused for 10 minutes. A board with a
+page or a listening agent connected is in use, and the default board stays open. What Home shows of
+a closed board is kept in <code>summaries.state</code>.</p>
+<p>Stale binding files, temporary scene dumps (after 30 minutes), rendered PNGs (after 24 hours),
+idle board temp outputs (after 2 days), and ended agent host logs (after 7 days) are pruned
 automatically. To bound memory, the local transcription daemon caps MLX’s GPU buffer cache at 1 GiB
 (clearing it after 10 seconds quiet) and agent hosts skip engine stdout lines over 256 KiB.</p>
 <h2 id="beside">Additional data-directory files</h2>
 <dl class="rows">
-<div><dt><code>devices.registry</code></dt><dd>SHA-256 digests, names, and timestamps for up to 32 paired devices.</dd></div>
-<div><dt><code>follow.state</code> and <code>todos.state</code></dt><dd>Lazy-loaded cross-device follow state (max 256 KiB) and shared to-dos (max 512 KiB).</dd></div>
+<div><dt><code>home.sqlite</code></dt><dd>SHA-256 digests, names, and timestamps for up to 32 paired devices, and the settings and port mappings named above.</dd></div>
+<div><dt><code>feeds/</code></dt><dd>Your <a href="#feeds">data feeds</a>, one SQLite file each.</dd></div>
+<div><dt><code>follow.state</code> and <code>todos.state</code></dt><dd>Where you are, what you have read, and unsent drafts across devices (max 256 KiB), and shared to-dos (max 512 KiB). If the follow file is damaged, it starts again under a new epoch, and every device syncs afresh.</dd></div>
 <div><dt><code>workflows.state</code></dt><dd>Every <a href="workflows.html">workflow</a> and its recent runs (max 2 MiB). A damaged file is kept for inspection and never overwritten.</dd></div>
-<div><dt><code>ways_open.json</code></dt><dd>Active and pending-removal home router port mappings, keyed by router hardware address.</dd></div>
+<div><dt><code>ways_open.json</code></dt><dd>The older copy of active and pending-removal router port mappings.</dd></div>
 <div><dt><code>https.name</code> and <code>https.door</code></dt><dd>Computer identity credentials and handshake server address.</dd></div>
 <div><dt><code>update.json</code> and <code>direct_tally.json</code></dt><dd>Most recent update result and aggregate remote WebRTC connection counters.</dd></div>
-<div><dt><code>direct_log.jsonl</code></dt><dd>Connection attempts, handshake outcomes, checks and recovery times. The Mac removes records after 14 days and trims 2,000 records to the newest 1,000. Device and meeting marks are abbreviated. No addresses or board content.</dd></div>
-<div><dt><code>telemetry/</code></dt><dd>Your devices’ taps and screen changes, one JSON record a line in <code>taps-YYYY-MM-DD.jsonl</code> (max 4 MiB a day, 14 days, 32 MiB in all). Read with <code>yink telemetry-summary</code>.</dd></div>
-<div><dt><code>agents/</code> and <code>bindings/</code></dt><dd>Active agent host logs/bindings and private binding archive, beside <code>whiteboard.key</code>, <code>native.generation</code>, and <code>server.log</code>.</dd></div>
+<div><dt><code>direct_log.jsonl</code></dt><dd>Connection attempts, handshake outcomes, checks and recovery times, including failures a device reports once it is connected again. The Mac removes records after 14 days and trims 2,000 records to the newest 1,000. Device and meeting marks are abbreviated. No addresses or board content.</dd></div>
+<div><dt><code>telemetry/</code></dt><dd>Your devices’ taps and screen changes, one JSON record a line in <code>taps-YYYY-MM-DD.jsonl</code> (max 4 MiB a day, 14 days, 32 MiB in all). Read with <code>yink telemetry-summary</code>. <code>telemetry/voice/</code> keeps the voice messages your boards receive, on this computer only (14 days, 512 MiB in all).</dd></div>
+<div><dt><code>agents/</code> and <code>bindings/</code></dt><dd>Agent host logs and bindings, a <code>.sleep</code> record for each agent asleep, and the private binding archive, beside <code>whiteboard.key</code>, <code>native.generation</code>, and <code>server.log</code>.</dd></div>
 </dl>
 </div><div class="beside">
 <code-block title="Header line">

@@ -1,8 +1,8 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
-<p class="lede">Living sketches and board scripts are JavaScript snippets stored on shapes. Both
-run inside a browser sandbox on your device; living sketches add role scoping, outside-the-sandbox
-move confirmation, and server-side input-hash checks.</p>
+<p class="lede">Living sketches, board scripts and live components are code stored on shapes. All
+three run inside a browser sandbox on your device; living sketches add role scoping,
+outside-the-sandbox move confirmation, and server-side input-hash checks.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
@@ -18,12 +18,13 @@ payload. Stopping destroys the iframe and clears all local overlays, poses, and 
 <h2 id="start">Activation and guest isolation</h2>
 <p>Nothing auto-runs before you touch it. On a living sketch, you start it by tapping its caption
 or tapping/dragging an entry control; living sketches <strong>never persist across reloads</strong>,
-run at most one at a time, mount only on draw pages (never demo or guest pages), and stop
+run at most one at a time, mount only on draw pages (never guest pages), and stop
 automatically after 15 minutes, when the tab hides, or when you turn the page. On legacy
 <code>meta.script</code>, once you start a script on a live board, your browser remembers up to 32
 activated source-code hashes per board in <code>localStorage</code> and restarts them across reloads
 until stopped or edited (any source edit changes the hash and requires a fresh tap).</p>
-<p>Guest multiplayer pages mount neither living sketches, board scripts, nor view controls. Guests
+<p>Guest multiplayer pages mount no living sketches, board scripts, live components, or view
+controls. Guests
 receive 403 on <code>/api/sketches</code>, server sync strips <code>meta.script</code> and
 <code>meta.sketch</code> from guest shapes, and guest shapes are rejected from living-sketch roles
 and gathered marks.</p>
@@ -33,18 +34,39 @@ and gathered marks.</p>
 <div><dt>Board scripts (<code>meta.script</code>)</dt><dd>Read page shapes (with <code>meta.script</code> and <code>meta.sketch</code> stripped), update labels, visibility, and transforms locally, grab shapes, pan/zoom the viewport, switch view controls, play tones, and submit direct rate-limited undoable edits on draw pages. Cannot modify locked shapes, shapes carrying scripts, or shape <code>meta</code>, and can only create <code>geo</code>, <code>text</code>, and <code>note</code> shapes.</dd></div>
 <div><dt>View controls (<code>view_controls</code>)</dt><dd>Zero JavaScript; purely local visibility switching. Invalid references are rejected on write and fail open (showing more, never hiding) on render.</dd></div>
 </dl>
+<h2 id="live">Live components</h2>
+<p>An agent can place a React component on a shape (<code>meta.live</code>). Nothing runs until you
+press <strong>Play</strong> on that device, and a reload never restarts it. The source is compiled
+in a short-lived worker, then runs in a sandboxed iframe inside another
+(<code>allow-scripts</code>, no <code>allow-same-origin</code>) under
+<code>default-src 'none'</code>, with images and fonts from <code>data:</code> addresses only. It
+can import only <code>react</code>.</p>
+<p>It cannot read or change the board, use the network, or store anything. What comes out is a named
+event with a simple value, shown on that screen only, and one still picture. It stops when you turn
+the page, or when its shape is locked, moved into another shape, deleted, or given new source. It
+never runs on a guest’s shape. A loop guard stops long loops, but nothing limits how much of the
+processor a component uses.</p>
+<h2 id="feeds">Data widgets</h2>
+<p>Widgets on a <a href="dashboards.html">dashboard</a> run no code of their own: they show the
+answers of SQL queries. The board opens a feed read-only and takes one <code>SELECT</code> or
+<code>WITH</code> statement per query. Any paired device, and any program on this computer, can run
+any such query on any feed, not only the ones a widget shows, and a query has no time limit. Put
+only data in <code>feeds/</code> that every paired device may read. Guests are refused.</p>
 <h2 id="limits">Limits</h2>
 <dl class="rows">
 <div><dt>Source size</dt><dd>48 KiB maximum (both living sketches and board scripts).</dd></div>
 <div><dt>Living sketches</dt><dd>128 shapes across <code>roles</code> + <code>gather</code>, 8 <code>gather</code> entries, 512 guarded input records, 8,192 scene outline points, 64 local paths / 4,096 path points, 15-minute run limit, 32 KiB <code>/api/sketches</code> confirm body, 1–64 char names.</dd></div>
 <div><dt>Board scripts</dt><dd>Up to 64 changes per edit (~10 edits/s, burst 20), 256 IDs/transforms per call, 200-char labels (64 active), 2,000 text characters, 16 KiB props, 2,000 scene shapes (2,048 bytes metadata each), 32 remembered hashes per board.</dd></div>
+<div><dt>Live components</dt><dd>128 KiB source, 8 KiB data, 256 KiB compiled, 4 running at once, 10 s to open, 60 events a second.</dd></div>
+<div><dt>Data feeds</dt><dd>48 queries per request, 200 rows and 4,096 bytes of SQL per query.</dd></div>
 <div><dt>Tones</dt><dd>256 queued or active, 20–20,000 Hz, 0.01–30 s duration, up to 600 s ahead, behind a shared gain and limiter.</dd></div>
 <div><dt>View controls</dt><dd>48 KiB <code>view_controls</code> JSON, 48 KiB shape <code>meta.view</code>, 40-char IDs/values, 60-char labels.</dd></div>
 </dl>
 <h2 id="try">script-try</h2>
 <p><a href="cli-script-try.html"><code>script-try</code></a> runs a living sketch or board script
-locally on your computer in Node <code>node:vm</code> (outside the browser sandbox; virtual clock
-up to 60 s, 2 s CPU per turn, 200,000 turns, 1,000 touches). It only executes source from a local
+in a separate process on your computer with <code>node:vm</code>, which is no sandbox: the code can
+do what your user can. Limits are a 60 s virtual clock, 2 s per turn, 30 s in all, 200,000 turns and
+1,000 touches. It only executes source from a local
 <code>--source</code> or <code>--edit</code> file you specify, never a script pulled from a board
 scene.</p>
 </div></section>

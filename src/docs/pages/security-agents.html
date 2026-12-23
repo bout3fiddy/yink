@@ -1,8 +1,8 @@
 <section class="part"><div>
 <h1>Agents and permissions</h1>
 <p class="lede">Agents run locally under your OS user account using your existing CLI sign-ins.
-<code>agents.toml</code> controls what an agent can do on your machine, and its binding key controls
-which board it can access.</p>
+<code>agents.toml</code> sets when an agent must ask before it acts, and its binding key names the
+board it works on.</p>
 </div></section>
 <diagram name="agents"></diagram>
 <section class="part"><div>
@@ -11,9 +11,15 @@ which board it can access.</p>
 user (<code>0600</code>), is capped at 4 KiB, and must live in directories not writable by other
 users. The token is an HMAC derived from your computer’s machine key, the board ID, and the member
 ID, so it cannot be reused on another board. Tokens are verified in constant time, grant access only
-to <code>/api/whiteboard/*</code> (and localhost <code>POST /api/todos</code> for
-<code>todo-suggest</code> and <code>todo-add --requested-by</code>), and stop working immediately
-when the member is revoked or replaced.</p>
+to <code>/api/whiteboard/*</code>, to its own board’s <code>/api/workflows</code>, and to
+<code>POST /api/todos</code> for <code>todo-suggest</code> and
+<code>todo-add --requested-by</code>, and stop working immediately when the member is revoked or
+replaced.</p>
+<p><strong>The key is not a sandbox.</strong> It limits the requests made with it. An agent that can
+run commands can also call the board server from <code>localhost</code> without its key, as
+<a href="security-devices.html#local">any local program can</a>, and reach other boards that way.
+Under <code>ask</code> and <code>auto</code>, the agent’s own program decides which commands need
+your approval.</p>
 <h2 id="modes">Permission modes</h2>
 <dl class="rows">
 <div><dt><code>ask</code></dt><dd>Prompts for <strong>Allow</strong> or <strong>Deny</strong> on the board before any action that requires approval. This is the default.</dd></div>
@@ -42,15 +48,19 @@ to turn it off.</p>
 <h2 id="folder">Working directory and code blocks</h2>
 <p>Agents start in the board’s folder or its linked project directory. Yink does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission
-mode you configure. <code>whiteboard-show</code> refuses files that look like secrets
-(<code>.env*</code>, <code>*.binding</code>, <code>*.key</code>, <code>*.pem</code>, SSH private
-keys, and anything under <code>.ssh</code>, <code>.aws</code>, or <code>.gnupg</code>, checked after
-resolving symlinks).</p>
+mode you configure. <code>whiteboard-show</code> and <code>--message-file</code> refuse files
+named like secrets (<code>.env*</code>, <code>*.binding</code>, <code>*.key</code>,
+<code>*.pem</code>, SSH private keys, and anything under <code>.ssh</code>, <code>.aws</code>, or
+<code>.gnupg</code>, checked again after resolving symlinks). This goes by name only, and only for
+those commands: it guards against a slip, not against an agent that reads the file another way.</p>
 <h2 id="env">Environment</h2>
 <p>The host launches each agent with its own process environment plus the board ID
-(<code>YINK_BOARD</code> / <code>TLDRAW_SYNC_BOARD</code>). Keep secrets you do not want exposed to
-agents out of that user account’s environment.</p>
+(<code>YINK_BOARD</code> / <code>TLDRAW_SYNC_BOARD</code>). That includes every value saved in
+<code>~/.tldraw-sync/settings.json</code>, such as a <code>YINK_VOICE_KEY</code> or a tldraw license
+key. Keep secrets you do not want agents to see out of that file and that environment.</p>
 <h2 id="leaves">Model providers</h2>
 <p>Board content and local files read by an agent are sent to Anthropic, OpenAI, or Google by the
-agent CLI itself. Yink does not call any model APIs directly.</p>
+agent CLI itself. A message you send to another board’s agent also names the board and page you were
+viewing. Yink calls no model API itself, except a hosted transcriber if you
+<a href="voice.html">choose one</a>.</p>
 </div></section>

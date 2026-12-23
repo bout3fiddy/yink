@@ -9,6 +9,8 @@ crashes.</p>
 <strong>Update to &lt;version&gt;</strong> in Settings. On Linux Docker installs, re-run the install
 script on your computer (<code>yink update</code> refuses inside Docker). From a git clone, run
 <code>git pull</code> and restart the board. Existing boards and settings are preserved.</p>
+<p>On a native install, <code>yink update &lt;version&gt;</code> goes back to an earlier release,
+from the kept copy or a download.</p>
 </div><div class="beside">
 <code-block title="Update">
 curl -fsSL https://yink.app/install | sh
@@ -17,13 +19,15 @@ curl -fsSL https://yink.app/install | sh
 <section class="part"><div>
 <h2 id="logs">Logs, backups and cleanup</h2>
 <p>The data directory (<code>~/.tldraw-sync/data</code>) holds drawings, chat history, to-dos, live
-follow state, paired devices, handshake credentials, and agent logs. Stop the server before backing
-up, and include <code>~/.config/tldraw-sync/</code> (agent, voice, and prompt config) and
+follow state, workflows, data feeds, paired devices, handshake credentials, and agent logs. Stop the
+server before backing up, and include <code>~/.tldraw-sync/settings.json</code> (saved settings),
+<code>~/.config/tldraw-sync/</code> (agent, voice, and prompt config) and
 <code>~/tldraw-sync/</code> (board folders, shared parts, and feature switches) for a complete
 backup. Keep your browser data too: the sending device’s browser can hold the only remaining copy of
 a picture or video attached to a finished message.</p>
 <p>Temporary files are cleaned up automatically: scene dumps after 30 minutes, rendered PNGs after
-24 hours, idle board temp folders after 2 days, and ended agent host logs after 7 days. Every minute,
+24 hours, idle board temp folders after 2 days, ended agent host logs after 7 days, and received
+voice messages after 14 days. Every minute,
 the server also sweeps idle boards (closing unused ones after 10 minutes) and stale bindings.</p>
 </div><div class="beside">
 <code-block title="Log">
@@ -44,6 +48,10 @@ new code.</p>
 <p>Verify that Claude Code, Codex, or Antigravity is signed in on your computer and that Yink
 can open the board’s folder under <code>~/tldraw-sync/boards/</code>. Agent host logs are written under
 <code>data/agents/</code>.</p>
+<h3>An agent was stopped from outside</h3>
+<p>If something other than Yink ends an agent’s program, the program starts again in the same
+conversation and goes on with its request. After three times on one request, the board asks you
+first. A program that keeps ending soon after it starts is let go.</p>
 <h3>Voice transcription isn’t working</h3>
 <p>Local speech models may still be downloading on first use; check
 <code>~/.cache/tldraw-sync/ear.log</code> for transcriber errors. Intel Macs skip automatic local
@@ -56,7 +64,7 @@ or reload the page.</p>
 <p>tldraw hides the canvas on HTTPS origins without a valid license. Your computer’s handshake
 address under <code>yink.app</code> includes one, whereas a Tailscale domain does not. Either
 use your <code>yink.app</code> address, supply your own key (set
-<code>TLDRAW_LICENSE_KEY</code> in the server environment or write it to
+<code>TLDRAW_LICENSE_KEY</code> in <code>~/.tldraw-sync/settings.json</code> or write it to
 <code>~/.tldraw-sync/data/tldraw_license_key</code>), or use plain HTTP on your tailnet.</p>
 <h3>Board renders time out</h3>
 <p>Snapshots are rendered by the editor in a browser tab on your computer. Browsers throttle background
@@ -65,8 +73,8 @@ minutes of render inactivity (unless you interact with the tab). If <code>whiteb
 still times out, bring the local board tab to the foreground and retry.</p>
 <h3>Remote device cannot connect</h3>
 <p>Inspect <code>~/.tldraw-sync/data/direct_tally.json</code> for aggregate WebRTC connection
-outcomes and <code>direct_log.jsonl</code> beside it for when each line opened and closed, and see <a href="remote-access.html">HTTPS and remote access</a> for network and tab-limit
-errors.</p>
+outcomes and <code>direct_log.jsonl</code> beside it for when each line opened and closed, and see
+<a href="remote-access.html">HTTPS and remote access</a> for network and tab-limit errors.</p>
 <h3>Every device asks to pair again</h3>
 <p><code>yink unpair</code> revokes all paired devices at once, including Home Screen
 shortcuts. Run <code>yink pair</code> and re-pair the devices you still use. To revoke a

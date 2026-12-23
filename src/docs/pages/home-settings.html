@@ -5,23 +5,35 @@ agents, voice, and paired devices behave.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="home">Home</h2>
-<p>On a tablet or computer (760 px wide and above), Home sits beside the docked board list. On a
-phone, Home is the main screen: tap the <strong>Boards</strong> button at top-left (showing an
-unread count badge for waiting answers) to slide the board list over Home, or use the
-<strong>Settings</strong> button at top-right (Settings carries a green
-dot when an update is available). A phone with no boards yet opens the board list automatically so
-you can create the first one. Home has three tabs, <strong>Overview</strong>,
-<strong>To do</strong> and <strong>Workflows</strong> (see <a href="workflows.html">Workflows</a>):</p>
+<p>Home shows what waits for you and who is at work, across all your boards. It opens at
+<code>/</code> on your server’s address, and after you pair a device. From 760 px wide, it sits
+beside the board list. On a phone it is the main screen: <strong>Boards</strong> at the top left
+opens the list and shows how many answers wait. <strong>Jump</strong> at the top right (or
+<code>⌘K</code> / <code>Ctrl+K</code>) finds a board or chat by name.</p>
+<p>Home has three tabs: <strong>Overview</strong>, <strong>To do</strong> and
+<strong>Workflows</strong>. Overview begins with two sentences: what waits for you, and who is at
+work. Under them:</p>
 <dl class="rows">
-<div><dt>Now</dt><dd>Two columns (folding past 5 items each under a summary count): <b>Working</b> lists active agents with their unified creature disc, status (green dot when awake, yellow moon when hibernating), current task, and board (an agent stays here while helpers it started, such as background tasks or subagents, are still working); opening one shows the live activity tray with expandable step counts and <b>Stop</b>. <b>To check</b> lists asks needing your attention first (no checkbox), followed by completed replies with a checkbox. Opening an answered ask sheet on Home or a project page immediately marks it read in chat across every device; checking it marks it done and read. Tapping a pinned comment in the answer opens its board straight to that page and place. Each sheet includes the board chat’s composer at the foot (enabled by default; disable with <code>yink feature-off --name ask_reply</code>) so you can reply or steer directly from Home, with drafts shared with the board’s chat.</dd></div>
-<div><dt>Carry on</dt><dd>Up to three most recently used boards as cards (scrollable sideways on a phone) showing the board name, a two-line description, active or finished agent status (or last-touched time), and page count without loading canvas thumbnails.</dd></div>
-<div><dt>Projects</dt><dd>One row per top-level project (aggregating nested sub-projects), plus a non-clickable <b>In no project</b> row for ungrouped boards. Each row shows up to three agents who worked on the week’s asks, a bar of up to 24 squares (color-coded by done, to check, needs attention, and working), and the weekly completed count (or <b>Quiet since …</b> when none ran this week). Tapping a project row opens its project page.</dd></div>
+<div><dt>Waiting for you</dt><dd>One line for each agent that asked or answered, questions first.
+Answers you have opened fold into one line. Swipe an answer right to check it;
+<b>Undo</b> stays for five seconds. A question you can answer with yes has a
+<a href="chat.html#yes">thumb</a> on its line.</dd></div>
+<div><dt>At work</dt><dd>One line for each working agent: what it is doing, on which board, and how
+long since its last step. Agents that have gone quiet come first. An agent stays here while
+helpers it started are still working.</dd></div>
+<div><dt>Last visited</dt><dd>The pages you had open last, across boards. A green dot marks a page an
+agent is on. On a wide screen this is a column on the right; on a narrow one it comes
+first.</dd></div>
 </dl>
-<p>Requests on Home take the agent’s <code>Title:</code> line when present, otherwise transcribed
-speech, the first eight words of typed text, or “A drawing” when no words were sent.</p>
-<p>Each board’s description comes from the <code>About:</code> line in its <code>AGENTS.md</code>.
-Agents keep this line up to date; until one is written, the card lists the board’s first four
-pages.</p>
+<h2 id="ask">Open an ask</h2>
+<p>Tap a line to open its ask: the answer in full, the agent’s steps, and the chat’s composer to
+reply or steer. Drafts are shared with the board’s chat. <strong>Checked</strong> marks the ask
+done, <strong>Open in chat</strong> goes to its place in the chat, and <strong>Stop</strong> ends
+work in progress. Opening an answer marks it read on all your devices. Tapping a pinned comment
+opens the board at that page and place. On a wide screen the ask opens at the side, and you can drag
+its left edge to resize it.</p>
+<p>An ask is named by the agent’s <code>Title:</code> line. Without one, it takes the words you
+spoke, the first eight words you typed, or “A drawing”.</p>
 <h2 id="todos">To do</h2>
 <p>The <strong>To do</strong> tab on Home aggregates human-only follow-ups across every project,
 and each project page has its own scoped <strong>To do</strong> tab (enabled by default; disable
@@ -39,14 +51,10 @@ confirmation).</p>
 of runs as bars, and <strong>Play</strong>. Each project page has its own tab for its boards. See
 <a href="workflows.html">Workflows</a>.</p>
 <h2 id="project">Project page</h2>
-<p>Open a project page from <strong>Projects</strong> on Home, by tapping a project name in the
-board list, or from the project name in a board’s top-left menu. It mirrors Home’s layout across
-the project and any nested sub-projects: pending reviews with checkboxes alongside active agents
-(both with direct reply from their sheets), followed by a row per active board showing its latest
-request, two weeks of activity bars, and this week’s completed count, with quiet boards folded at
-the foot. On a phone, the columns stack vertically and the latest request text is hidden.</p>
-<p>Home lives at <code>/</code> on your server’s address. Pairing codes and links also open
-Home directly instead of dropping you into whichever board happens to be first.</p>
+<p>Tap a project’s name in the board list, or in a board’s top-left strip, to open its page. It has
+the same three tabs as Home, for the boards in that project and the projects inside it. Under the
+overview, <strong>Boards</strong> has a line for each board: its latest ask, two weeks of work as
+bars, and how many asks were done this week. Quiet boards are folded at the foot.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
 <div><dt>Your name</dt><dd>What your agents call you (used on every new turn and picked up on your next message when changed), and what <a href="multiplayer.html">guests</a> see beside your owner disc.</dd></div>

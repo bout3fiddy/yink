@@ -13,24 +13,27 @@ times, max four active codes at once).</li>
 <li>Opening the pairing URL exchanges the code for a unique 256-bit device token stored in an
 <code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Secure</code> cookie
 (<code>__Host-tldraw-sync-device</code>, 400-day lifetime).</li>
-<li>The server stores only the SHA-256 digest of each token, up to 32 paired devices. Forgetting a
+<li>The server stores only the SHA-256 digest of each token, in <code>home.sqlite</code>, for up to
+32 paired devices. Forgetting a
 device or running <code>yink unpair</code> clears pending codes and drops live WebRTC connections
 for that device immediately.</li>
 </ol>
-<p>Over the handshake server, unpaired visitors without a valid cookie or live pairing code receive
-an identical 404 at the edge before waking any Durable Object. On the direct local-network HTTP
-server, unpaired browsers receive only static assets and a 403 pairing prompt; no board data is
-exposed. Paired devices connect directly over DTLS-encrypted WebRTC (up to 16 open tabs per device,
-64 total) with automatic PCP, NAT-PMP, or UPnP router port mapping where available, and every write
-checks <code>Origin</code>.</p>
+<p>Over the handshake server, a visitor who shows no device cookie and no pairing code receives a
+404 at the edge, before waking any Durable Object. Your computer judges every cookie and code that
+is shown, and the handshake server keeps no list of them. On the direct local-network HTTP server,
+unpaired browsers receive only static assets and a 403 pairing prompt; no board data is exposed.
+Paired devices connect directly over DTLS-encrypted WebRTC (up to 16 open tabs per device, 64 total)
+with automatic PCP, NAT-PMP, or UPnP router port mapping where available, and every write checks
+<code>Origin</code>.</p>
 <h2 id="guests">Guest access</h2>
 <p>Guest multiplayer uses a separate board-scoped boundary: a 10-minute one-time invite code leads
-to a Knock-to-Admit door, issuing an in-memory 4-hour guest pass (<code>__Host-tldraw-sync-guest</code>
-over HTTPS, never persisted to <code>devices.registry</code>, max 8 active guests). A deny-by-default
-route gate restricts guests to their single board, locks owner shapes, stamps guest shapes with
-<code>meta.guest</code>, and freezes guest asks under a SHA-256 hash until you approve them. Guest
-invites currently authenticate directly against the board server (the Cloudflare handshake Worker
-currently admits paired owner devices only).</p>
+to a Knock-to-Admit door, issuing an in-memory 4-hour guest pass
+(<code>__Host-tldraw-sync-guest</code> over HTTPS, never written to disk, max 8 active guests). A
+deny-by-default route gate restricts guests to their single board, keeps
+<a href="architecture-storage.html#feeds">data feeds</a> from them, locks owner shapes, stamps guest
+shapes with <code>meta.guest</code>, and freezes guest asks under a SHA-256 hash until you approve
+them. Guest invites work only against the board server’s own address. The handshake server admits
+paired devices only.</p>
 <h2 id="more">Related pages</h2>
 <ul>
 <li>What the handshake server serves and relays: <a href="architecture-handshake.html">The handshake server</a>.</li>

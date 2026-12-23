@@ -9,35 +9,38 @@ WebRTC connections between devices and your computer. It never handles board dat
 <ol>
 <li>Serves the static web app from its own verified copy of the published build.</li>
 <li>Handles device pairing and sets the device cookie on its origin.</li>
-<li>Relays WebRTC signaling: the browser posts an offer to <code>/api/direct</code> (and once to
-<code>/api/direct/more</code> for trickle ICE candidates), and your computer replies with an
-answer.</li>
+<li>Relays WebRTC signaling: the browser posts an offer to <code>/api/direct</code>, and your computer replies with an answer. The browser
+then asks <code>/api/direct/more</code> every 1.2 seconds, at most ten times, for addresses found
+after the answer was sent.</li>
 </ol>
 <p>A STUN server (<code>stun.cloudflare.com:3478</code>) helps each peer discover its public
 address, and your home router is asked for a <a href="#router">port mapping</a> where it offers
 one. There is no TURN relay.</p>
 <h2 id="flow">Request flow</h2>
 <ol>
-<li>The Worker inspects each incoming request at the edge. Requests without a valid device cookie or
-active pairing code, as well as cross-site or same-site non-navigation subresource requests,
-receive an identical 404 before waking any Durable Object. (Guest multiplayer invites are not yet
-admitted by the handshake Worker.)</li>
-<li>One Durable Object per computer verifies the cookie against the token digests published by your
-computer (or checks an active pairing code) and validates the <code>Origin</code> header on
-writes. When your computer is offline, paired devices receive 503 while strangers still receive
-404.</li>
-<li>Allowed signaling and pairing requests are forwarded over the single outbound WebSocket your
-computer holds open, and the response returns over the same socket.</li>
+<li>The Worker looks at the shape of each request at the edge. A request that carries neither
+something shaped like a device cookie nor something shaped like a pairing code receives a 404 before
+waking any Durable Object. So do cross-site and same-site requests that are not page visits. The
+Worker cannot tell whether a cookie or code is real. (It does not admit guest multiplayer
+invites.)</li>
+<li>One Durable Object per computer validates the <code>Origin</code> header on writes and passes
+the request on. It keeps no list of devices, codes, or token digests. When your computer is offline,
+requests that need it receive 503.</li>
+<li>Signaling and pairing requests travel over the single outbound WebSocket your computer holds
+open, and the response returns over the same socket. Your computer alone decides whether a cookie or
+code is good. If it refuses one when a page opens, the visitor sees a page asking them to pair the
+device.</li>
 </ol>
 <h2 id="direct">Direct WebRTC connection</h2>
 <p>Once signaling finishes, the browser and your computer open a direct, DTLS-encrypted WebRTC data
-channel. All board API calls, live canvas sync
-(<code>/sync</code>), images, voice recordings, and video uploads travel over this direct channel,
-never through Cloudflare. On handshake origins, a service worker (<code>public/sw.js</code>)
-intercepts browser image, video, and audio requests so they tunnel over the direct WebRTC channel
-too. The same worker keeps the app's own page and files on the device, so the app opens on any network,
-showing Home as it last was until your computer answers. Unpairing a device empties it at its next
-opening.</p>
+channel. All board API calls, live canvas sync (<code>/sync</code>), images, voice recordings, and
+video uploads travel over this direct channel, never through Cloudflare. On handshake origins, a
+service worker (<code>public/sw.js</code>) intercepts browser image, video, and audio requests so
+they tunnel over the direct WebRTC channel too. The same worker keeps the app's own page and files
+on the device, so the app opens on any network, showing Home as it last was until your computer
+answers. Unpairing a device empties it at its next opening.</p>
+<p>When a phone moves between Wi-Fi and cellular, or between IPv4 and IPv6, the native peer follows
+it to the new path and the connection stays open.</p>
 <p>On your computer, each admitted meeting gets its own native peer process (<code>yink-rtc</code>,
 built in Rust on the upstream WebRTC stack). It is shipped with installations for macOS on Apple
 silicon and Linux x64. The board starts it only from its own installation folder, never from
@@ -54,8 +57,9 @@ advertise <code>direct</code> remain proxied until updated.</p>
 <p>The same direct WebRTC connection is used both on your home Wi-Fi (over your local network) and
 away from home.</p>
 <h2 id="blocked">When a direct connection fails</h2>
-<p>Some restrictive networks block peer-to-peer WebRTC (for reference, a mobile hotspot over IPv6
-typically connects in ~0.6 s). When a connection cannot be established, the board displays
+<p>If the first attempt is slow, the browser starts a second one beside it after 2.5 seconds and
+uses whichever connects. Some restrictive networks block peer-to-peer WebRTC. When a connection
+cannot be established, the board displays
 <em>Your computer cannot be reached from this network.</em> followed by a specific cause (the final
 two are non-network errors shown on their own):</p>
 <ul>
@@ -80,7 +84,7 @@ that port. Nothing else in the answer changes.</p>
 nothing: the connection is attempted exactly as before.</li>
 <li>A mapping exists only for a connection. It is requested when a paired device asks to connect,
 renewed while the connection lives (2-minute lease across all three protocols, renewed every
-minute), and removed when the connection ends. A mapping is recorded in <code>ways_open.json</code>
+minute), and removed when the connection ends. A mapping is recorded in <code>home.sqlite</code>
 in the data directory before the router is asked for it, and stays there until the router confirms
 it is removed. An unacknowledged removal is retried every 30 seconds, and at the next start, only
 while your computer is behind that same router (verified by its hardware address, since many routers
@@ -112,7 +116,9 @@ renewed. If the router refuses a port (another device has it), nothing is remove
 (sockets).</p>
 <p>Connection outcomes (success or failure reason) are tallied in <code>direct_tally.json</code> in
 the data directory. Only aggregate counts are recorded (no IP addresses, device IDs, or timestamps).
-Inspect it with <code>cat</code> to see how reliably remote devices connect.</p>
+Inspect it with <code>cat</code> to see how reliably remote devices connect. A device also keeps its
+last 16 failed attempts, for up to 14 days, and reports them to <code>direct_log.jsonl</code> on
+your computer once it connects.</p>
 <p>Traffic never falls back to Cloudflare. The browser automatically retries after 1, 3, 8, 20, and
 60 seconds, as well as whenever the tab returns to focus, restores from page cache
 (<code>pageshow</code>), or regains network connectivity.</p>
@@ -142,6 +148,7 @@ bytes) with a single <code>Content-Type</code>, <code>X-Content-Type-Options: no
 restrictive CSP sandbox. Redirects, SVG, and HTML are blocked.</p>
 <h2 id="bounds">Bounds</h2>
 <p>Connections are capped at 64 concurrent streams (128 host-side across dual channels), 16 KiB
-header blocks, and messages of 16 MiB in at most 512 pieces, on every relay and direct line. Any malformed frame disconnects the server immediately. Build
-fetches are rate-limited to 20 per minute.</p>
+header blocks, and messages of 16 MiB in at most 512 pieces, on every relay and direct line. Any
+malformed frame disconnects the server immediately. Build fetches are rate-limited to 20 per
+minute.</p>
 </div></section>
