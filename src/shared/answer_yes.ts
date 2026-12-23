@@ -45,7 +45,8 @@ const plain_words = ['Yes', 'No'] as const
 
 const header_pattern = /^\**asks\**:?\**$/iu
 const line_pattern = /^(\d)[.)] +(\S.*)$/u
-const choices_pattern = /^(.*\S) \[([^[\]]+)\]$/u
+const choices_pattern = /^(.*\S)\s*\[([^[\]]*)\]$/u
+const choices_end_pattern = /\[.*\]$/u
 const unplain = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 const fence_open_pattern = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/
 const fence_close_pattern = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
@@ -61,7 +62,10 @@ function ask_read(words: string): YesAsk | null {
   assert(words !== '', 'a question has words')
   const match = choices_pattern.exec(words)
 
-  if (match === null) return yes_text_valid(words) ? { text: words } : null
+  if (match === null) {
+    if (choices_end_pattern.test(words)) return null
+    return yes_text_valid(words) ? { text: words } : null
+  }
 
   const text = match[1]!
   const choices = match[2]!.split('|').map((one) => one.trim())
