@@ -212,6 +212,9 @@ async function feed_query_response(
   const body = await feed_query_body(request)
   if (!body.ok) return body.response
 
+  const denied = body_revoked(request)
+  if (denied) return denied
+
   let parsed_json: unknown
   try {
     parsed_json = JSON.parse(body.text)
