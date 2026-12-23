@@ -36,6 +36,7 @@ import {
 } from './late_pages'
 import { use_chat_open } from './chat_drawer'
 import { chat_pin_clear, chat_pin_get, chat_pin_set, use_chat_pin } from './chat_pin'
+import type { ChatPin } from './chat_pin'
 import { chat_lane_keep } from './chat_state'
 import type { ActiveCanvas } from './draw_page'
 import type { ChatScope } from './chat_scope'
@@ -117,6 +118,11 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   return <Visit.Provider value={address.visit}>{shell}</Visit.Provider>
 }
 
+function pinned_title_for(sessions: SessionsState, pinned: ChatPin): string {
+  const found = sessions.list?.find((candidate) => candidate.id === pinned.board)
+  return found === undefined ? pinned.title : board_label(found)
+}
+
 // Persistent chat state at the app shell so an open chat stays mounted and never reloads
 // across boards, Home, project pages, or Settings.
 function use_app_chat(
@@ -149,7 +155,7 @@ function use_app_chat(
   }, [on_board, chat_open, board, board_title, pinned])
 
   const chat_session = chat_open && pinned !== null ? pinned.board : board
-  const chat_title = chat_open && pinned !== null ? pinned.title : board_title
+  const chat_title = chat_open && pinned !== null ? pinned_title_for(sessions, pinned) : board_title
   // On a phone, hide a board's chat on Home, project pages, and Settings unless opened there.
   const narrow = use_media('(max-width: 720px)')
   const showing =
