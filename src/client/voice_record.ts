@@ -217,18 +217,23 @@ export function microphone_mending(
   tap_ear: TapEar,
 ) {
   const healed = voice_healed
-  return microphone_healing(
-    held,
-    {
-      ...turns,
-      live,
-      ended,
-      healed,
-      open,
-      listen: (stream, on, done, levels) => meter(stream, on, done, levels, timers, tap_ear),
-    },
-    timers,
-  )
+  try {
+    return microphone_healing(
+      held,
+      {
+        ...turns,
+        live,
+        ended,
+        healed,
+        open,
+        listen: (stream, on, done, levels) => meter(stream, on, done, levels, timers, tap_ear),
+      },
+      timers,
+    )
+  } catch (error) {
+    held_release(held)
+    throw error
+  }
 }
 
 function audio_context(): typeof AudioContext | undefined {
