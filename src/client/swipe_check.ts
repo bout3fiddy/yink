@@ -88,6 +88,7 @@ class Swipe {
     const pulled = clamp(this.x / line)
     const riding = this.past || this.mode === 'thrown'
     const scale = riding ? 1 : 0.25 + 0.75 * ease_out(pulled)
+    if (riding && motion_ms('standard') === 0) this.at = action_at(this.x, true)
     // Small, it stays whole inside the gap rather than cut by the line's start.
     if (!riding) this.at = Math.max(action_at(this.x, false), (scale * size) / 2 + 4)
     action.style.transform = `translate3d(${this.at}px, 0, 0) scale(${scale})`

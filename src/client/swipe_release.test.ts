@@ -114,3 +114,34 @@ test('a small finger wobble under swipe slop does not swallow the tap click', ()
   expect(captured).toBe(0)
   expect(blocked).toBe(false)
 })
+
+test('with motion off, a riding action follows the edge on every pull', () => {
+  let handlers!: Handlers
+  const row = {
+    current: { style: { transform: '' }, offsetWidth: 240 } as unknown as HTMLElement,
+  }
+  const action_style = { transform: '', opacity: '', setProperty() {} }
+  const action = { current: { style: action_style } as unknown as HTMLElement }
+  function Row() {
+    handlers = use_swipe_check(true, () => {}, { row, action }).handlers
+    return null
+  }
+  renderToStaticMarkup(createElement(Row))
+  const target = { setPointerCapture() {} }
+  const pointer = (type: string, clientX: number, timeStamp: number) => ({
+    type,
+    clientX,
+    timeStamp,
+    pointerId: 7,
+    pointerType: 'touch',
+    button: 0,
+    currentTarget: target,
+    clientY: 10,
+  }) as unknown as Parameters<Handlers['onPointerDown']>[0]
+
+  handlers.onPointerDown(pointer('pointerdown', 0, 0))
+  handlers.onPointerMove(pointer('pointermove', 100, 16))
+  expect(action_style.transform).toBe('translate3d(68px, 0, 0) scale(1)')
+  handlers.onPointerMove(pointer('pointermove', 140, 32))
+  expect(action_style.transform).toBe('translate3d(108px, 0, 0) scale(1)')
+})
