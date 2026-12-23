@@ -38,7 +38,15 @@ export function scale_to(domain: Span, range: Span, scale: PlotScale): (value: n
   const low = bend(domain[0], scale)
   const high = bend(domain[1], scale)
   assert(high > low, 'a scale has a span')
-  return (value) => range[0] + ((bend(value, scale) - low) / (high - low)) * (range[1] - range[0])
+  const span = high - low
+  const ratio = low / high
+  return (value) => {
+    const at = bend(value, scale)
+    const fraction = Number.isFinite(span)
+      ? (at - low) / span
+      : (at / high - ratio) / (1 - ratio)
+    return range[0] + fraction * (range[1] - range[0])
+  }
 }
 
 export function step_nice(span: number, count: number): number {
@@ -54,12 +62,29 @@ export function domain_of(values: readonly number[], scale: PlotScale): Span {
   if (values.length === 0) return scale === 'log' ? [1, 10] : [0, 1]
   const low = Math.min(...values)
   const high = Math.max(...values)
-  if (scale === 'time') return low === high ? [low - hour_ms, high + hour_ms] : [low, high]
-  if (scale === 'log') return [Math.max(1, low * 0.8), Math.max(10, high * 1.25)]
-  if (scale === 'sqrt') return [Math.min(0, low), Math.max(1, high * 1.06)]
-  const top = Math.max(high, 1e-9)
-  const step = step_nice(top - Math.min(0, low), 4)
-  return [Math.min(0, Math.floor(low / step) * step), Math.ceil((high * 1.02) / step) * step || 1]
+  let domain: Span
+  if (scale === 'time') {
+    domain = low === high ? [low - hour_ms, high + hour_ms] : [low, high]
+  } else if (scale === 'log') {
+    domain = [Math.max(1, low * 0.8), Math.max(10, high * 1.25)]
+  } else if (scale === 'sqrt') {
+    domain = [Math.min(0, low), Math.max(1, high * 1.06)]
+  } else {
+    const top = Math.max(high, 1e-9)
+    const step = step_nice(top - Math.min(0, low), 4)
+    domain = [
+      Math.min(0, Math.floor(low / step) * step),
+      Math.ceil((high * 1.02) / step) * step || 1,
+    ]
+  }
+  if (Number.isFinite(domain[0]) && Number.isFinite(domain[1]) && domain[1] > domain[0]) {
+    return domain
+  }
+  const padding = Math.max(1, Math.abs(low) * 0.02)
+  return [
+    Math.max(-Number.MAX_VALUE, low - padding),
+    Math.min(Number.MAX_VALUE, high + padding),
+  ]
 }
 
 export function value_text(value: number, unit: PlotUnit): string {
