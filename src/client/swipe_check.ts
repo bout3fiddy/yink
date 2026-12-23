@@ -171,7 +171,9 @@ class Swipe {
   }
 
   down(event: PointerEvent) {
-    if (this.done || (event.pointerType === 'mouse' && event.button !== 0)) return
+    const swiping = this.id !== -1 && this.mode !== 'still'
+    if (this.done || event.isPrimary === false || swiping) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
     cancelAnimationFrame(this.frame)
     // Caught on its way home: it goes on from where it is.
     this.id = event.pointerId
