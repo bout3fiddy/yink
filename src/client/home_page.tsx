@@ -20,10 +20,10 @@ import {
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
-import { RailOpenContext, type Place } from './home_place'
+import type { Place } from './home_place'
 import { home_page_visits_read, page_visit_open } from './page_visits'
-import { BoardsWaiting, boards_label } from './session_rail'
-import { icon_boards, icon_search, icon_settings } from './icons'
+import { BoardsOpen } from './boards_open'
+import { icon_search, icon_settings } from './icons'
 import { jump_open } from './jump_open'
 import './home_page.css'
 import { use_features } from './features_data'
@@ -173,28 +173,5 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
         {waits && <span className="update-dot" aria-hidden="true" />}
       </Button>
     </header>
-  )
-}
-
-// The list of boards, on a phone: the button a board has at its top left, at Home's.
-function BoardsOpen() {
-  const opener = useContext(RailOpenContext)
-
-  if (opener === null) return null
-
-  return (
-    <Button
-      kind="disc"
-      ref={opener.toggle}
-      className="home__boards"
-      aria-label={boards_label(opener.waiting)}
-      title="Boards"
-      aria-expanded={opener.open}
-      aria-controls={opener.rail}
-      onClick={opener.onOpen}
-    >
-      {icon_boards}
-      <BoardsWaiting count={opener.waiting} />
-    </Button>
   )
 }

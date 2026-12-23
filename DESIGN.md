@@ -254,6 +254,9 @@ Everything moves by five rules, so that the same kind of change looks the same e
 3. **Room for a panel is taken once it is in, and given back as it goes.** What a panel stands
    beside (the page, the drawing) keeps still while the panel moves: it gives up its room when
    the panel has come in, and takes it back at once as the panel starts to go, under it.
+   Home and a project's page are the exception: they lie behind the chat and a side panel at
+   their full width, and give up no room. Only the list of boards takes room from them, and
+   folded away or brought back by hand, the page glides with it at `--standard`.
 4. **What appears among other things folds open, and lists glide.** A row, a picker or a line
    that comes or goes among others opens and closes with `Fold`; a region whose words change
    glides to its height with `Grow`; rows that change place glide there with `reflow`. Nothing

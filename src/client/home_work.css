@@ -408,9 +408,9 @@
 }
 
 /* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As
-   wide as ask_side_query in use_media.ts. Where the page keeps room for itself beside it, it
-   narrows to that room and nothing dims, so all of it stays in view; where it would not, as
-   beside the list of boards on an iPad held upright, the panel lies over the dimmed page. */
+   wide as ask_side_query in use_media.ts. It lies over the page, which keeps its
+   width, so no line wraps anew. Where enough of the page shows beside it nothing dims; where
+   little does, as beside the list of boards on an iPad held upright, the page is dimmed. */
 @media (min-width: 760px) {
   .ask-sheet .bottom-sheet {
     top: 0;
@@ -463,36 +463,13 @@
 }
 
 @media (min-width: 900px) {
-  /* Beside a panel at the side the page gives it its room once it has come in, so nothing moves
-     under it as it comes, and takes the room back at once as it starts to go, under it. */
-  .shell:not([data-rail='docked'])
-    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    right: var(--ask-width, 460px);
-    transition: right 0s var(--open);
-  }
-
-  .shell:not([data-rail='docked'])[data-ask-resizing]
-    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    transition: none;
-  }
-
+  /* The page lies behind a panel at the side at its full width, and is not dimmed. */
   .shell:not([data-rail='docked']) .ask-sheet .bottom-sheet__tint {
     display: none;
   }
 }
 
 @media (min-width: 1180px) {
-  .shell[data-rail='docked']
-    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    right: var(--ask-width, 460px);
-    transition: right 0s var(--open);
-  }
-
-  .shell[data-rail='docked'][data-ask-resizing]
-    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
-    transition: none;
-  }
-
   .shell[data-rail='docked'] .ask-sheet .bottom-sheet__tint {
     display: none;
   }

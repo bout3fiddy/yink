@@ -370,6 +370,11 @@ button {
   transition: left var(--standard) var(--ease);
 }
 
+/* Folded away or brought back beside Home, a project's page or Settings: the same glide. */
+.shell[data-folding] .shell__board {
+  transition: left var(--standard) var(--ease);
+}
+
 /* Ink never thins to a hairline. Zoomed far out, a stroke narrower than a pixel and a half
    on the screen is drawn at a pixel and a half: tldraw draws such a stroke as a plain line,
    and gives its canvas the zoom to divide by. Wider strokes are filled shapes, untouched. */
@@ -405,15 +410,19 @@ button {
   transition: --chat-room 0s var(--open);
 }
 
-.board[data-chat='true'] .surface,
-.board[data-chat='true'] > .page-turn {
+.board[data-chat='true'] .surface {
   right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
+}
+
+.board[data-chat='true'] > .page-turn {
+  --chat-over: calc(var(--chat-room) * var(--drawer-width));
+  right: var(--chat-over);
 }
 
 /* While the chat's edge is drawn, the canvas lies whole under the chat, so what the edge
    uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
-   keeps the camera's top left, so nothing on it moves either time. Home and its side panel
-   (.page-turn) keep tracking --drawer-width live so they glide beside the chat edge. */
+   keeps the camera's top left, so nothing on it moves either time. A page's side panel (in
+   .page-turn) keeps tracking --drawer-width live, so it glides beside the chat's edge. */
 .board[data-chat='true'][data-resizing] .surface {
   right: 0;
 }
@@ -447,7 +456,7 @@ button {
   }
 
   .board[data-chat='true'] > .page-turn {
-    right: 0;
+    --chat-over: 0px;
   }
 
   .board[data-chat='true'] .surface {
@@ -592,7 +601,7 @@ button {
   }
 
   .board[data-chat='true'] > .page-turn {
-    right: 0;
+    --chat-over: 0px;
   }
 
   .board[data-chat='true'] .surface {

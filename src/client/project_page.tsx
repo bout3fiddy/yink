@@ -24,6 +24,7 @@ import { use_latest } from './home_latest'
 import { opens } from './home_rows'
 import { DayBars, Discs } from './home_work'
 import { Fold } from './motion'
+import { BoardsOpen } from './boards_open'
 import { HomeOverview } from './home_page'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -144,6 +145,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
         <header className="home__top">
+          <BoardsOpen wide />
           <Button
             kind="disc" className="settings__back" aria-label="Home" title="Home" onClick={onHome}
           >

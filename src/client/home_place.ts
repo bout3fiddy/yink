@@ -48,12 +48,14 @@ export function place_path(to: Place, search: string): string {
   return kept === '' ? path_draw : `${path_draw}?${kept}`
 }
 
-// How Home opens the list of boards on a phone, where the list cannot stand beside it: from a
-// button at its top left, where a board has its own. Null where the list stands beside Home.
+// How Home opens the list of boards from a button at its top left, where a board has its own:
+// on a phone (`narrow`), over the page; on a wider screen where it was folded away, beside it
+// again. Null where the list stands beside Home.
 export type RailOpener = {
   toggle: RefObject<HTMLButtonElement>
   rail: string
   open: boolean
+  narrow: boolean
   waiting: number
   onOpen: () => void
 }

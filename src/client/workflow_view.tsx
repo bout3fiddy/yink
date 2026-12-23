@@ -28,7 +28,6 @@ import { StopButton } from './chat_work'
 import { icon_play } from './icons'
 import { StepWords } from './chat_inline'
 import { DayBars } from './home_work'
-import { ask_side_query, use_media } from './use_media'
 import { use_turn } from './motion'
 import {
   count_said,
@@ -179,7 +178,6 @@ type ViewProps = {
 const offline_said = 'Your workflows load again as soon as your Mac reconnects.'
 
 export function WorkflowsView({ page, workflows, boards, project, agents }: ViewProps) {
-  const side = use_media(ask_side_query)
   const { state, loaded, offline } = page.snapshot
 
   if (offline && state === null) {
@@ -200,7 +198,6 @@ export function WorkflowsView({ page, workflows, boards, project, agents }: View
       aria-label="Workflows"
       data-place="workflows"
       data-project={project !== null || undefined}
-      data-sheet={(side && page.selected !== null) || undefined}
     >
       <Heads />
       <ul className="workflows__list">

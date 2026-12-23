@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 
-// From this width a page's sheet stands at the right, the whole height, and the page beside it
-// makes room for it (home_work.css).
+// From this width a page's sheet stands at the right, the whole height, over the page,
+// which keeps its width (home_work.css).
 export const ask_side_query = '(min-width: 760px)'
 
 export function use_media(query: string): boolean {

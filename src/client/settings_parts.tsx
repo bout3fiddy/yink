@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { icon_back, icon_check_small, icon_row_opens } from './icons'
+import { BoardsOpen } from './boards_open'
 import { Button } from './button'
 import { KeptWords, type Kept } from './kept_words'
 
@@ -107,6 +108,7 @@ export function SettingsFrame({ title, back, onBack, children }: PageProps) {
   return (
     <main className="settings" aria-label={title}>
       <header className="settings__top" data-back={back}>
+        <BoardsOpen wide />
         <Button kind="disc" className="settings__back" aria-label={back} onClick={onBack}>
           {icon_back}
         </Button>

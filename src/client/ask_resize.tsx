@@ -75,7 +75,6 @@ function use_ask_room(handle: RefObject<HTMLDivElement>, width: number): number 
     const shell = closest_of(handle.current, '.shell')
     return () => {
       shell?.style.removeProperty('--ask-width')
-      if (shell) delete shell.dataset.askResizing
     }
   }, [handle])
 
@@ -85,25 +84,17 @@ function use_ask_room(handle: RefObject<HTMLDivElement>, width: number): number 
 type Drag = { id: number; x: number; width: number }
 
 function use_ask_edge(
-  handle: RefObject<HTMLDivElement>,
   width: number,
   maximum: number,
   preview: (value: number | null) => void,
   commit: (value: number) => void,
 ) {
   const drag = useRef<Drag | null>(null)
-  const set_resizing = (active: boolean) => {
-    const shell = closest_of(handle.current, '.shell')
-    if (!shell) return
-    if (active) shell.dataset.askResizing = 'true'
-    else delete shell.dataset.askResizing
-  }
   const finish = (event: PointerEvent<HTMLDivElement>, save: boolean) => {
     const start = drag.current
     if (start?.id !== event.pointerId) return
     event.stopPropagation()
     drag.current = null
-    set_resizing(false)
     if (!save) return preview(null)
     const next = ask_width_clamp(start.width + start.x - event.clientX, maximum)
     if (next === start.width) return preview(null)
@@ -118,7 +109,6 @@ function use_ask_edge(
       event.currentTarget.focus({ preventScroll: true })
       event.currentTarget.setPointerCapture(event.pointerId)
       drag.current = { id: event.pointerId, x: event.clientX, width }
-      set_resizing(true)
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
       const start = drag.current
@@ -161,7 +151,7 @@ export function AskSize() {
     save_width(value)
     preview_set(null)
   }
-  const events = use_ask_edge(handle, width, maximum, preview_set, commit)
+  const events = use_ask_edge(width, maximum, preview_set, commit)
 
   return (
     <div

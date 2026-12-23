@@ -2,7 +2,7 @@
    chevron or a tick; nothing is boxed but the field the person writes in. */
 
 /* Beside the list of boards the way back to Home is a row of the list. */
-.shell:not([data-narrow]) .settings__top[data-back='Home'] .settings__back {
+.shell[data-rail='docked'] .settings__top[data-back='Home'] .settings__back {
   display: none;
 }
 

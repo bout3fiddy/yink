@@ -111,18 +111,25 @@ const rail_id = 'board-rail'
 const wide_query = '(min-width: 1200px)'
 
 // Home and Settings are pages of words, not a canvas: the list stands beside them on an iPad
-// held either way. A phone opens it over Home, from a button at Home's top left.
+// held either way, until it is folded away; a button at the page's top left brings it back.
+// A phone opens it over Home, from that same button.
 const roomy_query = '(min-width: 760px)'
 
 // Where the list is: beside the board or page, lying over it, or put away. Home and Settings
-// have no canvas to give way to: the list stands beside them on a wide screen. On a narrow one
-// it lies over Home when Home's button opens it, as over a board.
-function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: boolean) {
+// have no canvas to give way to: the list stands beside them on a wide screen, unless `folded`.
+// On a narrow one it lies over Home when Home's button opens it, as over a board.
+function use_rail_place(
+  screen: Screen,
+  { pinned, folded }: { pinned: boolean; folded: boolean },
+  open: boolean,
+  empty: boolean,
+) {
   const wide = use_media(wide_query)
   const roomy = use_media(roomy_query)
   const apart = screen !== 'board'
   const narrow = apart && !roomy
-  const docked = apart ? roomy : wide && pinned
+  // A list with no board yet is how the first is made, so it cannot stay folded.
+  const docked = apart ? roomy && (empty || !folded) : wide && pinned
 
   // With no board yet, the list stands open to make the first, but over a page of its own.
   const mode = docked ? 'docked' : open ? 'open' : 'closed'
@@ -142,29 +149,63 @@ function use_rail_open(screen: Screen, none: boolean, open_set: (open: boolean) 
   }, [none, open_set])
 }
 
-export function SessionShell(props: ShellProps) {
-  const { role, sessions, active, title, project, stand, onStand, screen, children } = props
+// The list beside Home, a project's page or Settings, folded away or brought back by hand and
+// kept so on this device, apart from whether it is pinned beside a board. The page glides to
+// its new room only then (`by_hand`): turned to from a board, it stands where it will stay.
+function use_rail_fold(role: Role, screen: Screen) {
+  const [folded, folded_set] = use_stored_flag(`tldraw-sync.rail-folded.${role}`)
+  const [hand, hand_set] = useState<Screen | null>(null)
+  useEffect(() => hand_set(null), [screen])
+  const fold = (next: boolean) => {
+    hand_set(screen)
+    folded_set(next)
+  }
+  return { folded, fold, by_hand: hand === screen }
+}
+
+// Where the list is and what moves it: opened, put away, pinned. Beside a page, opening it and
+// putting it away fold it; elsewhere it lies over the screen, and put away, it is unpinned.
+function use_shell_rail(role: Role, screen: Screen, empty: boolean) {
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
+  const { folded, fold, by_hand } = use_rail_fold(role, screen)
+  const where = use_rail_place(screen, { pinned, folded }, open, empty)
+  const { apart, narrow } = where
+  use_rail_open(screen, narrow && empty, open_set)
+  const beside = apart && !narrow
+  const onOpen = () => (beside ? fold(false) : open_set(true))
+  const put_away = () => {
+    open_set(false)
+
+    if (beside) fold(true)
+    else pinned_set(false)
+  }
+  const onPin = () => pinned_set(!pinned)
+  const onMenu = () => {
+    if (!where.docked) open_set(false)
+  }
+  return { ...where, open, open_set, onOpen, put_away, onPin, onMenu, folding: beside && by_hand }
+}
+
+export function SessionShell(props: ShellProps) {
+  const { role, sessions, active, title, project, stand, onStand, screen, children } = props
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
   const [slot, slot_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   // Only the computer can say there is none: a list this device kept may be from before the first.
   const empty = sessions.answered && sessions.list?.length === 0
-  const where = use_rail_place(screen, pinned, open, empty)
-  const { wide, apart, narrow, docked, mode, shown, over } = where
-  use_rail_open(screen, narrow && empty, open_set)
+  const list = use_shell_rail(role, screen, empty)
+  const { apart, narrow, docked, shown, over, open_set, onOpen, folding } = list
   const strip = use_strip(active, shown, toggle)
-  const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold, shown)
-  const { close, choose, go, place } = moves
+  const { close, choose, go, place } =
+    use_shell_moves(props, open_set, list.put_away, toggle, strip.fold, shown)
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
   const waiting = use_waiting(sessions, active)
   const places = role === 'draw' && !(empty && sessions.projects.length === 0)
   const dot = role === 'draw' && (screen === 'home' || (places && shown))
   const waits = use_update_waiting(dot)
-  const onOpen = () => open_set(true)
-  const opener = narrow ? { toggle, rail: rail_id, open, waiting, onOpen } : null
+  const button = { toggle, rail: rail_id, open: list.open, narrow, waiting, onOpen }
   const rail = presence.mounted && (
     <Rail
       node={presence.ref}
@@ -173,23 +214,28 @@ export function SessionShell(props: ShellProps) {
       shown={shown}
       {...shared}
       docked={docked}
-      wide={wide}
+      wide={list.wide}
       over={over}
+      unfolded={folding}
       menu={menu}
-      onMenu={() => {
-        if (!docked) open_set(false)
-      }}
+      onMenu={list.onMenu}
       onChoose={choose}
       onScreen={go}
-      onPin={() => pinned_set(!pinned)}
+      onPin={list.onPin}
       onClose={close}
     />
   )
   const shell = (
-    <div className="shell" data-rail={mode} data-screen={screen} data-narrow={narrow || undefined}>
+    <div
+      className="shell"
+      data-rail={list.mode}
+      data-screen={screen}
+      data-narrow={narrow || undefined}
+      data-folding={folding || undefined}
+    >
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
-          <RailOpenContext.Provider value={opener}>
+          <RailOpenContext.Provider value={apart && !docked ? button : null}>
             <AgentsKnown sessions={sessions} active={active}>
               <div className="shell__board">{children}</div>
             </AgentsKnown>
@@ -200,7 +246,7 @@ export function SessionShell(props: ShellProps) {
         shown={shown || apart}
         slot={slot_set}
         {...{ role, waiting, toggle, title, project, strip, active }}
-        onOpen={() => open_set(true)}
+        onOpen={onOpen}
         onPlace={place}
       />
       {presence.mounted && over && (
@@ -233,17 +279,16 @@ function AgentsKnown({ sessions, active, children }: KnownProps) {
 function use_shell_moves(
   { onChoose, onScreen, onStand }: Pick<ShellProps, 'onChoose' | 'onScreen' | 'onStand'>,
   open_set: (open: boolean) => void,
-  pinned_set: (pinned: boolean) => void,
+  put_away: () => void,
   toggle: RefObject<HTMLButtonElement>,
   fold: () => void,
   shown: boolean,
 ) {
   const restore = useRef(false)
-  const close = useCallback(() => {
+  const close = () => {
     restore.current = true
-    open_set(false)
-    pinned_set(false)
-  }, [open_set, pinned_set])
+    put_away()
+  }
   useLayoutEffect(() => {
     if (shown || !restore.current) return
 
@@ -378,6 +423,9 @@ type RailProps = {
   // Lying over the board or page, rather than beside it or standing alone: put away by a
   // press beside it, Escape, or a pull to the left.
   over: boolean
+
+  // Brought back by hand beside a page: the button that did it is gone, so the list has focus.
+  unfolded: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -393,7 +441,7 @@ function Rail(props: RailProps) {
   const { creating, naming, board_begin, problem, problem_set, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   const apart = screen !== 'board'
-  use_rail_focus(rail, props.shown && (!docked || empty), empty)
+  use_rail_focus(rail, props.shown && (!docked || empty || props.unfolded), empty)
 
   // What the list carries while it leaves, and while it lies over the page to be put away.
   const carried = { ...props.leaving, ...use_rail_away(rail, over, props.onClose) }
@@ -413,7 +461,6 @@ function Rail(props: RailProps) {
         <RailHeader
           docked={docked}
           wide={wide && !apart}
-          closes={!apart || !docked}
           creating={creating}
           projects={sessions.projects}
           stand={stand}
@@ -641,10 +688,9 @@ type BoardNaming = { project: string | null }
 type HeaderProps = {
   docked: boolean
 
-  // Whether the list can be kept open beside the board, and whether it can be put away: beside
-  // Home or Settings it is part of the screen, and neither.
+  // Whether the list can be kept open beside the board. Beside Home or Settings it stands
+  // until it is closed.
   wide: boolean
-  closes: boolean
   creating: boolean
 
   // The projects, and the one the list stands in, and whether something held above the list
@@ -662,7 +708,7 @@ type HeaderProps = {
 // Pinning is offered only where there is room to keep the list beside the board. Standing in
 // a project, the list is named for it, and the arrow before the name goes up one level.
 function RailHeader(props: HeaderProps) {
-  const { docked, wide, closes, projects, stand, rising, onStand, onPin, onClose } = props
+  const { docked, wide, projects, stand, rising, onStand, onPin, onClose } = props
   const stood = projects.find((one) => one.id === stand) ?? null
   const up = projects.find((one) => one.id === stood?.parent)?.name ?? null
   const [adding, adding_set] = useState(false)
@@ -709,15 +755,13 @@ function RailHeader(props: HeaderProps) {
             {icon_pin}
           </Button>
         )}
-        {closes && (
-          <Button
-            kind="close"
-            className="rail__icon"
-            aria-label="Close the list of boards"
-            title="Close"
-            onClick={onClose}
-          />
-        )}
+        <Button
+          kind="close"
+          className="rail__icon"
+          aria-label="Close the list of boards"
+          title="Close"
+          onClick={onClose}
+        />
       </header>
       <Fold open={adding} className="rail__menu-fold">
         <AddMenu {...props} trigger={add} onDone={() => adding_set(false)} />

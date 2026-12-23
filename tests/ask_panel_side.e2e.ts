@@ -1,7 +1,8 @@
 // Side-by-side Ask panel and Chat drawer on desktop:
 // 1. Both composers share the same bottom baseline and 12px side inset.
 // 2. Dragging the Chat drawer's edge moves the Ask panel live instead of hiding it behind the chat.
-// 3. The Ask panel's own left edge resizes it and saves the preferred width.
+// 3. Home lies behind both at its full width: neither coming, nor drawn wider, wraps a line anew.
+// 4. The Ask panel's own left edge resizes it and saves the preferred width.
 
 import { expect, test } from './journey'
 import { spawn } from 'node:child_process'
@@ -35,7 +36,7 @@ function listener(root: string, binding: string) {
   }
 }
 
-test('Ask panel aligns with Chat drawer, glides during chat resize, and resizes on its own edge', async ({
+test('Ask panel aligns with Chat drawer and glides as it resizes, over a Home that stays', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad: page, bound, cli, session }) => {
@@ -64,6 +65,11 @@ test('Ask panel aligns with Chat drawer, glides during chat resize, and resizes 
       await expect(home).toBeVisible({ timeout: navigation_ms })
       const drawer = page.locator('#board-chat')
       await expect(drawer).toBeVisible()
+
+      // Home reaches on under the chat: it is as wide as the board's place, chat or no chat.
+      const width = async () => (await home.boundingBox())!.width
+      const whole = await page.locator('.shell__board').evaluate((place) => place.clientWidth)
+      expect(await width()).toBe(whole)
 
       // Open the Ask panel beside the Chat drawer.
       const card = home.getByRole('region', { name: 'At work' }).getByRole('button', {
@@ -101,6 +107,7 @@ test('Ask panel aligns with Chat drawer, glides during chat resize, and resizes 
         Math.abs(askBox!.x + askBox!.width - (askCompBox!.x + askCompBox!.width) - 12),
       ).toBeLessThanOrEqual(1)
 
+      expect(await width()).toBe(whole)
       await page.screenshot({ path: test.info().outputPath('side-by-side.png') })
 
       // 2. Resizing the Chat drawer moves the Ask panel live (never hides it behind the drawer).
@@ -122,11 +129,12 @@ test('Ask panel aligns with Chat drawer, glides during chat resize, and resizes 
       expect(midDrawer!.width).toBeGreaterThan(drawerBox!.width + 50)
       // Ask panel stays flush to the left of the Chat drawer during the drag.
       expect(Math.abs(midAsk!.x + midAsk!.width - midDrawer!.x)).toBeLessThanOrEqual(2)
+      expect(await width()).toBe(whole)
 
       await page.mouse.up()
       await expect(page.locator('.board')).not.toHaveAttribute('data-resizing', 'true')
 
-      // 3. The Ask panel's own left edge resizes it and persists the width.
+      // 4. The Ask panel's own left edge resizes it and persists the width.
       const askBefore = (await askPanel.boundingBox())!
       const askEdge = askPanel.locator('.chat-edge')
       await expect(askEdge).toBeVisible()
@@ -141,8 +149,36 @@ test('Ask panel aligns with Chat drawer, glides during chat resize, and resizes 
 
       const askAfter = (await askPanel.boundingBox())!
       expect(askAfter.width).toBeGreaterThan(askBefore.width + 40)
+      expect(await width()).toBe(whole)
       const saved = await page.evaluate(() => window.localStorage.getItem('tldraw-sync.ask-width'))
       expect(Number(saved)).toBe(Math.round(askAfter.width))
+
+      // 5. The list of boards folds away beside Home, Home takes its room, and it stays folded
+      // through Settings and a reload; the button at the page's top left brings it back.
+      await askPanel.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(askPanel).toHaveCount(0)
+      const boards = page.getByRole('complementary', { name: 'Boards' })
+      const opener = page.getByRole('button', { name: /^Boards/ })
+      await expect(opener).toHaveCount(0)
+      await boards.getByRole('button', { name: 'Close the list of boards' }).click()
+      await expect(boards).toHaveCount(0)
+      const home_box = async () => (await home.boundingBox())!
+      await expect.poll(home_box).toMatchObject({ x: 0, width: 1600 })
+      await expect(opener).toBeFocused()
+      await page.screenshot({ path: test.info().outputPath('boards-folded.png') })
+      await home.getByRole('button', { name: 'Settings' }).click()
+      const settings = page.getByRole('main', { name: 'Settings' })
+      await expect(settings).toBeVisible()
+      await expect(opener).toBeVisible()
+      await settings.getByRole('button', { name: 'Home' }).click()
+      await page.reload()
+      await expect(home).toBeVisible({ timeout: navigation_ms })
+      await expect(boards).toHaveCount(0)
+      await opener.click()
+      await expect(boards).toBeVisible()
+      await expect(opener).toHaveCount(0)
+      await expect.poll(width).toBe(whole)
+      expect(await boards.evaluate((list) => list.contains(document.activeElement))).toBe(true)
     } finally {
       await leave()
     }

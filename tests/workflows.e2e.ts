@@ -359,7 +359,7 @@ test('the sheet is the page’s one: tabs, asks, the shade and the list put it a
     for (const size of [ipad_landscape, ipad_portrait, phone]) {
       await page.setViewportSize(size)
       await home.getByRole('tab', { name: /^Workflows/ }).click()
-      // Wide, the page keeps room beside the sheet and its tabs take a finger. Narrower the shade
+      // Wide, the tabs stay in sight beside the sheet and take a finger. Narrower the shade
       // lies over them, and the tab is turned as a keyboard turns it.
       const tab_to = (name: string | RegExp) => {
         const tab = home.getByRole('tab', { name })

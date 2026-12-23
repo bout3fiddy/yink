@@ -249,7 +249,7 @@ test('reading and replying on Home keeps the board list and chat in sync', async
 
 // Nothing is wider than its place, as the person found on the iPad on 2026-12-10: cards wider
 // than their column ran over the next and off the screen, and the page panned sideways; the
-// sheet's body scrolled sideways; the panel lay over the page. Long titles, many waiting, those
+// sheet's body scrolled sideways; the panel squeezed the page. Long titles, many waiting, those
 // opened folded and opened again, an ask opened at the side: on an iPad either way and a phone.
 async function overflows(page: Page): Promise<string[]> {
   const wide = await page.evaluate(() => {
@@ -269,15 +269,13 @@ async function overflows(page: Page): Promise<string[]> {
 
     if (body !== null && body.scrollWidth > body.clientWidth) wide.push('the sheet pans sideways')
 
-    const panel = document.querySelector('.ask-sheet .bottom-sheet')
+    // The page lies behind the panel at its full width: the panel takes none of it.
+    const room = document.querySelector('.shell__board')
 
-    const tint = document.querySelector('.ask-sheet .bottom-sheet__tint')
-    const dims = tint !== null && getComputedStyle(tint).display !== 'none'
+    if (main !== null && room !== null) {
+      const [page, whole] = [main.getBoundingClientRect(), room.getBoundingClientRect()]
 
-    if (main !== null && panel !== null && innerWidth >= 760 && !dims) {
-      const beside = main.getBoundingClientRect().right <= panel.getBoundingClientRect().left + 0.5
-
-      if (!beside) wide.push('the panel lies over the page')
+      if (Math.abs(page.right - whole.right) > 0.5) wide.push('the page is squeezed')
     }
 
     return wide
@@ -285,7 +283,7 @@ async function overflows(page: Page): Promise<string[]> {
   return [...wide, ...(await layout_faults(page))]
 }
 
-test('long asks fit their lines, and an ask opened at the side leaves the page in view', async ({
+test('long asks fit their lines, and an ask opened at the side lies over the page', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
@@ -361,7 +359,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
       await expect.poll(() => overflows(ipad)).toEqual([])
     }
 
-    // Opened at the side, the page narrows beside it; nothing scrolls sideways.
+    // Opened at the side, it lies over the page, which keeps its width; nothing scrolls sideways.
     await ipad.setViewportSize(ipad_landscape)
     await card(6).click()
     const sheet = ipad.getByRole('group', { name: /part 6 of it/ })
@@ -403,7 +401,7 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
     await card(6).click()
     await expect(sheet).toContainText('Measured.')
 
-    // Upright, beside the list of boards, there is no room beside it: it lies over the page.
+    // Upright, beside the list of boards, little of the page is left in sight: it is dimmed.
     await ipad.setViewportSize(ipad_portrait)
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'over')
