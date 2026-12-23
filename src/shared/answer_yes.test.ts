@@ -123,3 +123,14 @@ test('code is read as code, whatever fence the chat accepts', () => {
     spoken: true,
   })
 })
+
+test('closing questions keep their thumbs in every list the chat renders', () => {
+  for (const mark of ['- ', '* ', '+ ', '• ', '10. ', '11) ', '+\t', '  + ']) {
+    const text = `Done.\n\n${mark}Shall I deploy?\n${mark}Shall I update the docs?`
+    expect(answer_yes(text)).toEqual({
+      lead: 'Done.',
+      asks: [{ text: 'Shall I deploy?' }, { text: 'Shall I update the docs?' }],
+      spoken: true,
+    })
+  }
+})

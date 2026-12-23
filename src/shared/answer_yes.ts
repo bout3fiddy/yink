@@ -735,7 +735,9 @@ function said_read(part: string): string[] {
 
   if (/^\s*(?:```|>|\||Comments on shapes:)/u.test(part)) return []
 
-  const lines = part.split('\n').map((line) => words_bare(line).replace(/^(?:\d[.)]|[-*]) +/u, ''))
+  const lines = part
+    .split('\n')
+    .map((line) => words_bare(line).replace(/^(?:[-*+•]|\d{1,3}[.)])[ \t]+/u, ''))
   const said = lines.flatMap((line) => line.split(/(?<=[.!?:;]) +/u))
   assert(said.length >= lines.length, 'every line says something, if nothing')
   return said
