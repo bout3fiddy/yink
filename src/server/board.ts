@@ -400,6 +400,16 @@ export class Board {
   // and lets the page take the board's word for it.
   private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
     const write = { ...args, guest: args.session.meta.guest }
+    if (
+      args.type === 'update' &&
+      write.guest !== null &&
+      args.next.typeName === 'shape' &&
+      args.next.meta !== null &&
+      typeof args.next.meta === 'object' &&
+      'sketch' in args.next.meta
+    ) {
+      return null
+    }
     const decision = canvas_rules.record_authorize<T>(write, this.canvas)
     if (decision.kind === 'refused') return null
     if (decision.kind === 'stamped') {
