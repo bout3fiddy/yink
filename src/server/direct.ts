@@ -59,6 +59,8 @@ type Connection = {
   setLocalDescription(description: { type: string; sdp: string }): Promise<unknown>
   addIceCandidate(candidate: Candidate): Promise<void>
   close(): Promise<void>
+  // Closes it, telling the page first: for a computer that stops, and may soon be back.
+  leave?(): Promise<void>
   readonly onDataChannel: { subscribe(heard: (channel: Channel) => void): unknown }
   readonly onIceCandidate: { subscribe(heard: (candidate: unknown) => void): unknown }
   readonly connectionStateChange: { subscribe(heard: (state: string) => void): unknown }
@@ -665,7 +667,11 @@ export class DirectPeers {
     // introduced and did not find each other.
     if (!had && reason === null && !this.stopped) this.unopened(peer)
     else if (!had) this.report_unopened(peer, this.stopped ? 'stopped' : 'retired')
-    const done = peer.connection.close().catch(() => undefined)
+    // A computer stopping says so to the pages it has. One whose device was turned away is cut
+    // off at once.
+    const { connection } = peer
+    const leaves = this.stopped && had && connection.leave !== undefined
+    const done = (leaves ? connection.leave!() : connection.close()).catch(() => undefined)
     this.retiring.set(done, { device: peer.device, claimed: false })
     void done.then(() => this.retiring.delete(done))
     assert(this.peers.size + this.retiring.size <= peers_max, 'retirement retains one slot')

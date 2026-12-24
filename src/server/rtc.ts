@@ -11,6 +11,8 @@ type Lane = Parameters<Parameters<Peer['onDataChannel']['subscribe']>[0]>[0]
 const queue_bytes_max = 8 * 1024 * 1024
 const queue_writes_max = 4096
 const exit_ms_max = 5000
+// A helper told to say goodbye has this long to have said it: a restart waits for no more.
+export const leave_ms_max = 300
 
 class EventOf<T> {
   private callback: (value: T) => void = () => {}
@@ -280,6 +282,20 @@ export class RustPeer implements Peer {
   }
 
   async close() {
+    assert(exit_ms_max > 0, 'a helper cut off is given time to be gone')
+    await this.retire(0)
+  }
+
+  // Closes as `close` does, but the helper goes by itself, telling the page as it does: the
+  // page then looks for its computer at once. Killed, it says nothing, and an iPhone holds on
+  // to the dead connection for some 18 seconds.
+  async leave() {
+    assert(leave_ms_max < exit_ms_max, 'a goodbye is shorter than an exit')
+    await this.retire(this.meeting.phase === 'answered' ? leave_ms_max : 0)
+  }
+
+  private async retire(grace_ms: number) {
+    assert(grace_ms === 0 || grace_ms === leave_ms_max, 'cut off, or let say goodbye')
     const meeting = this.meeting
     if (meeting.phase === 'closed') {
       await this.exited
@@ -291,11 +307,19 @@ export class RustPeer implements Peer {
     // Cancellation must not wait behind queued data or the STUN deadline.
     // The child has no durable resources. Only signal this instance while live.
     const running = () => this.proc.pid && this.proc.exitCode === null && !this.proc.signalCode
-    if (running() && meeting.phase !== 'new') this.proc.kill('SIGTERM')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const later = (ms: number, run: () => void) => void (timer = setTimeout(run, ms))
+    const stop = () => {
+      if (running() && meeting.phase !== 'new') this.proc.kill('SIGTERM')
+      later(exit_ms_max - grace_ms, () => {
+        if (running()) this.proc.kill('SIGKILL')
+      })
+    }
+    if (grace_ms === 0) stop()
+    else later(grace_ms, stop)
+    // The end of its input is the helper's word to close the connection and go.
     this.proc.stdin.end()
-    const timer = setTimeout(() => {
-      if (running()) this.proc.kill('SIGKILL')
-    }, exit_ms_max)
+    assert(timer !== undefined, 'a helper that will not go is ended')
     for (const lane of this.lanes.values()) lane.end()
     this.lanes.clear()
     assert(this.localDescription === null, 'a retired peer has no answer')

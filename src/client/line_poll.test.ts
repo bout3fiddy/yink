@@ -299,7 +299,7 @@ test('the opening deadline still owns a meeting with no replies', async () => {
   for (let n = 0; n <= more_asks_max && m.board.readyState === 'connecting'; n++) {
     now = await m.next()
   }
-  expect(now).toBe(150 + open_timeout_ms)
+  expect(now).toBe(open_timeout_ms)
   expect(m.board.readyState).toBe('closed')
   expect(await m.met).toEqual({ why: 'computer_unseen' })
   expect(m.times.length).toBeGreaterThan(1)

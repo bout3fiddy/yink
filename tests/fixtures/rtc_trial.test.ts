@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { part_bytes_max } from '../../src/shared/line_parts'
 import { native_program, native_target } from '../../src/cli/board_process'
-import { rtc_compatible } from '../../src/server/rtc'
+import { leave_ms_max, rtc_compatible } from '../../src/server/rtc'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -95,6 +95,32 @@ test('an unfinished answer settles once on exit or cancellation', async () => {
     else void peer.close()
     await expect(pending).rejects.toThrow()
     await peer.close()
+  }
+})
+
+// Killed, the helper told its page nothing, and an iPhone held a dead line for 18 seconds at
+// each restart of its computer (2026-12-24).
+test('a peer that leaves lets its helper say so, for a moment; one closed is killed', async () => {
+  for (const [how, slow] of [['leave', false], ['leave', true], ['close', false]] as const) {
+    const { peer, pipe, receive, end } = fixture()
+    const killed: [string, number][] = []
+    const began_ms = performance.now()
+    const kill = (signal: string) => {
+      killed.push([signal, performance.now() - began_ms])
+      end()
+    }
+    Object.assign(pipe, { pid: 1, exitCode: null, signalCode: null, kill })
+    await peer.setRemoteDescription(offer)
+    const answer = peer.createAnswer()
+    receive(frame(0, 1))
+    await answer
+    // One stuck does not end with its input.
+    if (slow) pipe.stdin.removeAllListeners('finish')
+    await peer[how]()
+    expect(pipe.stdin.writableEnded).toBe(true)
+    expect(peer.connectionState).toBe('closed')
+    expect(killed.map(([signal]) => signal)).toEqual(how === 'leave' && !slow ? [] : ['SIGTERM'])
+    if (slow) expect(killed[0]![1]).toBeGreaterThanOrEqual(leave_ms_max - 5)
   }
 })
 

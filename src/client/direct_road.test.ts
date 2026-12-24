@@ -347,6 +347,39 @@ test('a line lost is met for again at once; a read is made again, a write is not
   expect(noted.map((now) => now.at)).toEqual(['meeting', 'open', 'idle', 'meeting', 'open'])
 })
 
+test('a computer gone a moment is looked for each second, unasked, until it is back', async () => {
+  const { road, lines, waits, state } = road_fixture()
+  await text(road.fetch('/api/first'))
+  state.now += 60_000
+  state.next = { unmet: 'now' }
+  lines[0]!.cut()
+  await tick()
+  expect(state.meetings).toBe(2)
+  for (const [n, ms] of [1000, 1000, 1000, 1000, 3000, 8000].entries()) {
+    expect(waits.at(-1)!.ms).toBe(ms)
+    waits.at(-1)!.end()
+    await tick()
+    expect(state.meetings).toBe(3 + n)
+  }
+  state.next = 'line'
+  waits.at(-1)!.end()
+  await tick()
+  expect(road.open).toBe(true)
+
+  // Back, it is one that hardly lasted if it goes at once: the waits are the ordinary ones.
+  state.next = { unmet: 'now' }
+  lines.at(-1)!.cut()
+  await tick()
+  expect(waits.at(-1)!.ms).toBe(1000)
+  waits.at(-1)!.end()
+  await tick()
+  const { meetings } = state
+  expect(waits.at(-1)!.ms).toBe(3000)
+  waits.at(-1)!.end()
+  await tick()
+  expect(state.meetings).toBe(meetings)
+})
+
 test('a read given up is not made again, nor one whose new line cannot be had', async () => {
   const { road, lines, state } = road_fixture()
   await text(road.fetch('/api/first'))

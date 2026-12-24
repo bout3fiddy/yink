@@ -3,6 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import {
+  first_more_ms,
   line_meet,
   line_meet_soon,
   more_asks_max,
@@ -89,6 +90,49 @@ function meeting(live: boolean) {
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((turn) => setTimeout(turn, 0))
 }
+
+// A fixed pause before the offer was a quarter of a phone's wait at home (2026-12-24).
+test('a page asks at once, and says where it is a moment later, if it knows', async () => {
+  for (const knows of [true, false]) {
+    const peer = new Peer()
+    const asked: { path: string; at_ms: number; body: { candidates?: unknown[] } }[] = []
+    let now_ms = 0
+    const waits: { at_ms: number; done: () => void }[] = []
+    const deps: MeetDeps = {
+      fetch: async (input, init) => {
+        asked.push({ path: String(input), at_ms: now_ms, body: JSON.parse(String(init?.body)) })
+        if (String(input) !== '/api/direct') return Response.json({ candidates: [] })
+        return Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' }, live: false })
+      },
+      connect: () => peer as unknown as RTCPeerConnection,
+      now_ms: () => now_ms,
+      wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
+      timeout: () => new AbortController().signal,
+    }
+    const met = line_meet(deps, () => undefined)
+    await settle()
+    expect(asked.map((one) => [one.path, one.at_ms])).toEqual([['/api/direct', 0]])
+
+    if (knows) {
+      const candidate = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host' }
+      const heard = peer.onicecandidate as unknown as (event: unknown) => void
+      heard({ candidate: { ...candidate, toJSON: () => candidate } })
+    }
+    for (const to_ms of [first_more_ms, first_more_ms + 1200]) {
+      now_ms = to_ms
+      for (const wait of waits.splice(0)) {
+        if (wait.at_ms <= now_ms) wait.done()
+        else waits.push(wait)
+      }
+      await settle()
+    }
+    const more = asked.slice(1).map((one) => [one.at_ms, one.body.candidates?.length])
+    const later = [first_more_ms + 1200, 0]
+    expect(more).toEqual(knows ? [[first_more_ms, 1], later] : [later])
+    peer.close()
+    void met
+  }
+})
 
 test('a computer that takes no second channel is given none', async () => {
   const { peer, pass, met } = meeting(false)

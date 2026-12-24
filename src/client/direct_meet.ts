@@ -15,8 +15,11 @@ export const direct_path = '/api/direct'
 export const direct_more_path = '/api/direct/more'
 const stun = ['stun:stun.cloudflare.com:3478']
 
-// The page says where it is as soon as it knows a little: most of it is known at once.
-const found_wait_ms = 150
+// The page asks at once, before it knows where it is. At home its computer says where to be
+// found and hears the page come: waiting to say more only held the meeting up. From away the
+// computer must know where the page is to let it in, so what the page has found this long after
+// it began is told then.
+export const first_more_ms = 150
 const ask_timeout_ms = 8000
 const more_after_ms = 1200
 export const open_timeout_ms = 12_000
@@ -127,7 +130,6 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   let met: Answer
   try {
     await peer.setLocalDescription(await peer.createOffer())
-    await deps.wait(found_wait_ms)
     const offer = peer.localDescription
     assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
     told = mine.length
@@ -154,7 +156,8 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   const computer = found_in(met.answer.sdp ?? '')
   const opened = wait_for_open(channel)
 
-  void more_said(deps, peer, channel, met.id, mine, told, computer).catch(() => undefined)
+  const first_ms = Math.max(0, first_more_ms - (deps.now_ms() - started_ms))
+  void more_said(deps, peer, channel, met.id, mine, told, computer, first_ms).catch(() => undefined)
 
   const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])
   if (!open) {
@@ -219,13 +222,17 @@ async function more_said(
   mine: readonly RTCIceCandidateInit[],
   told: number,
   computer: Found[],
+  first_ms: number,
 ): Promise<void> {
+  assert(first_ms >= 0 && first_ms <= more_after_ms, 'the first word is no later than the next')
   const poll = new LinePoll(told, more_after_ms)
   const incoming = new LineFrames(candidates_max)
-  for (let asks = 0; asks < more_asks_max; asks += 1) {
-    await deps.wait(poll.wait_ms)
+  // The first word goes early, and only when there is something to say.
+  for (let asks = 0; asks <= more_asks_max; asks += 1) {
+    await deps.wait(asks === 0 ? first_ms : poll.wait_ms)
     if (channel.readyState !== 'connecting') return
     const { batch, from, end } = poll.snapshot(mine)
+    if (asks === 0 && batch.length === 0) continue
     const theirs = await more_asked(deps, id, batch, from)
     if (channel.readyState !== 'connecting') return
     // The computer has let the meeting go: there is no one to tell.

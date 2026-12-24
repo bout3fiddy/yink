@@ -1437,6 +1437,38 @@ test('retiring peers still count until their close settles', async () => {
   expect(peak).toBe(peers_max)
 })
 
+test('a computer that stops says so to each page; a device turned away is cut off', async () => {
+  for (const stops of [true, false]) {
+    const ends: string[] = []
+    let taken: ((channel: never) => void) | undefined
+    let allowed = true
+    const events = { subscribe: () => undefined }
+    const peers = new DirectPeers({
+      time: time_real, paired: () => allowed, log: () => {}, stun: [],
+      rtc: async () => ({
+        connect: () => ({
+          ...gathered(start_sdp).connect([]),
+          onDataChannel: { subscribe: (heard: never) => (taken = heard) },
+          close: async () => void ends.push('close'),
+          leave: async () => void ends.push('leave'),
+        }),
+      }),
+    })
+    closing.push(() => peers.stop())
+    const offer = { type: 'offer', sdp: start_sdp }
+    await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)
+    taken!({
+      label: 'board', readyState: 'open', send: () => {}, close: () => {},
+      onMessage: events, stateChanged: events,
+    } as never)
+    expect(peers.lines()).toBe(1)
+    allowed = stops
+    if (stops) await peers.stop()
+    else peers.sweep()
+    expect(ends).toEqual([stops ? 'leave' : 'close'])
+  }
+})
+
 test('a process launch error refuses a meeting without stopping the board', async () => {
   const peers = new DirectPeers({
     time: time_real, paired: () => true, log: () => {},

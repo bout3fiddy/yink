@@ -5,7 +5,8 @@
 //
 // A line is met for when the page first needs one, and again whenever it is lost: when the page
 // comes back into sight, when the network returns, and after a wait that grows while nothing
-// answers. A meeting the page was away from is let go when it is back, and another had in its
+// answers. A computer that starts again says so as it goes, and the page looks for it until it is
+// back. A meeting the page was away from is let go when it is back, and another had in its
 // place: an iPhone stops a page halfway through one, or begins one before its Wi-Fi is up, and
 // the old one would be waited out. The first requests wait together. A background check of a
 // blocked network leaves it blocked until there is an answer. When the two cannot find each
@@ -22,6 +23,9 @@ import { direct_path, type Met } from './direct_meet'
 const handshake_only = ['/api/devices/pair', '/api/devices/cookie', direct_path]
 const sync_path = '/sync'
 const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
+// A computer the page had a line to, and that is not there now, is most often starting again:
+// back within a second or two, and looked for as often at first.
+const return_ms = [1000, 1000, 1000, 1000, ...retry_ms.slice(1)]
 // A line that lasted less than this was no line: the next is met for after a wait, as after a
 // meeting that failed, so nothing that closes lines as they open is asked again and again.
 const lasted_ms_min = 5000
@@ -68,6 +72,8 @@ export class DirectRoad {
   private state: DirectState = { at: 'idle' }
   private failures = 0
   private opened_ms = 0
+  // Whether a line that lasted was lost, and none has been had since.
+  private returning = false
   private again: Promise<void> | null = null
   private readonly turned = new Set<() => void>()
   // Whether the live connection was last made by the handshake server, for want of a line.
@@ -132,6 +138,9 @@ export class DirectRoad {
     this.line = met.line
     this.close = met.close
     this.opened_ms = this.deps.now_ms()
+    // Looking for a computer that started again is no mark against the line it is back with.
+    if (this.returning) this.failures = 0
+    this.returning = false
     this.note({ at: 'open' })
 
     // A live connection made while there was no line is made again, on it.
@@ -181,6 +190,7 @@ export class DirectRoad {
     // the next request finds it. Whatever was live on it is made again by its own keeper.
     const lasted = this.deps.now_ms() - this.opened_ms >= lasted_ms_min
     this.failures = lasted ? 0 : this.failures + 1
+    this.returning ||= lasted
     if (lasted) void this.ready()
     else this.retry()
   }
@@ -188,15 +198,17 @@ export class DirectRoad {
   // After a meeting that failed, another, after a wait that grows.
   private retry(): void {
     if (this.again !== null) return
-    const wait_ms = retry_ms[Math.min(this.failures, retry_ms.length) - 1] ?? retry_ms[0]!
+    const waits_ms = this.returning && this.state.at === 'unmet' ? return_ms : retry_ms
+    const wait_ms = waits_ms[Math.min(this.failures, waits_ms.length) - 1] ?? waits_ms[0]!
     assert(wait_ms >= 1000, 'a meeting is not asked for in a hurry')
     const again = this.deps.wait(wait_ms).then(() => {
       // A wait the page cut short (`look`) is not this one's to end.
       if (this.again !== again) return
       this.again = null
-      // A network in the way, and a line that hardly lasted, are tried on their own: a meeting
-      // not had waits to be wanted.
-      const tried = this.state.at === 'blocked' || this.state.at === 'idle'
+      // A network in the way, a line that hardly lasted and a computer that was there a moment
+      // ago are tried on their own: any other meeting not had waits to be wanted.
+      const { at } = this.state
+      const tried = at === 'blocked' || at === 'idle' || (at === 'unmet' && this.returning)
       if (!this.open && this.wanted && tried) void this.ready()
     })
     this.again = again

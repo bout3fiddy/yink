@@ -103,6 +103,44 @@ impl Link {
     }
 }
 
+// The answer is made before the page knows its own places: nothing crosses until it does. The
+// Mac's next try must follow soon after, or every phone at home waits for it.
+#[test]
+fn a_page_slow_to_find_itself_is_met_soon_after() -> Result<()> {
+    let mut link = Link::negotiated()?;
+    for _ in 0..60 {
+        link.now += Duration::from_millis(1);
+        for peer in [&mut link.mac, &mut link.phone] {
+            if peer.poll_timeout().is_some_and(|time| time <= link.now) {
+                peer.handle_timeout(link.now)?;
+            }
+            while peer.poll_write().is_some() {}
+        }
+    }
+    link.advance(110)?;
+    for id in link.ids {
+        let lane = link.phone.data_channel(id).unwrap();
+        assert_eq!(lane.ready_state(), RTCDataChannelState::Open);
+    }
+    Ok(())
+}
+
+// Told to stop, the Mac says so on the wire: the phone need not wait to miss it.
+#[test]
+fn a_mac_that_closes_tells_the_phone() -> Result<()> {
+    let mut link = Link::open()?;
+    link.mac.close()?;
+    link.advance(20)?;
+    for id in link.ids {
+        let open = link
+            .phone
+            .data_channel(id)
+            .is_some_and(|lane| lane.ready_state() == RTCDataChannelState::Open);
+        assert!(!open);
+    }
+    Ok(())
+}
+
 fn deliver(from: &mut RTCPeerConnection, to: &mut RTCPeerConnection, now: Instant) -> Result<()> {
     if from.poll_timeout().is_some_and(|time| time <= now) {
         from.handle_timeout(now)?;

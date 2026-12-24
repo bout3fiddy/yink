@@ -31,6 +31,11 @@ use webrtc::{
 
 const QUEUE_MESSAGES_MAX: usize = 128;
 const BUFFER_BYTES_MAX: usize = 8 * 1024 * 1024;
+// How often the paths to a page are tried while none is chosen. The page often finds its own
+// places a moment after our first try, and nothing is secured until the next: the library's
+// 200 ms was most of a phone's wait at home. The tries last 1.4 s in all, as they did.
+const CHECK_EVERY: Duration = Duration::from_millis(50);
+const CHECKS_MAX: u16 = 28;
 // Match direct.ts: a slow STUN lookup yields the host candidates, then rests.
 const GATHER_MAX: Duration = Duration::from_secs(2);
 const OPERATION_MAX: Duration = Duration::from_secs(5);
@@ -302,6 +307,7 @@ async fn main() -> std::process::ExitCode {
 fn settings() -> SettingEngine {
     SettingEngineBuilder::new()
         .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+        .with_ice_connection_attempts(Some(CHECK_EVERY), Some(CHECKS_MAX))
         .with_sctp_max_message_size(SctpMaxMessageSize::Bounded(wire::PART_BYTES_MAX as u32))
         // Browsers allocate either even or odd stream numbers for our two channels.
         .with_sctp_max_inbound_streams(4)
