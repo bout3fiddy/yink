@@ -299,7 +299,11 @@ function post_add(
 
   if (fields instanceof Response) return fields
 
-  if (typeof board !== 'string' || registry.find(board) === null) {
+  if (
+    typeof board !== 'string' ||
+    !board_id_pattern.test(board) ||
+    registry.find(board) === null
+  ) {
     return json_error(400, 'invalid_board', 'Name the board the workflow runs on.')
   }
 
