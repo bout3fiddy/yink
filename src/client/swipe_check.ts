@@ -60,6 +60,7 @@ class Swipe {
   id = -1
   from_x = 0
   from_y = 0
+  start_x = 0
   axis: '' | 'x' | 'y' = ''
   x = 0
   speed = 0
@@ -179,6 +180,7 @@ class Swipe {
     this.id = event.pointerId
     this.from_x = event.clientX - this.x
     this.from_y = event.clientY
+    this.start_x = event.clientX
     this.axis = ''
     this.speed = 0
     this.prior_x = event.clientX
@@ -189,9 +191,9 @@ class Swipe {
   }
 
   // The first move past the slop chooses: sideways is the swipe's, up or down the page's.
-  choose(event: PointerEvent, pulled: number, down: number): boolean {
-    if (Math.abs(pulled) < slop && Math.abs(down) < slop) return false
-    this.axis = Math.abs(pulled) > Math.abs(down) ? 'x' : 'y'
+  choose(event: PointerEvent, across: number, down: number): boolean {
+    if (Math.abs(across) < slop && Math.abs(down) < slop) return false
+    this.axis = Math.abs(across) > Math.abs(down) ? 'x' : 'y'
     if (this.axis === 'y') {
       this.id = -1
       if (this.x !== 0) this.run('home')
@@ -205,7 +207,8 @@ class Swipe {
   move(event: PointerEvent) {
     if (event.pointerId !== this.id) return
     const pulled = event.clientX - this.from_x
-    if (this.axis === '' && !this.choose(event, pulled, event.clientY - this.from_y)) return
+    const across = event.clientX - this.start_x
+    if (this.axis === '' && !this.choose(event, across, event.clientY - this.from_y)) return
 
     this.x = !this.can ? rubber(pulled, 36) : pulled < 0 ? rubber(pulled, 24) : pulled
     this.prior_x = this.last_x
