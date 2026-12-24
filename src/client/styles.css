@@ -238,12 +238,6 @@
   }
 }
 
-@keyframes slide-nudge {
-  to {
-    transform: translateX(-6px);
-  }
-}
-
 @keyframes swell {
   50% {
     transform: scale(1.1);
@@ -4925,86 +4919,4 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
     font: var(--text-body);
     font-weight: 600;
   }
-}
-
-/* A microphone that can be held keeps its press: no scroll, callout or selection takes it. */
-.chat__voice[data-holdable] {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-/* Held, the microphone goes with the finger along a track to a lock, and springs home. */
-.chat__voice[data-holdable] {
-  position: relative;
-  transition: translate var(--open) var(--ease-detent);
-}
-
-.chat__voice[data-sliding] {
-  z-index: 1;
-  translate: calc(-1 * var(--slid)) 0;
-  transition: none;
-}
-
-.chat__composer .chat__voice > svg {
-  transition:
-    scale var(--open) var(--ease-detent),
-    background-color var(--quick) var(--ease),
-    color var(--quick) var(--ease);
-}
-
-.chat__composer .chat__voice[data-sliding] > svg {
-  scale: 1.3;
-  background: var(--rose);
-  color: var(--sheet);
-}
-
-/* The track stays where it is as the button leaves it: it is moved back as far. */
-.chat__slide {
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 132px;
-  padding: 0 12px;
-  border-radius: var(--round);
-  background: var(--sheet);
-  box-shadow: var(--lift-low);
-  color: var(--ink-quiet);
-  font-style: normal;
-  opacity: 0;
-  pointer-events: none;
-  translate: var(--slid, 0px) 0;
-  clip-path: inset(-12px -12px -12px 100%);
-}
-
-.chat__voice[data-sliding] .chat__slide {
-  opacity: 1;
-  clip-path: inset(-12px);
-  transition:
-    clip-path var(--open) var(--ease),
-    opacity var(--quick) var(--ease);
-}
-
-.chat__slide b {
-  display: inline-flex;
-  color: color-mix(in srgb, var(--rose) calc(var(--near, 0) * 100%), var(--ink-quiet));
-  scale: calc(1 + var(--near, 0) * 0.8);
-}
-
-.chat__slide em {
-  margin-right: 40px;
-  font-style: normal;
-  opacity: calc(1 - var(--near, 0));
-  animation: slide-nudge calc(var(--open) * 3) var(--ease) infinite alternate;
-}
-
-/* Locked: the red square lands. */
-.chat__voice[data-locked] > svg {
-  animation: pop-in var(--open) var(--ease-detent);
 }

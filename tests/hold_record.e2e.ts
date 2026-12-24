@@ -1,6 +1,6 @@
-// The microphone held records sound alone: it ends as the finger lifts and waits to be sent,
+// The microphone held still records sound alone: it ends as the finger lifts and waits to be sent,
 // even where messages otherwise go by themselves, and the agent is told it is not speech. With
-// the flag off, a held press is the tap it always was.
+// the flag off, a held press is the tap it always was. Flicked left: voice_flick.e2e.ts.
 
 import { expect, test } from './journey'
 import { chat_open, read_event } from './whiteboard_board'
@@ -34,6 +34,7 @@ test('held, the microphone records sound alone and waits for Send', async ({
     for (const name of ['hold_record', 'auto_send']) {
       expect(cli('feature-on', '--name', name)).toMatchObject({ code: 'feature_on' })
     }
+    await ipad.emulateMedia({ reducedMotion: 'no-preference' })
     await ipad.reload()
     await chat_open(ipad)
     await microphone_fake(ipad)
@@ -45,6 +46,10 @@ test('held, the microphone records sound alone and waits for Send', async ({
     // The lift ended it: the microphone is shut and the sound waits above the field.
     await expect(take).toBeVisible()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+
+    // Nothing of the recorder is left over the field, nor over Send.
+    await expect(ipad.locator('.chat__voice')).toHaveCount(0)
+    await expect(ipad.locator('.chat__pill')).toHaveCSS('opacity', '0')
     await say(ipad, false)
     await ipad.waitForTimeout(3000)
     await expect(take).toBeVisible()
@@ -55,29 +60,5 @@ test('held, the microphone records sound alone and waits for Send', async ({
     expect(event.voice.raw).toBe(true)
     expect(event.voice.early).toBeUndefined()
     expect(event.voice.seconds).toBeGreaterThan(1)
-
-    // Slid left, it locks: the lift leaves it recording, and one tap on the button stops it.
-    const stop = ipad.getByRole('button', { name: 'Stop recording' })
-    // Part way, the button has gone with the finger.
-    const rest = (await record.boundingBox())!
-    const cdp = await ipad.context().newCDPSession(ipad)
-    const at = { x: rest.x + rest.width / 2, y: rest.y + rest.height / 2, id: 1 }
-    const touch = (type: string, touchPoints: object[]) =>
-      cdp.send('Input.dispatchTouchEvent', { type, touchPoints } as never)
-    await touch('touchStart', [at])
-    await ipad.waitForTimeout(900)
-    await touch('touchMove', [{ ...at, x: at.x - 56 }])
-    await expect.poll(async () => (await stop.boundingBox())!.x).toBeLessThan(rest.x - 40)
-    await touch('touchMove', [{ ...at, x: at.x - 120 }])
-    await touch('touchEnd', [])
-    await cdp.detach()
-    await expect.poll(async () => (await stop.boundingBox())!.x).toBe(rest.x)
-    await ipad.waitForTimeout(1500)
-    await expect(stop).toBeVisible()
-    expect((await microphone_state(ipad)).live).toBe(1)
-    await finger_hold(ipad, stop, 60)
-    await expect(take).toBeVisible()
-    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
-    await expect(ipad.locator('.chat__mine')).toHaveCount(1)
   })
 })

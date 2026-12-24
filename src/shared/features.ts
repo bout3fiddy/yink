@@ -40,8 +40,8 @@ export const features = {
     commands: [],
     places: [],
   },
-  // The chat's microphone, held: the sound alone is recorded until the finger lifts. No
-  // transcriber hears it and nothing sends it by itself (client/use_hold_record.ts).
+  // The chat's microphone, flicked left or held: the sound alone is recorded. No transcriber
+  // hears it and nothing sends it by itself (client/voice_flick.ts).
   hold_record: {
     on: false,
     asked: '2026-12-23',

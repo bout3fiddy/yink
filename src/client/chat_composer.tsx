@@ -22,7 +22,7 @@ import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
-import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
+import { use_voice, VoiceButton, VoicePill, VoiceTake, type Voice } from './chat_voice'
 import { TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
 import { picture_among, pictures_among } from './picture_attach'
@@ -182,13 +182,20 @@ function Plate({ attachment, last, field, ...props }: PlateProps) {
   const trail = Number(beside.voice) + Number(beside.send)
   // Grown past a line, or by one, its height glides there.
   return (
-    <Grow stands>
-      <div className="chat__plate" data-grown={grown} style={{ '--trail': trail } as CSSProperties}>
-        <ChatAttachment {...props} attachment={attachment} />
-        <Field {...props} {...field} mirror={mirror} />
-        <Last {...props} {...last} />
-      </div>
-    </Grow>
+    <>
+      <Grow stands>
+        <div
+          className="chat__plate"
+          data-grown={grown}
+          style={{ '--trail': trail } as CSSProperties}
+        >
+          <ChatAttachment {...props} attachment={attachment} />
+          <Field {...props} {...field} mirror={mirror} />
+          <Last {...props} {...last} />
+        </div>
+      </Grow>
+      <VoicePill voice={last.voice} />
+    </>
   )
 }
 
@@ -243,12 +250,13 @@ type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
 function last_shown({ composer, voice, talk }: LastProps) {
   const words = composer.text.trim() !== '' && !composer.busy
   const taken = talk.held !== null || talk.live
-  const speakable = voice.ability !== 'none' && (voice.open || !composer.voice)
+  // Rolling home after a flick, the button keeps its place until it is there; then Send takes it.
+  const speakable = voice.ability !== 'none' && (voice.open || voice.away || !composer.voice)
   const filmed = !!composer.video || composer.film.arriving !== null
   const content =
     words ||
     taken ||
-    !!composer.voice ||
+    (!!composer.voice && !voice.away) ||
     !!composer.selection ||
     !!composer.crop ||
     filmed ||

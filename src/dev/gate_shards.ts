@@ -29,7 +29,8 @@ const seconds: Record<Engine, Record<string, number>> = {
     remove_attachment: 3, render: 30, scenes: 3, script_look: 5, sessions: 52, showcase: 3,
     site: 12, stage_camera: 32, stage_open: 13, stage_takeover: 4, staged_open: 7, talk: 101,
     todos: 5, toolbar_paste: 3, tools: 9, top_bar: 8, tray_steering: 5, view_kept: 2, voice: 83,
-    voice_kept: 20, voice_recovery: 60, waiting_message: 11, webkit_board: 7, whiteboard: 11,
+    voice_flick: 14, voice_kept: 20, voice_recovery: 60, waiting_message: 11, webkit_board: 7,
+    whiteboard: 11,
     workflows: 28,
   },
   webkit: {
@@ -40,7 +41,7 @@ const seconds: Record<Engine, Record<string, number>> = {
     motion: 23, multiplayer: 20, paired_open: 9, pairing_long_name: 15, phone: 25,
     paired_dashboard: 5, phone_agents: 12, picture: 17, picture_copies: 7,
     projects_nested: 18, real_setup: 10,
-    render: 36, site: 26, tray_steering: 5, voice_kept: 24, voice_recovery: 70,
+    render: 36, site: 26, tray_steering: 5, voice_flick: 16, voice_kept: 24, voice_recovery: 70,
     waiting_message: 14, webkit_board: 8, workflows: 32,
   },
 }
@@ -71,6 +72,7 @@ export const webkit_journeys = [
   '**/chat_video.e2e.ts',
   '**/voice_recovery.e2e.ts',
   '**/voice_kept.e2e.ts',
+  '**/voice_flick.e2e.ts',
   '**/auto_send.e2e.ts',
   '**/chat_return.e2e.ts',
   '**/canvas_video.e2e.ts',

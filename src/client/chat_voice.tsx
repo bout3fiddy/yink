@@ -5,7 +5,9 @@
 // whatever else is held, as one message, and the row's own cross lets only the recording go.
 // A pause puts it with its chat's draft (`voice_kept.ts`), and so does closing the chat,
 // turning to another, or putting the app away: it waits there, and goes on from the same row.
-// No clock is shown, recording or after: the wave is the recording.
+// No clock is shown, recording or after: the wave is the recording. Sound recorded alone, after
+// a flick (`voice_flick.ts`), has the well to itself instead: the button at its left end as Stop,
+// then the wave, how long it has been, and the cross.
 // The microphone is shown where this page can record, and where it could over a secure
 // link, to say so; elsewhere Send stays alone. It is open from a press to the pause, the send or
 // the cross that ends its recording, and at no other time, so its light says what it does. The
@@ -18,9 +20,9 @@ import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
-import { icon_lock, icon_microphone, icon_pause, icon_stop } from './icons'
+import { icon_microphone, icon_pause, icon_stop } from './icons'
 import { use_features } from './features_data'
-import { use_hold_record } from './use_hold_record'
+import { use_voice_flick } from './voice_flick'
 import { page_holds } from './page_hold'
 import { slot_get, slot_release } from './composer_slots'
 import { use_queue_words } from './voice_queue'
@@ -46,7 +48,7 @@ const unjoined_text = 'Could not add that to the recording. What you had is stil
 
 // The recorder itself. It is paused only where its pieces cannot be joined; elsewhere a pause
 // ends the piece, which is being put away until it is with its chat.
-// `raw`: sound alone, recorded while the microphone is held.
+// `raw`: sound alone, recorded after a flick or while the microphone is held.
 type Capture =
   | { phase: 'idle' }
   | { phase: 'starting'; raw: boolean }
@@ -166,6 +168,9 @@ function recording_pause(owner: Owner, save: () => void) {
   owner.set({ ...current, phase: 'paused' })
 }
 
+const sound_taken = (capture: Capture) =>
+  (capture.phase === 'starting' || capture.phase === 'recording') && capture.raw
+
 // The finger lifted: what was held is put with its chat. A microphone not yet open is let go.
 function recording_release(owner: Owner, save: () => void) {
   const current = owner.get()
@@ -270,7 +275,9 @@ function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope 
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
   // Ends it and keeps it with its chat. Says whether the chat has it.
   const keep = () => recording_kept(owner, save)
-  const acts = { recording, start, release, pause, resume, discard, finish, keep }
+  // Whether sound alone is being taken now, or its microphone is opening.
+  const sounds = () => sound_taken(owner.get())
+  const acts = { recording, sounds, start, release, pause, resume, discard, finish, keep }
   return { ...mends, ...acts, capture, said, trouble_set }
 }
 
@@ -342,7 +349,8 @@ function voice_shown(
   return { phase, before, joins, continues, here, saving, raw }
 }
 
-// Held, the microphone records sound alone: from rest, or going on with sound held before.
+// Flicked or held, the microphone records sound alone: from rest, or going on with sound held
+// before. `away`: its button is not at rest in its place.
 function use_holds(
   recorder: ReturnType<typeof use_recorder>,
   waits: ChatProps['composer']['voice'],
@@ -353,12 +361,18 @@ function use_holds(
   const on = use_features()?.hold_record === true
   const holdable = on && able && (waits ? !!waits.raw && joins : idle)
   const [locked, locked_set] = useState(false)
-  const hold = () => {
-    locked_set(false)
-    void recorder.start(voice_spent(waits), true)
-  }
+  const [away, away_set] = useState(false)
+  const pill = useRef<HTMLDivElement>(null)
+  const hold = () => void recorder.start(voice_spent(waits), true)
   const lock = () => locked_set(true)
-  return { holdable, hold, lock, locked, release: recorder.release }
+  const { sounds, release } = recorder
+  const sounding = sound_taken(recorder.capture)
+  // The lock goes with its recording: kept, the next would begin as if already flicked.
+  useEffect(() => {
+    if (!sounding) locked_set(false)
+  }, [sounding])
+  const acts = { hold, lock, release, sounds, away_set }
+  return { flicks: on, holdable, locked, away, pill, sounding, ...acts }
 }
 
 // A recording of the message that waits goes with that message, which comes back to the field
@@ -432,6 +446,7 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     remove: () => voice_remove(composer),
     // How many bars the recording has so far, to draw each as it comes.
     bars: () => recording()?.levels.length ?? 0,
+    seconds: () => recording()?.seconds() ?? 0,
     strip: () =>
       strip_live(before, recording() ?? (here && 'held' in capture ? capture.held : null)),
     caption: recorder.said,
@@ -487,41 +502,78 @@ const voice_names = {
   paused: 'Continue recording',
 } as const
 
-// Sound held keeps the microphone until it is locked, and then a tap stops it.
-function voice_icon({ raw, locked, phase }: Voice) {
-  if (raw) return locked ? icon_stop : icon_microphone
-
-  return phase === 'recording' ? icon_pause : icon_microphone
-}
-
-// What the button held is slid along, to the lock at its end. Seen only while it is held.
-const slide_track = (
-  <i className="chat__slide" aria-hidden="true">
-    <b>{icon_lock}</b>
-    <em>‹‹</em>
-  </i>
+// Where it can be flicked it has both its faces, the microphone and Stop, and turns from one to
+// the other as it is pulled far enough.
+const flick_faces = (
+  <span className="chat__voice-face" aria-hidden="true">
+    {icon_microphone}
+    {icon_stop}
+  </span>
 )
 
 // One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
-  const held = use_hold_record(voice)
+  const flick = use_voice_flick(voice)
+  const faces = voice.holdable || voice.raw || voice.away
   return (
     <Button
       kind="icon"
+      ref={flick.button}
       className="chat__voice"
-      // Sound held is not paused: the lift, or a tap, ends it.
+      // Sound alone is not paused: a tap, or the lift that ends a hold, stops it.
       aria-label={voice.raw ? 'Stop recording' : voice_names[voice.phase]}
       data-open={voice.open}
-      data-locked={(voice.raw && voice.locked) || undefined}
-      // Sound held stays pressable while its microphone opens, or the lift may go unheard.
+      data-flicks={voice.flicks || undefined}
+      data-sounding={voice.sounding || undefined}
+      data-stops={(voice.sounding && voice.locked) || undefined}
+      // Sound alone stays pressable while its microphone opens, or the lift may go unheard.
       disabled={voice.blocked || (voice.phase === 'starting' && !voice.raw)}
-      {...held.props(voice.primed)}
-      onClick={(event) => held.tapped(event) && voice.press()}
+      {...flick.props(voice.primed)}
+      onClick={(event) => flick.tapped(event) && voice.press()}
     >
-      {voice_icon(voice)}
-      {(voice.holdable || voice.raw) && slide_track}
+      {faces ? flick_faces
+      : voice.phase === 'recording' ? icon_pause
+      : icon_microphone}
     </Button>
   )
+}
+
+// The pill the button draws out over the well as it goes left. While sound is taken it is the
+// recorder: the wave, how long it has been, and the cross that lets it go.
+export function VoicePill({ voice }: { voice: Voice }) {
+  if (!voice.holdable && !voice.raw && !voice.away) return null
+
+  const live = voice.sounding
+  const named = live ? { role: 'group', 'aria-label': live_names[voice.phase] } : {}
+  return (
+    <div ref={voice.pill} className="chat__pill" data-stops={live && voice.locked} {...named}>
+      {live && (
+        <>
+          <LiveWave voice={voice} />
+          <Spoken seconds={voice.seconds} />
+          {voice.locked && (
+            <Button kind="close" aria-label="Discard recording" onClick={voice.discard} />
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function Spoken({ seconds }: { seconds: () => number }) {
+  const [, redraw] = useState(0)
+  const latest = useRef(seconds)
+  latest.current = seconds
+  useEffect(() => {
+    const timer = window.setInterval(() => redraw(Math.floor(latest.current())), 200)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <time>{spoken_text(seconds())}</time>
+}
+
+export function spoken_text(seconds: number): string {
+  const whole = Math.floor(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
 // One bar for each step of loudness, as tall as it was loud. Quiet is a dot, not a gap, so
@@ -599,10 +651,12 @@ const flat = Array.from({ length: voice_peaks_max }, () => 0)
 // it goes.
 export function VoiceTake({ voice }: { voice: Voice }) {
   const held = voice.held
+  // Sound alone is shown in the pill, on the well.
+  const live = voice.open && !voice.raw
   return (
-    <Fold open={voice.open || !!held}>
+    <Fold open={live || !!held}>
       <Grow stands>
-        {voice.open ? <VoiceLive voice={voice} /> : held && <VoiceHeld voice={voice} held={held} />}
+        {live ? <VoiceLive voice={voice} /> : held && <VoiceHeld voice={voice} held={held} />}
       </Grow>
     </Fold>
   )
@@ -645,8 +699,7 @@ function words_newest(words: string): string {
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
   // What has been heard so far takes the wave's place, so the person sees it is listening.
-  const queued = use_queue_words()
-  const words = voice.raw ? '' : queued
+  const words = use_queue_words()
   return (
     <div
       className="chat__take"

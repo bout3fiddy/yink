@@ -1,0 +1,101 @@
+/* The microphone where it can be flicked, and the pill it draws out over the well
+   (`voice_flick.ts`, which moves both). Rosehip while sound is taken, as ever. */
+
+/* It keeps its press: no scroll, callout or selection takes it. What it holds takes no touch,
+   so a face that turns under a finger does not end that finger's touch. */
+.chat__voice[data-holdable] {
+  z-index: 2;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chat__voice[data-holdable] > * {
+  pointer-events: none;
+}
+
+/* What rolls is round, and stays so while it stands as another control. */
+.chat__plate .chat__voice[data-flicks] > svg {
+  corner-shape: round;
+}
+
+.chat__voice-face {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+  transition:
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+
+.chat__voice[data-holdable]:active > .chat__voice-face {
+  transform: none;
+}
+
+.chat__voice:is([data-holdable]:active, [data-armed], [data-sounding]) > .chat__voice-face {
+  background: var(--rose);
+  color: var(--sheet);
+}
+
+/* The microphone turns away as Stop turns in. */
+.chat__voice-face > svg {
+  grid-area: 1 / 1;
+  transition:
+    transform var(--open) var(--ease-detent),
+    opacity var(--quick) var(--ease);
+}
+
+.chat__voice-face > svg + svg,
+.chat__voice:is([data-armed], [data-stops]) .chat__voice-face > svg:first-child {
+  opacity: 0;
+  transform: scale(0.3) rotate(-90deg);
+}
+
+.chat__voice:is([data-armed], [data-stops]) .chat__voice-face > svg + svg {
+  opacity: 1;
+  transform: none;
+}
+
+/* Over the field and all beside it, as tall as the well is with one line. Only the recorder it
+   becomes takes a touch. */
+.chat__pill {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  align-items: center;
+  height: calc(var(--control) + 8px);
+  overflow: hidden;
+  border-radius: var(--corner-card);
+  corner-shape: var(--corner);
+  background: color-mix(in srgb, var(--rose) 14%, var(--blotter));
+  color: var(--rose);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat__pill[data-stops='true'] {
+  pointer-events: auto;
+}
+
+.chat__pill .chat__wave {
+  margin-left: 6px;
+}
+
+.chat__pill .chat__wave :is(i:not([data-quiet='true']), em) {
+  background: var(--rose);
+}
+
+.chat__pill time {
+  flex: none;
+  padding: 0 4px 0 12px;
+  font: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}

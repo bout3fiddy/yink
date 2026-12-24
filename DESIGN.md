@@ -234,7 +234,8 @@ The creatures keep their own time (`cast.css`). What is drawn moving, rather tha
 going, keeps its own motions too: the creatures, the lasso's trail, the wash over a place, a
 living sketch, the talk strip under a held pen, the strokes of a board's tally as they draw,
 and a place in an answer reached with the keys, which hops as a sprout swipes under it; and a
-line swiped to be checked, which springs with the finger's speed, as a camera is moved.
+line swiped to be checked, or the microphone flicked to record, which spring with the finger's
+speed, as a camera is moved.
 
 Everything moves by five rules, so that the same kind of change looks the same everywhere:
 
