@@ -5,6 +5,7 @@
 // paired with it (devices.ts).
 
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
@@ -58,7 +59,7 @@ export type Launch = (
   asleep?: string,
   take?: string,
   about?: WorkflowAbout,
-) => { ended: Promise<void> }
+) => { ended: Promise<void>; take_key?: string }
 
 // How the models an agent may work with are found, and how the one chosen is kept for its next
 // start. A board under test asks no program and keeps nothing.
@@ -655,8 +656,12 @@ export function workflow_agent_launch(
 
   if (typeof pick === 'string') return 'That model or level is no longer offered here.'
 
-  state.launch(session, agent.name, undefined, pick.model, pick.effort, undefined, request_id)
-  return pick.model === undefined ? 'launched' : `launched:${pick.model}`
+  const launched = state.launch(
+    session, agent.name, undefined, pick.model, pick.effort, undefined, request_id,
+  )
+  const key = launched.take_key
+  if (key === undefined) return pick.model === undefined ? 'launched' : `launched:${pick.model}`
+  return `launched:${pick.model ?? ''}:${key}`
 }
 
 // An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries
@@ -691,8 +696,9 @@ function host_launch(
   const thinking = model === undefined ? [] : ['--model', model]
   if (effort !== undefined) thinking.push('--effort', effort)
   assert(asleep === undefined || (chat === undefined && model === undefined), 'a record says all')
+  const take_key = take === undefined ? undefined : crypto.randomBytes(32).toString('hex')
   const woken = asleep === undefined ? [] : ['--adopt', asleep]
-  if (take !== undefined) woken.push('--take', take)
+  if (take !== undefined) woken.push('--take', take, '--take-key', take_key!)
   const purpose = about === undefined ? [] : ['--workflow', about.workflow]
   if (about?.run !== undefined) purpose.push('--run', about.run)
   const argv = [
@@ -726,7 +732,7 @@ function host_launch(
     child.once('error', finish)
     return () => {}
   })
-  return { ended: done.promise }
+  return { ended: done.promise, ...(take_key === undefined ? {} : { take_key }) }
 }
 
 // The agents file is read again only when it has changed.

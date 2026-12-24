@@ -179,6 +179,7 @@ export class Workflows {
       // The model this attempt's agent was started at, as the launch reported it: it tells a
       // fallback from the attempt it fell back on when both share the agent's name.
       readonly model: string | null
+      readonly key?: string
 
       // How many agents this host has started for the run, and how many asks of hosts that say
       // no model it has counted. In memory: after a restart one is started again.
@@ -430,15 +431,29 @@ export class Workflows {
 
   // An agent started for the run: counted, at the model it was actually started with, as the
   // launch says it ('launched', or 'launched:<model>').
-  private began(run_id: string, launched: string): void {
+  private began(run_id: string, launched: string, board: string): void {
     const begun = this.launched.get(run_id)
 
     if (begun === undefined) return
 
+    const members = this.ports.members?.(board)
+    const before =
+      members === undefined
+        ? begun.before
+        : [...new Set([...(begun.before ?? []), ...members])]
+    const rest = launched.startsWith('launched:') ? launched.slice('launched:'.length) : ''
+    const split = rest.indexOf(':')
     const model = launched.startsWith('launched:')
-      ? (launched.slice('launched:'.length) || null)
+      ? ((split < 0 ? rest : rest.slice(0, split)) || null)
       : begun.model
-    this.launched.set(run_id, { ...begun, started: begun.started + 1, model })
+    const key = split < 0 ? begun.key : rest.slice(split + 1) || begun.key
+    this.launched.set(run_id, {
+      ...begun,
+      started: begun.started + 1,
+      model,
+      ...(before === undefined ? {} : { before }),
+      ...(key === undefined ? {} : { key }),
+    })
   }
 
   private launch_fallback(
@@ -479,7 +494,7 @@ export class Workflows {
     const launched = this.ports.launch(run, fallback)
 
     if (launched === 'launched' || launched.startsWith('launched:')) {
-      this.began(run.id, launched)
+      this.began(run.id, launched, run.board)
       return
     }
 
@@ -525,7 +540,7 @@ export class Workflows {
       const launched = this.ports.launch(run, thinking)
 
       if (launched === 'launched' || launched.startsWith('launched:')) {
-        this.began(run.id, launched)
+        this.began(run.id, launched, run.board)
         return
       }
 
@@ -560,6 +575,7 @@ export class Workflows {
     member: BoardMember,
     agent: string,
     model?: string | null,
+    key?: string,
   ): 'taken' | 'refused' {
     assert(request_id_pattern.test(request_id), 'a run is taken by its request id')
     assert(member.id.length > 0 && agent.length > 0, 'a run is taken by a member, of an agent')
@@ -576,6 +592,8 @@ export class Workflows {
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
     const active = this.launched.get(run.id)
+
+    if (active?.key !== undefined && active.key !== key) return 'refused'
 
     if (active?.before?.includes(member.id) === true) return 'refused'
 

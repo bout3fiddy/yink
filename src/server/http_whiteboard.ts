@@ -1631,7 +1631,7 @@ async function run_hosted(scoped: ScopedRequest, id: string) {
 
   if (!body.ok) return body.response
 
-  const { request_id, agent, model } = (body.value ?? {}) as Record<string, unknown>
+  const { request_id, agent, model, key } = (body.value ?? {}) as Record<string, unknown>
   const named = typeof request_id === 'string' && request_id_pattern.test(request_id)
   const wanted =
     model === undefined || model === null
@@ -1642,13 +1642,19 @@ async function run_hosted(scoped: ScopedRequest, id: string) {
 
   if (wanted === 'invalid') return json_error(400, 'invalid', 'Say the model whole.')
 
+  if (key !== undefined && (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key))) {
+    return json_error(400, 'invalid', 'Say the run key whole.')
+  }
+
   if (!named || typeof agent !== 'string' || agent === '' || !registry.workflows_on()) {
     return json_error(404, 'unknown_run', 'No such run to take.')
   }
 
   const run = registry.workflows().read().runs.find((r) => r.request_id === request_id)
   const taken =
-    run?.board === session ? registry.workflows().take(request_id, member, agent, wanted) : null
+    run?.board === session
+      ? registry.workflows().take(request_id, member, agent, wanted, key as string | undefined)
+      : null
   assert(taken === null || run !== undefined, 'only a run found is taken')
 
   if (taken !== 'taken') return json_error(409, 'not_taken', 'The run is not there to take.')

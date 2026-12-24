@@ -298,6 +298,7 @@ const host_options = {
   adopt: { type: 'string' },
   resume: { type: 'string' },
   take: { type: 'string' },
+  'take-key': { type: 'string' },
   workflow: { type: 'string' },
   run: { type: 'string' },
 } as const
@@ -367,6 +368,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
     model,
     adopt: adopt ?? undefined,
     take: values.take,
+    take_key: values['take-key'],
     about: about ?? adopt?.about ?? null,
   })
   return host.run()
@@ -383,6 +385,13 @@ function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null 
   // nothing else, and ends once the run has.
   if (values.take !== undefined && !request_id_pattern.test(values.take)) {
     return 'usage_error: name the run to take by its request id'
+  }
+
+  if (
+    values['take-key'] !== undefined &&
+    (values.take === undefined || !/^[0-9a-f]{64}$/.test(values['take-key']))
+  ) {
+    return 'usage_error: name the run to take with its key'
   }
 
   if (values.take !== undefined && (values.adopt !== undefined || values.chat !== undefined)) {
@@ -487,6 +496,7 @@ type Place = {
 
   // The workflow run it was started for alone, by its request id; none for an agent of the board.
   take?: string
+  take_key?: string
 
   // The workflow whose Edit or Investigate panel started it; none for an agent of the board.
   about?: WorkflowAbout | null
@@ -754,6 +764,7 @@ class AgentHost {
       request_id: take,
       agent: agent.name,
       model: this.place.model ?? null,
+      ...(this.place.take_key === undefined ? {} : { key: this.place.take_key }),
     })
     this.log(`asked to take run ${take}: ${status ?? 'no answer'}`)
     this.run_phase = status === 200 ? 'taken' : 'none'
