@@ -322,7 +322,11 @@ export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: numb
 
   const trouble = window_trouble(kept?.until ?? null, from, until, now_ms)
 
-  if (trouble !== null) return { kind: 'missing', missing: trouble }
+  if (trouble !== null) {
+    if (on) return { kind: 'missing', missing: trouble }
+
+    return kept?.on === true ? { kind: 'switch', on: false } : { kind: 'none' }
+  }
 
   const same =
     kept !== null &&
