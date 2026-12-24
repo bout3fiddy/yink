@@ -648,7 +648,7 @@ export function workflow_agent_launch(
   if (typeof pick === 'string') return 'That model or level is no longer offered here.'
 
   state.launch(session, agent.name, undefined, pick.model, pick.effort, undefined, request_id)
-  return 'launched'
+  return pick.model === undefined ? 'launched' : `launched:${pick.model}`
 }
 
 // An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries

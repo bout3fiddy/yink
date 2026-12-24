@@ -788,3 +788,32 @@ test('changing a workflow model or fallback after launch keeps the launched agen
   expect(host.workflows.take(primary_run.run.request_id, fresh, 'ChatGPT')).toBe('refused')
   expect(host.workflows.take(primary_run.run.request_id, fresh, 'Claude')).toBe('taken')
 })
+
+// A fallback on the same agent at another model: an ask names the model its host was started
+// at, so the timed-out attempt never queues the run (formal/Workflows.tla, CurrentAttempt).
+test('a run fallen back on the same agent is taken only at its fallback model', () => {
+  const time = new VirtualTime()
+  const host = bench(new SimulatedDisk(), time, () => true, undefined, false)
+  const sonnet: WorkflowThinking = { agent: 'Claude', model: 'sonnet', effort: null }
+  const added = host.workflows.add({
+    name: 'Same agent',
+    board,
+    recipe: 'Same agent one.',
+    schedule: null,
+    thinking: opus,
+    fallback: sonnet,
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
+  const played = host.workflows.play(added.workflow.id, 'same', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  expect(host.launched.map((l) => l.thinking)).toEqual([opus])
+
+  time.advance(workflow_take_ms)
+  host.workflows.pump()
+  expect(host.launched.map((l) => l.thinking)).toEqual([opus, sonnet])
+  const request_id = played.run.request_id
+  expect(host.workflows.take(request_id, fresh, 'Claude', 'opus')).toBe('refused')
+  expect(host.workflows.take(request_id, fresh, 'Claude')).toBe('refused')
+  expect(host.events.chat().events.length).toBe(0)
+  expect(host.workflows.take(request_id, second, 'Claude', 'sonnet')).toBe('taken')
+})

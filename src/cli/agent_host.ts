@@ -750,7 +750,11 @@ class AgentHost {
 
     if (take === undefined) return true
 
-    const status = await this.host_post('run', { request_id: take, agent: agent.name })
+    const status = await this.host_post('run', {
+      request_id: take,
+      agent: agent.name,
+      model: this.place.model ?? null,
+    })
     this.log(`asked to take run ${take}: ${status ?? 'no answer'}`)
     this.run_phase = status === 200 ? 'taken' : 'none'
     return status === 200

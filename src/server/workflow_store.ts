@@ -14,6 +14,7 @@
 // restart one is started again unless the request is queued already; a run no agent took in
 // time fails.
 
+import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
@@ -171,6 +172,15 @@ export class Workflows {
       readonly at_ms: number
       readonly attempt: 0 | 1
       readonly agent: string | null
+
+      // The model this attempt's agent was started at, as the launch reported it: it tells a
+      // fallback from the attempt it fell back on when both share the agent's name.
+      readonly model: string | null
+
+      // How many agents this host has started for the run, and how many asks of hosts that say
+      // no model it has counted. In memory: after a restart one is started again.
+      readonly started: number
+      readonly asked: number
       readonly primary_why?: string
     }
   >()
@@ -413,6 +423,19 @@ export class Workflows {
     assert(this.read().runs.length > 0, 'a run started is kept')
   }
 
+  // An agent started for the run: counted, at the model it was actually started with, as the
+  // launch says it ('launched', or 'launched:<model>').
+  private began(run_id: string, launched: string): void {
+    const begun = this.launched.get(run_id)
+
+    if (begun === undefined) return
+
+    const model = launched.startsWith('launched:')
+      ? (launched.slice('launched:'.length) || null)
+      : begun.model
+    this.launched.set(run_id, { ...begun, started: begun.started + 1, model })
+  }
+
   private launch_fallback(
     run: Run,
     fallback: WorkflowThinking | null,
@@ -423,24 +446,36 @@ export class Workflows {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a fallback is placed in time')
     const now = this.read().runs.find((r) => r.id === run.id)
 
-    if (now?.phase !== 'starting') return
+    if (now?.phase !== 'starting') {
+      this.launched.delete(run.id)
+      return
+    }
 
     if (fallback === null) {
+      this.launched.delete(run.id)
       this.save(run_refused(this.read(), run.id, primary_why, now_ms))
       return
     }
 
     assert(workflow_thinking_valid(fallback), 'a fallback launched is a whole model')
+    const prior = this.launched.get(run.id)
+    assert(prior !== undefined, 'a fallback follows an attempt')
     // Marked first: the fallback agent may take it before its start is told.
     this.launched.set(run.id, {
       at_ms: now_ms,
       attempt: 1,
       agent: fallback.agent,
+      model: fallback.model,
+      started: prior.started,
+      asked: prior.asked,
       primary_why,
     })
     const launched = this.ports.launch(run, fallback)
 
-    if (launched === 'launched') return
+    if (launched === 'launched' || launched.startsWith('launched:')) {
+      this.began(run.id, launched)
+      return
+    }
 
     this.launched.delete(run.id)
     const after = this.read().runs.find((r) => r.id === run.id)
@@ -472,12 +507,21 @@ export class Workflows {
     if (active === undefined) {
       // Marked first: the agent may take it before its start is told.
       const agent = thinking?.agent ?? this.ports.agent_default()
-      this.launched.set(run.id, { at_ms: now_ms, attempt: 0, agent })
+      this.launched.set(run.id, {
+        at_ms: now_ms,
+        attempt: 0,
+        agent,
+        model: thinking?.model ?? null,
+        started: 0,
+        asked: 0,
+      })
       const launched = this.ports.launch(run, thinking)
 
-      if (launched === 'launched') return
+      if (launched === 'launched' || launched.startsWith('launched:')) {
+        this.began(run.id, launched)
+        return
+      }
 
-      this.launched.delete(run.id)
       return this.launch_fallback(run, fallback, launched, now_ms)
     }
 
@@ -485,11 +529,11 @@ export class Workflows {
 
     if (now_ms - active.at_ms < workflow_take_ms) return
 
-    this.launched.delete(run.id)
-
     if (active.attempt === 0 && fallback !== null) {
       return this.launch_fallback(run, fallback, 'No primary agent took the run in time.', now_ms)
     }
+
+    this.launched.delete(run.id)
 
     const why =
       active.attempt === 1 && active.primary_why
@@ -502,9 +546,20 @@ export class Workflows {
   // starting queues it, held for that agent; any other is refused. Its agent must be the one
   // the workflow names for the current attempt (primary, or fallback if primary failed), or the
   // default agent for an older workflow that names none.
-  take(request_id: string, member: BoardMember, agent: string): 'taken' | 'refused' {
+  // An agent started for a workflow's run asks to take it, by its request id and the model it
+  // was started at. A host that says no model (an older one) is one ask of the run's agents.
+  take(
+    request_id: string,
+    member: BoardMember,
+    agent: string,
+    model?: string | null,
+  ): 'taken' | 'refused' {
     assert(request_id_pattern.test(request_id), 'a run is taken by its request id')
     assert(member.id.length > 0 && agent.length > 0, 'a run is taken by a member, of an agent')
+    assert(
+      model === undefined || model === null || model_pattern.test(model),
+      'a model told names one',
+    )
 
     if (!this.ports.on()) return 'refused'
 
@@ -514,6 +569,22 @@ export class Workflows {
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
     const active = this.launched.get(run.id)
+
+    if (active !== undefined) {
+      if (model !== undefined) {
+        // The agent of the current attempt was started at this model: one started for the
+        // attempt the run fell back from names another (formal/Workflows.tla, CurrentAttempt).
+        if (model !== active.model) return 'refused'
+      } else {
+        // An older host says no model: one still behind the agents started may be from an
+        // attempt the run fell back from, and queues nothing.
+        const asked = active.asked + 1
+        this.launched.set(run.id, { ...active, asked })
+
+        if (asked < active.started) return 'refused'
+      }
+    }
+
     const expected =
       active !== undefined
         ? active.agent

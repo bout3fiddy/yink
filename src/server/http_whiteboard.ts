@@ -27,6 +27,7 @@ import { video_put_route } from './http_video'
 import { video_show_route } from './http_canvas_video'
 import { canvas_video_route } from '../shared/canvas_video'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
+import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import {
   asked_item,
@@ -1630,15 +1631,24 @@ async function run_hosted(scoped: ScopedRequest, id: string) {
 
   if (!body.ok) return body.response
 
-  const { request_id, agent } = (body.value ?? {}) as Record<string, unknown>
+  const { request_id, agent, model } = (body.value ?? {}) as Record<string, unknown>
   const named = typeof request_id === 'string' && request_id_pattern.test(request_id)
+  const wanted =
+    model === undefined || model === null
+      ? model
+      : typeof model === 'string' && model_pattern.test(model)
+        ? model
+        : 'invalid'
+
+  if (wanted === 'invalid') return json_error(400, 'invalid', 'Say the model whole.')
 
   if (!named || typeof agent !== 'string' || agent === '' || !registry.workflows_on()) {
     return json_error(404, 'unknown_run', 'No such run to take.')
   }
 
   const run = registry.workflows().read().runs.find((r) => r.request_id === request_id)
-  const taken = run?.board === session ? registry.workflows().take(request_id, member, agent) : null
+  const taken =
+    run?.board === session ? registry.workflows().take(request_id, member, agent, wanted) : null
   assert(taken === null || run !== undefined, 'only a run found is taken')
 
   if (taken !== 'taken') return json_error(409, 'not_taken', 'The run is not there to take.')
