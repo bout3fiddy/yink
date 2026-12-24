@@ -722,7 +722,10 @@
 .workflow-when__end {
   width: calc(100% + 24px);
   margin: 0 -12px;
-  padding-block: 10px;
+}
+
+.workflow-when__end .workflow-when__words {
+  padding-block: 6px;
 }
 
 .workflow-when__end[aria-checked='true'] {
