@@ -20,7 +20,7 @@ import { body_read, body_revoked, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const early_drafts_max = 4
-export const early_retired_max = 32
+export const early_retired_max = 4096
 export const early_watchers_max = 64
 export const early_kept_ms = 10 * 60_000
 // A piece a second, and a few to spare for a recorder that sends them sooner.
@@ -40,6 +40,7 @@ export class VoiceEarly {
   private readonly drafts = new Map<string, Draft>()
   // Drafts retired by a sent message, so a late first piece cannot bring one back.
   private readonly retired = new Map<string, number>()
+  private retired_until = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
 
   constructor(private readonly elapsed_ms: () => number) {}
@@ -54,7 +55,7 @@ export class VoiceEarly {
     if (bytes.length === 0 || bytes.length > piece_bytes_max) return 'invalid'
 
     this.expire()
-    if (this.retired.has(id)) return 'order'
+    if (this.retired.has(id) || (n === 0 && this.elapsed_ms() <= this.retired_until)) return 'order'
     const prior = this.drafts.get(id)
     const type = n === 0 && prior === undefined ? voice_container(bytes) : (prior?.type ?? null)
 
@@ -109,10 +110,11 @@ export class VoiceEarly {
     assert(voice_early_pattern.test(id), 'a draft is named')
     this.expire()
     this.drafts.delete(id)
-    this.retired.delete(id)
-    this.retired.set(id, this.elapsed_ms())
-    if (this.retired.size > early_retired_max) {
-      this.retired.delete(this.retired.keys().next().value!)
+    const now = this.elapsed_ms()
+    if (this.retired.delete(id) || this.retired.size < early_retired_max) {
+      this.retired.set(id, now)
+    } else {
+      this.retired_until = Math.max(this.retired_until, now + early_kept_ms)
     }
     assert(!this.drafts.has(id) && this.retired.size <= early_retired_max, 'the draft is retired')
   }
