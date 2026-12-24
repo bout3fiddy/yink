@@ -48,6 +48,7 @@ import { BoardEvents, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
 import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
+import { index_key } from './canvas_records'
 import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
@@ -792,10 +793,19 @@ export class Board {
   ) {
     assert(!this.closed, 'an evicted board cannot queue an accepted draft')
     assert(draft.text.length > 0, 'an accepted guest draft carries words')
-    const has_shapes = draft.shapes.length > 0
-    const hash = has_shapes ? document_hash(draft.shapes) : this.document_state().hash
+    const order = draft.shapes
+      .map((shape, at) => ({ at, index: (shape as { index?: unknown }).index }))
+      .filter((entry): entry is { at: number; index: string } => typeof entry.index === 'string')
+      .sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : a.at - b.at))
+    const safe = new Map(order.map((entry, rank) => [entry.at, index_key(rank)] as const))
+    const shapes = draft.shapes.map((shape, at) => ({
+      ...shape,
+      index: safe.get(at) ?? 'a0',
+    }))
+    const has_shapes = shapes.length > 0
+    const hash = has_shapes ? document_hash(shapes) : this.document_state().hash
     const selection = has_shapes
-      ? { session: this.session, ids: draft.shapes.map((s) => s.id), hash }
+      ? { session: this.session, ids: shapes.map((s) => s.id), hash }
       : undefined
     const request: EventRequest = {
       request_id: draft.request_id,
@@ -808,7 +818,7 @@ export class Board {
       shared,
       revision_sent: this.native.revision,
       approval: draft.approval,
-      ...(has_shapes && { selected_shapes: [...draft.shapes] }),
+      ...(has_shapes && { selected_shapes: [...shapes] }),
     }
     return this.events.queue(
       'sketch_notify',

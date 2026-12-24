@@ -158,9 +158,14 @@ const style_props = new Set([
   'textAlign', 'spline', 'arrowheadStart', 'arrowheadEnd', 'kind',
 ])
 
-// Every human-readable string inside a shape record (id, a group parent's id, every string prop
-// but styles, richText, meta): surfaced verbatim in the owner's Draft & Approve preview so hidden
-// text cannot ride along.
+const index_key_pattern = new RegExp(
+  '^(?:[B-Z0-9][0-9A-Za-z]|a[0-9A-Za-z]|b[0-9A-Za-z]{2}|c[0-9A-Za-z]{3})' +
+    '(?:[0-9A-Za-z]{0,2}|[0-9A-Za-z]{2}V)$',
+)
+
+// Every human-readable string inside a shape record (id, a group parent's id, an index that is
+// not a short ordinary key, every string prop but styles, richText, meta): surfaced verbatim in
+// the owner's Draft & Approve preview so hidden text cannot ride along.
 // Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
   assert(guest_draft_shapes_max > 0, 'attached shapes are bounded')
@@ -172,6 +177,10 @@ export function shape_texts_extract(record: unknown): string[] | null {
   const parent = (record as { parentId?: unknown }).parentId
   if (typeof parent === 'string' && parent.trim() !== '' && parent !== 'page:page') {
     found.push(parent.trim())
+  }
+  const index = (record as { index?: unknown }).index
+  if (typeof index === 'string' && index.trim() !== '' && !index_key_pattern.test(index)) {
+    found.push(index.trim())
   }
 
   const props = (record as { props?: Record<string, unknown> }).props
