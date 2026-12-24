@@ -1027,9 +1027,11 @@ button.title__board {
   animation: to-right var(--standard) var(--ease-away) forwards;
 }
 
-/* Keep the drag target on the drawer, clear of both the canvas and the composer. */
+/* Keep the drag target on the drawer, clear of both the canvas and the composer, and over the
+   chat, which is drawn into the drawer after it. */
 .chat-edge {
   position: absolute;
+  z-index: 1;
   inset: 20% auto 20% 0;
   width: 24px;
   cursor: ew-resize;

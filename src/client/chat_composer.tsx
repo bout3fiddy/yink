@@ -601,7 +601,9 @@ function use_picture_drop(attachment: Attachment, film: (video: File) => void) {
 // The iPad's keyboard reads a field's hint for what it is for, and a hint naming an agent called
 // Phone, or a board called Contacts, has it offer the person's own phone numbers or addresses
 // over the field, whatever autocomplete says. The chip at the head says whom it goes to.
-function field_hint({ linked, composer, online, chat, actions }: ChatProps): string {
+function field_hint(props: ChatProps): string {
+  const { composer, online, chat, actions } = props
+  const linked = props.linked || props.linked_asking
   if (!online) return 'Reconnect to the computer to chat here'
 
   if (!linked && actions && chat.startable.length > 0) return 'Start an agent to chat here'
@@ -613,7 +615,7 @@ function field_hint({ linked, composer, online, chat, actions }: ChatProps): str
   return 'Message'
 }
 
-function caption_text({ composer, linked }: ChatProps): string | null {
+function caption_text({ composer, linked, linked_asking }: ChatProps): string | null {
   if (composer.refusal !== null) return `Not sent: ${composer.refusal}`
 
   if (!composer.stored) return 'This device cannot keep the draft. It stays while open.'
@@ -621,7 +623,7 @@ function caption_text({ composer, linked }: ChatProps): string | null {
   // On its way, the thread says so: a line here would move the microphone as the message lands.
   if (composer.pending !== null && !composer.busy) return 'One message is waiting above.'
 
-  if (!linked) return 'Nothing is sent and nothing is queued for later.'
+  if (!linked && !linked_asking) return 'Nothing is sent and nothing is queued for later.'
 
   return null
 }

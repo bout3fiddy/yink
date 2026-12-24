@@ -10,7 +10,7 @@ import { SheetBy } from './ask_sheet'
 import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { ChatPane } from './chat_pane'
 import { use_board_chat, type AgentActions } from './chat_state'
-import { use_linked } from './use_linked'
+import { use_linked_known } from './use_linked'
 import { run_when_said } from './workflow_words'
 
 export type ChatWhy =
@@ -31,9 +31,11 @@ const no_chats: readonly string[] = []
 
 export function WorkflowChat({ workflow, why, sheet, back, open_board, typed }: Props) {
   const board = workflow.board
-  const linked = use_linked(board)
+  const known = use_linked_known(board)
+  const [linked, linked_asking] = [known === true, known === null]
   const chats = workflow.chats ?? no_chats
-  const chat = { session: board, linked, online: true, editor: null, viewing: sheet.open, chats }
+  const where = { session: board, online: true, editor: null, viewing: sheet.open }
+  const chat = { ...where, linked, linked_asking, chats }
   const talk = use_board_chat(chat, 'sheet')
   const run = why.kind === 'investigate' ? why.run.id : undefined
   const actions = use_about(talk.actions, workflow.id, run)
@@ -47,6 +49,7 @@ export function WorkflowChat({ workflow, why, sheet, back, open_board, typed }: 
           role="stage"
           title={workflow.name}
           linked={linked}
+          linked_asking={linked_asking}
           online
           {...talk}
           actions={actions}

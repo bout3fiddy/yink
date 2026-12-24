@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
+import { mark_get, mark_set } from './device_marks'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
 import { thread_hold, type ThreadHold } from './thread_resize'
 
@@ -25,16 +26,9 @@ function clamp(width: number, max: number): number {
 }
 
 function read_width(key: string): number {
-  try {
-    const raw = localStorage.getItem(key)
-    const width = Number(raw)
-
-    if (Number.isSafeInteger(width) && width >= width_min_px && width <= width_max_px) return width
-  } catch {
-    // Private browsing may refuse storage.
-  }
-
-  return width_default_px
+  const width = Number(mark_get(key))
+  const whole = Number.isSafeInteger(width) && width >= width_min_px && width <= width_max_px
+  return whole ? width : width_default_px
 }
 
 type Preference = { preferred: number; save: (width: number) => void }
@@ -44,12 +38,7 @@ export function use_chat_width(role: Role): Preference {
   const [preferred, prefer] = useState(() => read_width(key))
   const save = (value: number) => {
     prefer(value)
-
-    try {
-      localStorage.setItem(key, String(value))
-    } catch {
-      // The drawer owner keeps the preference across closes during this visit.
-    }
+    mark_set(key, String(value))
   }
 
   return { preferred, save }

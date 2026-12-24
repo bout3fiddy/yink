@@ -18,7 +18,7 @@ export const telemetry_body_bytes_max = 32 * 1024
 // The longest word a record carries: a control's name, a screen, a sheet.
 export const telemetry_word_length_max = 48
 
-export const telemetry_events = ['tap', 'screen', 'load', 'dropped'] as const
+export const telemetry_events = ['tap', 'screen', 'load', 'dropped', 'storage'] as const
 export type TelemetryEventKind = (typeof telemetry_events)[number]
 
 export const telemetry_devices = ['ipad', 'phone', 'mac', 'other'] as const
@@ -45,7 +45,8 @@ export type TelemetryRecord = {
   readonly comp?: string
 
   // A change of screen: the screen left; and the ms spent on it. A load: ms until Home showed
-  // its data. Dropped: how many records the page could not keep.
+  // its data. Dropped: how many records the page could not keep. Storage: what a full device
+  // refused (`name`), what takes the most of its room (`from`), and how many characters (`n`).
   readonly from?: string
   readonly ms?: number
   readonly n?: number

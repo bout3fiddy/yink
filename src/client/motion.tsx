@@ -71,7 +71,7 @@ export function use_presence<T extends HTMLElement>(
   leave?: (node: T) => void,
   subtree = false,
 ) {
-  const ref = useRef<T>(null)
+  const ref = useRef<T | null>(null)
   const [mounted, mounted_set] = useState(shown)
 
   if (shown && !mounted) mounted_set(true)

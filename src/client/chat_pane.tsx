@@ -84,6 +84,9 @@ export type ChatProps = {
   role: Role
   title: string
   linked: boolean
+
+  // The board has yet to say whether an agent is linked: until then none is said to be missing.
+  linked_asking?: boolean
   online: boolean
   chat: Chat
 
@@ -126,6 +129,12 @@ export type ChatProps = {
 
   // Workspace-wide chats across all boards, for the global Chats dropdown.
   global_chats?: GlobalSheetProps
+
+  // It takes the place of another board's chat in a drawer that stands, so it rises in.
+  turned_in?: boolean
+
+  // The keys of a drawer it is drawn into from elsewhere.
+  drawer_keys?: (event: KeyboardEvent<HTMLElement>) => void
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -189,12 +198,13 @@ function Conversation(props: ChatProps) {
   const in_people = people?.open === true
   const listing = sheet === 'chats' && can_list_chats(props, room)
   const shows = listing ? 'list' : in_people ? 'people' : `chat:${lane}`
-  use_chat_turn(root, shows, listing || in_people ? shows : carry ? `carry:${carry.chat}` : 'field')
+  const foot = listing || in_people ? shows : carry ? `carry:${carry.chat}` : 'field'
+  use_chat_turn(root, shows, foot, props.turned_in === true)
   use_sent_glide(root, shows)
   const view = { ...props, rooms, room, named, yes }
 
   return (
-    <div className="chat" ref={root}>
+    <div className="chat" ref={root} onKeyDown={props.drawer_keys}>
       <ChatHead {...view} sheet={sheet} sheet_set={sheet_set} />
       <Fold open={people !== undefined && people.line !== null} className="chat__guests">
         <Grow>{people?.line}</Grow>
@@ -243,8 +253,14 @@ function Conversation(props: ChatProps) {
 // them), the head stands and what is under it rises in. The foot rises only as it turns into
 // another, as the field into the bar that carries a chat on; who is at the door, as the list
 // is put away.
-function use_chat_turn(root: RefObject<HTMLElement>, shows: string, foot: string) {
-  const was = useRef({ shows, foot })
+function use_chat_turn(
+  root: RefObject<HTMLElement>,
+  shows: string,
+  foot: string,
+  turned_in: boolean,
+) {
+  // Another board's chat is chosen from the list, which the chat before it held.
+  const was = useRef({ shows: turned_in ? 'list' : shows, foot })
   useLayoutEffect(() => {
     const chat = root.current
     const turned = was.current.shows !== shows
@@ -773,6 +789,8 @@ function standing_text(props: ViewProps): Standing | null {
   }
 
   if (startable_here(props)) return null
+
+  if (props.linked_asking) return null
 
   if (!props.linked || chat.denied) {
     return { text: 'No agent linked. Link one on the computer to chat here.' }

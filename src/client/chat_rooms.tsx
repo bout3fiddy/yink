@@ -244,7 +244,9 @@ export type GlobalSheetProps = {
   readonly data: GlobalChatsData
   readonly boards: readonly BoardSession[]
   readonly projects: readonly BoardProject[]
-  readonly choose_chat: (board: string, title: string, lane: string | null) => void
+  // Whether the chat turned at once. Another board's is read first, and the list stands until
+  // the chat turns to it, which puts the list away.
+  readonly choose_chat: (board: string, title: string, lane: string | null) => boolean
 }
 
 type SheetProps = {
@@ -476,8 +478,7 @@ function make_global_rows(
           when={when}
           choose={() => {
             people?.choose(false)
-            choose_chat(item.board, item.board_title, item.lane)
-            close()
+            if (choose_chat(item.board, item.board_title, item.lane)) close()
           }}
         />
       </li>
@@ -489,8 +490,7 @@ function make_global_rows(
           elsewhere={elsewhere}
           choose={() => {
             people?.choose(false)
-            choose_chat(option.board, option.title, null)
-            close()
+            if (choose_chat(option.board, option.title, null)) close()
           }}
         />
       </li>

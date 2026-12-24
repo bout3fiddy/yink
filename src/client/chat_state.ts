@@ -86,6 +86,7 @@ import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import type { Effort, Thinkers, ThinkingShown } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
+import { mark_get, mark_set } from './device_marks'
 import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
 import { read_lanes_merge, type FollowReads } from '../shared/follow_state'
 
@@ -409,8 +410,8 @@ const count_stored = (value: unknown): value is number =>
 
 export function reads_stored(session: string): Reads {
   try {
-    const all = Number(window.localStorage.getItem(read_key(session)) ?? 'NaN')
-    const kept: unknown = JSON.parse(window.localStorage.getItem(read_lanes_key(session)) ?? '{}')
+    const all = Number(mark_get(read_key(session)) ?? 'NaN')
+    const kept: unknown = JSON.parse(mark_get(read_lanes_key(session)) ?? '{}')
     const pairs = kept !== null && typeof kept === 'object' ? Object.entries(kept) : []
     const lanes = pairs.filter(
       (pair): pair is [string, number] => pair[0] !== '' && count_stored(pair[1]),
@@ -481,13 +482,8 @@ function reads_store(session: string, reads: Reads): void {
   assert(count_stored(reads.all), 'a read mark is a count')
   assert(Object.values(reads.lanes).every(count_stored), 'a read mark is a count')
   const lanes = read_lanes_merge(reads.all, reads.lanes, {})
-
-  try {
-    window.localStorage.setItem(read_key(session), String(reads.all))
-    window.localStorage.setItem(read_lanes_key(session), JSON.stringify(lanes))
-  } catch {
-    // Without storage the marks last as long as the page.
-  }
+  mark_set(read_key(session), String(reads.all))
+  mark_set(read_lanes_key(session), JSON.stringify(lanes))
 }
 
 // The chat on screen, on a board with several: the one last chosen on this device, or the chat
@@ -611,11 +607,7 @@ function use_lane_kept(
 
 // The chat a board opens on, on this device: an agent's name, or its chat's id.
 export function chat_lane_keep(session: string, name: string): void {
-  try {
-    window.localStorage.setItem(lane_key(session), name)
-  } catch {
-    // Without storage the choice lasts as long as the page.
-  }
+  mark_set(lane_key(session), name)
   for (const listener of lane_kept_listeners) listener(session, name)
 }
 
@@ -667,6 +659,9 @@ type BoardChatProps = {
   viewing: boolean
   viewing_context?: { readonly board: string; readonly page?: string }
   first?: ChatResponse
+
+  // The board has yet to say whether an agent is linked: until then none is said to be missing.
+  linked_asking?: boolean
 
   // The board on screen, where it is not this chat's: a new agent starts there.
   starts_on?: StartsOn
@@ -745,7 +740,8 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
-  const present = agents_present(shown, linked, props.online)
+  const asking = props.linked_asking === true && props.online
+  const present = asking ? null : agents_present(shown, linked, props.online)
   const refresh = chat.refresh
   const stop = useCallback(
     (id: string) => void event_stop(session, id).then(refresh, refresh),

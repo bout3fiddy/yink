@@ -9,6 +9,7 @@ import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { useRef } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -22,7 +23,8 @@ import { BoardPair } from './board_pair'
 import { hidden_frames_install } from './hidden_frames'
 import { exports_start } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
-import { ChatButton, ChatDrawer, chat_drawer_id } from './chat_drawer'
+import { ChatButton, ChatDrawer, chat_drawer_id, drawer_keys } from './chat_drawer'
+import { use_chat_ahead } from './chat_ahead'
 import { ChatPane } from './chat_pane'
 import { chat_named, chat_rooms, type Room } from './chat_lanes'
 import { chat_start_follow, reads_stored, use_board_chat, type StartsOn } from './chat_state'
@@ -34,7 +36,7 @@ import { use_latest_while } from './home_latest'
 import { request_page } from './page_in_front'
 import { Lasso, LassoTool } from './lasso'
 import { LassoLayer } from './lasso_layer'
-import { use_linked } from './use_linked'
+import { use_linked, use_linked_known } from './use_linked'
 import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
@@ -148,7 +150,10 @@ export function DrawChatHost(props: DrawChatHostProps) {
   const active =
     board_session !== null && props.canvas?.session === board_session ? props.canvas : null
   const board_ready = active?.ready ?? false
-  const chat_linked = use_linked(chat_session)
+  const { ahead, select } = use_chat_ahead(chat_session, chat_open, on_select_chat)
+  const chat_linked = use_linked_known(chat_session) ?? ahead?.linked ?? null
+  const [slot, slot_set] = useState<HTMLElement | null>(null)
+  const turned_in = use_turned_in(chat_session, chat_open)
   const viewing_page = !same_board && active?.editor ? request_page(active.editor) : undefined
   const viewing_context =
     !same_board && board_session !== null
@@ -156,7 +161,9 @@ export function DrawChatHost(props: DrawChatHostProps) {
       : undefined
   const chat = {
     session: chat_session,
-    linked: chat_linked,
+    linked: chat_linked === true,
+    linked_asking: chat_linked === null,
+    first: ahead?.chat ?? undefined,
     online: same_board ? (ready_canvas?.online ?? true) : true,
     editor: ready_canvas?.editor ?? null,
     viewing: chat_open,
@@ -179,12 +186,23 @@ export function DrawChatHost(props: DrawChatHostProps) {
         title={chat_title}
         other_board={other_board}
         sessions={sessions}
-        onSelectChat={on_select_chat}
+        onSelectChat={select}
         onGoPlace={on_go_place}
         setOpen={set_open}
+        slot={slot}
+        turned_in={turned_in}
       />
+      <ChatDrawer role="draw" open={chat_open} onClose={() => set_open(false)} slot={slot_set} />
     </TalkBoard.Provider>
   )
+}
+
+// Whether the open chat has just turned to another board's: the drawer stands, and what it
+// holds rises in.
+function use_turned_in(session: string, open: boolean): boolean {
+  const was = useRef({ session, open })
+  useEffect(() => void (was.current = { session, open }), [session, open])
+  return open && was.current.open && was.current.session !== session
 }
 
 type BoardProps = DrawProps
@@ -449,6 +467,10 @@ type DrawChatProps = {
   onSelectChat: (board: string, title: string, lane: string | null) => void
   onGoPlace: (board: string) => void
   setOpen: (open: boolean) => void
+
+  // The drawer, which stands as the chat in it turns to another board's.
+  slot: HTMLElement | null
+  turned_in: boolean
 }
 
 function local_room_signals(talk: ReturnType<typeof use_board_chat>) {
@@ -527,9 +549,10 @@ function use_draw_global_chats(
     choose_chat: (target_board: string, target_title: string, target_lane: string | null) => {
       if (target_board === chat.session && target_lane !== null) {
         talk.lane_set(target_lane)
-        return
+        return true
       }
       onSelectChat(target_board, target_title, target_lane)
+      return target_board === chat.session
     },
   }
 }
@@ -601,7 +624,10 @@ function use_chat_place_go(props: DrawChatProps, close: () => void, reveal: () =
 }
 
 function DrawChat(props: DrawChatProps) {
-  const { chat, board_session, board_ready, canvas, title, other_board, setOpen } = props
+  const { chat, board_session, board_ready, canvas, title, other_board, setOpen, slot } = props
+  // Only as it takes the place of the chat before it, not each time it is opened again.
+  const [turned, turned_set] = useState(props.turned_in)
+  useEffect(() => turned_set(false), [])
   const starts_on = use_starts_on(props)
   const talk = use_board_chat({ ...chat, starts_on }, 'board')
   const global_chats = use_draw_global_chats(props, talk)
@@ -639,11 +665,14 @@ function DrawChat(props: DrawChatProps) {
           <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
         </div>
       )}
-      <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
+      {slot && createPortal(
         <ChatPane
           role="draw"
           title={title}
+          turned_in={turned}
+          drawer_keys={drawer_keys(close)}
           linked={chat.linked}
+          linked_asking={chat.linked_asking}
           online={chat.online}
           {...talk}
           other_board={other_board}
@@ -654,8 +683,9 @@ function DrawChat(props: DrawChatProps) {
             reveal()
             canvas?.open_canvas(page)
           }}
-        />
-      </ChatDrawer>
+        />,
+        slot,
+      )}
     </PlaceGo.Provider>
   )
 }

@@ -315,6 +315,16 @@ export function telemetry_tap_mark(control: Element, from = 'recovered'): void {
   recovered_controls.set(control, from)
 }
 
+// This device's storage is full: what it refused, and what takes the most of it, by the app's own
+// names for them.
+export function telemetry_storage(name: string, most: string, chars: number): boolean {
+  if (telling === null) return false
+
+  const fields = { name: telemetry_word(name), from: telemetry_word(most), n: chars }
+  record(telling, { ev: 'storage', ...fields })
+  return true
+}
+
 // Records a touch tap that did not become a click (e.g. cancelled, inert, or hit-test drift).
 export function telemetry_tap_miss(from: string, element: Element | null): void {
   if (telling === null || element === null) return

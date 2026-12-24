@@ -8,6 +8,7 @@
 import { chat_view_key } from './agent_open'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
+import { mark_get, mark_set } from './device_marks'
 import { follow_hub } from './follow_client'
 import { icon_chat, icon_chat_down } from './icons'
 import { ChatSize, use_chat_width } from './chat_resize'
@@ -62,25 +63,17 @@ export function chat_open_keep(role: Role, open: boolean): void {
 }
 
 function chat_stored(key: string): boolean {
-  try {
-    const stored = window.localStorage.getItem(key)
+  const stored = mark_get(key)
 
-    if (stored === 'chat') return true
+  if (stored === 'chat') return true
 
-    if (stored !== null && stored !== 'sketch') chat_store(key, false)
+  if (stored !== null && stored !== 'sketch') chat_store(key, false)
 
-    return false
-  } catch {
-    return false
-  }
+  return false
 }
 
 function chat_store(key: string, open: boolean): void {
-  try {
-    window.localStorage.setItem(key, open ? 'chat' : 'sketch')
-  } catch {
-    // Private browsing may refuse storage; the choice still holds for this visit.
-  }
+  mark_set(key, open ? 'chat' : 'sketch')
 }
 
 type ButtonProps = {
@@ -147,38 +140,51 @@ type DrawerProps = {
   role: Role
   open: boolean
   onClose: () => void
-  children: ReactNode
+  children?: ReactNode
+
+  // Told where a chat drawn from elsewhere goes, and null once there is no drawer.
+  slot?: (drawer: HTMLElement | null) => void
 
   // A phone's sheet opens halfway, not the whole screen: for a chat up before it is asked for.
   half?: boolean
 }
 
+// Escape puts the chat away, from the drawer or from a chat drawn into it from elsewhere.
+export const drawer_keys = (close: () => void) => (event: KeyboardEvent<HTMLElement>) => {
+  if (event.key !== 'Escape') return
+
+  event.preventDefault()
+  close()
+}
+
 // It slides in as it opens and away as it closes, from wherever a pull on its edge has it. On a
 // narrow screen it is a sheet from the bottom (`chat_sheet.tsx`), which opens full screen.
-export function ChatDrawer({ role, open, onClose, children, half = false }: DrawerProps) {
+export function ChatDrawer({ role, open, onClose, children, slot, half = false }: DrawerProps) {
   const width = use_chat_width(role)
   const presence = use_presence<HTMLElement>(open)
   const sheet = use_media(sheet_query)
   const opens: SheetRest = half ? 'half' : 'full'
   const [rest, rest_set] = useState<SheetRest>(opens)
+  const { ref } = presence
+  const drawn = useCallback(
+    (node: HTMLElement | null) => {
+      ref.current = node
+      slot?.(node)
+    },
+    [ref, slot],
+  )
 
   if (!presence.mounted && rest !== opens) rest_set(opens)
 
   if (!presence.mounted) return null
 
-  const key_down = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Escape') return
-
-    event.preventDefault()
-    onClose()
-  }
   return (
     <aside
-      ref={presence.ref}
+      ref={drawn}
       id={chat_drawer_id}
       className="drawer"
       aria-label="Chat"
-      onKeyDown={key_down}
+      onKeyDown={drawer_keys(onClose)}
       {...presence.props}
     >
       {children}

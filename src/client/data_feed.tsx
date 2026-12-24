@@ -20,6 +20,7 @@ import {
   type SqlValue,
   type ViewAnchorMeta,
 } from '../shared/data_feed'
+import { feed_cache_prefix, feeds_chars, feeds_drop } from './device_marks'
 import { feed_follow } from './feed_stream'
 import { page_write, reply_unused } from './page_generation'
 import { camera_glide } from './view_glide'
@@ -44,7 +45,10 @@ type FeedMark = Pick<FeedPingEvent, 'rev' | 'updated_ms'>
 const mark_same = (a: FeedMark | undefined, b: FeedMark | undefined) =>
   a?.rev === b?.rev && a?.updated_ms === b?.updated_ms
 
-const cache_prefix = 'yink.data-feed.v1.'
+const cache_prefix = feed_cache_prefix
+
+// A browser gives an address about five million characters, and drafts and marks come first.
+const caches_chars_max = 1024 * 1024
 
 function read_cache(session: string): Map<string, FeedQueryResult> {
   try {
@@ -59,8 +63,15 @@ function read_cache(session: string): Map<string, FeedQueryResult> {
 
 function write_cache(session: string, results: ReadonlyMap<string, FeedQueryResult>): void {
   try {
+    const key = cache_prefix + session
     const entries = [...results.entries()].slice(-120)
-    localStorage.setItem(cache_prefix + session, JSON.stringify(Object.fromEntries(entries)))
+    const text = JSON.stringify(Object.fromEntries(entries))
+
+    if (text.length > caches_chars_max) return localStorage.removeItem(key)
+
+    const others = feeds_chars(() => localStorage, key)
+    if (text.length + others > caches_chars_max) feeds_drop(() => localStorage, key)
+    localStorage.setItem(key, text)
   } catch {
     // Ignore storage quota limits.
   }

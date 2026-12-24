@@ -9,6 +9,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react'
+import { mark_get, mark_set } from './device_marks'
 
 export const ask_width_default_px = 460
 export const ask_width_min_px = 320
@@ -22,30 +23,13 @@ export function ask_width_clamp(width: number, max: number): number {
 }
 
 function read_width(): number {
-  try {
-    const raw = window.localStorage.getItem(storage_key)
-    const width = Number(raw)
-
-    if (
-      Number.isSafeInteger(width) &&
-      width >= ask_width_min_px &&
-      width <= ask_width_max_px
-    ) {
-      return width
-    }
-  } catch {
-    // Private browsing may refuse storage.
-  }
-
-  return ask_width_default_px
+  const width = Number(mark_get(storage_key))
+  const fits = width >= ask_width_min_px && width <= ask_width_max_px
+  return Number.isSafeInteger(width) && fits ? width : ask_width_default_px
 }
 
 function save_width(value: number): void {
-  try {
-    window.localStorage.setItem(storage_key, String(value))
-  } catch {
-    // Private browsing may refuse storage; the choice still holds for this visit.
-  }
+  mark_set(storage_key, String(value))
 }
 
 const closest_of = (el: HTMLElement | null, selector: string): HTMLElement | null =>

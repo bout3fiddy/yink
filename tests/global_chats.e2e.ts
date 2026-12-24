@@ -119,4 +119,97 @@ test.describe('global chats dropdown across projects', () => {
       }
     })
   })
+
+  for (const full of [false, true]) {
+    const storage = full ? 'a device too full to keep a mark' : 'a device with room'
+    test(`the drawer stands as its chat turns to another board, on ${storage}`, async ({
+      browser,
+    }) => {
+      await board_pad(browser, async ({ root, cli, ipad: pad, file }) => {
+        const owner = path.join(root, 'alder.json')
+        const link = ['whiteboard-link', '--protocol', '4', '--owner', 'alder', '--out', owner]
+        const other = String(cli(...link).session)
+        const alder = path.join(root, 'alder-member.json')
+        cli('whiteboard-join', '--session', other, '--label', 'Alder', '--out', alder)
+        cli('session-rename', '--session', other, '--name', 'Elsewhere')
+        const listeners = [listener(root, file), listener(root, alder)]
+
+        try {
+          await expect
+            .poll(() => (cli('whiteboard-members', '--session', other).listening ?? []).length)
+            .toBeGreaterThan(0)
+          await pad.reload()
+          await chat_open(pad)
+          const rooms = pad.locator('.chat__rooms')
+          const row = rooms.locator('.chat__room').filter({ hasText: 'Alder' })
+          const home = rooms.locator('.chat__room').filter({ hasNotText: 'Alder' }).first()
+          const origin = pad.locator('.chat__origin-link')
+          const list = async () => {
+            await pad.locator('[aria-controls="chat-rooms"]').click()
+            await expect(row).toBeVisible({ timeout: 10_000 })
+          }
+          const turn = async (there: boolean) => {
+            await list()
+            await (there ? row : home).click()
+            await expect(origin).toHaveCount(there ? 1 : 0)
+            await expect(rooms).toHaveCount(0)
+          }
+
+          // Read once, so what comes next is news here.
+          await turn(true)
+          await turn(false)
+
+          if (full) {
+            await pad.evaluate(() => {
+              Storage.prototype.setItem = () => {
+                throw new DOMException('full', 'QuotaExceededError')
+              }
+            })
+          }
+
+          const edge = pad.getByRole('separator', { name: 'Chat width' })
+          await edge.focus()
+          for (let press = 0; press < 3; press++) await edge.press('ArrowLeft')
+          const width = () => edge.getAttribute('aria-valuenow')
+          const wide = await width()
+          expect(Number(wide)).not.toBe(440)
+
+          // Every change to the page, watched for a drawer gone, or a chat with nothing to say.
+          await pad.evaluate(() => {
+            const drawer = document.querySelector('.drawer')
+            const seen: string[] = []
+            const look = () => {
+              if (document.querySelector('.drawer') !== drawer) seen.push('another drawer')
+              if (drawer?.querySelector('.chat') == null) seen.push('an empty drawer')
+              if (drawer?.textContent?.includes('No agent linked')) seen.push('no agent linked')
+              if (drawer?.textContent?.includes('Nothing is sent')) seen.push('nothing is sent')
+            }
+            const watch = new MutationObserver(look)
+            watch.observe(document.body, { childList: true, characterData: true, subtree: true })
+            Object.assign(window, { drawer_seen: seen })
+          })
+
+          const key = '01a2a8e0-1702-7b5b-b579-085405f9c181'
+          const words = ['--message', 'It is done.', '--idempotency-key', key]
+          cli('whiteboard-say', '--binding', alder, ...words)
+          await list()
+          const unread = row.locator('.chat__room-news')
+          await expect(unread).toHaveCount(1, { timeout: 10_000 })
+          await row.click()
+          await expect(pad.locator('.chat__log')).toContainText('It is done.')
+          await turn(false)
+          await list()
+          await expect(unread).toHaveCount(0)
+
+          expect(await width()).toBe(wide)
+          expect(
+            await pad.evaluate(() => (window as unknown as { drawer_seen: string[] }).drawer_seen),
+          ).toEqual([])
+        } finally {
+          for (const one of listeners) one.child.kill()
+          await Promise.all(listeners.map((one) => one.exited))
+        }
+      })
+    })
+  }
 })
