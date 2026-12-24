@@ -494,6 +494,14 @@ function voice_icon({ raw, locked, phase }: Voice) {
   return phase === 'recording' ? icon_pause : icon_microphone
 }
 
+// What the button held is slid along, to the lock at its end. Seen only while it is held.
+const slide_track = (
+  <i className="chat__slide" aria-hidden="true">
+    <b>{icon_lock}</b>
+    <em>‹‹</em>
+  </i>
+)
+
 // One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
   const held = use_hold_record(voice)
@@ -504,12 +512,14 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       // Sound held is not paused: the lift, or a tap, ends it.
       aria-label={voice.raw ? 'Stop recording' : voice_names[voice.phase]}
       data-open={voice.open}
+      data-locked={(voice.raw && voice.locked) || undefined}
       // Sound held stays pressable while its microphone opens, or the lift may go unheard.
       disabled={voice.blocked || (voice.phase === 'starting' && !voice.raw)}
       {...held.props(voice.primed)}
       onClick={(event) => held.tapped(event) && voice.press()}
     >
       {voice_icon(voice)}
+      {(voice.holdable || voice.raw) && slide_track}
     </Button>
   )
 }
@@ -647,11 +657,6 @@ function VoiceLive({ voice }: { voice: Voice }) {
       {words ?
         <p className="chat__take-words">{words_newest(words)}</p>
       : <LiveWave voice={voice} />}
-      {voice.raw && !voice.locked && (
-        <span className="chat__take-lock" aria-hidden="true">
-          ‹ {icon_lock}
-        </span>
-      )}
       <Button
         kind="close"
         className="chat__take-remove"
