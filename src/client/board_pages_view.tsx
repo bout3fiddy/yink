@@ -761,7 +761,7 @@ export function page_rename(editor: Editor, page: PageListed, name: string | nul
   if (name === page.name) return
 
   const kept = name ?? `Page ${page.number}`
-  assert(editor.getPage(page.id as TLPageId) !== undefined, 'a page named is a page of the board')
+  if (editor.getPage(page.id as TLPageId) === undefined) return
   editor.run(() => editor.updatePage({ id: page.id as TLPageId, name: kept }), {
     history: 'ignore',
   })
