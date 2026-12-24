@@ -402,6 +402,7 @@ export function lift_presses(button: HTMLButtonElement): () => void {
     down = null
     const touch = [...event.changedTouches].find((one) => one.identifier === from?.id)
     if (from === null || touch === undefined || !event.cancelable || button.disabled) return
+    if (event.touches.length > 0) return
 
     const { clientX: x, clientY: y } = touch
     if (Math.hypot(x - from.x, y - from.y) > lift_slack_px && !box_near(button, x, y)) return
