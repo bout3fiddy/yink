@@ -99,6 +99,9 @@ export function use_press_hold(hold: Hold) {
   latest.current = hold
   const press = useMemo(() => new PressHold(() => latest.current), [])
   useEffect(() => press.end, [press])
+  useEffect(() => {
+    if (!hold.able()) press.end()
+  })
   const events = {
     onPointerDown: (event: PointerEvent) => press.down(event),
     onPointerMove: (event: PointerEvent) => press.move(event),
