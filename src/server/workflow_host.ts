@@ -38,6 +38,7 @@ export class WorkflowHost {
       stop: (board, request_id) => this.stop(board, request_id),
       journal: (board, request_id) => this.journal(board, request_id),
       open: (board) => void registry.board(board),
+      members: (board) => registry.members(board).map((member) => member.id),
       on: () => registry.workflows_on(),
       now_ms: () => registry.now_ms(),
       zone: zone_local,

@@ -127,6 +127,7 @@ export type WorkflowPorts = {
   readonly stop: (board: string, request_id: string) => void
   readonly journal: (board: string, request_id: string) => JournalRead
   readonly open: (board: string) => void
+  readonly members?: (board: string) => readonly string[]
   readonly on: () => boolean
   readonly now_ms: () => number
   readonly zone: ZoneOffset
@@ -183,6 +184,7 @@ export class Workflows {
       // no model it has counted. In memory: after a restart one is started again.
       readonly started: number
       readonly asked: number
+      readonly before: readonly string[] | undefined
       readonly primary_why?: string
     }
   >()
@@ -471,6 +473,7 @@ export class Workflows {
       model: fallback.model,
       started: prior.started,
       asked: prior.asked,
+      before: this.ports.members?.(run.board),
       primary_why,
     })
     const launched = this.ports.launch(run, fallback)
@@ -517,6 +520,7 @@ export class Workflows {
         model: thinking?.model ?? null,
         started: 0,
         asked: 0,
+        before: this.ports.members?.(run.board),
       })
       const launched = this.ports.launch(run, thinking)
 
@@ -572,6 +576,8 @@ export class Workflows {
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
     const active = this.launched.get(run.id)
+
+    if (active?.before?.includes(member.id) === true) return 'refused'
 
     if (active !== undefined) {
       if (model !== undefined) {
