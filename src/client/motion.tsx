@@ -451,7 +451,7 @@ export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElem
 
       if (!node?.isConnected || !(within instanceof HTMLElement)) return show()
 
-      reflow(within, () => rows_marked(node), () => flushSync(show))
+      reflow(within, () => rows_marked(node, within), () => flushSync(show))
     })
     return () => {
       live = false
@@ -461,8 +461,9 @@ export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElem
 }
 
 // The rows of a list that glide as it changes, by their keys, but for those folded away.
-function rows_marked(list: HTMLElement): Map<string, HTMLElement> {
+function rows_marked(list: HTMLElement, within: HTMLElement): Map<string, HTMLElement> {
   const rows = new Map<string, HTMLElement>()
+  if (list.offsetParent !== within) return rows
 
   for (const row of list.querySelectorAll<HTMLElement>('[data-reflow]')) {
     if (row.closest('.fold[data-open="false"]') === null) rows.set(row.dataset.reflow!, row)
