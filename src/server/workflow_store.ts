@@ -18,7 +18,7 @@ import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
 import type { RunOutcome } from '../shared/run_outcome'
-import { request_id_pattern } from '../shared/whiteboard'
+import { request_id_pattern, stopped_message } from '../shared/whiteboard'
 import {
   run_decide,
   run_end,
@@ -362,11 +362,28 @@ export class Workflows {
 
     if (run === undefined) return 'not_found'
 
-    if (run.phase !== 'started') return 'ended'
+    if (run.phase === 'ended') return 'ended'
 
-    assert(request_id_pattern.test(run.request_id), 'a started run has its request')
-    this.ports.stop(run.board, run.request_id)
-    return run
+    assert(request_id_pattern.test(run.request_id), 'a run stopped has its request')
+
+    if (run.phase === 'started') {
+      this.ports.stop(run.board, run.request_id)
+      return run
+    }
+
+    // Still waiting for an agent: no request is queued, so it ends stopped here, never taken.
+    const outcome: RunOutcome = {
+      outcome: 'stopped',
+      title: null,
+      output: stopped_message,
+      steps: [],
+      ended_at_ms: this.ports.now_ms(),
+    }
+    this.launched.delete(run.id)
+    this.save(run_end(this.read(), run.id, outcome))
+    const ended = this.read().runs.find((r) => r.id === run_id)
+    assert(ended !== undefined && ended.phase === 'ended', 'the run stopped has ended')
+    return ended
   }
 
   // Queues each run decided and not yet started. Its request id makes a second try a replay.
