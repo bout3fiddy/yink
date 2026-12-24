@@ -181,7 +181,13 @@ export class StagedSocket implements Socket {
   private tell(message: object): void {
     assert(message !== null && typeof message === 'object', 'a message is an object')
 
-    for (const listener of [...this.listeners]) listener(message)
+    const visit = this.visit
+    try {
+      for (const listener of [...this.listeners]) listener(message)
+    } catch (error) {
+      if (this.partial && this.visit === visit) this.restart()
+      throw error
+    }
 
     assert(this.listeners.size >= 0, 'listeners may leave while being told')
   }
