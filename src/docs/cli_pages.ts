@@ -54,6 +54,7 @@ const guides: Partial<Record<Command, [string, string]>> = {
   'workflow-change': ['workflows.html', 'Workflows'],
   'workflow-play': ['workflows.html', 'Workflows'],
   'workflow-stop': ['workflows.html', 'Workflows'],
+  'workflow-done': ['workflows.html', 'Workflows'],
   'workflow-remove': ['workflows.html', 'Workflows'],
   'whiteboard-directives': ['your-own-agent.html', 'Connect your own agent'],
   'whiteboard-join': ['your-own-agent.html#join', 'Connect your own agent'],

@@ -101,6 +101,7 @@ export function when_said(workflow: Workflow, now_ms = Date.now()): string {
   const window = [
     schedule.from === null ? '' : ` from ${schedule.from}`,
     schedule.until === null ? '' : ` until ${schedule.until}`,
+    schedule.done === undefined ? '' : ' until it is done',
   ].join('')
   const ended = schedule_ended(schedule, now_ms, zone_local) ? ', ended' : ''
   return `${said}${window}${ended}`
@@ -172,7 +173,8 @@ function schedule_of(
   const minute = options.at === undefined ? prior?.minute : schedule_minute_read(options.at)
   const days = options.days === undefined ? prior?.days : schedule_days_read(options.days)
   const from = date_of(options.from, prior?.from ?? null)
-  const until = date_of(options.until, prior?.until ?? null)
+  const done = options.until === undefined ? prior?.done !== undefined : options.until === 'done'
+  const until = done ? null : date_of(options.until, prior?.until ?? null)
 
   if (minute === undefined) return usage(command, 'Pass --at with the time of day it runs.')
 
@@ -181,11 +183,12 @@ function schedule_of(
   if (days === null) return usage(command, '--days takes daily, weekdays or names like mon,thu.')
 
   if (from === false || until === false) {
-    return usage(command, '--from and --until take a day such as 2027-01-31, or none.')
+    const message = '--from and --until take a day such as 2027-01-31, or none; --until, done too.'
+    return usage(command, message)
   }
 
   const on = prior?.on ?? true
-  return { days: days ?? schedule_days_read('daily'), minute, from, until, on }
+  return { days: days ?? schedule_days_read('daily'), minute, from, until, on, done }
 }
 
 // --schedule on or off: the schedule switched, its settings kept.
@@ -250,6 +253,7 @@ function fields_of(
   return {
     ...(options.name !== null && { name: options.name }),
     ...(options.recipe !== undefined && { recipe: options.recipe }),
+    ...(options['done-means'] !== undefined && { done_means: options['done-means'] }),
     ...(schedule !== undefined && { schedule }),
     ...(scheduled !== undefined && { scheduled }),
     ...(thinking !== undefined && { thinking }),
@@ -390,6 +394,25 @@ export async function workflow_stop(options: Options): Promise<Outcome> {
   return success('workflow_stopped', `Stopped: run ${run}`, run, { run: stopped })
 }
 
+// The agent of a run ends the schedule of a workflow that runs until it is done.
+export async function workflow_done(options: Options): Promise<Outcome> {
+  const command = 'workflow-done'
+  const id = id_of(options, command)
+
+  if (typeof id !== 'string') return id
+
+  if (options.why === undefined) return usage(command, 'Pass --why with one short line.')
+
+  const answer = await post(options, command, { action: 'done', id, why: options.why })
+
+  if ('kind' in answer) return answer as Outcome
+
+  const workflow = answer.workflow as Workflow
+  assert(workflow.schedule?.done?.at_ms != null, 'a workflow done has ended')
+  assert(workflow.id === id, 'the workflow done is the one named')
+  return success('workflow_done', `Done: ${workflow.name}`, id, { workflow })
+}
+
 export async function workflow_remove(options: Options): Promise<Outcome> {
   const command = 'workflow-remove'
   const id = id_of(options, command)
@@ -410,6 +433,7 @@ const handlers: Record<WorkflowCommand, (options: Options) => Promise<Outcome>> 
   'workflow-change': workflow_change,
   'workflow-play': workflow_play,
   'workflow-stop': workflow_stop,
+  'workflow-done': workflow_done,
   'workflow-remove': workflow_remove,
 }
 

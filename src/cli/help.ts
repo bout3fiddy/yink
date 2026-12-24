@@ -398,6 +398,7 @@ Usage: yink <command> [options]
   workflow-change Change a workflow's name, recipe, schedule or model
   workflow-play   Run a workflow now
   workflow-stop   Stop a workflow's run
+  workflow-done   End a workflow's schedule: its work is done
   workflow-remove Remove a workflow and its ended runs
   telemetry-summary Summarise the person's taps: screens, controls, repeats, Home's load
   feed-list       List read-only SQLite data feeds available to canvas widgets
@@ -1056,21 +1057,24 @@ Markdown with each step on its own line.`,
 List the workflows, when each runs, the model it runs on if it has its own (after an arrow, its
 fallback), and how its last run ended. --json adds the runs.`,
   'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
-    --recipe <what to do> [--at <HH:MM> [--days <days>] [--from <day>] [--until <day>]]
-    [--model <model> [--thinking <level>]] [--json]
+    --recipe <what to do> [--at <HH:MM> [--days <days>] [--from <day>] [--until <day>|done]]
+    [--done-means <words>] [--model <model> [--thinking <level>]] [--json]
 Add a workflow: a recipe the board's agent runs as a request marked with the workflow's name.
 It runs whenever it is played, by the person's Play or by an agent's workflow-play, and with
 --at on a schedule too, on this computer's clock (--at 09:00, --days daily, weekdays, weekends
 or names like mon,thu; daily when left out). --from and --until (2027-01-31) bound the days it
-runs; past --until the schedule has ended and only a play runs it. A bound agent adds to its
-own board only. To run workflows one after another, have the first run play the next.
+runs; past --until the schedule has ended and only a play runs it. With --until done it runs
+until the agent of a run says so with workflow-done, and --done-means says in one short line
+what done is ("Everything on the list is proved done"), which the person reads there.
+A bound agent adds to its own board only. To run workflows one after another, have the first
+run play the next.
 Each run is run by a fresh agent, started for the run and ended after it, never by the board's
 agents: at --model (such as opus, or a ChatGPT or Gemini model) and --thinking (low, medium,
 high...) if given. Any agent a board's Start offers can run it, at the models and levels its
 program offers. Without --model it takes the first agent set up here, at its usual model.`,
   'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
     [--name <words>] [--recipe <what to do>] [--at <HH:MM>] [--days <days>]
-    [--from <day>|none] [--until <day>|none] [--schedule on|off]
+    [--from <day>|none] [--until <day>|done|none] [--done-means <words>] [--schedule on|off]
     [--model <model>] [--thinking <level>|none] [--json]
 Change a workflow. Only what is passed changes. --schedule off switches its schedule off and
 keeps its days, time and window; --schedule on brings them back. It can always be played.
@@ -1082,6 +1086,11 @@ Run a workflow now. The same --key is the same run, whoever plays it, so a retri
 once. A run an agent plays is named as the agent's.`,
   'workflow-stop': `Usage: yink workflow-stop [--binding <file>] --run <run-id> [--json]
 Stop a run. It ends stopped, and nothing that follows it starts.`,
+  'workflow-done': `Usage: yink workflow-done [--binding <file>] --id <workflow-id> --why <words>
+    [--json]
+End the schedule of a workflow that runs until it is done. Say it from a run, once you have
+checked that what done means for it is so; --why is one short line the person reads. It can
+still be played, and its schedule switched on again begins anew.`,
   'telemetry-summary': `Usage: yink telemetry-summary [--days <1-14>] [--json | --quiet]
 Summarise what the person pressed, and where, over the last days (7 when left out): devices,
 time on each screen, the controls pressed most, a control pressed 3 or more times within 4 s,

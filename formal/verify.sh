@@ -529,6 +529,7 @@ mutate Schedule CatchUp MissedOnce
 mutate Schedule IgnoreOff StartsOnlyOn
 mutate Schedule IgnoreWindow InWindow
 mutate Schedule SkipMissed MissedRun
+mutate Schedule IgnoreDone NothingAfterDone
 
 bun "$source_dir/agents.ts"
 bun "$source_dir/extensions.ts"

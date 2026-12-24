@@ -510,6 +510,31 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
   expect(fs.existsSync(out)).toBe(false)
 }, 60_000)
 
+type Run = (...args: string[]) => Promise<any>
+
+// Until it is done: the board's agent says so, and why; switched on again, it begins anew.
+async function done_checked(run: Run, list: () => Promise<string>, file: string, id: string) {
+  const ends = ['workflow-done', '--binding', file, '--id', id]
+  expect((await run(...ends, '--why', 'All sorted.')).code).toBe('invalid')
+  const means = ['--until', 'done', '--done-means', 'Every note has a topic']
+  const until = await run('workflow-change', '--id', id, ...means)
+  const open = { at_ms: null, why: null }
+  expect(until.workflow).toMatchObject({ done_means: means[3], schedule: { done: open } })
+  const later = await run('workflow-change', '--id', id, '--at', '18:30')
+  expect(later.workflow.schedule.done).toEqual(open)
+  expect((await run(...ends)).code).toBe('usage_error')
+  const done = await run(...ends, '--why', 'All sorted.')
+  expect(done).toMatchObject({ code: 'workflow_done', workflow: { schedule: { until: null } } })
+  expect(done.workflow.schedule.done.why).toBe('All sorted.')
+  expect(await list()).toContain('until it is done, ended')
+  const paused = await run('workflow-change', '--id', id, '--schedule', 'off')
+  expect(paused.workflow.schedule.done.why).toBe('All sorted.')
+  const anew = await run('workflow-change', '--id', id, '--schedule', 'on')
+  expect(anew.workflow.schedule.done).toEqual(open)
+  const never = await run('workflow-change', '--id', id, '--until', 'none')
+  expect(never.workflow.schedule.done).toBeUndefined()
+}
+
 test('workflow commands are off with their flag, and add, play, stop and remove on', async () => {
   const dir = directory_create()
   const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
@@ -543,6 +568,8 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   expect(on.workflow.schedule).toMatchObject({ on: true, minute: 1110, until: null })
   expect((await run('workflow-change', '--id', id, '--from', '1 May')).code).toBe('usage_error')
   expect((await run('workflow-change', '--id', id, '--after', id)).code).toBe('usage_error')
+
+  await done_checked(run, async () => (await cli(dir, 'workflow-list')).stdout, file, id)
 
   // A model is one the board's agents offer; a level needs a model, and there is no none.
   const bads = [['--thinking', 'loud'], ['--thinking', 'high'], ['--model', '--x']]

@@ -17,6 +17,7 @@ import {
   schedule_days_valid,
   schedule_minute_valid,
   type Schedule,
+  type ScheduleDone,
 } from './workflow_schedule'
 
 export const path_workflows = '/api/workflows'
@@ -28,6 +29,7 @@ export const workflow_chats_max = 8
 export const workflow_runs_max = 64
 export const workflow_name_code_points_max = 60
 export const workflow_recipe_code_points_max = 3000
+export const workflow_done_code_points_max = 120
 export const workflows_state_bytes_max = 2 * 1024 * 1024
 export const workflows_body_bytes_max = 16 * 1024
 
@@ -36,7 +38,11 @@ export const workflow_key_pattern = /^[0-9a-zA-Z_-]{1,64}$/u
 
 assert(workflow_runs_max >= workflows_count_max, 'every workflow can have a run open at once')
 assert(
-  workflow_recipe_code_points_max + workflow_name_code_points_max + 200 <= text_code_points_max,
+  workflow_recipe_code_points_max +
+    workflow_name_code_points_max +
+    workflow_done_code_points_max +
+    600 <=
+    text_code_points_max,
   'a recipe and its name fit one request',
 )
 assert(
@@ -66,6 +72,10 @@ export type Workflow = {
   // The chats begun from its Edit and Investigate panel, oldest first, each by the id of the
   // agent that began it. The panel shows these of the board's chats, and no others.
   readonly chats?: readonly string[]
+
+  // What done means for it, in a line, as its agent wrote it: shown where the person chooses
+  // that it runs until it is done, and told to each run.
+  readonly done_means?: string
 }
 
 // What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
@@ -170,6 +180,16 @@ export function workflow_recipe_clean(value: unknown): string | null {
   return fits && request_text_valid(recipe) ? recipe : null
 }
 
+// What done means, or why it is done: one short line.
+export function workflow_done_clean(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+
+  const line = value.replace(/\s+/gu, ' ').trim()
+  assert(!/\s\s|\n/u.test(line), 'a line is one line, singly spaced')
+  const fits = line !== '' && code_points(line) <= workflow_done_code_points_max
+  return fits && request_text_valid(line) ? line : null
+}
+
 export type WorkflowAddInput = {
   readonly id: string
   readonly name: string
@@ -178,6 +198,7 @@ export type WorkflowAddInput = {
   readonly schedule: Schedule | null
   readonly thinking?: WorkflowThinking | null
   readonly fallback?: WorkflowThinking | null
+  readonly done_means?: string
 }
 
 export function workflow_same_model(
@@ -218,6 +239,7 @@ export function workflow_add(
 export type WorkflowEdit = {
   readonly name?: string
   readonly recipe?: string
+  readonly done_means?: string
 
   // A schedule: its settings, and whether it is on. Off, it keeps its settings.
   readonly schedule?: Schedule
@@ -259,6 +281,30 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
   const next = { ...state, version: state.version + 1, workflows }
   assert(workflows_state_valid(next), 'a changed workflow keeps the state valid')
   assert(workflow.id === id && workflow.board === prior.board, 'a change keeps its place')
+  return { ok: true as const, state: next, workflow }
+}
+
+// The agent of a run says the work is done: nothing runs on the schedule from then. Said again,
+// what was said first stands. One that does not run until it is done is not ended by its agent.
+export function workflow_done(state: WorkflowState, id: string, why: string, now_ms: number) {
+  assert(workflow_done_clean(why) === why, 'why it is done is a clean line')
+  const prior = state.workflows.find((w) => w.id === id)
+
+  if (prior === undefined) return refused('not_found', 'No such workflow.')
+
+  const schedule = prior.schedule
+
+  if (schedule?.done === undefined) {
+    return refused('invalid', 'This workflow does not run until it is done.')
+  }
+
+  if (schedule.done.at_ms !== null) return { ok: true as const, state, workflow: prior }
+
+  const workflow = { ...prior, schedule: { ...schedule, done: { at_ms: now_ms, why } } }
+  const workflows = state.workflows.map((w) => (w.id === id ? workflow : w))
+  const next = { ...state, version: state.version + 1, workflows }
+  assert(workflows_state_valid(next), 'a workflow done keeps the state valid')
+  assert(workflow.schedule.due_ms === schedule.due_ms, 'done moves no due time')
   return { ok: true as const, state: next, workflow }
 }
 
@@ -310,13 +356,40 @@ export function workflows_board_removed(state: WorkflowState, board: string): Wo
   return next
 }
 
+// What a run is told of a workflow that runs until it is done: what done means, and how to end
+// it. Nothing where it has another end, or has ended.
+function done_said(workflow: Workflow): string {
+  const done = workflow.schedule?.done
+  const means = workflow.done_means ?? 'everything the recipe asks for is done'
+  assert(means.length > 0, 'what done means is said')
+  assert(code_points(means) <= workflow_done_code_points_max, 'what done means is a line')
+
+  if (done === undefined || done.at_ms !== null) return ''
+
+  return [
+    `\n\nThis workflow runs until it is done: ${means}. Once you have checked that this is so,`,
+    'and nothing is left for a later run, end its schedule with: yink workflow-done',
+    `--binding <your binding> --id ${workflow.id} --why <one short line>. Otherwise leave it on.`,
+  ].join(' ')
+}
+
 // The request a run asks of its board: the recipe, run once.
 export function workflow_request_text(workflow: Workflow): string {
   const head = `Run the workflow ${workflow.name} once, on your own, and report back.`
-  const text = `${head}\n\n${workflow.recipe}`
+  const text = `${head}\n\n${workflow.recipe}${done_said(workflow)}`
   assert(workflow_recipe_clean(workflow.recipe) === workflow.recipe, 'the recipe is clean')
   assert(code_points(text) <= text_code_points_max, 'the longest recipe fits a request')
   return text
+}
+
+function schedule_done_valid(value: unknown): value is ScheduleDone {
+  const d = value as Record<string, unknown> | null
+
+  if (d === null || typeof d !== 'object' || Object.keys(d).length !== 2) return false
+
+  if (d.at_ms === null) return d.why === null
+
+  return Number.isSafeInteger(d.at_ms) && d.why !== null && workflow_done_clean(d.why) === d.why
 }
 
 function schedule_valid(value: unknown): value is Schedule {
@@ -327,7 +400,8 @@ function schedule_valid(value: unknown): value is Schedule {
   const from_ok = t.from === null || schedule_date_valid(t.from)
   const until_ok = t.until === null || schedule_date_valid(t.until)
   return (
-    Object.keys(t).length === 6 &&
+    Object.keys(t).length === (t.done === undefined ? 6 : 7) &&
+    (t.done === undefined || (t.until === null && schedule_done_valid(t.done))) &&
     schedule_days_valid(t.days) &&
     schedule_minute_valid(t.minute) &&
     Number.isSafeInteger(t.due_ms) &&
@@ -368,6 +442,7 @@ function workflow_valid(value: unknown): value is Workflow {
     (w.thinking === undefined || w.thinking === null || workflow_thinking_valid(w.thinking)) &&
     (w.fallback === undefined || w.fallback === null || workflow_thinking_valid(w.fallback)) &&
     !workflow_same_model(w.thinking, w.fallback) &&
+    (w.done_means === undefined || workflow_done_clean(w.done_means) === w.done_means) &&
     (w.chats === undefined ||
       (Array.isArray(w.chats) &&
         w.chats.length <= workflow_chats_max &&

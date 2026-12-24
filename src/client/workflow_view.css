@@ -713,9 +713,25 @@
   background-color: var(--green);
 }
 
-.workflow-when__setter-foot {
+/* The ways to stop: plain rows on the sheet, the chosen one's name green with a tick. */
+.workflow-when__ends {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+}
+
+.workflow-when__end {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding-block: 10px;
+}
+
+.workflow-when__end[aria-checked='true'] {
+  color: var(--green);
+}
+
+.workflow-when__end[aria-checked='true'] .workflow-when__name {
+  color: var(--green);
+  font-weight: 600;
 }
 
 /* The device's own picker lies over the time, unseen: a press on it opens it. */

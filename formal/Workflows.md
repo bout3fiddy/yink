@@ -77,6 +77,10 @@ A trigger is manual, scheduled, or both. Nothing else.
   a due time only moves on. A time missed inside the window, found while the window is still
   open, runs once on restart (MissedRun). Past its last day the schedule shows as ended; Play
   still works.
+- **Until it is done**, if chosen in place of a last day: the agent of a run says so, and why,
+  with `yink workflow-done`. From then nothing runs on the schedule (NothingAfterDone) and it
+  shows as done; Play still works. Said again, nothing changes. Its settings set anew, or the
+  schedule switched on again, begin it anew.
 - **Switched off**, a schedule keeps its days, time and window, and switched on again it has
   them back, its next due time worked out from then.
 
@@ -155,5 +159,5 @@ The liveness properties hold for behaviours where the flag ends on.
 Model bounds: two workflows, two run slots, two keys, two plays by the person or an agent,
 the flag switched twice, and two agents started for each run.
 Schedule: a period of two over six ticks, three runs, a window from
-the second tick to the fourth. The stream's eviction (`gap`) and the arrival events are
+the second tick to the fourth, done said at any time after a run. The stream's eviction (`gap`) and the arrival events are
 implementation tests.

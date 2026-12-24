@@ -18,6 +18,12 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 // A day as the person names it, on this computer's calendar: "2027-01-31".
 export type ScheduleDate = string
 
+// A schedule that runs until its agent says the work is done: when it said so and why, both
+// null while it has not (formal/Schedule.tla, Say).
+export type ScheduleDone = { readonly at_ms: number | null; readonly why: string | null }
+
+export const schedule_done_open: ScheduleDone = { at_ms: null, why: null }
+
 export type Schedule = {
   readonly days: readonly Weekday[]
   readonly minute: number
@@ -27,6 +33,9 @@ export type Schedule = {
   // The window: nothing runs before the first day nor after the last. Either may be left open.
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
+
+  // Ends when its agent says it is done, in place of a last day. Left out, it does not.
+  readonly done?: ScheduleDone
 }
 
 // How far this computer's clock is ahead of UTC at a moment, in minutes: east is positive.
@@ -258,8 +267,16 @@ function window_of(schedule: Schedule, zone: ZoneOffset) {
   return { start_ms, end_ms }
 }
 
+// Its agent has said the work is done.
+export function schedule_done(schedule: Schedule): boolean {
+  const done = schedule.done
+  assert(done === undefined || schedule.until === null, 'until done, there is no last day')
+  assert(!done || (done.at_ms === null) === (done.why === null), 'done is said with its why')
+  return done !== undefined && done.at_ms !== null
+}
+
 // Whether a due time runs, found at `now_ms` (formal/Schedule.tla, Within): the due time is in
-// the window and the window has not closed.
+// the window, the window has not closed, and its agent has not said it is done.
 export function schedule_within(
   schedule: Schedule,
   due_ms: number,
@@ -269,12 +286,13 @@ export function schedule_within(
   assert(now_ms >= due_ms, 'a due time is looked at once it has come')
   assert(schedule_days_valid(schedule.days), 'a schedule looked at names its days')
   const { start_ms, end_ms } = window_of(schedule, zone)
+  if (schedule_done(schedule)) return false
   return start_ms <= due_ms && due_ms < end_ms && now_ms < end_ms
 }
 
-// Past its last day: the schedule shows as ended, and only Play runs the workflow.
+// Past its last day, or done: the schedule shows as ended, and only Play runs the workflow.
 export function schedule_ended(schedule: Schedule, now_ms: number, zone: ZoneOffset): boolean {
   assert(Number.isSafeInteger(now_ms), 'the clock reads a time')
   assert(schedule.until === null || schedule_date_valid(schedule.until), 'a last day is a day')
-  return now_ms >= window_of(schedule, zone).end_ms
+  return schedule_done(schedule) || now_ms >= window_of(schedule, zone).end_ms
 }

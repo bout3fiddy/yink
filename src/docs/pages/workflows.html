@@ -52,7 +52,9 @@ first one’s recipe play the next.</p>
 <h2 id="schedule">Schedules</h2>
 <p>A schedule runs the workflow on chosen days (daily, weekdays, weekends, or particular days) at a
 time on your computer’s clock. A run starts within 30 seconds of that time. A schedule can have a
-first and a last day. Nothing runs outside those days. A time missed while the computer was off
+first and a last day. Nothing runs outside those days. In place of a last day it can run until it
+is done: the agent of a run checks, then ends it with
+<a href="cli-workflow-done.html"><code>workflow-done</code></a> and says why. A time missed while the computer was off
 runs once when the board is back, if it is still inside the window. After the last day, the
 workflow shows as <b>Ended</b> and can still be played. Turning a schedule off keeps its days,
 time, and window for when you turn it on again.</p>

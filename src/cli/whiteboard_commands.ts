@@ -95,6 +95,8 @@ export type BoardFlags = Partial<
     | 'days'
     | 'from'
     | 'until'
+    | 'why'
+    | 'done-means'
     | 'schedule'
     | 'model'
     | 'thinking'

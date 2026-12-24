@@ -33,6 +33,7 @@ export const cli_groups: Record<string, Command[]> = {
     'workflow-change',
     'workflow-play',
     'workflow-stop',
+    'workflow-done',
     'workflow-remove',
   ],
   'Take requests': [

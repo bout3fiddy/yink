@@ -26,6 +26,21 @@ function daily(on = true, from: string | null = null, until: string | null = nul
   return added.state
 }
 
+test('once its agent has said it is done, a due time runs nothing and only moves on', () => {
+  const state = daily()
+  const workflow = state.workflows[0]!
+  const until_done = (done: { at_ms: number | null; why: string | null }) => ({
+    ...state,
+    workflows: [{ ...workflow, schedule: { ...workflow.schedule!, done } }],
+  })
+  const open = until_done({ at_ms: null, why: null })
+  expect(schedule_fire(open, monday_9, ids, () => 0).decided).toHaveLength(1)
+  const said = until_done({ at_ms: monday_9 - 1, why: 'All proved.' })
+  const fired = schedule_fire(said, monday_9, ids, () => 0)
+  expect(fired.decided).toEqual([])
+  expect(due_of(fired.state)).toBe(monday_9 + day_ms)
+})
+
 const due_of = (state: WorkflowState) => state.workflows[0]!.schedule?.due_ms ?? -1
 
 test('a due time decides one run, and the next is past now in the same state', () => {

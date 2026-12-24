@@ -5,6 +5,7 @@ export const workflow_commands = [
   'workflow-change',
   'workflow-play',
   'workflow-stop',
+  'workflow-done',
   'workflow-remove',
 ] as const
 export type WorkflowCommand = (typeof workflow_commands)[number]

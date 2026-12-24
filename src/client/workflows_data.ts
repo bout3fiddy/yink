@@ -189,6 +189,7 @@ export type ScheduleAsked = {
   readonly minute: number
   readonly from: string | null
   readonly until: string | null
+  readonly done: boolean
   readonly on: boolean
 }
 

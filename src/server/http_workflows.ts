@@ -1,9 +1,10 @@
 // The `/api/workflows` route, behind the flag `workflows`. GET reads the workflows and their
 // runs, held with `?since=<version>` until they change, or with `?after=<seq>` the board event
 // stream past a cursor. POST adds a workflow, changes one (its words, its schedule, or the
-// schedule on or off), removes one, plays one, or stops a run. An agent, by its board binding,
-// writes and plays its own board's workflows only, and a run it plays is named as its; the
-// person may do any. A workflow's model and level are only those this computer's agents offer now.
+// schedule on or off), removes one, plays one, stops a run, or says one is done. An agent, by its
+// board binding, writes and plays its own board's workflows only, and a run it plays is named as
+// its; the person may do any. A workflow's model and level are only those this computer's agents
+// offer now.
 
 import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
@@ -17,6 +18,7 @@ import {
 } from '../shared/workflow_schedule'
 import {
   path_workflows,
+  workflow_done_clean,
   workflow_id_pattern,
   workflow_key_pattern,
   workflow_name_clean,
@@ -159,7 +161,8 @@ const date_read = (value: unknown) =>
   value === undefined || value === null ? null : schedule_date_valid(value) ? value : undefined
 
 // A schedule as asked: its days and time of day, its window's first and last days (each may be
-// left out), and whether it is on (on when left out). Undefined when malformed.
+// left out), whether it runs until it is done in place of a last day, and whether it is on (on
+// when left out). Undefined when malformed.
 export function schedule_read(value: unknown): ScheduleAsked | undefined {
   const t = value as Record<string, unknown> | null
 
@@ -175,9 +178,13 @@ export function schedule_read(value: unknown): ScheduleAsked | undefined {
 
   if (!valid || typeof on !== 'boolean') return undefined
 
+  const done = t.done === undefined ? false : t.done
+
+  if (typeof done !== 'boolean' || (done && until !== null)) return undefined
+
   assert(from !== undefined && until !== undefined, 'a window read is whole')
   assert(from === null || until === null || from <= until, 'a window read runs forward')
-  return { days: days_sorted, minute, from, until, on }
+  return { days: days_sorted, minute, from, until, on, ...(done && { done }) }
 }
 
 // The person, or an agent by its board and its name.
@@ -196,6 +203,10 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
 
   if (name === null) return json_error(400, 'invalid_name', 'Give the workflow a short name.')
 
+  const means = input.done_means === undefined ? undefined : workflow_done_clean(input.done_means)
+
+  if (means === null) return json_error(400, 'invalid_done', 'Say what done means in a line.')
+
   if (recipe === null) return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
 
   if ((asked !== undefined && asked !== null) !== (schedule !== undefined)) {
@@ -208,7 +219,8 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
   }
 
   assert(!adding || (name !== undefined && recipe !== undefined), 'an add has its words')
-  return { name, recipe, schedule, scheduled: scheduled as boolean | undefined }
+  const words = { name, recipe, ...(means !== undefined && { done_means: means }) }
+  return { ...words, schedule, scheduled: scheduled as boolean | undefined }
 }
 
 // The model and level asked: an agent of this computer's (or the first that offers the model),
@@ -283,9 +295,10 @@ function post_add(
     return json_error(400, 'invalid_board', 'Name the board the workflow runs on.')
   }
 
-  const { name, recipe, schedule } = fields
+  const { name, recipe, schedule, done_means } = fields
   assert(name !== undefined && recipe !== undefined, 'the words are asked')
-  const added = { name, board, recipe, schedule: schedule ?? null, thinking, fallback }
+  const words = { name, board, recipe, ...(done_means !== undefined && { done_means }) }
+  const added = { ...words, schedule: schedule ?? null, thinking, fallback }
   return change_response(registry.workflows().add(added))
 }
 
@@ -312,7 +325,7 @@ function post_run(input: Record<string, unknown>, asker: Asker, registry: BoardR
   return json_no_store({ run: stopped })
 }
 
-const named_actions = ['remove', 'play', 'change', 'chat']
+const named_actions = ['remove', 'play', 'change', 'chat', 'done']
 
 // A chat begun from the workflow's panel, by the id of the agent that began it: its host says so
 // as it joins, while it is on the workflow's board.
@@ -327,6 +340,17 @@ function post_chat(workflow: Workflow, chat: unknown, registry: BoardRegistry) {
   const kept = registry.workflows().chat_add(workflow.id, chat)
   assert(!kept.ok || kept.workflow?.chats?.includes(chat) === true, 'the chat asked is kept')
   return change_response(kept)
+}
+
+// The agent says the workflow's work is done, and why, in a line.
+function post_done(workflow: Workflow, why: unknown, registry: BoardRegistry) {
+  const line = workflow_done_clean(why)
+
+  if (line === null) return json_error(400, 'invalid_why', 'Say why it is done in a short line.')
+
+  const change = registry.workflows().done(workflow.id, line)
+  assert(!change.ok || change.workflow?.schedule?.done?.at_ms !== null, 'one done has ended')
+  return change_response(change)
 }
 
 function post_named(
@@ -352,6 +376,8 @@ function post_named(
   }
 
   if (input.action === 'remove') return change_response(workflows.remove(id))
+
+  if (input.action === 'done') return post_done(workflow, input.why, registry)
 
   if (input.action === 'chat') return post_chat(workflow, input.chat, registry)
 
@@ -419,5 +445,6 @@ async function workflows_post(request: Request, context: WorkflowsContext) {
     return post_named(input, asker, context.registry, thinking, fallback)
   }
 
-  return json_error(400, 'invalid_action', 'An action is add, change, remove, play, stop or chat.')
+  const message = 'An action is add, change, remove, play, stop, done or chat.'
+  return json_error(400, 'invalid_action', message)
 }

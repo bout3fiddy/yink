@@ -5,40 +5,47 @@ EXTENDS Naturals, Sequences
 \* due time runs at most once and a host down for several runs once on return.
 \* Runs beyond the bound are refused, and the due time still moves on. A
 \* schedule may have a window, a first and a last day: a due time outside it, or
-\* a moment past its end, runs nothing and only moves on.
+\* a moment past its end, runs nothing and only moves on. A schedule may end when
+\* its agent says it is done: from then nothing runs, until it is switched on anew.
 CONSTANTS Period, Last, RunsMax, SwitchesMax, Start, End,
-          SplitDue, CatchUp, IgnoreOff, IgnoreWindow, SkipMissed
-VARIABLES clock, due, decided, passed, pending, on, switches
-vars == <<clock, due, decided, passed, pending, on, switches>>
+          SplitDue, CatchUp, IgnoreOff, IgnoreWindow, SkipMissed, IgnoreDone
+VARIABLES clock, due, decided, passed, pending, on, switches, done
+vars == <<clock, due, decided, passed, pending, on, switches, done>>
 After(c) == ((c \div Period) + 1) * Period
 Within(d, c) == Start <= d /\ d <= End /\ c <= End
 Init == /\ clock = 0 /\ due = 0 /\ decided = <<>> /\ passed = <<>> /\ pending = FALSE
-        /\ on = TRUE /\ switches = 0
+        /\ on = TRUE /\ switches = 0 /\ done = FALSE
 \* Time passes whether or not the host is up to see it.
 Tick == /\ clock < Last /\ clock' = clock + 1
-        /\ UNCHANGED <<due, decided, passed, pending, on, switches>>
+        /\ UNCHANGED <<due, decided, passed, pending, on, switches, done>>
 \* SkipMissed: a due time found already past on restart is passed over.
 Fire == /\ (on \/ IgnoreOff) /\ ~pending /\ clock >= due
-        /\ LET runs == (Within(due, clock) \/ IgnoreWindow) /\ Len(decided) < RunsMax
+        /\ LET runs == (Within(due, clock) \/ IgnoreWindow)
+                      /\ (~done \/ IgnoreDone) /\ Len(decided) < RunsMax
                       /\ ~(SkipMissed /\ clock > due)
            IN /\ decided' = IF runs THEN Append(decided, [due |-> due, at |-> clock])
                             ELSE decided
               /\ passed' = IF runs THEN passed
                            ELSE Append(passed, [due |-> due, at |-> clock,
-                                                full |-> Len(decided) >= RunsMax])
+                                                full |-> Len(decided) >= RunsMax,
+                                                done |-> done])
         /\ IF SplitDue THEN pending' = TRUE /\ UNCHANGED due
            ELSE due' = (IF CatchUp THEN due + Period ELSE After(clock)) /\ UNCHANGED pending
-        /\ UNCHANGED <<clock, on, switches>>
+        /\ UNCHANGED <<clock, on, switches, done>>
 \* SplitDue only: the due time is written after the run, and a crash between
 \* the two writes loses it.
 Advance == /\ pending /\ due' = After(clock) /\ pending' = FALSE
-           /\ UNCHANGED <<clock, decided, passed, on, switches>>
+           /\ UNCHANGED <<clock, decided, passed, on, switches, done>>
 Lost == /\ pending /\ pending' = FALSE
-        /\ UNCHANGED <<clock, due, decided, passed, on, switches>>
+        /\ UNCHANGED <<clock, due, decided, passed, on, switches, done>>
 Switch == /\ switches < SwitchesMax /\ on' = ~on /\ switches' = switches + 1
+          /\ done' = (done /\ on)
           /\ UNCHANGED <<clock, due, decided, passed, pending>>
+\* The agent of a run says the work is done. Said again, nothing changes.
+Say == /\ Len(decided) > 0 /\ ~done /\ done' = TRUE
+       /\ UNCHANGED <<clock, due, decided, passed, pending, on, switches>>
 Restart == UNCHANGED vars
-Next == Tick \/ Fire \/ Advance \/ Lost \/ Switch \/ Restart
+Next == Tick \/ Fire \/ Advance \/ Lost \/ Switch \/ Say \/ Restart
 Spec == Init /\ [][Next]_vars /\ WF_vars(Fire) /\ WF_vars(Advance)
 
 Runs == 1..Len(decided)
@@ -50,6 +57,8 @@ InWindow == \A i \in Runs : Within(decided[i].due, decided[i].at)
 \* A due time inside the window, found while the window is open, runs, however
 \* late the host came back to it, unless the runs are full.
 MissedRun == \A i \in 1..Len(passed) : ~Within(passed[i].due, passed[i].at) \/ passed[i].full
+                                      \/ passed[i].done
 StartsOnlyOn == [][Len(decided') > Len(decided) => on]_vars
+NothingAfterDone == [][Len(decided') > Len(decided) => ~done]_vars
 Fires == <>[]on => \A t \in 0..Last : (due = t /\ clock >= t) ~> due > t
 =============================================================================

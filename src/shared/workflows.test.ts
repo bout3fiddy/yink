@@ -11,6 +11,7 @@ import {
   workflow_change,
   workflow_chat_add,
   workflow_chats_max,
+  workflow_done,
   workflow_remove,
   workflow_request_text,
   workflows_board_removed,
@@ -216,4 +217,33 @@ test('a workflow fallback must be a different model than its primary', () => {
   const collided = workflow_change(other_provider.state, wid(1), { thinking: opus })
   expect(collided.ok && collided.workflow?.thinking).toEqual(opus)
   expect(collided.ok && collided.workflow?.fallback).toBeNull()
+})
+
+test('the agent of a run ends a workflow that runs until it is done, once', () => {
+  const settings = { days: [1] as const, minute: 540, due_ms: 1, on: true, from: null, until: null }
+  const base = { id: wid(1), name: 'Check', board, recipe: 'Check the list.' }
+  const means = 'Everything on the list is proved done'
+  const schedule = { ...settings, done: { at_ms: null, why: null } }
+  const made = workflow_add(workflows_empty(), { ...base, schedule, done_means: means }, 1)
+  if (!made.ok) throw new Error(made.code)
+  const text = workflow_request_text(made.state.workflows[0]!)
+  expect(text).toContain(means)
+  expect(text).toContain(`yink workflow-done --binding <your binding> --id ${wid(1)}`)
+  const done = workflow_done(made.state, wid(1), 'All six are proved.', 7)
+  if (!done.ok || !done.workflow) throw new Error('refused')
+  expect(done.workflow.schedule?.done).toEqual({ at_ms: 7, why: 'All six are proved.' })
+  expect(workflow_request_text(done.workflow)).not.toContain('workflow-done')
+  const again = workflow_done(done.state, wid(1), 'Said twice.', 9)
+  expect(again.ok && again.state).toBe(done.state)
+  expect(workflow_done(done.state, wid(9), 'Gone.', 9)).toMatchObject({ code: 'not_found' })
+
+  // One with another end is not its agent's to end, and it has one end at a time.
+  const never = workflow_change(made.state, wid(1), { schedule: settings })
+  if (!never.ok) throw new Error(never.code)
+  expect(workflow_done(never.state, wid(1), 'Done.', 9)).toMatchObject({ code: 'invalid' })
+  const both = { ...made.state.workflows[0]!, schedule: { ...schedule, until: '2027-01-31' } }
+  expect(workflows_state_valid({ ...made.state, workflows: [both] })).toBe(false)
+  const longest = { ...made.state.workflows[0]!, name: 'n'.repeat(60), recipe: 'r'.repeat(3000) }
+  const text_longest = workflow_request_text({ ...longest, done_means: 'm'.repeat(120) })
+  expect(text_longest.length).toBeLessThanOrEqual(4000)
 })

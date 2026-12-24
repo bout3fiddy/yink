@@ -1,8 +1,8 @@
 // When a workflow runs, on the panel its sheet stands on. It is always played by hand, with Play
 // on Home: that row says so. A schedule can be switched on too: some days of the week at a time
-// of day on the Mac's clock, from a first day and until a last one, each left open if the person
-// likes. Switched off, it keeps its days, time and days between for when it is on again. Past its
-// last day it has ended, and Play still runs the workflow. Done saves it, and so do Back and the
+// of day on the Mac's clock, from a first day, until its agent says it is done, until a last day,
+// or with no end. Switched off, it keeps its settings for when it is on again. Past its last day,
+// or done, it has ended, and Play still runs the workflow. Done saves it, and so do Back and the
 // sheet put away any other way: what was set is never lost unsaid. What is wrong is said here,
 // as it is set. Nothing else starts a workflow (formal/Workflows.md).
 
@@ -20,7 +20,7 @@ import type { Workflow } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
 import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { Button } from './button'
-import { icon_back, icon_next } from './icons'
+import { icon_back, icon_check_small, icon_next } from './icons'
 import { Fold, Grow } from './motion'
 import { SwitchRow } from './settings_parts'
 import {
@@ -48,6 +48,7 @@ import {
   schedule_stands,
   schedule_write,
   minute_text,
+  when_words,
   window_trouble,
   type ScheduleWrite,
 } from './workflow_words'
@@ -76,6 +77,9 @@ function sent(id: string, write: ScheduleWrite): (() => Promise<WorkflowWrite>) 
   return () => workflow_schedule(id, schedule)
 }
 
+// How a schedule stops: once its agent says it is done, on a last day, or never.
+type End = 'done' | string | null
+
 // The sheet's settings, as the schedule kept them or as a new one starts: weekdays at 9 am.
 function use_asked(workflow: Workflow) {
   const kept = workflow.schedule
@@ -84,8 +88,16 @@ function use_asked(workflow: Workflow) {
   const [time, time_set] = useState(kept === null ? '09:00' : minute_text(kept.minute))
   const [from, from_set] = useState<string | null>(kept?.from ?? null)
   const [until, until_set] = useState<string | null>(kept?.until ?? null)
-  const asked = { on, days, time, from, until }
-  const set = { on_set, days_set, time_set, from_set, until_set }
+  const [done, done_set] = useState(kept?.done !== undefined)
+  const [again, again_set] = useState(false)
+  const asked = { on, days, time, from, until, done, again }
+  // One way to stop at a time. Done chosen once its agent has said so begins it anew.
+  const end_set = (end: End) => {
+    done_set(end === 'done')
+    again_set(end === 'done' && kept?.done?.at_ms != null)
+    until_set(end === 'done' ? null : end)
+  }
+  const set = { on_set, days_set, time_set, from_set, end_set }
   return { asked, set }
 }
 
@@ -171,10 +183,12 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   const now_ms = Date.now()
   const { days, time, from, until } = asked
   const kept_until = workflow.schedule?.until ?? null
+  const has_done = workflow.schedule?.done !== undefined
   const chosen = schedule_chosen(days, time)
   const trouble =
     window_trouble(kept_until, from, until, now_ms) ?? ('missing' in chosen ? chosen.missing : null)
-  const ended = trouble === null && schedule_stands(workflow.schedule, now_ms) === 'ended'
+  const stands = schedule_stands(workflow.schedule, now_ms)
+  const ended = trouble === null && stands === 'ended' && asked.done === has_done && !asked.again
   const [before, after] = sentence_split(sentence_parts(asked, now_ms), open)
   const say = (part: SentencePart, key: number) => (
     <Said key={key} part={part} open={open} toggle={open_set} />
@@ -185,7 +199,15 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
         <p className="workflow-when__line">{before.map(say)}</p>
         <Fold open={open !== null} className="workflow-when__fold">
           <Grow>
-            {open !== null && <Setter part={open} asked={asked} set={set} now_ms={now_ms} />}
+            {open !== null && (
+              <Setter
+                part={open}
+                asked={asked}
+                set={set}
+                now_ms={now_ms}
+                means={workflow.done_means ?? null}
+              />
+            )}
           </Grow>
         </Fold>
         {after.length > 0 && (
@@ -201,11 +223,18 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
           data-trouble={trouble !== null || undefined}
           role={trouble === null ? undefined : 'alert'}
         >
-          {trouble ?? `Ended ${date_said(kept_until!, now_ms)}. Play still runs it.`}
+          {trouble ?? ended_said(workflow, now_ms)}
         </p>
       )}
     </div>
   )
+}
+
+// Why nothing runs on it now: what its agent said when it was done, or its last day gone.
+function ended_said(workflow: Workflow, now_ms: number): string {
+  const why = workflow.schedule?.done?.why ?? null
+  const said = when_words(workflow, now_ms)
+  return why === null ? `${said}. Play still runs it.` : `${said}: ${why}`
 }
 
 type Part = 'days' | 'time' | 'from' | 'until'
@@ -213,7 +242,7 @@ type SentencePart = { text: string; word?: Part; name?: string }
 
 // "Every weekday at 9 am, starting today, with no end.", its words each named for what they set.
 function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
-  const { days, time, from, until } = asked
+  const { days, time, from, until, done } = asked
   const at = schedule_minute_read(time)
   return [
     { text: 'Every ' },
@@ -230,11 +259,11 @@ function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
       word: 'from',
       name: 'First day',
     },
-    { text: until === null ? ', with ' : ', until ' },
+    { text: done || until !== null ? ', until ' : ', with ' },
     {
-      text: until === null ? 'no end' : date_said(until, now_ms),
+      text: done ? 'it’s done' : until === null ? 'no end' : date_said(until, now_ms),
       word: 'until',
-      name: 'Last day',
+      name: 'Stops',
     },
     { text: '.' },
   ]
@@ -293,28 +322,84 @@ function Said({ part, open, toggle }: SaidProps) {
   )
 }
 
-type SetterProps = { part: Part; now_ms: number } & Asked
+type SetterProps = { part: Part; now_ms: number; means: string | null } & Asked
 
-// What opens under a word: the days to paint, the arc of the day, or two weeks to choose from.
-function Setter({ part, asked, set, now_ms }: SetterProps) {
+// What opens under a word: the days to paint, the arc of the day, two weeks to choose from, or
+// the ways to stop.
+function Setter({ part, asked, set, now_ms, means }: SetterProps) {
   if (part === 'days') return <PaintedWeek days={asked.days} set={set.days_set} />
 
   if (part === 'time') return <DayArc time={asked.time} set={set.time_set} />
 
   const today = today_iso(now_ms)
-  const chosen = part === 'from' ? (asked.from ?? today) : asked.until
+
+  if (part === 'until') return <Ends asked={asked} set={set} today={today} means={means} />
+
   return (
     <Fortnight
-      key={part}
-      name={part === 'from' ? 'First day' : 'Last day'}
-      chosen={chosen}
+      name="First day"
+      chosen={asked.from ?? today}
       today={today}
       runs={(date) => runs_on(date, asked, today)}
-      pick={(date) =>
-        part === 'from' ? set.from_set(date === today ? null : date) : set.until_set(date)
-      }
-      open_end={part === 'until' ? () => set.until_set(null) : null}
+      pick={(date) => set.from_set(date === today ? null : date)}
     />
+  )
+}
+
+type EndsProps = { today: string; means: string | null } & Asked
+
+// The ways to stop, one chosen: once its agent says it is done, on a day chosen from the two
+// weeks that open under the row, or never. The tick moves to a day once one is pressed.
+function Ends({ asked, set, today, means }: EndsProps) {
+  const [dating, dating_set] = useState(asked.until !== null)
+  const choose = (end: 'done' | null) => {
+    dating_set(false)
+    set.end_set(end)
+  }
+  return (
+    <div className="workflow-when__ends" role="radiogroup" aria-label="Stops">
+      <EndRow
+        name="When it’s done"
+        line={means ?? 'Its agent says when'}
+        chosen={asked.done}
+        choose={() => choose('done')}
+      />
+      <EndRow name="On a date" chosen={asked.until !== null} choose={() => dating_set(true)} />
+      <Fold open={dating}>
+        <Fortnight
+          name="Last day"
+          chosen={asked.until}
+          today={today}
+          runs={(date) => runs_on(date, asked, today)}
+          pick={set.end_set}
+        />
+      </Fold>
+      <EndRow
+        name="No end"
+        chosen={!asked.done && asked.until === null}
+        choose={() => choose(null)}
+      />
+    </div>
+  )
+}
+
+type EndRowProps = { name: string; line?: string; chosen: boolean; choose: () => void }
+
+function EndRow({ name, line, chosen, choose }: EndRowProps) {
+  return (
+    <Button
+      kind="row"
+      className="workflow-when__end"
+      role="radio"
+      aria-checked={chosen}
+      onClick={choose}
+    >
+      <span className="workflow-when__words">
+        <span className="workflow-when__name">{name}</span>
+        {line !== undefined && <span className="workflow-when__hint">{line}</span>}
+      </span>
+      {chosen && icon_check_small}
+    </Button>
   )
 }
 
@@ -558,13 +643,12 @@ type FortnightProps = {
   today: string
   runs: (date: string) => boolean
   pick: (date: string) => void
-  open_end: (() => void) | null
 }
 
 // Two weeks of days, from the Monday of the chosen day's week, to step back and on by a week:
 // days gone cannot be chosen, the chosen day is pale moss, and a green dot marks each day the
-// schedule runs. The last day can be left open again.
-function Fortnight({ name, chosen, today, runs, pick, open_end }: FortnightProps) {
+// schedule runs.
+function Fortnight({ name, chosen, today, runs, pick }: FortnightProps) {
   const [monday, monday_set] = useState(() => monday_of(chosen ?? today))
   const this_year = Number(today.slice(0, 4))
   const first = monday_of(today)
@@ -615,13 +699,6 @@ function Fortnight({ name, chosen, today, runs, pick, open_end }: FortnightProps
             </span>
           ))}
       </div>
-      {open_end !== null && chosen !== null && (
-        <div className="workflow-when__setter-foot">
-          <Button kind="action" onClick={open_end}>
-            No end
-          </Button>
-        </div>
-      )}
     </div>
   )
 }

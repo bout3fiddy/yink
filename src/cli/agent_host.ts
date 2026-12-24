@@ -248,6 +248,7 @@ export function about_said(binding_file: string, { workflow, run }: WorkflowAbou
     `Read the workflow, its recipe, schedule, model and last run with: ${read}.`,
     `Change it with: ${change} (see yink workflow-change --help). Look at its earlier runs and`,
     'what they produced when the person asks, or when that helps. Say what you changed.',
+    'Where it runs until it is done, say what done means in one short line with --done-means.',
   ].join(' ')
 }
 

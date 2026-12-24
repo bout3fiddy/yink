@@ -29,11 +29,17 @@ import {
   type Decisions,
 } from '../shared/workflow_runs'
 import type { Schedule, ScheduleDate } from '../shared/workflow_schedule'
-import { schedule_after, type Weekday, type ZoneOffset } from '../shared/workflow_schedule'
+import {
+  schedule_after,
+  schedule_done_open,
+  type Weekday,
+  type ZoneOffset,
+} from '../shared/workflow_schedule'
 import {
   workflow_add,
   workflow_change,
   workflow_chat_add,
+  workflow_done,
   workflow_id_pattern,
   workflow_remove,
   workflow_request_text,
@@ -70,6 +76,9 @@ export type ScheduleAsked = {
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
   readonly on: boolean
+
+  // Runs until its agent says it is done, in place of a last day.
+  readonly done?: boolean
 }
 
 // A workflow as an asker adds it, and what a change may ask: its words, its schedule's
@@ -81,6 +90,7 @@ export type WorkflowAsked = {
   readonly schedule: ScheduleAsked | null
   readonly thinking?: WorkflowThinking | null
   readonly fallback?: WorkflowThinking | null
+  readonly done_means?: string
 }
 
 export type WorkflowEditAsked = {
@@ -90,6 +100,7 @@ export type WorkflowEditAsked = {
   readonly scheduled?: boolean
   readonly thinking?: WorkflowThinking | null
   readonly fallback?: WorkflowThinking | null
+  readonly done_means?: string
 }
 
 export const model_always = 'A workflow always has a model.'
@@ -212,7 +223,7 @@ export class Workflows {
   }
 
   // Its next due time is worked out from now, so one switched on again runs nothing missed
-  // while it was off.
+  // while it was off; and one that runs until it is done begins anew.
   private schedule_of(asked: ScheduleAsked | null): Schedule | null {
     if (asked === null) return null
 
@@ -221,7 +232,8 @@ export class Workflows {
     assert(due_ms > now_ms, 'a schedule is first due after now')
     assert(asked.days.length > 0, 'a schedule names its days')
     const { days, minute, from, until, on } = asked
-    return { days, minute, due_ms, on, from, until }
+    const done = asked.done === true ? { done: schedule_done_open } : {}
+    return { days, minute, due_ms, on, from, until, ...done }
   }
 
   // The schedule a change asks for: new settings, or the ones it has switched on or off.
@@ -239,7 +251,13 @@ export class Workflows {
     if (prior === null) return edit.scheduled ? null : undefined
 
     assert(prior.days.length > 0, 'a schedule kept has its days')
-    return edit.scheduled === prior.on ? prior : this.schedule_of({ ...prior, on: edit.scheduled })
+
+    if (edit.scheduled === prior.on) return prior
+
+    // Off, it keeps what its agent said; on again, it begins anew.
+    if (!edit.scheduled) return { ...prior, on: false }
+
+    return this.schedule_of({ ...prior, on: true, done: prior.done !== undefined })
   }
 
   add(input: WorkflowAsked) {
@@ -265,11 +283,21 @@ export class Workflows {
     const words = {
       name: edit.name,
       recipe: edit.recipe,
+      done_means: edit.done_means,
       thinking: edit.thinking,
       fallback: edit.fallback,
     }
     const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
+    return change
+  }
+
+  // Its agent says the work is done: the schedule has ended, and why.
+  done(id: string, why: string): WorkflowChange {
+    assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
+    assert(why.length > 0, 'a workflow done says why')
+    const change = this.commit(workflow_done(this.read(), id, why, this.ports.now_ms()))
+    assert(!change.ok || change.workflow?.id === id, 'the workflow done is the one named')
     return change
   }
 

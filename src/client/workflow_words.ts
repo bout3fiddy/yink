@@ -49,12 +49,17 @@ export function schedule_stands(schedule: Schedule | null, now_ms: number): Sche
 }
 
 // When it runs, as the list and the When row say it: by hand, on its schedule too, or by hand
-// again once the schedule's last day has passed: "Manual", "Fridays 6 pm", "Ended 31 Jan".
+// again once its last day has passed or its agent has said it is done: "Manual", "Fridays 6 pm",
+// "Ended 31 Jan", "Done 24 Dec".
 export function when_words(workflow: Workflow, now_ms: number): string {
   const schedule = workflow.schedule
   const stands = schedule_stands(schedule, now_ms)
 
   if (schedule === null || stands === 'none' || stands === 'off') return 'Manual'
+
+  const done_ms = schedule.done?.at_ms ?? null
+
+  if (done_ms !== null) return `Done ${date_said(today_iso(done_ms), now_ms)}`
 
   if (stands === 'ended') return `Ended ${date_said(schedule.until!, now_ms)}`
 
@@ -287,6 +292,7 @@ export type ScheduleWrite =
       readonly minute: number
       readonly from: ScheduleDate | null
       readonly until: ScheduleDate | null
+      readonly done: boolean
       readonly on: boolean
     }
   | { readonly kind: 'missing'; readonly missing: string }
@@ -297,11 +303,16 @@ type Asked = {
   readonly time: string
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
+
+  // It runs until its agent says it is done; `again`, chosen anew after the agent had said so.
+  readonly done: boolean
+  readonly again: boolean
 }
 
 export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: number): ScheduleWrite {
   const chosen = schedule_chosen(asked.days, asked.time)
-  const { from, until, on } = asked
+  const { from, until, done, on } = asked
+  assert(!done || until === null, 'until done, there is no last day')
 
   if ('missing' in chosen) {
     if (on) return { kind: 'missing', missing: chosen.missing }
@@ -318,10 +329,14 @@ export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: numb
     kept.minute === chosen.minute &&
     kept.days.join() === chosen.days.join() &&
     kept.from === from &&
-    kept.until === until
+    kept.until === until &&
+    (kept.done !== undefined) === done &&
+    !asked.again
 
   if (!same)
-    return kept === null && !on ? { kind: 'none' } : { kind: 'set', ...chosen, from, until, on }
+    return kept === null && !on
+      ? { kind: 'none' }
+      : { kind: 'set', ...chosen, from, until, done, on }
 
   return kept.on === on ? { kind: 'none' } : { kind: 'switch', on }
 }

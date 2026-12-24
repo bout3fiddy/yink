@@ -145,6 +145,7 @@ export const features = {
       'workflow-change',
       'workflow-play',
       'workflow-stop',
+      'workflow-done',
       'workflow-remove',
     ],
     // The Workflows tab on Home and a project's page, a workflow's sheet, its When sheet, the

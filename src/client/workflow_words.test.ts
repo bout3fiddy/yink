@@ -206,7 +206,8 @@ test('the days of a window, and a time, are said as the schedule says them', () 
 
 test('Done switches a kept schedule, keeping its settings, or sets them as asked', () => {
   const kept = { ...daily, days: [5] as const, minute: 18 * 60, until: '2027-01-31' }
-  const asked = { on: true, days: [5], time: '18:00', from: null, until: '2027-01-31' }
+  const window = { from: null, until: '2027-01-31' }
+  const asked = { on: true, days: [5], time: '18:00', ...window, done: false, again: false }
   expect(schedule_write(kept, asked, now_ms)).toEqual({ kind: 'none' })
   const off = { kind: 'switch', on: false } as const
   expect(schedule_write(kept, { ...asked, on: false }, now_ms)).toEqual(off)
@@ -217,6 +218,7 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
     minute: 9 * 60 + 30,
     from: null,
     until: '2027-01-31',
+    done: false,
     on: true,
   })
   expect(schedule_write(null, { ...asked, on: false }, now_ms)).toEqual({ kind: 'none' })
@@ -242,6 +244,24 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
   const ended = { ...kept, until: '2026-03-01' }
   const late = { ...asked, until: '2026-03-01', time: '09:30' }
   expect(schedule_write(ended, late, now_ms)).toMatchObject({ kind: 'set' })
+})
+
+test('until it is done is said and saved as an end of its own, and begins anew', () => {
+  const open = { ...daily, done: { at_ms: null, why: null } }
+  const said = { ...daily, done: { at_ms: now_ms, why: 'All six are proved.' } }
+  expect(schedule_stands(open, now_ms)).toBe('on')
+  expect(when_words(workflow(1, open), now_ms)).toBe('Daily 9 am')
+  expect(schedule_stands(said, now_ms)).toBe('ended')
+  expect(when_words(workflow(1, said), now_ms)).toMatch(/^Done 1\d Dec$/u)
+  const days = [...daily.days]
+  const settings = { on: true, days, time: '09:00', from: null, until: null }
+  const asked = { ...settings, done: true, again: false }
+  expect(schedule_write(open, asked, now_ms)).toEqual({ kind: 'none' })
+  expect(schedule_write(said, asked, now_ms)).toEqual({ kind: 'none' })
+  expect(schedule_write(said, { ...asked, again: true }, now_ms)).toMatchObject({ kind: 'set' })
+  expect(schedule_write(daily, asked, now_ms)).toMatchObject({ kind: 'set', done: true })
+  const never = schedule_write(open, { ...asked, done: false }, now_ms)
+  expect(never).toMatchObject({ kind: 'set', done: false, until: null })
 })
 
 test('a window says what is wrong with it before Done is pressed', () => {

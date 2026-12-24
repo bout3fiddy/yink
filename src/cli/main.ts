@@ -33,7 +33,7 @@ const bound = { ...options_common, binding: string_option }
 const workflow_fields = {
   ...bound, name: string_option, recipe: string_option, at: string_option,
   days: string_option, from: string_option, until: string_option, schedule: string_option,
-  model: string_option, thinking: string_option,
+  model: string_option, thinking: string_option, 'done-means': string_option,
 } as const
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
@@ -171,6 +171,7 @@ const options_by_command = {
   'workflow-change': { ...workflow_fields, id: string_option },
   'workflow-play': { ...bound, id: string_option, key: string_option },
   'workflow-stop': { ...bound, run: string_option },
+  'workflow-done': { ...bound, id: string_option, why: string_option },
   'workflow-remove': { ...bound, id: string_option },
   'telemetry-summary': { ...options_common, days: string_option },
   'feed-list': options_common,
