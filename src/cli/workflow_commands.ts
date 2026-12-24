@@ -236,7 +236,7 @@ function thinking_of(
 
   // A model changed is found again among the agents; only its level changed, it stays theirs.
   const agent = model === undefined && prior !== null ? { agent: prior.agent } : {}
-  return { ...agent, model: named, effort: effort === 'none' ? null : effort }
+  return { ...agent, model: named, effort: thinking === 'none' ? null : effort }
 }
 
 // The fields an add or a change sends: its words, its schedule, the schedule switched, and
