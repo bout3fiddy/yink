@@ -11,6 +11,7 @@ import { chat_wait_ms } from '../shared/constants'
 import {
   path_todos,
   todo_date_valid,
+  todo_epoch_pattern,
   todo_event_pattern,
   todo_id_pattern,
   todo_key_clean,
@@ -68,20 +69,43 @@ async function todos_get(
     return json_error(403, 'agent_forbidden', 'A board binding may only add to-dos.')
   }
   const since = url.searchParams.get('since')
+  const epoch = url.searchParams.get('epoch')
   if (since !== null && !/^\d{1,15}$/u.test(since)) {
     return json_error(400, 'invalid_since', 'Name a non-negative version number.')
   }
+  if (epoch !== null && !todo_epoch_pattern.test(epoch)) {
+    return json_error(400, 'invalid_epoch', 'Name a valid to-do epoch.')
+  }
   const wanted = since === null ? null : Number(since)
+  assert(
+    epoch === null || todo_epoch_pattern.test(epoch),
+    'a request epoch is sixteen hex digits',
+  )
   const now_ms = registry.now_ms()
   const current = registry.todos.read(now_ms)
+  assert(
+    current.epoch === undefined || todo_epoch_pattern.test(current.epoch),
+    'a stored epoch is sixteen hex digits',
+  )
+  const same_epoch = epoch === null ? current.epoch === undefined : epoch === current.epoch
+  const same_version = wanted !== null && wanted === current.version
 
-  if (wanted !== null && wanted === current.version) {
+  if (same_version && (same_epoch || epoch === null)) {
     await wait_for_change(request, registry.todos, wait_ms)
   }
 
   const latest = registry.todos.read(registry.now_ms())
-  if (wanted !== null && wanted === latest.version) {
-    return json_no_store({ version: latest.version, unchanged: true })
+  if (
+    wanted !== null &&
+    wanted === latest.version &&
+    same_epoch &&
+    latest.epoch === current.epoch
+  ) {
+    return json_no_store({
+      version: wanted,
+      ...(latest.epoch !== undefined ? { epoch: latest.epoch } : {}),
+      unchanged: true,
+    })
   }
 
   return json_no_store(latest)

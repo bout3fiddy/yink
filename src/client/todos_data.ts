@@ -47,8 +47,9 @@ function state_parse(raw: unknown): TodoState | null {
   return todos_state_valid(raw) ? raw : null
 }
 
-export function todos_read(since: number | null, gone: AbortSignal) {
-  const query = since === null ? '' : `?since=${since}`
+export function todos_read(since: number | null, gone: AbortSignal, epoch?: string) {
+  const query =
+    since === null ? '' : epoch !== undefined ? `?since=${since}&epoch=${epoch}` : `?since=${since}`
   const signal = signal_within(request_timeout_ms, gone)
   const ask = since === null ? poll_fetch : held_fetch
   return ask(path_todos + query, { cache: 'no-store', signal })
@@ -61,8 +62,9 @@ async function poll_loop(): Promise<void> {
     const abort = new AbortController()
     controller = abort
     const since = snapshot.phase === 'current' ? snapshot.state.version : null
+    const since_epoch = snapshot.phase === 'current' ? snapshot.state.epoch : undefined
     try {
-      const response = await todos_read(since, abort.signal)
+      const response = await todos_read(since, abort.signal, since_epoch)
       if (abort.signal.aborted) return
       if (response.status === 404) {
         publish({ phase: 'closed', state: null })

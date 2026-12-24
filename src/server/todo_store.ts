@@ -5,6 +5,7 @@
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
+  todo_epoch_pattern,
   todos_add,
   todos_board_mute,
   todos_delete,
@@ -28,50 +29,96 @@ import { envelope_decode, envelope_encode, StorageError, type Disk } from './sto
 const file_name = 'todos.state'
 export const todos_watchers_max = 64
 
-function state_read(disk: Disk): TodoState {
+let lineage_saved = false
+
+function todo_epoch_random(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8))
+  const epoch = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  assert(todo_epoch_pattern.test(epoch), 'a generated todo epoch is sixteen hex digits')
+  return epoch
+}
+
+type StateRead = {
+  readonly state: TodoState
+  readonly recovered: boolean
+  readonly present: boolean
+}
+
+function state_read(disk: Disk): StateRead {
   assert(typeof disk.read === 'function', 'todos reads through the board disk')
   // A transient read failure must never become an empty file on the next edit.
   const bytes = disk.read(file_name)
-  if (bytes === null || bytes.byteLength > todos_state_bytes_max) return todos_empty()
+  if (bytes === null) return { state: todos_empty(), recovered: false, present: false }
+  if (bytes.byteLength > todos_state_bytes_max) {
+    return { state: todos_empty(), recovered: true, present: true }
+  }
   const decoded = envelope_decode(bytes, 'todos')
-  if (!decoded.ok) return todos_empty()
+  if (!decoded.ok) return { state: todos_empty(), recovered: true, present: true }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
     const parsed: unknown = JSON.parse(text)
-    return todos_state_valid(parsed) ? parsed : todos_empty()
+    return todos_state_valid(parsed)
+      ? { state: parsed, recovered: false, present: true }
+      : { state: todos_empty(), recovered: true, present: true }
   } catch {
-    return todos_empty()
+    return { state: todos_empty(), recovered: true, present: true }
   }
 }
 
 export class TodoStore {
   private state: TodoState | null = null
+  private recovered = false
+  private saved_once = false
   private readonly watchers = new Set<() => void>()
 
-  constructor(private readonly disk: Disk) {
+  constructor(
+    private readonly disk: Disk,
+    private readonly epoch_create: () => string = todo_epoch_random,
+  ) {
     assert(typeof disk.read === 'function', 'todo store has a disk')
     assert(typeof disk.write_atomic === 'function', 'todo store can write atomically')
   }
 
+  private load(): TodoState {
+    assert(this.state === null, 'a load fills an unloaded store')
+    const loaded = state_read(this.disk)
+    this.recovered = loaded.recovered
+    if (loaded.present) lineage_saved = true
+    return loaded.state
+  }
+
   private save(state: TodoState): void {
     assert(todos_state_valid(state), 'only valid todo state reaches disk')
-    const payload = new TextEncoder().encode(JSON.stringify(state))
+    const stamped =
+      !this.saved_once && (this.recovered || lineage_saved) && state.epoch === undefined
+        ? { ...state, epoch: this.epoch_create() }
+        : state
+    assert(todos_state_valid(stamped), 'stamped todo state is valid')
+    assert(
+      stamped.epoch === undefined || todo_epoch_pattern.test(stamped.epoch),
+      'a saved epoch is sixteen hex digits',
+    )
+    const payload = new TextEncoder().encode(JSON.stringify(stamped))
     const bytes = envelope_encode({ kind: 'todos', label: '-', payload })
     if (bytes.byteLength > todos_state_bytes_max) throw new StorageError('The todo file is full.')
-    assert(this.state === null || state.version > this.state.version, 'a save advances the clock')
+    assert(this.state === null || stamped.version > this.state.version, 'a save advances the clock')
     assert(bytes.byteLength > payload.byteLength, 'the saved state includes its envelope')
     try {
       this.disk.write_atomic(file_name, bytes)
     } catch (error) {
       // A rename might already have succeeded. Consult the file before any further edit.
       this.state = null
+      this.saved_once = false
       throw error
     }
-    this.state = state
+    this.state = stamped
+    this.recovered = false
+    this.saved_once = true
+    lineage_saved = true
   }
 
   read(now_ms: number): TodoState {
-    if (this.state === null) this.state = state_read(this.disk)
+    if (this.state === null) this.state = this.load()
     const pruned = todos_prune_expired(this.state, now_ms)
     if (pruned.changed) {
       this.save(pruned.state)
@@ -142,7 +189,7 @@ export class TodoStore {
 
   prune_board(board: string): void {
     assert(board_id_pattern.test(board), 'pruning names a board id')
-    const next = todos_prune_board(this.state ?? state_read(this.disk), board)
+    const next = todos_prune_board(this.state ?? this.load(), board)
     if (!next.changed) return
     this.save(next.state)
     this.notify()

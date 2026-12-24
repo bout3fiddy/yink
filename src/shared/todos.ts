@@ -45,6 +45,7 @@ export const todo_id_pattern = /^[0-9a-f-]{8,64}$/u
 export const todo_date_pattern = /^\d{4}-\d{2}-\d{2}$/u
 export const todo_key_pattern = /^[a-z0-9][a-z0-9._:/-]{0,63}$/u
 export const todo_event_pattern = /^[0-9a-f-]{8,64}$/u
+export const todo_epoch_pattern = /^[0-9a-f]{16}$/u
 
 export type TodoItem = {
   readonly id: string
@@ -65,6 +66,7 @@ export type TodoItem = {
 
 export type TodoState = {
   readonly version: number
+  readonly epoch?: string
   readonly items: readonly TodoItem[]
   readonly muted_boards: readonly string[]
   readonly skip_streaks: Readonly<Record<string, number>>
@@ -217,6 +219,12 @@ export function todos_state_valid(value: unknown): value is TodoState {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const state = value as Partial<TodoState>
   if (!time_valid(state.version)) return false
+  if (
+    state.epoch !== undefined &&
+    (typeof state.epoch !== 'string' || !todo_epoch_pattern.test(state.epoch))
+  ) {
+    return false
+  }
   if (!Array.isArray(state.items) || state.items.length > todos_count_max) return false
   if (!state.items.every(todo_item_valid)) return false
   if (new Set(state.items.map((one) => one.id)).size !== state.items.length) return false
