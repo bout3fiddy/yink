@@ -15,14 +15,17 @@ import {
   data_widget_read,
   feed_name_valid,
   feed_rows_max,
+  feed_sql_bytes_max,
   state_defaults_read,
   type SqlRow,
   type SqlValue,
   type WidgetKind,
 } from '../shared/data_feed'
+import { native_edit_bytes_max } from '../shared/native_scene'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
+import { file_read_bounded } from './proposal_reader'
 
 export type FeedOptions = Options & {
   readonly feed?: string
@@ -54,6 +57,7 @@ type TableSchema = {
 }
 
 const query_help = { action: 'fix_usage' as const, command: 'yink feed-query --help' }
+const scene_file_bytes_max = 64 * 1024 * 1024
 
 function feeds_dir(): string {
   return path.join(data_directory(), 'feeds')
@@ -136,15 +140,24 @@ function parse_params(
 
 function read_text_or_stdin(
   file_path: string,
+  bytes_max: number,
 ): { ok: true; text: string } | { ok: false; error: string } {
-  try {
-    const text =
-      file_path === '-'
-        ? fs.readFileSync(0, 'utf8')
-        : fs.readFileSync(path.resolve(file_path), 'utf8')
-    return { ok: true, text }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  if (file_path === '-') {
+    try {
+      return { ok: true, text: fs.readFileSync(0, 'utf8') }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  const read = file_read_bounded(path.resolve(file_path), bytes_max)
+  if (read.kind === 'read') return { ok: true, text: new TextDecoder().decode(read.bytes) }
+  return {
+    ok: false,
+    error:
+      read.kind === 'too_large'
+        ? `the file is over the ${bytes_max} byte limit.`
+        : 'the file cannot be read.',
   }
 }
 
@@ -398,7 +411,7 @@ function column_warnings(role: ColumnRole, columns: readonly string[]): string[]
 function load_scene_defaults(
   scene_path: string,
 ): { ok: true; defaults: Record<string, SqlValue> } | { ok: false; outcome: Outcome } {
-  const loaded = read_text_or_stdin(scene_path)
+  const loaded = read_text_or_stdin(scene_path, scene_file_bytes_max)
   if (!loaded.ok) {
     return {
       ok: false,
@@ -548,7 +561,7 @@ function check_record_queries(
 function load_edit_json(
   edit_path: string,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; outcome: Outcome } {
-  const loaded = read_text_or_stdin(edit_path)
+  const loaded = read_text_or_stdin(edit_path, native_edit_bytes_max)
   if (!loaded.ok) {
     return {
       ok: false,
@@ -646,7 +659,7 @@ function read_query_sql(
   options: FeedOptions,
 ): { ok: true; sql: string } | { ok: false; outcome: Outcome } {
   if (options.file) {
-    const loaded = read_text_or_stdin(options.file)
+    const loaded = read_text_or_stdin(options.file, feed_sql_bytes_max)
     if (!loaded.ok) {
       const msg = sentence(`Could not read --file: ${loaded.error}`)
       return { ok: false, outcome: failure('file_error', msg, query_help) }
@@ -654,7 +667,7 @@ function read_query_sql(
     return { ok: true, sql: loaded.text }
   }
   if (options.sql === '-') {
-    const loaded = read_text_or_stdin('-')
+    const loaded = read_text_or_stdin('-', feed_sql_bytes_max)
     if (!loaded.ok) {
       const msg = sentence(`Could not read SQL from stdin: ${loaded.error}`)
       return { ok: false, outcome: failure('file_error', msg, query_help) }
