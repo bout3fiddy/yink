@@ -55,6 +55,7 @@ import {
   dead_text,
   formats,
   held_release,
+  late_text,
   levels_per_second,
   voice_ability,
   VoiceError,
@@ -379,7 +380,12 @@ export class TalkTake implements TakeShown {
         // Stopped, or the page left, before the microphone opened: it is closed again.
         if (this.opening !== gather) return held_release(held)
 
-        this.begin(editor, gather, held, format, mode, scope)
+        try {
+          this.begin(editor, gather, held, format, mode, scope)
+        } catch (error) {
+          this.stop()
+          this.trouble.set(error instanceof VoiceError ? error.message : late_text)
+        }
       },
       (error: unknown) => {
         if (!(error instanceof VoiceError)) throw error
@@ -469,51 +475,57 @@ export class TalkTake implements TakeShown {
   ): void {
     const rt = scope_runtime(scope)
     const live = () => this.phase.get() === 'running'
+    let run!: Run
     const heard = rt.mending(held, live, this.stop, {
       able: () => true,
       away: () => this.microphone_away(run),
       back: (stream) => this.microphone_back(run, stream),
       paused: () => this.phase.get() === 'paused',
     })
-    const start_tick = () => rt.every(tick_ms, () => this.tick(editor, run))
-    const run: Run = {
-      id: crypto.randomUUID(),
-      editor,
-      mode,
-      page: gather.page,
-      stream: held.stream,
-      turning: false,
-      format,
-      levels: heard.levels,
-      dead: heard.dead,
-      dead_said: false,
-      pause_mic: heard.pause,
-      resume_mic: heard.resume,
-      release: heard.stop,
-      elapsed_ms: rt.elapsed_ms,
-      start_tick,
-      stop_tick: noop,
-      unhook: noop,
-      gather,
-      shapes: gather.shapes,
-      carried: new Set(),
-      segment: null,
-      closing: [],
-      spoken_ms: 0,
-      live_since_ms: rt.elapsed_ms(),
-      window_start_ms: 0,
-      n: 1,
-      queue: Promise.resolve(),
-      queued: 0,
-      upload: { phase: 'recording' },
-    }
-    this.capture.set({ phase: 'running', run })
-    this.segment_start(run)
-    run.stop_tick = start_tick()
-    run.unhook = rt.on_end(this.stop)
+    try {
+      const start_tick = () => rt.every(tick_ms, () => this.tick(editor, run))
+      run = {
+        id: crypto.randomUUID(),
+        editor,
+        mode,
+        page: gather.page,
+        stream: held.stream,
+        turning: false,
+        format,
+        levels: heard.levels,
+        dead: heard.dead,
+        dead_said: false,
+        pause_mic: heard.pause,
+        resume_mic: heard.resume,
+        release: heard.stop,
+        elapsed_ms: rt.elapsed_ms,
+        start_tick,
+        stop_tick: noop,
+        unhook: noop,
+        gather,
+        shapes: gather.shapes,
+        carried: new Set(),
+        segment: null,
+        closing: [],
+        spoken_ms: 0,
+        live_since_ms: rt.elapsed_ms(),
+        window_start_ms: 0,
+        n: 1,
+        queue: Promise.resolve(),
+        queued: 0,
+        upload: { phase: 'recording' },
+      }
+      this.capture.set({ phase: 'running', run })
+      this.segment_start(run)
+      run.stop_tick = start_tick()
+      run.unhook = rt.on_end(this.stop)
 
-    document.addEventListener('visibilitychange', this.hidden)
-    window.addEventListener('pagehide', this.stop)
+      document.addEventListener('visibilitychange', this.hidden)
+      window.addEventListener('pagehide', this.stop)
+    } catch (error) {
+      heard.stop()
+      throw error
+    }
   }
 
   // A microphone that gives nothing makes way for another: what was being said is a phrase as it
