@@ -12,6 +12,7 @@ import {
   useState,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { assert } from '../shared/assert'
 import { AskSize } from './ask_resize'
@@ -61,8 +62,8 @@ export function BottomSheet(props: Props) {
   const { open, title, line, lead, close, children, foot, pull = true, away = close } = props
   const turned = props.turned === true
   use_escape(open, close)
-  const pulling = use_pull_down(close)
   const sheet = use_turned_in(turned)
+  const pulling = use_pull_down(close, pull, sheet)
   // Scrolled, the body runs on under the head: a line says where it is cut.
   const [scrolled, scrolled_set] = useState(false)
 
@@ -162,8 +163,22 @@ const down_px = (event: PointerEvent, press: Press) => event.clientY - press.y -
 
 // A finger on the head draws the sheet down after it; let go far or fast enough, the sheet is
 // put away, and else it goes back up.
-function use_pull_down(close: () => void) {
+function use_pull_down(
+  close: () => void,
+  enabled: boolean,
+  sheet: RefObject<HTMLElement | null>,
+) {
   const press = useRef<Press | null>(null)
+
+  useLayoutEffect(() => {
+    if (enabled) return
+
+    const at = press.current
+    press.current = null
+    if (at === null || at.pull === null || sheet.current === null) return
+
+    pull_show(sheet.current, null)
+  }, [enabled, sheet])
 
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
