@@ -129,7 +129,7 @@ export type DataBoundMeta = {
 }
 
 const forbidden_keywords = new RegExp(
-  '\\b(insert|update|delete|drop|alter|create|replace|' +
+  '\\b(insert|update|delete|drop|alter|create|replace(?!\\s*\\()|' +
     'attach|detach|pragma|vacuum|reindex|load_extension)\\b',
   'i',
 )
