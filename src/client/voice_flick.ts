@@ -244,15 +244,15 @@ export class Flick {
   go_left() {
     this.settle()
     this.measure()
-    if (this.x.to === -this.far) return
-    this.x.to = -this.far
-    this.x.speed = Math.max(-3.2, Math.min(this.x.speed, -0.9))
+    if (this.x.to !== -this.far) {
+      this.x.to = -this.far
+      this.x.speed = Math.max(-3.2, Math.min(this.x.speed, -0.9))
+    }
     this.run()
   }
 
   go_home() {
     this.settle()
-    if (this.x.to === 0 && this.x.at === 0 && this.frame === 0) return
     this.x.to = 0
     this.run()
   }
