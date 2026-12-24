@@ -42,6 +42,9 @@ const file = 'takes.state'
 // Eight takes at their largest, and the sound waiting to be heard as base64.
 export const takes_file_bytes_max = 8 * 1024 * 1024
 
+const takes_dropped_max = 256
+const takes_dropped_ms = 10 * 60_000
+
 type Kept = Omit<Phrase, 'interim'> & {
   // The container the recorder wrote, told by the first piece's first bytes.
   readonly type?: VoiceType
@@ -269,6 +272,8 @@ export class BoardTakes {
   // Not durable: when each take's page last sent a piece. After a restart no take is being
   // recorded until its page sends again.
   private readonly pieced_ms = new Map<string, number>()
+  private readonly dropped = new Map<string, number>()
+  private dropped_until = Number.NEGATIVE_INFINITY
   private rev: number
 
   constructor(
@@ -288,13 +293,18 @@ export class BoardTakes {
   }
 
   // On disk first, then in hand, then told: a failed write changes nothing here.
-  private commit(next: readonly TakeKept[], pieced?: { id: string; elapsed_ms: number }): void {
+  private commit(
+    next: readonly TakeKept[],
+    pieced?: { id: string; elapsed_ms: number },
+    retire?: string,
+  ): void {
     assert(next.length <= takes_kept_max, 'a board keeps a few takes')
     const payload = new TextEncoder().encode(JSON.stringify({ takes: next }))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
     this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
     this.takes = next
     if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
+    if (retire !== undefined) this.retire(retire)
     const waiting = new Set(
       next.flatMap((take) =>
         take.phrases.flatMap((p) => (p.audio.length > 0 ? [key(take.id, p.n)] : [])),
@@ -319,6 +329,34 @@ export class BoardTakes {
     return since_ms <= hearer_fresh_ms
   }
 
+  private expire_dropped(now: number): void {
+    assert(Number.isSafeInteger(now) && now >= 0, 'elapsed time is a whole count')
+    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
+    for (const [id, at] of this.dropped) {
+      if (now - at > takes_dropped_ms) this.dropped.delete(id)
+    }
+  }
+
+  private retired(id: string): boolean {
+    assert(take_id_pattern.test(id), 'a retired take has its id')
+    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
+    const now = this.time.elapsed_ms()
+    this.expire_dropped(now)
+    return this.dropped.has(id) || now <= this.dropped_until
+  }
+
+  private retire(id: string): void {
+    assert(take_id_pattern.test(id), 'a retired take has its id')
+    const now = this.time.elapsed_ms()
+    this.expire_dropped(now)
+    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
+    if (this.dropped.delete(id) || this.dropped.size < takes_dropped_max) {
+      this.dropped.set(id, now)
+    } else {
+      this.dropped_until = Math.max(this.dropped_until, now + takes_dropped_ms)
+    }
+  }
+
   piece(value: unknown): PieceOutcome {
     if (!piece_valid(value)) return 'invalid'
 
@@ -330,7 +368,7 @@ export class BoardTakes {
     const at = takes.findIndex((take) => take.id === value.take)
     const begun = value.phrase === 1 && value.piece === 0
 
-    if (at < 0 && !begun) return 'gone'
+    if (at < 0 && (this.retired(value.take) || !begun)) return 'gone'
 
     const fresh = { id: value.take, page: value.page, length_ms: 0, stopped: false, phrases: [] }
     const placed = piece_placed(takes[at] ?? fresh, value, bytes, this.hearing())
@@ -388,7 +426,8 @@ export class BoardTakes {
     const rest = takes.filter((take) => take.id !== id)
     assert(rest.length >= takes.length - 1, 'one take is let go')
 
-    if (rest.length < takes.length) this.commit(rest)
+    if (rest.length < takes.length) this.commit(rest, undefined, id)
+    else this.retire(id)
 
     return 'kept'
   }

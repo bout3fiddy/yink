@@ -281,6 +281,8 @@ export class TalkTake implements TakeShown {
   sends_itself = false
   // The takes read from the board as their words come, each with the way to give up its read.
   private readonly watching = new Map<string, AbortController>()
+  private readonly runs = new Map<string, Run>()
+  private readonly discarded = new WeakSet<Run>()
   private bound: ChatScope | null
   private owned: ChatScope | null = null
 
@@ -798,7 +800,7 @@ export class TalkTake implements TakeShown {
   // One piece at a time, in order. A piece the board refuses, or cannot be given after a few
   // tries, ends the take with what the board has.
   private enqueue(run: Run, build: () => Promise<Piece | { take: string; length_ms: number }>) {
-    if (run.upload.phase === 'failed') return
+    if (run.upload.phase === 'failed' || this.discarded.has(run)) return
 
     if (run.queued >= queued_max) return this.overloaded(run)
 
@@ -917,6 +919,7 @@ export class TalkTake implements TakeShown {
       run.upload = { phase: 'closing', length_ms, tail }
       this.finish(run)
     }
+    this.runs.set(run.id, run)
     this.held.set([...this.held.get(), { id: run.id, length_ms, said, mode: run.mode }])
   }
 
@@ -940,15 +943,22 @@ export class TalkTake implements TakeShown {
   discard = (id: string): void => {
     if (!this.held.get().some((held) => held.id === id)) return
 
+    const run = this.runs.get(id)
+    if (run !== undefined) this.discarded.add(run)
     this.forget([id])
-    void take_post(this.session, { take: id, discard: true }, this.time_now())
+    const post = () => void take_post(this.session, { take: id, discard: true }, this.time_now())
+    if (run === undefined) post()
+    else void run.queue.then(post, post)
   }
 
   // Held takes have gone to the agent: the board keeps them, and this page lets them go.
   sent = (ids: readonly string[]): void => this.forget(ids)
 
   private forget(ids: readonly string[]): void {
-    for (const id of ids) this.unwatch(id)
+    for (const id of ids) {
+      this.unwatch(id)
+      this.runs.delete(id)
+    }
 
     this.held.set(this.held.get().filter((held) => !ids.includes(held.id)))
     this.views.set(
