@@ -397,22 +397,66 @@ export function button_taps(root: HTMLElement) {
 // browser's own press would leave it.
 export const lift_slack_px = 24
 
+let touch_epoch = 0
+let touch_watchers = 0
+let touch_dispatch: typeof EventTarget.prototype.dispatchEvent | null = null
+
+function touch_epochs(): () => void {
+  if (touch_dispatch === null) {
+    const dispatch = EventTarget.prototype.dispatchEvent
+    touch_dispatch = dispatch
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event): boolean {
+      if (event.type === 'touchstart') touch_epoch += 1
+      return dispatch.call(this, event)
+    }
+  }
+  touch_watchers += 1
+  let watching = true
+  return () => {
+    if (!watching) return
+    watching = false
+    touch_watchers -= 1
+    if (touch_watchers > 0) return
+    if (touch_dispatch !== null) EventTarget.prototype.dispatchEvent = touch_dispatch
+    touch_dispatch = null
+    touch_epoch = 0
+  }
+}
+
 export function lift_presses(button: HTMLButtonElement): () => void {
   let down: { id: number; x: number; y: number } | null = null
+  let alone = false
+  let video = 0
+  let epoch = 0
   const events = new AbortController()
   const { signal } = events
+  const can_listen =
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof window.addEventListener === 'function' &&
+    typeof document.addEventListener === 'function'
+  const stop_contacts = can_listen
+    ? contacts_listen({
+        began: () => {
+          if (down !== null) alone = false
+        },
+      })
+    : touch_epochs()
   const began = (event: TouchEvent) => {
     const touch = event.changedTouches[0]
-    const alone =
-      event.touches.length === 1 && touch !== undefined && !button.disabled && !inert_within(button)
-    down = alone ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
+    const lone = event.touches.length === 1 && touch !== undefined && !button.disabled
+    down = lone ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
+    alone = down !== null && contact_touch_alone()
+    video = contact_video_serial()
+    epoch = touch_epoch
   }
   const lifted = (event: TouchEvent) => {
     const from = down
     down = null
     const touch = [...event.changedTouches].find((one) => one.identifier === from?.id)
     if (from === null || touch === undefined || !event.cancelable || button.disabled) return
-    if (event.touches.length > 0) return
+    if (event.touches.length > 0 || !alone || video !== contact_video_serial()) return
+    if (!can_listen && epoch !== touch_epoch) return
     if (inert_within(button)) return
 
     const { clientX: x, clientY: y } = touch
@@ -427,7 +471,10 @@ export function lift_presses(button: HTMLButtonElement): () => void {
   button.addEventListener('touchstart', began, { passive: true, signal })
   button.addEventListener('touchend', lifted, { passive: false, signal })
   button.addEventListener('touchcancel', () => (down = null), { passive: true, signal })
-  return () => events.abort()
+  return () => {
+    events.abort()
+    stop_contacts()
+  }
 }
 
 function box_near(button: HTMLElement, x: number, y: number): boolean {

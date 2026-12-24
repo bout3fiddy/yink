@@ -260,3 +260,67 @@ test('a Pencil held on a video blocks lone-touch check without entering canvas l
     globalThis.HTMLVideoElement = prev.HTMLVideoElement
   }
 })
+
+test('a lift press is one finger alone from start to lift', async () => {
+  const { lift_presses } = await import('./contacts')
+  const prev = {
+    window: globalThis.window, document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement, HTMLVideoElement: globalThis.HTMLVideoElement,
+  }
+  const win = Object.assign(new EventTarget(), { parent: null as unknown })
+  win.parent = win
+  const doc = Object.assign(new EventTarget(), { activeElement: null })
+  globalThis.window = win as unknown as Window & typeof globalThis
+  globalThis.document = doc as unknown as Document
+  globalThis.HTMLElement = class {} as unknown as typeof HTMLElement
+  globalThis.HTMLVideoElement = class {} as unknown as typeof HTMLVideoElement
+  class Button extends EventTarget {
+    disabled = false
+    clicks = 0
+    click() { this.clicks += 1 }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 44, bottom: 44 } }
+  }
+  const pointer = (type: string, fields: Record<string, unknown>) => {
+    const event = new Event(type)
+    for (const [key, value] of Object.entries(fields)) {
+      Object.defineProperty(event, key, { value, configurable: true })
+    }
+    win.dispatchEvent(event)
+  }
+  const button = new Button()
+  const touch = (type: string, touches: unknown[], changed: unknown[]) => {
+    const event = new Event(type, { cancelable: true })
+    button.dispatchEvent(Object.assign(event, { touches, changedTouches: changed }))
+  }
+  const first = { identifier: 1, clientX: 10, clientY: 10 }
+  const elsewhere = new EventTarget()
+  const down = (id: number, x: number, y: number, at: number, target: unknown) =>
+    pointer('pointerdown', {
+      pointerId: id, pointerType: 'touch', isPrimary: id === 1, button: 0,
+      clientX: x, clientY: y, timeStamp: at, target,
+    })
+  const up = (id: number, x: number, y: number, at: number, target: unknown) =>
+    pointer('pointerup', { pointerId: id, clientX: x, clientY: y, timeStamp: at, target })
+  let stop: (() => void) | undefined
+  try {
+    stop = lift_presses(button as unknown as HTMLButtonElement)
+    down(1, 10, 10, 0, button)
+    touch('touchstart', [first], [first])
+    up(1, 10, 10, 1000, button)
+    touch('touchend', [], [first])
+    expect(button.clicks).toBe(1)
+    down(1, 10, 10, 2000, button)
+    touch('touchstart', [first], [first])
+    down(2, 90, 90, 2001, elsewhere)
+    up(2, 90, 90, 2002, elsewhere)
+    up(1, 10, 10, 2003, button)
+    touch('touchend', [], [first])
+    expect(button.clicks).toBe(1)
+  } finally {
+    stop?.()
+    globalThis.window = prev.window
+    globalThis.document = prev.document
+    globalThis.HTMLElement = prev.HTMLElement
+    globalThis.HTMLVideoElement = prev.HTMLVideoElement
+  }
+})
