@@ -39,6 +39,7 @@ import {
   type ScriptRequest,
 } from '../shared/board_script'
 import type { Role } from '../shared/constants'
+import { sketch_read } from '../shared/living_sketch'
 import { motion_ms } from './motion'
 import { place_go } from './place_go'
 import { ShapePoses } from './script_poses'
@@ -157,7 +158,8 @@ const editable = (editor: Editor, shape: TLShape | undefined): shape is TLShape 
   shape !== undefined &&
   in_front(editor, shape) &&
   !editor.isShapeOrAncestorLocked(shape) &&
-  script_read(shape.meta) === null
+  script_read(shape.meta) === null &&
+  sketch_read(shape.meta) === null
 
 // Makes the edit as one step of the person's history, whole or not at all.
 export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; reason?: string } {

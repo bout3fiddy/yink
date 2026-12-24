@@ -217,3 +217,36 @@ test('a script with all its labels shown can still change them', () => {
   labels_take(labels, 'shape:new', 'more')
   expect(labels.get('shape:new')).toBe('more')
 })
+
+test('a script edit leaves a shape carrying a living sketch alone', async () => {
+  const { sketch_read } = await import('../shared/living_sketch')
+  const sketch = {
+    source: 'board.end()',
+    action: 'Arrange',
+    roles: { Pad: ['shape:pad'] },
+  }
+  expect(sketch_read({ sketch })).not.toBeNull()
+  const shape = (id: string, meta: Record<string, unknown>) => ({
+    id, type: 'geo', parentId: 'page:p', isLocked: false, x: 0, props: {}, meta,
+  })
+  const shapes = new Map([
+    ['shape:caption', shape('shape:caption', { sketch })],
+    ['shape:pad', shape('shape:pad', {})],
+  ])
+  const editor = {
+    getAncestorPageId: (s: { parentId: string }) => s.parentId,
+    getCurrentPageId: () => 'page:p',
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getBindingsInvolvingShape: () => [],
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+  const edit = { update: [], remove: ['shape:caption'], add: [] }
+  expect(edit_apply(editor as never, edit)).toEqual({
+    ok: false,
+    reason: script_edit_refused.shapes,
+  })
+})
