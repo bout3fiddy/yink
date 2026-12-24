@@ -190,7 +190,9 @@ export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): v
   blob_files.rm_sync(file)
 }
 
-export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
+export function blob_sweep_all(
+  db: Sqlite, blobs_dir: string, also: Sqlite | null = null,
+): void {
   assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
   if (!dir_check_sync(blobs_dir, 'Unsafe blobs directory.')) return
   const media_q = has_table(db, 'media')
@@ -199,6 +201,12 @@ export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
   const notes_q = has_table(db, 'notes')
     ? db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1')
     : null
+  const also_media_q = also !== null && has_table(also, 'media')
+    ? also.prepare('SELECT 1 FROM media WHERE sha256 = ? LIMIT 1')
+    : null
+  const also_notes_q = also !== null && has_table(also, 'notes')
+    ? also.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1')
+    : null
   for (const name of blob_files.readdir_sync(blobs_dir)) {
     const file = path.join(blobs_dir, name)
     if (name.startsWith(temp_prefix)) {
@@ -206,7 +214,8 @@ export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
       continue
     }
     if (!blob_sha_pattern.test(name)) continue
-    if (media_q?.get(name) || notes_q?.get(name)) continue
+    if (media_q?.get(name) || notes_q?.get(name) ||
+        also_media_q?.get(name) || also_notes_q?.get(name)) continue
     if (active_blobs.has(file)) continue
     blob_files.rm_sync(file)
   }

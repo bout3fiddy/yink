@@ -498,23 +498,50 @@ export async function voice_prune(
   const first = days[gone] ?? today
   assert(days.every((day) => day < today), 'today is never pruned')
   assert(first <= today, "today's rows stay")
+  voice_indexes_prune(directory, blob_root, today, kept, open_index)
+}
+
+function voice_indexes_prune(
+  directory: string,
+  blob_root: string | undefined,
+  today: string,
+  kept: ReadonlySet<string>,
+  open_index?: Sqlite,
+): void {
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
-  if (!open_index && !blob_files.lstat_sync(db_file)) return
-  const index = open_index ?? blob_index_open(db_file, false)
+  const legacy_db = blob_root === undefined ? null : path.join(directory, 'notes.sqlite')
+  const legacy_blobs = path.join(directory, blob_directory)
+  const same_blobs = path.resolve(blobs_dir) === path.resolve(legacy_blobs)
+  let index: Sqlite | null = null
+  let legacy: Sqlite | null = null
   try {
-    if (index.prepare(has_notes).get()) {
-      sqlite_write(index, () => {
-        const drop = index.prepare('DELETE FROM notes WHERE day = ?')
-        const older = index.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
+    if (open_index) index = open_index
+    else if (blob_files.lstat_sync(db_file)) index = blob_index_open(db_file, false)
+    if (legacy_db !== null && blob_files.lstat_sync(legacy_db)?.is_file) {
+      legacy = blob_index_open(legacy_db, false)
+    }
+    const prune_rows = (db: Sqlite) => {
+      if (!db.prepare(has_notes).get()) return
+      sqlite_write(db, () => {
+        const drop = db.prepare('DELETE FROM notes WHERE day = ?')
+        const older = db.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
         for (const row of older) {
           const d = String(row.day)
           if (!kept.has(d)) drop.run(d)
         }
       })
     }
-    blob_sweep_all(index, blobs_dir)
+    if (index) prune_rows(index)
+    if (legacy) prune_rows(legacy)
+    if (index && legacy && same_blobs) {
+      blob_sweep_all(index, blobs_dir, legacy)
+    } else {
+      if (index) blob_sweep_all(index, blobs_dir)
+      if (legacy) blob_sweep_all(legacy, legacy_blobs)
+    }
   } finally {
-    if (!open_index) index.close()
+    if (!open_index) index?.close()
+    legacy?.close()
   }
 }
 
