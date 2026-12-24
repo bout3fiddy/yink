@@ -347,6 +347,13 @@ export function touch_recovery_click(click: () => void): void {
   }
 }
 
+function inert_within(button: HTMLElement): boolean {
+  const around = button.closest?.('[inert]')
+  if (!around) return false
+  if ((around as HTMLElement).inert === true) return true
+  return typeof around.hasAttribute === 'function' && around.hasAttribute('inert')
+}
+
 export function button_taps(root: HTMLElement) {
   type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement }
   const idle: Tap = { phase: 'idle' }
@@ -360,6 +367,7 @@ export function button_taps(root: HTMLElement) {
       if (!(contact.target instanceof Element)) return
       const button = contact.target.closest<HTMLElement>(pressed)
       if (!button || !root.contains(button) || button.matches(':disabled')) return
+      if (inert_within(button)) return
       if (button === document.elementFromPoint(x, y)?.closest(pressed)) {
         tap_state = { phase: 'armed', button }
       }
@@ -371,6 +379,7 @@ export function button_taps(root: HTMLElement) {
     tap_state = idle
     if (!event.cancelable || event.touches.length) return
     if (!(event.target instanceof Node) || !button.contains(event.target)) return
+    if (inert_within(button)) return
     event.preventDefault()
     button_tap_click(() => button.click())
   }
@@ -394,7 +403,8 @@ export function lift_presses(button: HTMLButtonElement): () => void {
   const { signal } = events
   const began = (event: TouchEvent) => {
     const touch = event.changedTouches[0]
-    const alone = event.touches.length === 1 && touch !== undefined && !button.disabled
+    const alone =
+      event.touches.length === 1 && touch !== undefined && !button.disabled && !inert_within(button)
     down = alone ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
   }
   const lifted = (event: TouchEvent) => {
@@ -403,6 +413,7 @@ export function lift_presses(button: HTMLButtonElement): () => void {
     const touch = [...event.changedTouches].find((one) => one.identifier === from?.id)
     if (from === null || touch === undefined || !event.cancelable || button.disabled) return
     if (event.touches.length > 0) return
+    if (inert_within(button)) return
 
     const { clientX: x, clientY: y } = touch
     if (Math.hypot(x - from.x, y - from.y) > lift_slack_px && !box_near(button, x, y)) return
