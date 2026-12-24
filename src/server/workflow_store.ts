@@ -44,6 +44,7 @@ import {
   workflow_remove,
   workflow_request_text,
   workflow_runs_max,
+  workflow_same_model,
   workflows_board_removed,
   workflows_empty,
   workflows_state_bytes_max,
@@ -310,7 +311,13 @@ export class Workflows {
 
     if (bare.length === 0) return 0
 
-    const workflows = state.workflows.map((w) => (w.thinking ? w : { ...w, thinking }))
+    const workflows = state.workflows.map((w) => {
+      if (w.thinking) return w
+      if (workflow_same_model(w.fallback, thinking)) {
+        return { ...w, thinking, fallback: null }
+      }
+      return { ...w, thinking }
+    })
     this.save({ ...state, version: state.version + 1, workflows })
     assert(this.read().workflows.every((w) => w.thinking), 'every workflow has a model')
     return bare.length
