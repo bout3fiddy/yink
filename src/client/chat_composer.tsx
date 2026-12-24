@@ -30,6 +30,7 @@ import { pictures_of } from './chat_delivery'
 import { Waiting } from './chat_mine'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
+import { lift_presses } from './contacts'
 import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { icon_film, icon_retry, icon_send } from './icons'
@@ -272,11 +273,17 @@ function Last(props: LastProps) {
   const send = voice.capturing ? voice.send : props.composer.send
   const press = taken ? () => talk_send(talk, voice) : send
   const held_back = taken ? talk.blocked : voice.capturing ? voice.unsendable : !ready
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(
+    () => (button.current === null ? undefined : lift_presses(button.current)),
+    [shown.send],
+  )
   return (
     <>
       {shown.voice && <VoiceButton voice={voice} />}
       {shown.send && (
         <Button
+          ref={button}
           kind="send"
           className="chat__send"
           aria-label={voice.open && !taken ? 'Send recording' : 'Send'}

@@ -3478,6 +3478,19 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--ink-quiet);
 }
 
+/* Send is felt as far as the edges of the well and the panel beside it, so a thumb that lands
+   beside it presses it still. It moves nothing, and never covers the words or the microphone. */
+.chat__send {
+  position: relative;
+  touch-action: none;
+}
+
+.chat__send::after {
+  position: absolute;
+  inset: -4px -16px -16px 0;
+  content: '';
+}
+
 /* In the composer it is a raised stone, and rosehip while sound is being taken. */
 .chat__plate :is(.chat__voice > svg, .chat__take-remove svg) {
   box-sizing: content-box;

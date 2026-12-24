@@ -380,3 +380,45 @@ export function button_taps(root: HTMLElement) {
     stop()
   }
 }
+
+// The iPhone gives no click for most presses beside a field with its keyboard open, and none of
+// the ways above make good a press held longer than a tap, or that rolled under the thumb. So a
+// button that must never be pressed twice is pressed by the lift itself, however long it took,
+// if the finger is still about where it came down or over the button. The field is left as the
+// browser's own press would leave it.
+export const lift_slack_px = 24
+
+export function lift_presses(button: HTMLButtonElement): () => void {
+  let down: { id: number; x: number; y: number } | null = null
+  const events = new AbortController()
+  const { signal } = events
+  const began = (event: TouchEvent) => {
+    const touch = event.changedTouches[0]
+    const alone = event.touches.length === 1 && touch !== undefined && !button.disabled
+    down = alone ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
+  }
+  const lifted = (event: TouchEvent) => {
+    const from = down
+    down = null
+    const touch = [...event.changedTouches].find((one) => one.identifier === from?.id)
+    if (from === null || touch === undefined || !event.cancelable || button.disabled) return
+
+    const { clientX: x, clientY: y } = touch
+    if (Math.hypot(x - from.x, y - from.y) > lift_slack_px && !box_near(button, x, y)) return
+
+    event.preventDefault()
+    button_tap_click(() => button.click())
+    const field = document.activeElement
+    if (field instanceof HTMLElement && field.isContentEditable) field.blur()
+  }
+  button.addEventListener('touchstart', began, { passive: true, signal })
+  button.addEventListener('touchend', lifted, { passive: false, signal })
+  button.addEventListener('touchcancel', () => (down = null), { passive: true, signal })
+  return () => events.abort()
+}
+
+function box_near(button: HTMLElement, x: number, y: number): boolean {
+  const box = button.getBoundingClientRect()
+  const beside = x >= box.left - lift_slack_px && x <= box.right + lift_slack_px
+  return beside && y >= box.top - lift_slack_px && y <= box.bottom + lift_slack_px
+}

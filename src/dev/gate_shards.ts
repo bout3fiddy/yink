@@ -27,6 +27,7 @@ const seconds: Record<Engine, Record<string, number>> = {
     phone: 23, phone_agents: 14,
     picture: 16, picture_copies: 5, place_go: 21, projects_nested: 20, real_setup: 9,
     remove_attachment: 3, render: 30, scenes: 3, script_look: 5, sessions: 52, showcase: 3,
+    send_press: 5,
     site: 12, stage_camera: 32, stage_open: 13, stage_takeover: 4, staged_open: 7, talk: 101,
     todos: 5, toolbar_paste: 3, tools: 9, top_bar: 8, tray_steering: 5, view_kept: 2, voice: 83,
     voice_flick: 14, voice_kept: 20, voice_recovery: 60, waiting_message: 11, webkit_board: 7,
