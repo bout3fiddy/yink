@@ -25,7 +25,7 @@ import { native_edit_bytes_max } from '../shared/native_scene'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { file_read_bounded } from './proposal_reader'
+import { chunks_read_bounded, file_read_bounded, type BoundedRead } from './proposal_reader'
 
 export type FeedOptions = Options & {
   readonly feed?: string
@@ -138,15 +138,32 @@ function parse_params(
   return { ok: true, value: out }
 }
 
+function stdin_read_bounded(bytes_max: number): BoundedRead {
+  let failed = false
+  const read = chunks_read_bounded((target, offset) => {
+    try {
+      return fs.readSync(0, target, offset, target.byteLength - offset, null)
+    } catch {
+      failed = true
+      return 0
+    }
+  }, bytes_max)
+  return failed ? { kind: 'unreadable' } : read
+}
+
 function read_text_or_stdin(
   file_path: string,
   bytes_max: number,
 ): { ok: true; text: string } | { ok: false; error: string } {
   if (file_path === '-') {
-    try {
-      return { ok: true, text: fs.readFileSync(0, 'utf8') }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    const read = stdin_read_bounded(bytes_max)
+    if (read.kind === 'read') return { ok: true, text: new TextDecoder().decode(read.bytes) }
+    return {
+      ok: false,
+      error:
+        read.kind === 'too_large'
+          ? `the input is over the ${bytes_max} byte limit.`
+          : 'the input cannot be read.',
     }
   }
 
