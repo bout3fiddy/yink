@@ -142,13 +142,29 @@ export function PageTabs({ todo, flow, workflows }: TabsProps) {
   if (!todo.tabs) return null
 
   return (
-    <TodoTabs
-      tab={todo.tab}
-      count={todo.open_count}
-      onTab={todo.set_tab}
-      todo={todo.enabled}
-      workflows={flow.enabled ? workflows.length : null}
-    />
+    <>
+      <TodoTabs
+        tab={todo.tab}
+        count={todo.open_count}
+        onTab={todo.set_tab}
+        todo={todo.enabled}
+        workflows={flow.enabled ? workflows.length : null}
+      />
+      {(todo.snapshot.behind || flow.snapshot.behind) && <PageBehind />}
+    </>
+  )
+}
+
+// The computer runs a newer Yink than this page, which cannot read its lists any more. The page
+// is changed for the newer one by itself once nobody is at it (kept_page.ts); this is sooner.
+function PageBehind() {
+  return (
+    <p className="page-behind" role="status">
+      Yink has a newer version
+      <Button kind="action" onClick={() => window.location.reload()}>
+        Reload
+      </Button>
+    </p>
   )
 }
 

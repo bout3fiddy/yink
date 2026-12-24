@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { use_todos } from './todos_data'
+import { use_workflows } from './workflows_data'
 
 class StubNode extends EventTarget {
   namespaceURI = 'http://www.w3.org/1999/xhtml'
@@ -140,6 +141,62 @@ test('to-dos feed stops while hidden, ignores hidden retry, and wakes when visib
     env.doc.dispatchEvent(new Event('visibilitychange'))
     await new Promise((resolve) => setTimeout(resolve, 25))
     expect(calls).toBeGreaterThan(hidden_calls)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
+
+// A page left open while its computer took a newer Yink kept eight workflows on screen where
+// there were four, without a word: each answer had a field it did not know (2026-12-23).
+test('a page too old to read an answer says so, keeps its list, and waits to ask', async () => {
+  const env = browser_install()
+  const todos = { version: 1, items: [], muted_boards: [], skip_streaks: {}, skipped_keys: {} }
+  const flows = { version: 1, cursor: 0, workflows: [], runs: [] }
+  let newer = false
+  let calls = 0
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = Object.assign(
+    async (asked: unknown) => {
+      calls += 1
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      const known = String(asked).startsWith('/api/todos') ? todos : flows
+      return Response.json(newer ? { ...known, version: 'later' } : known)
+    },
+    { preconnect: fetch_before.preconnect },
+  ) as typeof fetch
+
+  let seen!: { todo: ReturnType<typeof use_todos>; flow: ReturnType<typeof use_workflows> }
+  function Probe() {
+    seen = { todo: use_todos(true), flow: use_workflows(true) }
+    return null
+  }
+
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)))
+  try {
+    await act(async () => root.render(createElement(Probe)))
+    await settled()
+    expect([seen.todo.behind, seen.flow.behind]).toEqual([false, false])
+
+    newer = true
+    seen.todo.retry()
+    seen.flow.retry()
+    await settled()
+    expect([seen.todo.behind, seen.flow.behind]).toEqual([true, true])
+    expect([seen.todo.offline, seen.flow.offline]).toEqual([false, false])
+    expect(seen.todo.state).toEqual(todos)
+    expect(seen.flow.state).toMatchObject(flows)
+    const asked = calls
+    await settled()
+    expect(calls).toBe(asked)
+
+    newer = false
+    seen.todo.retry()
+    seen.flow.retry()
+    await settled()
+    expect([seen.todo.behind, seen.flow.behind]).toEqual([false, false])
   } finally {
     await act(async () => root.unmount())
     globalThis.fetch = fetch_before

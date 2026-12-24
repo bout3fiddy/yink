@@ -338,6 +338,46 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
   })
 })
 
+test('a page too old to read the workflows says so, and Reload brings them', async ({ browser }) => {
+  await models_board(browser, async ({ page, session, asked }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    await add(asked, session, 'Release check', 'All green?')
+    const tab = home.getByRole('tab', { name: /^Workflows/ })
+    await expect(tab).toHaveText('Workflows1')
+    await tab.click()
+    const said = home.getByText('Yink has a newer version')
+    await expect(said).toHaveCount(0)
+
+    // As a newer computer answers: in a way this page does not know.
+    await page.route('**/api/workflows*', async (route) => {
+      const answer = await route.fetch()
+      const body = await answer.json()
+      await route.fulfill({ response: answer, json: { ...body, cursor: 'later' } })
+    })
+    await add(asked, session, long_name, 'Look for broken links.')
+    // Opened again, it asks by an ordinary request: a held one goes another way (held_fetch.ts).
+    await page.reload()
+    await expect(said).toBeVisible()
+    await expect(tab).toHaveText('Workflows1')
+    for (const [size, name] of [
+      [ipad_landscape, 'behind-wide'],
+      [phone, 'behind-phone'],
+    ] as const) {
+      await page.setViewportSize(size)
+      // The list of boards folds away where there is no room for it beside Home.
+      const boards = page.getByRole('complementary', { name: 'Boards' })
+      if (size === phone) await expect(boards).toBeHidden()
+      await shot(page, name)
+      expect(await pans(page)).toBe(false)
+    }
+
+    await page.unroute('**/api/workflows*')
+    await home.getByRole('button', { name: 'Reload' }).click()
+    await expect(tab).toHaveText('Workflows2')
+    await expect(said).toHaveCount(0)
+  })
+})
+
 test('the sheet is the page’s one: tabs, asks, the shade and the list put it away', async ({
   browser,
 }) => {

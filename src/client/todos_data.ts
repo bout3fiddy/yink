@@ -8,6 +8,7 @@ import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '..
 import { page_write } from './page_generation'
 import { held_fetch } from './held_fetch'
 import { kept_json, kept_read, kept_write } from './kept'
+import { kept_look } from './kept_page'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
@@ -17,11 +18,14 @@ type Feed =
   | { phase: 'loading'; state: TodoState | null }
   | { phase: 'current'; state: TodoState }
   | { phase: 'offline'; state: TodoState | null }
+  // The computer answered in a way this page is too old to read: what it shows is not the latest.
+  | { phase: 'behind'; state: TodoState | null }
 
 export type TodosSnapshot = {
   readonly state: TodoState | null
   readonly loaded: boolean
   readonly offline: boolean
+  readonly behind: boolean
   readonly closed: boolean
 }
 
@@ -75,7 +79,14 @@ async function poll_loop(): Promise<void> {
         if (abort.signal.aborted) return
         if (body.unchanged !== true) {
           const state = state_parse(body)
-          if (state) publish({ phase: 'current', state })
+          if (state === null) {
+            // Asked again at once, a page that cannot read the answer would never stop asking.
+            publish({ phase: 'behind', state: snapshot.state })
+            kept_look()
+            await delay(retry_delay_ms, abort.signal)
+            continue
+          }
+          publish({ phase: 'current', state })
         }
         if (abort.signal.aborted) return
         continue
@@ -129,8 +140,9 @@ export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: (
   use_feed(readers, enabled)
   return {
     state: current.state,
-    loaded: current.phase !== 'loading' || current.state !== null,
+    loaded: current.state !== null || !['loading', 'behind'].includes(current.phase),
     offline: current.phase === 'offline',
+    behind: current.phase === 'behind',
     closed: current.phase === 'closed',
     retry: restart_poll,
   }

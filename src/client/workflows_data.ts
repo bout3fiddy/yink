@@ -16,6 +16,7 @@ import {
 } from '../shared/workflows'
 import { page_write } from './page_generation'
 import { kept_json, kept_read, kept_write } from './kept'
+import { kept_look } from './kept_page'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
@@ -25,11 +26,14 @@ type Feed =
   | { phase: 'loading'; state: WorkflowState | null }
   | { phase: 'current'; state: WorkflowState }
   | { phase: 'offline'; state: WorkflowState | null }
+  // The computer answered in a way this page is too old to read: what it shows is not the latest.
+  | { phase: 'behind'; state: WorkflowState | null }
 
 export type WorkflowsSnapshot = {
   readonly state: WorkflowState | null
   readonly loaded: boolean
   readonly offline: boolean
+  readonly behind: boolean
 }
 
 const request_timeout_ms = 15_000
@@ -93,6 +97,12 @@ async function read_once(): Promise<number | null> {
       publish({ phase: 'current', state: body })
       return read_soon_ms
     }
+
+    if (response.ok) {
+      publish({ phase: 'behind', state: feed.state })
+      kept_look()
+      return read_every_ms
+    }
   } catch {
     if (owner.signal.aborted) return null
   }
@@ -141,8 +151,9 @@ export function use_workflows(enabled: boolean): WorkflowsSnapshot & { retry: ()
   use_feed(readers, enabled)
   return {
     state: current.state,
-    loaded: current.phase !== 'loading' || current.state !== null,
+    loaded: current.state !== null || !['loading', 'behind'].includes(current.phase),
     offline: current.phase === 'offline',
+    behind: current.phase === 'behind',
     retry: read_now,
   }
 }

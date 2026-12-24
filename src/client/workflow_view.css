@@ -8,6 +8,16 @@
    open button is the whole line, Play laid over its end, so every part of it but Play opens the
    workflow. The bars are Home's own (DayBars). Home is the container (home_work.css). */
 
+/* Under the tabs, on a page too old to read the lists: one line and its way on. */
+.page-behind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  font: var(--text-small);
+  color: var(--lead);
+}
+
 .workflows {
   display: grid;
   grid-template-columns:
