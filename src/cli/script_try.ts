@@ -1481,6 +1481,9 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
   }
 
   const all_touches = quick.value ? [quick.value, ...touches.value] : touches.value
+  if (all_touches.length > touches_max) {
+    return { problem: `A try takes at most ${touches_max} touches, counting --tap.` }
+  }
   return {
     value: {
       drawing,
