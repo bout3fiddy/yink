@@ -24,7 +24,15 @@ export function text_write(file: string, text: string): void {
 // A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
 // their place, and the host would write where it leads.
 export function folder_check(folder: string): void {
-  if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+  const stat = fs.lstatSync(folder)
+  if (!stat.isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+  const uid = process.getuid?.()
+  if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) {
+    throw new Error(`${folder} is not private`)
+  }
+  if ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0)) {
+    throw new Error(`${folder} is not private`)
+  }
 }
 
 // An open folder's own path, which stays with it when a link is put in its place: macOS has one by
