@@ -144,7 +144,7 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   const computer = found_in(met.answer.sdp ?? '')
   const opened = wait_for_open(channel)
 
-  const first_ms = Math.max(0, first_more_ms - (deps.now_ms() - started_ms))
+  const first_ms = Math.max(0, first_more_ms - Math.max(0, deps.now_ms() - started_ms))
   void more_said(deps, peer, channel, met.id, mine, told, computer, first_ms).catch(() => undefined)
 
   const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])

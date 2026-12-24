@@ -497,3 +497,39 @@ test('the way a line went is said by kind, and never by address', async () => {
   const refuses = { getStats: () => Promise.reject(new Error('closed')) }
   expect(await way_seen(refuses)).toBeNull()
 })
+
+test('a clock put back while the meeting is on still says where the page is', async () => {
+  const peer = new Peer()
+  const more: { candidates?: { candidate: string }[] }[] = []
+  let now_ms = 1000
+  const waits: { at_ms: number; done: () => void }[] = []
+  const deps: MeetDeps = {
+    fetch: async (input, init) => {
+      if (String(input) === '/api/direct') {
+        const candidate = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host' }
+        const heard = peer.onicecandidate as (event: unknown) => void
+        heard({ candidate: { ...candidate, toJSON: () => candidate } })
+        now_ms = -1000
+        return Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' }, live: false })
+      }
+      more.push(JSON.parse(String(init?.body)) as { candidates?: { candidate: string }[] })
+      return Response.json({ candidates: [] })
+    },
+    connect: () => peer as unknown as RTCPeerConnection,
+    now_ms: () => now_ms,
+    wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
+    timeout: () => new AbortController().signal,
+  }
+  const met = line_meet(deps, () => undefined)
+  await settle()
+  now_ms += first_more_ms
+  for (const wait of waits.splice(0)) {
+    if (wait.at_ms <= now_ms) wait.done()
+    else waits.push(wait)
+  }
+  await settle()
+  expect(more).toHaveLength(1)
+  expect(more[0]?.candidates?.length).toBe(1)
+  peer.close()
+  void met
+})
