@@ -84,6 +84,7 @@ async function poll_loop(): Promise<void> {
             publish({ phase: 'behind', state: snapshot.state })
             kept_look()
             await delay(retry_delay_ms, abort.signal)
+            if (abort.signal.aborted) return
             continue
           }
           publish({ phase: 'current', state })
