@@ -64,7 +64,8 @@ async function follow_get(
 
   if (
     wanted !== null &&
-    ((wanted === latest.version && same_epoch && latest.epoch === current.epoch) ||
+    ((wanted === latest.version && same_epoch && latest.epoch === current.epoch &&
+      (epoch !== null || latest.epoch === undefined)) ||
       (empty_recovery && latest.version === 0 && latest.epoch === undefined))
   ) {
     const kept_epoch = epoch ?? latest.epoch
