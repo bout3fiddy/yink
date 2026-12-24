@@ -498,6 +498,14 @@ export class HostCore {
 
     if (type === 'said') return this.outward(this.spoke(message))
 
+    if (type === 'refused' && typeof message.uuid === 'string') {
+      const failed = this.refused(message.uuid, message)
+      if (failed !== null) return this.outward(failed)
+      if (!this.naming || message.uuid !== naming_uuid) return []
+      this.naming_echoed = true
+      return this.outward(this.ended(message))
+    }
+
     if (type === 'result') return this.outward(this.ended(message))
 
     if (type === 'control_request') return this.asked(message)
@@ -688,6 +696,31 @@ export class HostCore {
     this.owned.clear()
     this.cuts.clear()
     return failed
+  }
+
+  private refused(uuid: string, message: Record<string, unknown>): HostAction[] | null {
+    const request = this.sent.get(uuid)
+    if (request === undefined) return null
+
+    this.sent.delete(uuid)
+    const { id } = request
+    if (this.stopped.delete(id)) {
+      if (!this.owned.has(id)) this.remember_finished(id)
+      this.keep([id])
+      if (this.turn.phase === 'idle' && this.sent.size === 0) this.sender = null
+      return this.released()
+    }
+
+    const words = typeof message.result === 'string' ? message.result : ''
+    const answer: Ack = {
+      kind: 'ack',
+      id,
+      state: 'failed',
+      message: answer_text(words, true),
+    }
+    this.keep([id], this.owned.has(id) ? [] : [{ id, answer }])
+    if (this.turn.phase === 'idle' && this.sent.size === 0) this.sender = null
+    return [answer, ...this.released()]
   }
 
   private taken(uuid: string): HostAction[] {

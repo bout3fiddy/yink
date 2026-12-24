@@ -222,8 +222,10 @@ export class CodexBridge {
 
     // A message Codex would not take is answered with why, as a turn that failed.
     if (typeof call === 'object' && message.error !== undefined) {
-      const ended = 'turn' in this.state ? [] : [result('error', why, true)]
-      return { host: [replay(call.uuid), ...ended], codex: [] }
+      const failed = 'turn' in this.state
+        ? [{ type: 'refused', uuid: call.uuid, result: why, is_error: true }]
+        : [replay(call.uuid), result('error', why, true)]
+      return { host: failed, codex: [] }
     }
 
     return { host: [], codex: [] }
