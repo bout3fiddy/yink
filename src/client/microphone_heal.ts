@@ -203,7 +203,13 @@ function ask(mending: Mending, way: Way): void {
         return
       }
       if (next !== null) {
-        hear(mending, next)
+        try {
+          hear(mending, next)
+        } catch {
+          release_held(next)
+          try_next(mending)
+          return
+        }
         mending.healing.back(next.stream)
         return
       }
