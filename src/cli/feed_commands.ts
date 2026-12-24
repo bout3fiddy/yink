@@ -270,14 +270,15 @@ export function feed_schema(options: FeedOptions): Outcome {
     })
   }
 
-  const db = sqlite_open_readonly(full)
+  let db: Sqlite | undefined
   try {
+    db = sqlite_open_readonly(full)
     const query =
       "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
       " AND name NOT LIKE 'sqlite_%' ORDER BY name"
     const objs = db.prepare(query).all()
     const tables = objs.map((o) =>
-      read_table_schema(db, String(o.name), String(o.type), sample.value),
+      read_table_schema(db!, String(o.name), String(o.type), sample.value),
     )
     const human = tables
       .map((t) => {
@@ -299,7 +300,7 @@ export function feed_schema(options: FeedOptions): Outcome {
       command: 'yink feed-list --json',
     })
   } finally {
-    db.close()
+    db?.close()
   }
 }
 
@@ -324,8 +325,9 @@ function run_single_sql(
   const full = path.join(feeds_dir(), `${feed}.sqlite`)
   if (!fs.existsSync(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
 
-  const db = sqlite_open_readonly(full)
+  let db: Sqlite | undefined
   try {
+    db = sqlite_open_readonly(full)
     const rows: SqlRow[] = []
     let truncated = false
     for (const raw of db.prepare(compiled.sql).iterate(...compiled.args)) {
@@ -340,7 +342,7 @@ function run_single_sql(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
-    db.close()
+    db?.close()
   }
 }
 
