@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatResponse } from '../shared/board_chat'
 import { chat_fetch } from './chat_delivery'
+import { chat_pin_get } from './chat_pin'
 import { signal_within } from './signal_within'
 import { linked_read } from './use_linked'
 
@@ -45,10 +46,11 @@ export function use_chat_ahead(session: string, open: boolean, turn: Turn) {
 
       if (board === session || !open) return turn(board, title, lane)
 
+      const pinned = chat_pin_get()
       const gone = new AbortController()
       asking.current = gone
       void chat_ahead(board, gone.signal).then((read) => {
-        if (gone.signal.aborted) return
+        if (gone.signal.aborted || chat_pin_get() !== pinned) return
 
         ahead_set(read)
         turn(board, title, lane)
