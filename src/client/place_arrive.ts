@@ -33,10 +33,10 @@ export function use_place_arrive(
   useEffect(() => {
     if (editor === null || carried === null || carried.board !== board) return
 
-    const target = carried
     const loading = board_loading(editor.store)
     return arrival_watch(() => loading?.whole.get() !== false, () => {
-      if (carried !== target) return
+      const target = carried
+      if (target === null || target.board !== board) return
       carried = null
 
       if ('place' in target) {
