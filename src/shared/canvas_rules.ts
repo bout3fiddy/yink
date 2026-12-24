@@ -26,6 +26,7 @@ export type CanvasRuleRecord = {
   readonly id?: unknown
   readonly typeName?: unknown
   readonly type?: unknown
+  readonly parentId?: unknown
   readonly props?: unknown
   readonly meta?: Record<string, unknown>
   readonly fromId?: unknown
@@ -128,6 +129,17 @@ function pages_full(context: RecordAuthContext): boolean {
   return count >= pages_max
 }
 
+function guest_parent_problem(
+  next: CanvasRuleRecord,
+  guest: GuestStamp,
+  context: RecordAuthContext,
+): boolean {
+  const parent = typeof next.parentId === 'string' ? next.parentId : undefined
+  const held = parent === undefined ? undefined : context.record_get(parent)
+  if (held === undefined || held.typeName === 'page') return false
+  return held.typeName !== 'shape' || !guest_owns_shape(held, guest)
+}
+
 export function record_authorize<T extends CanvasRuleRecord>(
   write: RecordWrite<T>,
   context: RecordAuthContext,
@@ -181,6 +193,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
       const stamp = shape_guest_stamp(next)
       if (stamp?.id !== guest.id || stamp.name !== guest.name) return refused
     }
+    if (guest_parent_problem(next, guest, context)) return refused
   }
 
   const kept = (hash: string) => picture_kept(hash, context)
