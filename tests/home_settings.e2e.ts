@@ -154,6 +154,9 @@ test.describe('Home and Settings beside an open chat', () => {
       await expect(keep).toBeChecked()
       await expect(keep).toContainText('14 days')
       await shot(ipad, '2-settings')
+      // Settings lies behind the chat, which covers its right side: put away, all is in reach.
+      await ipad.locator('.chat-toggle__button').click()
+      await expect(ipad.locator('#board-chat')).toHaveCount(0)
       const told = ipad.waitForResponse('**/api/settings/voice-keep')
       await keep.click()
       await expect(keep).not.toBeChecked()
