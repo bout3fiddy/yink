@@ -23,10 +23,11 @@
   inset: 0;
 }
 
-/* Home and a project's page lie behind the chat and a panel at the side: neither takes width
-   from them, so no line wraps anew as a panel comes, goes or is drawn wider. .page-turn ends at
-   the chat, for the panels that stand beside it; the page under them reaches on past it. */
-.page-turn > .home {
+/* Every page (Home, a project's, Settings, and a board's home in board_home.css) lies behind the
+   chat and a panel at the side: neither takes width from it, so no line wraps anew as a panel
+   comes, goes or is drawn wider. .page-turn ends at the chat, for the panels that stand beside
+   it; the page under them reaches on past it (tests/pages_behind_chat.e2e.ts). */
+.page-turn > :is(.home, .settings) {
   right: calc(-1 * var(--chat-over, 0px));
 }
 

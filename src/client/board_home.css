@@ -1,5 +1,6 @@
 /* The board's home (board_home.tsx): over the drawing and its tools, under the top row, on the
-   page's own vellum. Two columns beside each other on an iPad, one on a phone. */
+   page's own vellum. It lies behind the chat at its full width, as every page does
+   (home_page.css). Two columns beside each other on an iPad, one on a phone. */
 
 .board-home {
   position: absolute;
@@ -10,10 +11,6 @@
   overscroll-behavior: contain;
   background: var(--vellum);
   animation: fade-in var(--open) var(--ease) backwards;
-}
-
-.board[data-chat='true'] .board-home {
-  right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
 }
 
 .board-home[data-leaving] {
@@ -204,7 +201,7 @@
   padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
 }
 
-/* Narrow space (phone or beside an open chat): one column so pages stay clear and clickable. */
+/* A narrow place, as an upright tablet beside the list of boards: one column. */
 @container (max-width: 760px) {
   .board-home__body {
     grid-template-columns: minmax(0, 1fr);
@@ -226,10 +223,6 @@
 
 /* A phone: one column, the pages after what waits, then who works and the files. */
 @media (max-width: 720px) {
-  .board[data-chat='true'] .board-home {
-    right: 0;
-  }
-
   .board-home__body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
