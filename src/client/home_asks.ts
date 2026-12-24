@@ -321,8 +321,13 @@ export function use_ticks() {
 // read before requests named who took them has nobody's name), else its newest still open.
 export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
   const open = asks.filter((ask) => ask.board === agent.board && ask.ended_ms === null)
-  const held = open.find((ask) => ask.at_ms === agent.since_ms)
-  return held ?? open.find((ask) => ask.who === agent.name) ?? null
+  const mine = (ask: Ask) =>
+    ask.who_id === undefined ? ask.who === agent.name : ask.who_id === agent.id
+  const held = open.find((ask) => ask.at_ms === agent.since_ms && mine(ask))
+  const unnamed = open.find(
+    (ask) => ask.at_ms === agent.since_ms && ask.who_id === undefined && ask.who === null,
+  )
+  return held ?? unnamed ?? open.find(mine) ?? null
 }
 
 // An ask's request in its board's chat, as a sheet reads it while open: undefined when the
