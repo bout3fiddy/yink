@@ -403,6 +403,8 @@ export async function workflow_done(options: Options): Promise<Outcome> {
 
   if (options.why === undefined) return usage(command, 'Pass --why with one short line.')
 
+  assert(workflow_id_pattern.test(id), 'a workflow is ended by its id')
+
   const answer = await post(options, command, { action: 'done', id, why: options.why })
 
   if ('kind' in answer) return answer as Outcome

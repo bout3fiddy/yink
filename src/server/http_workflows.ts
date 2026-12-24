@@ -345,6 +345,7 @@ function post_chat(workflow: Workflow, chat: unknown, registry: BoardRegistry) {
 // The agent says the workflow's work is done, and why, in a line.
 function post_done(workflow: Workflow, why: unknown, registry: BoardRegistry) {
   const line = workflow_done_clean(why)
+  assert(workflow_id_pattern.test(workflow.id), 'the workflow done is a kept one')
 
   if (line === null) return json_error(400, 'invalid_why', 'Say why it is done in a short line.')
 

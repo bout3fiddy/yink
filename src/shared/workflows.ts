@@ -186,6 +186,7 @@ export function workflow_done_clean(value: unknown): string | null {
 
   const line = value.replace(/\s+/gu, ' ').trim()
   assert(!/\s\s|\n/u.test(line), 'a line is one line, singly spaced')
+  assert(line.length <= value.length, 'cleaning only takes away')
   const fits = line !== '' && code_points(line) <= workflow_done_code_points_max
   return fits && request_text_valid(line) ? line : null
 }
