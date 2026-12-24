@@ -5,6 +5,7 @@
 
 import type { Icon } from '@phosphor-icons/react'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
+import { ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise'
 import { Asterisk } from '@phosphor-icons/react/dist/csr/Asterisk'
 import { ArrowDown } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
@@ -226,6 +227,9 @@ export const icon_computer = glyph(Desktop, 22)
 
 // The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.
 export const icon_retry = glyph(ArrowClockwise, 20)
+
+// The page, loaded anew as a newer Yink.
+export const icon_newer = glyph(ArrowsClockwise, 20)
 export const icon_newest = glyph(ArrowDown, 20)
 
 // The send arrow keeps one small size whatever the message grows to. It is set on solid ink,

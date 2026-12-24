@@ -80,7 +80,7 @@ import {
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
-import { UpdateOffer } from './newer_page'
+import { UpdateOffer, use_update_watch } from './newer_page'
 import { UpdateWaiting, use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
@@ -206,6 +206,7 @@ export function SessionShell(props: ShellProps) {
   const places = role === 'draw' && !(empty && sessions.projects.length === 0)
   const dot = role === 'draw' && (screen === 'home' || (places && shown))
   const waits = use_update_waiting(dot)
+  use_update_watch()
   const button = { toggle, rail: rail_id, open: list.open, narrow, waiting, onOpen }
   const rail = presence.mounted && (
     <Rail
@@ -252,7 +253,6 @@ export function SessionShell(props: ShellProps) {
       />
       {presence.mounted && over && <RailScrim onClose={close} leaving={presence.props} />}
       {rail}
-      {apart && !shown && <UpdateOffer place="foot" />}
     </div>
   )
   return <UpdateWaiting.Provider value={waits}>{shell}</UpdateWaiting.Provider>
@@ -356,7 +356,6 @@ function HeadRow({ shown, slot, ...head }: HeadRowProps) {
     <div className="headline" data-folded={strip_folds_here(head.role) && !head.strip.open}>
       {!shown && <Headline {...head} />}
       <div className="headline__slot" ref={slot} />
-      {!shown && <UpdateOffer place="stone" />}
     </div>
   )
 }
@@ -517,7 +516,7 @@ function PlacesUnder({ screen, onGo }: PlacesProps) {
   const waits = useContext(UpdateWaiting)
   return (
     <>
-      <UpdateOffer place="row" />
+      <UpdateOffer />
       <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
     </>
   )

@@ -51,12 +51,21 @@ async function asked(page: Page) {
 const asks = (request: Request) =>
   new URL(request.url()).pathname === '/' && !request.isNavigationRequest()
 
-test('Update shows on a page in use, everywhere, and a press loads the newer page', async ({
+// The boards of the list, where each stands, and Settings under them.
+function stands(page: Page) {
+  return page.locator('.rail').evaluate((rail) => {
+    const top = (one: Element) => Math.round(one.getBoundingClientRect().top)
+    return [...rail.querySelectorAll('.rail__item, .rail__place')].map(top)
+  })
+}
+
+test('Update shows in the list of boards alone, and a press loads the newer page', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ ipad: page, cli }) => {
     const board = page.url()
     const home = new URL('/', board).href
+    const list = page.getByRole('complementary', { name: 'Boards' })
     let count = 0
     page.on('request', (request) => (count += asks(request) ? 1 : 0))
     await page.setViewportSize(ipad_landscape)
@@ -64,26 +73,42 @@ test('Update shows on a page in use, everywhere, and a press loads the newer pag
     await newer_give(page)
 
     // Off, there is nothing of it, and nothing asks.
-    await opened(page, board)
+    await opened(page, home)
+    const before = await stands(page)
+    expect(before.length).toBeGreaterThan(2)
     await page.clock.fastForward(125_000)
     await expect(update(page)).toHaveCount(0)
     expect(count).toBe(0)
 
+    // Over a board and on a phone's Home there is none of it; it is in the list as that opens.
     expect(cli('feature-on', '--name', 'page_update')).toMatchObject({ code: 'feature_on' })
     await opened(page, board)
     await asked(page)
-    await expect(update(page)).toBeVisible()
+    await settled(page)
+    await expect(update(page)).toHaveCount(0)
     await shot(page, '1-board-ipad')
-    await page.setViewportSize(phone)
-    await shot(page, '2-board-phone')
+    await page.getByRole('button', { name: 'Menu' }).click()
+    await page.getByRole('button', { name: 'Boards', exact: true }).click()
+    await expect(list.getByRole('button', { name: 'Update', exact: true })).toBeVisible()
+    await shot(page, '2-list-over-board')
 
+    await page.setViewportSize(phone)
     await opened(page, home)
     await asked(page)
-    await expect(update(page)).toBeVisible()
+    await settled(page)
+    await expect(update(page)).toHaveCount(0)
     await shot(page, '3-home-phone')
+    await page.getByRole('button', { name: /^Boards/ }).click()
+    await expect(list.getByRole('button', { name: 'Update', exact: true })).toBeVisible()
+    await shot(page, '4-list-phone')
+
+    // Beside Home it moves no board, nor Settings.
     await page.setViewportSize(ipad_landscape)
+    await opened(page, home)
+    await asked(page)
     await expect(update(page)).toHaveCount(1)
-    await shot(page, '4-home-ipad')
+    await shot(page, '5-home-ipad')
+    expect(await stands(page)).toEqual(before)
 
     // Pressed, the page is loaded anew, and a page that is the newest offers nothing.
     await page.unrouteAll({ behavior: 'wait' })

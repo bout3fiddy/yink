@@ -29,6 +29,7 @@ import { icon_play } from './icons'
 import { StepWords } from './chat_inline'
 import { DayBars } from './home_work'
 import { use_turn } from './motion'
+import { use_update_offered } from './newer_page'
 import {
   count_said,
   run_open,
@@ -158,6 +159,8 @@ export function PageTabs({ todo, flow, workflows }: TabsProps) {
 // The computer runs a newer Yink than this page, which cannot read its lists any more. The page
 // is changed for the newer one by itself once nobody is at it (kept_page.ts); this is sooner.
 function PageBehind() {
+  // The list of boards has Update then: one place says it.
+  if (use_update_offered()) return null
   return (
     <p className="page-behind" role="status">
       Yink has a newer version
