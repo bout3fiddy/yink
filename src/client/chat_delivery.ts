@@ -58,6 +58,11 @@ import {
   type EventKind,
 } from '../shared/whiteboard'
 
+export type YesLines = {
+  readonly at: number
+  readonly text: string
+}
+
 // New requests never set include_sketch. A pending whole-sketch send from an old page may.
 export type Send = {
   kind: EventKind
@@ -79,6 +84,8 @@ export type Send = {
   // Another board (and page) the person was viewing while sending to this chat.
   viewing_board?: string
   viewing_page?: string
+
+  yes_lines?: YesLines | null
 }
 
 // Keep the legacy draft flag false on disk, so an old page never upgrades this to a board share.
@@ -410,12 +417,23 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 function send_valid(value: Partial<Send>): value is Send {
   const sketch = value.include_sketch
   const text = value.text
+  const yes = value.yes_lines
   return (
     event_kinds.some((kind) => kind === value.kind) &&
     typeof value.request_id === 'string' &&
     request_id_pattern.test(value.request_id) &&
     typeof sketch === 'boolean' &&
     (text === undefined || (request_text_valid(text) && text.length > 0)) &&
+    (yes === undefined ||
+      yes === null ||
+      (Number.isSafeInteger(yes.at) &&
+        yes.at >= 0 &&
+        typeof yes.text === 'string' &&
+        yes.text !== '' &&
+        request_text_valid(yes.text) &&
+        typeof text === 'string' &&
+        yes.at + yes.text.length <= text.length &&
+        text.startsWith(yes.text, yes.at))) &&
     (value.page === undefined || request_page_valid(value.page)) &&
     (value.viewing_board === undefined || request_viewing_board_valid(value.viewing_board)) &&
     (value.viewing_page === undefined ||
@@ -564,10 +582,11 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   // A board from before pages refuses a page, so it is not told one.
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
+  const { yes_lines: _, ...wire } = send
   const sent =
     capability.pages === true
-      ? send
-      : { ...send, page: undefined, viewing_board: undefined, viewing_page: undefined }
+      ? wire
+      : { ...wire, page: undefined, viewing_board: undefined, viewing_page: undefined }
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
     ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
     method: 'POST',

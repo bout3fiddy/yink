@@ -36,6 +36,7 @@ import {
   type Outcome,
   type Receipt,
   type Send,
+  type YesLines,
 } from './chat_delivery'
 import {
   chat_named,
@@ -55,7 +56,7 @@ import {
   type Reads,
 } from './chat_lanes'
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
-import { yes_chat, yes_held_lines, type YesOpen } from './chat_yes'
+import { yes_chat, yes_held, yes_held_lines, type YesOpen } from './chat_yes'
 import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
@@ -1111,6 +1112,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
       request_page(props.editor),
       props.viewing_context,
     )
+    const at = words.length - typed.trim().length
+    request = { ...request, yes_lines: yes === '' ? null : { at, text: yes } }
   } catch (error) {
     if (!(error instanceof SendError)) throw error
 
@@ -1198,9 +1201,8 @@ export function request_handed_back(field: Draft, request: Send, words: string):
   return whole && draft_voiced(back, whole)
 }
 
-// A request's words as they were typed: sent in a chat of several, they went with its agent's
-// name first, and come back without it.
-// The thumbs it carried are held where they were pressed, and do not come back as words.
+// A request's words as they were typed, less the thumb lines recorded when it was made: sent
+// in a chat of several, they went with its agent's name first, and come back without it.
 function request_words(flight: Flight, request: Send): string {
   const { lane, chat } = flight.props
   const entries = thread_entries(
@@ -1215,8 +1217,42 @@ function request_words(flight: Flight, request: Send): string {
   const names = chat_named(chat.members, rooms)
   const lane_names = room_open(rooms, lane)?.names ?? []
   const words = lane_words(request.text ?? '', names, lane_names)
+  const lines = request.yes_lines
+  const text = request.text
+  if (lines === null || text === undefined) return words
+
+  if (lines !== undefined) {
+    return lines_removed(words, words.length - (text.length - lines.at), lines.text)
+  }
+
   const open = yes_open(flight)
-  return (open && yes_replied(open.asks, words)?.rest) ?? words
+  if (open === null) return words
+
+  if (flight.slot.view.draft.aside) {
+    return (yes_replied(open.asks, words)?.rest) ?? words
+  }
+
+  const held = yes_reply(open.asks, yes_held(flight.props.session, open))
+  if (held !== '') {
+    const at = words.indexOf(held)
+    if (at >= 0) return lines_removed(words, at, held)
+  }
+
+  if (text !== words) return (yes_replied(open.asks, words)?.rest) ?? words
+  return words
+}
+
+function lines_removed(words: string, at: number, lines: string): string {
+  if (at < 0 || !words.startsWith(lines, at)) return words
+
+  const before = words.slice(0, at)
+  const after = words.slice(at + lines.length)
+  const back = after.startsWith('\n\n')
+    ? before + after.slice(2)
+    : after === '' && before.endsWith('\n\n')
+      ? before.slice(0, -2)
+      : before + after
+  return back.trim()
 }
 
 // The questions that wait in the chat the field writes in, past whatever this device has had
@@ -1231,8 +1267,17 @@ function yes_open({ props, slot }: Pick<Flight, 'props' | 'slot'>): YesOpen | nu
 // Refused, the field says why, and the thumb is there to press again.
 async function composer_yes(flight: Flight, open: YesOpen, picks: YesPicks) {
   const { agents } = flight.props.chat
-  const text = lane_addressed(yes_reply(open.asks, picks), agents, flight.props.lane)
-  const outcome = await composer_aside(flight, text, undefined, () => undefined)
+  const reply = yes_reply(open.asks, picks)
+  const text = lane_addressed(reply, agents, flight.props.lane)
+  const yes_lines = reply === '' ? null : { at: text.length - reply.length, text: reply }
+  const outcome = await composer_aside(
+    flight,
+    text,
+    undefined,
+    () => undefined,
+    undefined,
+    yes_lines,
+  )
 
   if (outcome.kind === 'refused') slot_set(flight.slot, { refusal: outcome.message })
 
@@ -1261,6 +1306,7 @@ async function composer_aside(
   selection: Selection | undefined,
   begun: (request_id: string) => void,
   crop?: CropDraft,
+  yes_lines?: YesLines | null,
 ): Promise<AsideOutcome> {
   const { props, slot } = flight
   const current = slot.view.draft
@@ -1284,6 +1330,7 @@ async function composer_aside(
       request_page(props.editor),
       props.viewing_context,
     )
+    request = { ...request, yes_lines: yes_lines ?? null }
   } catch (error) {
     if (error instanceof SendError) return { kind: 'refused', message: error.message }
 
@@ -1470,9 +1517,18 @@ export async function yes_from_afar(
     return yes_refused('This was answered already.')
   }
 
-  const text = lane_addressed(yes_reply(open.asks, [0]), chat.agents, lane)
+  const reply = yes_reply(open.asks, [0])
+  const text = lane_addressed(reply, chat.agents, lane)
+  const yes_lines = { at: text.length - reply.length, text: reply }
   const there = { session, online: true, linked: true, editor: null, chat: { refresh: () => {} } }
-  const outcome = await composer_aside({ props: there, slot }, text, undefined, () => undefined)
+  const outcome = await composer_aside(
+    { props: there, slot },
+    text,
+    undefined,
+    () => undefined,
+    undefined,
+    yes_lines,
+  )
   slot_release(slot)
   return outcome
 }
