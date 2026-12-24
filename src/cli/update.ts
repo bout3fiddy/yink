@@ -677,10 +677,8 @@ export function update_launch(handoff_at_ms?: number): void {
   const directory = data_directory() ?? path.join(home, 'data')
   const settings_file = settings_prepare(home, directory)
   const base_env = launch_env(settings_file)
-  const direct_env: NodeJS.ProcessEnv =
-    handoff_at_ms === undefined
-      ? base_env
-      : { ...base_env, [handoff_at_key]: String(handoff_at_ms) }
+  const handoff_env = handoff_at_ms === undefined ? 'any' : String(handoff_at_ms)
+  const direct_env: NodeJS.ProcessEnv = { ...base_env, [handoff_watch_key]: handoff_env }
   const argv = [process.execPath, cli_entry, 'update', '--from-board']
   const scoped = process.platform === 'linux' && fs.existsSync('/run/systemd/system')
   const failed = () => update_handoff_fail(directory, 'The update did not start.', handoff_at_ms)
@@ -692,7 +690,6 @@ export function update_launch(handoff_at_ms?: number): void {
 
   // Where systemd will not start a scope for this user, the update starts as on a Mac.
   // A unit starts with systemd's environment, so carry only the session basics and file path.
-  const handoff_env = handoff_at_ms === undefined ? 'any' : String(handoff_at_ms)
   const unit_env: NodeJS.ProcessEnv = { ...base_env, [handoff_watch_key]: handoff_env }
   const unit_keys = [
     'PATH',
