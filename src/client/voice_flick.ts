@@ -326,7 +326,10 @@ export function use_voice_flick(voice: Flicks) {
   }
 
   const stop = voice.sounding && voice.locked
-  useLayoutEffect(() => (stop ? flick.go_left() : flick.go_home()), [flick, stop])
+  useLayoutEffect(() => {
+    if (stop) flick.go_left()
+    else if (!voice.sounding) flick.go_home()
+  }, [flick, stop, voice.sounding])
   useEffect(() => {
     const refit = () => flick.refit()
     window.addEventListener('resize', refit)
