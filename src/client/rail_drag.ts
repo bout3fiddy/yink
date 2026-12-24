@@ -428,7 +428,7 @@ function rows_of(nav: HTMLElement): Row[] {
 
 // Changes the list at once, its rows gliding to where the change puts them.
 function relist(nav: HTMLElement, change: () => void): void {
-  const rows = () => glides_of(nav)
+  const rows = () => (nav.isConnected ? glides_of(nav) : new Map<string, HTMLElement>())
   reflow(nav, rows, () => flushSync(change))
 }
 
