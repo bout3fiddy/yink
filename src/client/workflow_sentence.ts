@@ -117,7 +117,7 @@ export function bead_at(minutes: readonly number[], x: number, y: number): numbe
 
 // A press this near a bead takes it; this near the line, it adds one; a bead drawn this far off
 // it is dropped.
-const bead_reach = 24
+const bead_reach = 11
 export const arc_reach = 28
 export const arc_off = 56
 
