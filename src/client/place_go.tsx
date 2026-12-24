@@ -6,7 +6,7 @@
 // block's window is scrolled, are that screen's own.
 
 import './place_go.css'
-import { useCallback, useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { atom, Box, useEditor, useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -40,6 +40,7 @@ type Wash = {
 }
 const wash = atom<Wash | null>('place wash', null)
 let washes_count = 0
+let place_epoch = 0
 
 function shapes_shown(editor: Editor, ids: readonly string[]): TLShape[] {
   return ids.flatMap((id) => {
@@ -184,6 +185,7 @@ function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
 // place in it, so the place is measured in the room it is seen in. At once where no chat
 // covers the canvas.
 export function chat_lowered(then: () => void): void {
+  const epoch = ++place_epoch
   const board = document.querySelector<HTMLElement>(".board[data-sheet='full']")
 
   if (board === null) {
@@ -192,7 +194,9 @@ export function chat_lowered(then: () => void): void {
   }
 
   board.dispatchEvent(new Event(sheet_lower_event))
-  setTimeout(then, motion_ms('standard'))
+  setTimeout(() => {
+    if (epoch === place_epoch) then()
+  }, motion_ms('standard'))
 }
 
 function place_go_turned(session: string, editor: Editor, place: Place): boolean {
@@ -214,21 +218,40 @@ export function use_place_go(
   chat_close: () => void,
   before?: () => void,
 ): Go {
-  const [waiting, waiting_set] = useState<{ place: Place; session: string } | null>(null)
+  const [waiting, waiting_set] = useState<{
+    place: Place
+    session: string
+    epoch: number
+  } | null>(null)
+  const latest = useRef<number | null>(null)
   useLayoutEffect(() => {
     if (waiting === null || waiting.session !== session || chat_open || editor === null) return
 
-    return after_arrival(editor.store, () => {
+    if (waiting.epoch !== place_epoch || latest.current !== waiting.epoch) {
       waiting_set(null)
-      place_go_turned(waiting.session, editor, waiting.place)
+      return
+    }
+
+    return after_arrival(editor.store, () => {
+      const current = waiting.epoch === place_epoch && latest.current === waiting.epoch
+      waiting_set((now) => (now?.epoch === waiting.epoch ? null : now))
+      if (current) place_go_turned(waiting.session, editor, waiting.place)
     })
   }, [waiting, session, chat_open, editor])
+  useLayoutEffect(() => {
+    return () => {
+      latest.current = null
+    }
+  }, [session, editor])
   return useCallback(
     (place) => {
       if (editor === null) return 'no_shape'
       const ready = board_loading(editor.store)?.whole.get() !== false
       if (ready && !place_reachable(editor, place)) return 'no_shape'
 
+      const epoch = ++place_epoch
+      latest.current = epoch
+      waiting_set(null)
       before?.()
 
       if (!canvas_covered(editor) && ready) {
@@ -239,11 +262,15 @@ export function use_place_go(
 
       if (sheet !== null) {
         sheet.dispatchEvent(new Event(sheet_lower_event))
-        after_lowered(editor, sheet, () => place_go_turned(session, editor, place))
+        after_lowered(editor, sheet, () => {
+          if (epoch === place_epoch && latest.current === epoch) {
+            place_go_turned(session, editor, place)
+          }
+        })
         return 'went'
       }
 
-      waiting_set({ place, session })
+      waiting_set({ place, session, epoch })
       chat_close()
       return 'went'
     },
