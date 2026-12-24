@@ -7,7 +7,7 @@ import { assert } from '../shared/assert'
 import { take_named } from '../shared/take'
 import { Button } from './button'
 import { MediaSent } from './chat_media'
-import { SlipText } from './chat_message'
+import { AnswerText, SlipText, YesRows } from './chat_message'
 import type { ChatProps } from './chat_pane'
 import { lane_words } from './chat_lanes'
 import {
@@ -37,6 +37,7 @@ type MineProps = Pick<ChatProps, 'composer' | 'composer_props'> & {
 export function MineMessage({ mine, composer, composer_props, named, in_lane }: MineProps) {
   if (mine.workflow !== undefined) return <WorkflowAsked mine={mine} name={mine.workflow.name} />
 
+  const agent = mine.agent_sent === true
   const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
   const media = mine.cropped === true || mine.filmed === true
   const sketched = mine.include_sketch || mine.selected_count !== undefined
@@ -45,10 +46,19 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
   const heard = recorded || mine.hearing === true
   const said = words !== null && words !== ''
   return (
-    <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
+    <li
+      className={agent ? 'chat__mine chat__run' : 'chat__mine'}
+      data-state={mine.state}
+      data-local={mine.local}
+    >
+      {agent && (
+        <p className="chat__from">
+          <span className="chat__who">Agent</span>
+        </p>
+      )}
       {media && <MediaSent mine={mine} thumbs={composer.thumbs} session={composer_props.session} />}
       {(mine.voiced !== undefined || heard || sketched || said) && (
-        <div className="chat__slip">
+        <div className={agent ? 'chat__answer' : 'chat__slip'}>
           {mine.voiced !== undefined && (
             <span className="chat__sketch chat__said">
               {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
@@ -65,7 +75,14 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
             </p>
           )}
           {sketched && <SketchSent mine={mine} />}
-          {said && <SlipText text={words} />}
+          {said &&
+            (agent ? (
+              <YesRows.Provider value={null}>
+                <AnswerText text={words} />
+              </YesRows.Provider>
+            ) : (
+              <SlipText text={words} />
+            ))}
         </div>
       )}
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
