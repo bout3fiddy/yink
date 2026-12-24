@@ -332,14 +332,21 @@ export function button_tap_click(click: () => void): void {
   }
 }
 
-let recovering_click = false
+let touch_serial = 0
+export const contact_touch_serial = () => touch_serial
+
+export function contact_touch_note(): void {
+  touch_serial += 1
+}
+
+let recovering_click: number | null = null
 export const touch_recovery_clicking = () => recovering_click
 
 // Mark a delayed touch-recovery synthetic click while it runs so cached Home can tell it apart
 // from a keyboard activation and avoid replacing a newer held press.
-export function touch_recovery_click(click: () => void): void {
+export function touch_recovery_click(click: () => void, serial: number): void {
   const prev = recovering_click
-  recovering_click = true
+  recovering_click = serial
   try {
     click()
   } finally {

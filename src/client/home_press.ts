@@ -2,7 +2,12 @@
 // held, and given to the app once Home is the app's own: the two stand alike, so the same place
 // holds the same thing. Only the last press counts, as a person presses again what did nothing.
 
-import { button_tap_click, touch_recovery_clicking } from './contacts'
+import {
+  button_tap_click,
+  contact_touch_note,
+  contact_touch_serial,
+  touch_recovery_clicking,
+} from './contacts'
 
 type Place = { readonly x: number; readonly y: number }
 type Press = {
@@ -10,7 +15,7 @@ type Press = {
   readonly target: HTMLElement | null
   readonly at_ms: number
   readonly pointer: boolean
-  readonly recover: boolean
+  readonly recover: number | null
 }
 
 // Longer than this after it was made, a press would be a surprise.
@@ -77,6 +82,7 @@ function non_touch_watch(): { readonly take: () => boolean; readonly stop: () =>
   const on_down = (event: Event) => {
     clear_native()
     const pointer = event as PointerEvent
+    if (pointer.pointerType === 'touch') contact_touch_note()
     non_touch_id =
       non_touch_pointer(pointer) && pointer.button === 0 ? pointer.pointerId : null
   }
@@ -97,6 +103,7 @@ function non_touch_watch(): { readonly take: () => boolean; readonly stop: () =>
   }
   const on_touch = (event: Event) => {
     if (stylus_only_touch(event)) return
+    if (event.type === 'touchstart') contact_touch_note()
     non_touch_id = null
     clear_native()
   }
@@ -129,11 +136,13 @@ export function home_press_hold(): void {
     const at_ms = performance.now()
     // A delayed touch recovery fires its own detail-0 click: never consume a pending non-touch
     // marker or overwrite a newer held press, and hold it only if nothing else is waiting.
-    if (touch_recovery_clicking()) {
-      if (held !== null && !held.recover) return
+    const recovery_serial = touch_recovery_clicking()
+    if (recovery_serial !== null) {
+      if (held !== null && held.recover === null) return
+      if (recovery_serial < contact_touch_serial()) return
       const target = keyboard_target(event)
       if (target === null) return
-      held = { at: element_center(target), target, at_ms, pointer: false, recover: true }
+      held = { at: element_center(target), target, at_ms, pointer: false, recover: recovery_serial }
       return
     }
     const from_mouse = mouse.take()
@@ -144,7 +153,7 @@ export function home_press_hold(): void {
       held =
         target === null
           ? null
-          : { at: element_center(target), target, at_ms, pointer: false, recover: false }
+          : { at: element_center(target), target, at_ms, pointer: false, recover: null }
       return
     }
     // Only touch replays use button_tap_click: mouse and Pencil clicks held by cached Home must
@@ -154,7 +163,7 @@ export function home_press_hold(): void {
       target: null,
       at_ms,
       pointer: event.detail !== 0 && !from_mouse,
-      recover: false,
+      recover: null,
     }
   }
   window.addEventListener('click', press, { capture: true })
@@ -170,6 +179,7 @@ export function home_press_give(): void {
   const press = held
   held = null
   if (press === null || !press_fresh(press.at_ms, performance.now())) return
+  if (press.recover !== null && press.recover < contact_touch_serial()) return
 
   const replay = (click: () => void) => (press.pointer ? button_tap_click(click) : click())
   const { target } = press

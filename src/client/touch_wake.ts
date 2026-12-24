@@ -13,6 +13,7 @@ import {
   type EndReason,
   button_tap_clicking,
   contact_touch_alone,
+  contact_touch_serial,
   contact_video_serial,
   contacts_listen,
   tap_duration_ms_max,
@@ -161,7 +162,7 @@ function viewport_reset_install(page: Document, signal: AbortSignal): () => void
   return clear
 }
 
-type Timed = { timer: number; control: HTMLElement; order: number; from?: string }
+type Timed = { timer: number; control: HTMLElement; order: number; from?: string; serial: number }
 type NativeClick = { timer: number; control: HTMLElement }
 type TapSource = 'pointer' | 'touch'
 type SeenTap = {
@@ -254,7 +255,13 @@ class ClickRecovery {
       const oldest = this.pending.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control, order: this.order_next++, from }
+    const entry: Timed = {
+      timer: 0,
+      control,
+      order: this.order_next++,
+      from,
+      serial: contact_touch_serial(),
+    }
     entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
     this.pending.push(entry)
     assert(this.pending.length <= pending_max, 'pending click recoveries are bounded')
@@ -277,7 +284,7 @@ class ClickRecovery {
     this.recovering = true
     try {
       telemetry_tap_mark(entry.control, entry.from ?? 'recovered')
-      touch_recovery_click(() => entry.control.click())
+      touch_recovery_click(() => entry.control.click(), entry.serial)
     } finally {
       this.recovering = false
     }
@@ -289,7 +296,7 @@ class ClickRecovery {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control, order: this.order_next++ }
+    const entry: Timed = { timer: 0, control, order: this.order_next++, serial: 0 }
     entry.timer = window.setTimeout(() => {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
