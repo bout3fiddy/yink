@@ -381,12 +381,12 @@ export class Workflows {
 
     assert(request_id_pattern.test(run.request_id), 'a run stopped has its request')
 
-    if (run.phase === 'started') {
-      this.ports.stop(run.board, run.request_id)
-      return run
-    }
+    this.ports.stop(run.board, run.request_id)
 
-    // Still waiting for an agent: no request is queued, so it ends stopped here, never taken.
+    if (run.phase === 'started') return run
+
+    // Still waiting for an agent: a request left queued when a crash came before the run was
+    // marked started is stopped with it; it ends stopped here, never taken.
     const outcome: RunOutcome = {
       outcome: 'stopped',
       title: null,
