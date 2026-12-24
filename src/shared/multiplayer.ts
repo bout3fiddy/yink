@@ -230,7 +230,7 @@ function rich_text_collect(value: unknown, aside: string[]): string | null {
     if (node === null || typeof node !== 'object') continue
     const words = node.type === 'text' && typeof node.text === 'string'
     if (words) parts.push(node.text as string)
-    if (node.type === 'paragraph' && parts.length > 0) parts.push(' ')
+    if (parts.length > 0 && node.type !== 'text') parts.push(' ')
     const { content, text, ...rest } = node as Record<string, unknown>
     const more = meta_texts_collect([rest, Array.isArray(content) ? null : content, words || text])
     if (more === null) return null
