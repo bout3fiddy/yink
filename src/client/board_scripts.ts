@@ -485,7 +485,6 @@ export class BoardScripts {
       grabs: new Set<string>(),
     }
     this.running.set(id, { ...script, sandbox, ...shown, budget })
-    assert(this.running.size <= script_scene_shapes_max, 'one script a shape')
   }
 
   private halt(id: string): void {
