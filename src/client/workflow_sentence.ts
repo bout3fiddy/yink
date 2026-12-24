@@ -145,7 +145,7 @@ const hours_from = 6 * 60
 // Every few hours: each third hour from the morning to midnight, through a time already set.
 export function every_few_hours(minute: number): number[] {
   assert(minute >= 0 && minute < 24 * 60, 'a time of day')
-  const first = hours_from + (minute % hours_step)
+  const first = minute < hours_from ? minute : hours_from + (minute % hours_step)
   const count = Math.ceil((24 * 60 - first) / hours_step)
   return Array.from({ length: count }, (_, i) => first + i * hours_step)
 }
