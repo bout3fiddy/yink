@@ -28,6 +28,7 @@ import {
   SwitchRow,
 } from './settings_parts'
 import { text_copy } from './text_copy'
+import { Spinner } from './spinner'
 import { release_newer, update_waits, use_update, type Update } from './update_data'
 import './settings_page.css'
 import { Button } from './button'
@@ -394,15 +395,4 @@ function update_icon(state: string) {
   if (state === 'done') return icon_check_small
 
   return state === 'updating' ? <Spinner /> : icon_update
-}
-
-// Under way, for as long as it takes: a quarter of a ring going round a faint one.
-function Spinner() {
-  const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 2 }
-  return (
-    <svg className="settings__spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="8" opacity="0.2" {...line} />
-      <path d="M12 4a8 8 0 0 1 8 8" strokeLinecap="round" {...line} />
-    </svg>
-  )
 }

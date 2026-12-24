@@ -51,6 +51,17 @@ export const features = {
     commands: [],
     places: [],
   },
+  // Update, on a page older than its computer's Yink that the person is using
+  // (client/newer_page.tsx). Off, such a page changes only when it is come back to or reopened.
+  page_update: {
+    on: false,
+    asked: '2026-12-25',
+    decide_by: '2027-01-25',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: [],
+  },
   // Agents place source. Only an explicit local Play runs it.
   components: {
     on: true,

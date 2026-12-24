@@ -40,17 +40,17 @@
   border-radius: var(--round);
 }
 
-/* What loads turns, a turn each --spin: a video's spinner here and the update's in Settings.
+/* What loads turns, a turn each --spin: a video's spinner here and an update's (spinner.tsx).
    Where the reader asks for stillness both turn slowly, by this one rule, kept here because
    every page loads it, the demo's too. */
 .board-video__spinner,
-.settings__spinner {
+.spinner {
   animation: spin var(--spin) linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .board-video__spinner,
-  .settings__spinner {
+  .spinner {
     animation-duration: calc(var(--spin) * 3);
   }
 }

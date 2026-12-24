@@ -80,6 +80,7 @@ import {
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
+import { UpdateOffer } from './newer_page'
 import { UpdateWaiting, use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
@@ -249,13 +250,17 @@ export function SessionShell(props: ShellProps) {
         onOpen={onOpen}
         onPlace={place}
       />
-      {presence.mounted && over && (
-        <div className="rail-scrim" onPointerDown={close} {...presence.props} />
-      )}
+      {presence.mounted && over && <RailScrim onClose={close} leaving={presence.props} />}
       {rail}
+      {apart && !shown && <UpdateOffer place="foot" />}
     </div>
   )
   return <UpdateWaiting.Provider value={waits}>{shell}</UpdateWaiting.Provider>
+}
+
+// The shade under a list that lies over the page: a press on it puts the list away.
+function RailScrim({ onClose, leaving }: { onClose: () => void; leaving: object }) {
+  return <div className="rail-scrim" onPointerDown={onClose} {...leaving} />
 }
 
 type KnownProps = { sessions: SessionsState; active: string | null; children: ReactNode }
@@ -351,6 +356,7 @@ function HeadRow({ shown, slot, ...head }: HeadRowProps) {
     <div className="headline" data-folded={strip_folds_here(head.role) && !head.strip.open}>
       {!shown && <Headline {...head} />}
       <div className="headline__slot" ref={slot} />
+      {!shown && <UpdateOffer place="stone" />}
     </div>
   )
 }
@@ -503,13 +509,18 @@ function Rail(props: RailProps) {
 
 type Fixed = 'home' | 'settings'
 
-// The place under the boards: how this computer is set up.
+// The place under the boards: how this computer is set up, and Update over it when there is one.
 // A dot on Settings says a newer release waits for the Mac.
 type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void }
 
 function PlacesUnder({ screen, onGo }: PlacesProps) {
   const waits = useContext(UpdateWaiting)
-  return <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
+  return (
+    <>
+      <UpdateOffer place="row" />
+      <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
+    </>
+  )
 }
 
 type PlaceProps = { to: Fixed; here: boolean; waits?: boolean; onGo: (to: Fixed) => void }

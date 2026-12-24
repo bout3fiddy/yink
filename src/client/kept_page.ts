@@ -1,10 +1,14 @@
 // The page's side of the app kept on this device (public/sw.js): it asks to be kept, gives its
 // place to a newer build while nobody has touched it, and empties the device when the computer
 // turns it away. A page stays open for days, so it asks after a newer build whenever it is come
-// back to, and each time it finds its computer again. formal/KeptPage.tla has the rules.
+// back to, and each time it finds its computer again. One a hand keeps is offered the newer build
+// instead (newer_page.tsx): Update, which the person presses. formal/KeptPage.tla has the rules.
 
+import { useSyncExternalStore } from 'react'
+import { assert } from '../shared/assert'
 import { kept_forget } from './kept'
 import { page_held } from './page_hold'
+import { signal_within } from './signal_within'
 
 // Long enough after opening that keeping the app takes nothing from showing it.
 const keep_after_ms = 3000
@@ -16,6 +20,9 @@ export const away_ms_min = 30_000
 // How often a page asks after a newer build at most, and looks whether what held it is done.
 const look_every_ms = 20_000
 const held_look_ms = 500
+// A page on screen asks this often, for a computer that changed with no line lost to tell of it.
+export const watch_every_ms = 2 * 60_000
+const plain_look_timeout_ms = 15_000
 
 export type PageTold = 'newer' | 'refused'
 
@@ -44,62 +51,149 @@ let look: () => void = () => undefined
 // Asks after a newer build now, for a page that has met something it cannot show.
 export const kept_look = (): void => look()
 
-// Once, on a page that has a worker to ask.
+// What the page offers the person: nothing; a newer build, which it does not take by itself while
+// they are using it; pressed, the wait for what would be lost to reach the computer, which a
+// second press calls off; and the newer page on its way.
+export type Offer = 'none' | 'ready' | 'saving' | 'loading'
+let offer: Offer = 'none'
+let take: () => void = () => undefined
+const offer_ears = new Set<() => void>()
+
+function offer_set(next: Offer): void {
+  if (offer === next) return
+  offer = next
+  for (const ear of offer_ears) ear()
+}
+
+function offer_listen(ear: () => void): () => void {
+  offer_ears.add(ear)
+  assert(offer_ears.size <= 64, 'few parts of a page show the offer')
+  return () => void offer_ears.delete(ear)
+}
+
+const offer_now = (): Offer => offer
+export const use_offer = (): Offer => useSyncExternalStore(offer_listen, offer_now, offer_now)
+
+// Update, pressed.
+export const offer_take = (): void => take()
+
+// Asks every so often while the page is on screen, as long as something shows what it finds. The
+// time runs from the last asking, not from the start of a watch: each change of screen starts one.
+let looked_ms = 0
+let watching = 0
+export function kept_watch(): () => void {
+  watching += 1
+  const due = () => {
+    if (document.visibilityState !== 'visible' || line_lost()) return
+    if (Date.now() - looked_ms >= watch_every_ms) look()
+  }
+  due()
+  const timer = window.setInterval(due, look_every_ms)
+  return () => {
+    watching -= 1
+    window.clearInterval(timer)
+  }
+}
+
+// A handshake server may turn a page away while its computer is not there to speak for it.
+const line_lost = () =>
+  ['meeting', 'unmet', 'blocked'].includes(document.documentElement.dataset.boardLine ?? '')
+
+// How this page stands: whether a hand is on it, whether the computer has a newer one, and
+// whether Update was pressed.
+type Stand = { touched: boolean; newer: boolean; pressed: boolean; waiting: number }
+
+function page_reload(): void {
+  reloaded_write(Date.now())
+  window.location.reload()
+}
+
+// Pressed, only what would be lost is waited for: words half typed are kept by their field.
+function saved_then_reload(page: Stand): void {
+  if (page_held()) {
+    offer_set('saving')
+    page.waiting = window.setTimeout(() => saved_then_reload(page), held_look_ms)
+    return
+  }
+  offer_set('loading')
+  page_reload()
+}
+
+function update_pressed(page: Stand): void {
+  if (!page.newer || offer === 'loading') return
+  window.clearTimeout(page.waiting)
+  page.pressed = offer !== 'saving'
+  if (page.pressed) saved_then_reload(page)
+  else offer_set('ready')
+}
+
+// A page nobody has touched that would still lose something waits for that to be done.
+function turn_to(page: Stand, told: PageTold): void {
+  if (page.pressed && told === 'newer') return
+  window.clearTimeout(page.waiting)
+  const busy = page_busy()
+  const turn = page_turn(told, page.touched || busy, reloaded_read(), Date.now())
+  if (turn === 'stay') {
+    if (!busy || page.touched) return offer_set('ready')
+    page.waiting = window.setTimeout(() => turn_to(page, told), held_look_ms)
+    return
+  }
+  if (turn === 'forget') kept_forget()
+  page_reload()
+}
+
+function page_hears(page: Stand, told: unknown): void {
+  if (told !== 'newer' && told !== 'refused') return
+  page.newer ||= told === 'newer'
+  turn_to(page, told)
+}
+
+// Once, on every page. An https page has a worker to ask (roads.ts); another, as on the computer
+// itself, asks for itself.
 export function kept_page_install(): void {
   const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
-  if (window.location.protocol !== 'https:' || workers === undefined) return
+  const carrier = window.location.protocol === 'https:' ? workers : null
+  if (carrier === undefined) return
 
-  let touched = false
-  let newer = false
+  const page: Stand = { touched: false, newer: false, pressed: false, waiting: 0 }
   let left_ms: number | null = null
-  let waiting = 0
-  for (const kind of ['pointerdown', 'keydown', 'input']) {
-    window.addEventListener(kind, () => (touched = true), { capture: true, passive: true })
+  for (const kind of ['pointerdown', 'keydown', 'input', 'wheel']) {
+    window.addEventListener(kind, () => (page.touched = true), { capture: true, passive: true })
   }
-
-  // A page nobody has touched that would still lose something waits for that to be done.
-  const turn_to = (told: PageTold) => {
-    window.clearTimeout(waiting)
-    const busy = page_busy()
-    const turn = page_turn(told, touched || busy, reloaded_read(), Date.now())
-    if (turn === 'stay') {
-      if (busy && !touched) waiting = window.setTimeout(() => turn_to(told), held_look_ms)
-      return
-    }
-    if (turn === 'forget') kept_forget()
-    reloaded_write(Date.now())
-    window.location.reload()
-  }
-
-  workers.addEventListener('message', (event) => {
-    const told = (event.data as { board_page?: unknown } | null)?.board_page
-    if (told !== 'newer' && told !== 'refused') return
-    newer ||= told === 'newer'
-    turn_to(told)
-  })
-  workers.startMessages()
+  take = () => update_pressed(page)
+  carrier?.addEventListener('message', (event) =>
+    page_hears(page, (event.data as { board_page?: unknown } | null)?.board_page))
+  carrier?.startMessages()
 
   const query = new URLSearchParams(window.location.search)
   if (query.has('guest')) return
   const shown = page_mark(document)
-  if (shown !== null) workers.controller?.postMessage({ board_shown: shown })
+  if (shown !== null) carrier?.controller?.postMessage({ board_shown: shown })
 
   // Opening the page asked the computer for its own already.
-  let looked_ms = Date.now()
+  looked_ms = Date.now()
   look = () => {
     if (shown === null || Date.now() - looked_ms < look_every_ms) return
+    if (carrier === null && watching === 0) return
     looked_ms = Date.now()
-    workers.controller?.postMessage({ board_shown: shown, board_look: true })
+    if (carrier) carrier.controller?.postMessage({ board_shown: shown, board_look: true })
+    else {
+      void page_newest().then((mark) => {
+        if (mark !== null && mark !== shown) page_hears(page, 'newer')
+      })
+    }
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') {
       left_ms = Date.now()
       return
     }
-    if (left_ms !== null && Date.now() - left_ms >= away_ms_min) touched = false
+    if (left_ms !== null && Date.now() - left_ms >= away_ms_min) page.touched = false
     look()
-    if (newer) turn_to('newer')
+    if (page.newer) turn_to(page, 'newer')
   })
+  if (carrier === null) return
+
   // A computer that was started again may run a newer build.
   window.addEventListener('board-line', (event) => {
     if ((event as CustomEvent<{ at: string }>).detail.at === 'open') look()
@@ -108,8 +202,20 @@ export function kept_page_install(): void {
   window.setTimeout(() => {
     // Read again: a code the computer refused has left the address by now (main_app.tsx).
     const code = new URLSearchParams(window.location.search).get('device')
-    void workers.ready.then((ready) => ready.active?.postMessage({ board_keep: { code } }))
+    void carrier.ready.then((ready) => ready.active?.postMessage({ board_keep: { code } }))
   }, keep_after_ms)
+}
+
+// Which page the computer gives now, asked by the page itself; null when it does not say.
+async function page_newest(): Promise<string | null> {
+  try {
+    const signal = signal_within(plain_look_timeout_ms, new AbortController().signal)
+    const answer = await fetch('/', { cache: 'no-store', signal })
+    if (!answer.ok || answer.redirected) return null
+    return page_mark(new DOMParser().parseFromString(await answer.text(), 'text/html'))
+  } catch {
+    return null
+  }
 }
 
 // Which page this is, as the worker makes it of the page it keeps.

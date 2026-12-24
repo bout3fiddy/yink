@@ -76,7 +76,7 @@ run_tlc() {
       out=$(grep 'distinct states found, 0 states left' "$run_dir/$config.log" | tail -1)
       ok=1
     fi
-  elif [ "$status" -ne 0 ] && grep -Eq "(Invariant|Action property) $expected is violated" "$run_dir/$config.log"; then
+  elif [ "$status" -ne 0 ] && grep -Eq "(Invariant|Action property) $expected is violated|Temporal property $expected was violated" "$run_dir/$config.log"; then
     out="  Caught $expected as expected"
     ok=1
   fi
@@ -745,6 +745,8 @@ mutate KeptPage IgnoreHandshakeRefusal Forgotten
 mutate KeptPage StaleAfterRefusal Forgotten
 mutate KeptPage LoseUnsent Unlost
 mutate KeptPage AskOnlyOnOpening CaughtUp
+mutate KeptPage NoButton Offered
+mutate KeptPage NoTimedLook Offered
 
 check Composers Composers pass
 mutate Composers CrossChat Separate

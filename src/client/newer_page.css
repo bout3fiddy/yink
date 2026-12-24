@@ -1,0 +1,60 @@
+/* Update, on a page older than its computer's Yink (newer_page.tsx). On a board it is a stone
+   beside Menu; in the list of boards, a line over Settings; and where neither is on screen, as
+   on a phone's Home, a stone at the foot. */
+.update-offer {
+  flex: none;
+  font-family: var(--face-app);
+  animation: pop-in var(--quick) var(--ease) backwards;
+}
+
+.update-offer .button {
+  white-space: nowrap;
+}
+
+.update-offer:is([data-place='stone'], [data-place='foot']) {
+  box-sizing: border-box;
+  padding: var(--frame) 16px var(--frame) 12px;
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.update-offer[data-place='foot'] {
+  position: absolute;
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: var(--layer-tools);
+  translate: -50% 0;
+}
+
+/* A phone's stones are seen at 40 and pressed at 44, and this one with them. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .update-offer[data-place='stone'] {
+    display: flex;
+    align-items: center;
+    height: var(--phone-stone);
+    padding-block: 0;
+  }
+}
+
+/* The one other thing that stands at the foot, a notice, keeps its place: Update goes over it. */
+.shell:has(.notice--floating) .update-offer[data-place='foot'] {
+  bottom: calc(max(var(--edge), env(safe-area-inset-bottom)) + 64px);
+}
+
+/* Its icon and word stand under those of the boards and over those of Settings. */
+.update-offer[data-place='row'] {
+  padding: 0 var(--rail-inset);
+}
+
+.update-offer[data-place='row'] .button {
+  gap: 12px;
+  width: 100%;
+}
+
+.update-offer[data-place='row'] svg {
+  width: var(--rail-slot);
+  height: var(--rail-slot);
+}

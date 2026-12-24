@@ -1,0 +1,116 @@
+// An app saved to a home screen had to be closed and opened again to take a newer build: a page
+// a hand was on stayed as it was, and said nothing (2026-12-25). The page's side, installed on a
+// page with a worker, as on an iPad (formal/KeptPage.tla).
+import { expect, test } from 'bun:test'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { kept_page_install, kept_watch, offer_take, use_offer, watch_every_ms } from './kept_page'
+import { page_holds } from './page_hold'
+
+function Offered() {
+  return createElement('i', null, use_offer())
+}
+
+const names = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement',
+  'HTMLTextAreaElement'] as const
+
+function page_open() {
+  const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
+  const page = { reloads: 0, asked: [] as unknown[] }
+  const workers = Object.assign(new EventTarget(), {
+    controller: { postMessage: (said: unknown) => void page.asked.push(said) },
+    ready: new Promise(() => undefined),
+    startMessages() {},
+  })
+  const window = Object.assign(new EventTarget(), {
+    location: { protocol: 'https:', search: '', reload: () => void (page.reloads += 1) },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms > 1000 ? 1e6 : 5),
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+  })
+  const document = Object.assign(new EventTarget(), {
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { dataset: { boardGeneration: 'n1' } },
+    querySelector: () => ({ content: '/assets/one.js' }),
+  })
+  class Nothing {}
+  const values = [window, document, { serviceWorker: workers }, Nothing, Nothing, Nothing]
+  names.forEach((name, at) =>
+    Object.defineProperty(globalThis, name, { value: values[at], configurable: true }))
+  return {
+    page,
+    touch: () => window.dispatchEvent(new Event('pointerdown')),
+    tell: (board_page: string) =>
+      workers.dispatchEvent(Object.assign(new Event('message'), { data: { board_page } })),
+    close: () => names.forEach((name, at) => {
+      if (before[at]) Object.defineProperty(globalThis, name, before[at])
+      else delete (globalThis as Record<string, unknown>)[name]
+    }),
+  }
+}
+
+const shown = () => /<i>(\w+)<\/i>/.exec(renderToString(createElement(Offered)))![1]
+const passed = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+test('a page in use offers the newer build, saves first, and takes it on a press', async () => {
+  const { page, touch, tell, close } = page_open()
+  let held = false
+  const release = page_holds(() => held)
+  try {
+    kept_page_install()
+    expect(shown()).toBe('none')
+    offer_take()
+    expect(page.reloads).toBe(0)
+
+    touch()
+    tell('newer')
+    expect(shown()).toBe('ready')
+    expect(page.reloads).toBe(0)
+
+    // A stroke the computer has not answered for: waited on, and a second press calls it off.
+    held = true
+    offer_take()
+    expect(shown()).toBe('saving')
+    tell('newer')
+    await passed(30)
+    expect([shown(), page.reloads]).toEqual(['saving', 0])
+    offer_take()
+    held = false
+    await passed(30)
+    expect([shown(), page.reloads]).toEqual(['ready', 0])
+
+    held = true
+    offer_take()
+    await passed(30)
+    expect(page.reloads).toBe(0)
+    held = false
+    await passed(30)
+    expect([shown(), page.reloads]).toEqual(['loading', 1])
+    offer_take()
+    expect(page.reloads).toBe(1)
+  } finally {
+    release()
+    close()
+  }
+})
+
+test('going from screen to screen does not put off asking after a newer build', () => {
+  const { page, close } = page_open()
+  const now = Date.now
+  try {
+    kept_page_install()
+    const looks = () => page.asked.filter((said) => (said as { board_look?: true }).board_look)
+    const opened = now()
+    for (let at = 0; at <= watch_every_ms + 60_000; at += 30_000) {
+      Date.now = () => opened + at
+      kept_watch()()
+    }
+    expect(looks().length).toBe(1)
+  } finally {
+    Date.now = now
+    close()
+  }
+})

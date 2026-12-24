@@ -1145,7 +1145,7 @@
     {
       "name": "Spinner",
       "paper": "Ca67",
-      "file": "settings_page.tsx",
+      "file": "spinner.tsx",
       "draws": ["Spinner"]
     },
     {
@@ -1375,6 +1375,12 @@
       "paper": "Ca5W",
       "file": "undo_log_panel.tsx",
       "draws": ["UndoLogPanel"]
+    },
+    {
+      "name": "UpdateOffer",
+      "paper": "Ca7S",
+      "file": "newer_page.tsx",
+      "draws": ["UpdateOffer"]
     },
     {
       "name": "UpdateRow",
