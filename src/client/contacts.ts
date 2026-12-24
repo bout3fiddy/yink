@@ -416,6 +416,7 @@ export function lift_presses(button: HTMLButtonElement): () => void {
     if (inert_within(button)) return
 
     const { clientX: x, clientY: y } = touch
+    if (x < button.getBoundingClientRect().left) return
     if (Math.hypot(x - from.x, y - from.y) > lift_slack_px && !box_near(button, x, y)) return
 
     event.preventDefault()
@@ -431,6 +432,6 @@ export function lift_presses(button: HTMLButtonElement): () => void {
 
 function box_near(button: HTMLElement, x: number, y: number): boolean {
   const box = button.getBoundingClientRect()
-  const beside = x >= box.left - lift_slack_px && x <= box.right + lift_slack_px
+  const beside = x >= box.left && x <= box.right + lift_slack_px
   return beside && y >= box.top - lift_slack_px && y <= box.bottom + lift_slack_px
 }
