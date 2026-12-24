@@ -14,6 +14,7 @@ import {
   update_refused,
   version_here,
   version_latest,
+  version_newer,
   version_valid,
   type UpdateRecord,
 } from '../cli/update'
@@ -94,7 +95,7 @@ export function update_answer(
 }
 
 function update_start(to: string, after_ms: number, who: string): Response {
-  assert(version_valid(to) && to !== version_here, 'an update goes to another release')
+  assert(version_valid(to) && version_newer(to, version_here), 'an update goes to a newer release')
   assert(Number.isSafeInteger(after_ms), 'update start is stamped at a moment')
   const record: UpdateRecord = { state: 'updating', from: version_here, to, at_ms: after_ms }
   update_record_write(record)
@@ -170,7 +171,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (again.state === 'updating') return json_no_store(again)
 
-  if (to === version_here) {
+  if (!version_newer(to, version_here)) {
     return json_error(409, 'up_to_date', `On ${version_here}, the latest.`)
   }
 

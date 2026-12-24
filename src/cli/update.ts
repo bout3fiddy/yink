@@ -51,6 +51,18 @@ export function version_valid(version: string): boolean {
   return version_pattern.test(version)
 }
 
+export function version_newer(version: string, than: string): boolean {
+  assert(version_valid(version) && version_valid(than), 'releases have versions of three numbers')
+  const parts = version.split('.').map(Number)
+  const other = than.split('.').map(Number)
+  for (let index = 0; index < 3; index += 1) {
+    const mine = parts[index] as number
+    const theirs = other[index] as number
+    if (mine !== theirs) return mine > theirs
+  }
+  return false
+}
+
 // The version a release's address names: …/releases/tag/v0.1.1 is 0.1.1.
 export function version_of_address(address: string): string | null {
   const tag = /\/tag\/v?([^/?#]+)$/.exec(address)?.[1] ?? null
@@ -445,7 +457,7 @@ export async function update_main(rest: readonly string[]): Promise<number> {
     return 1
   }
 
-  if (latest === version_here) {
+  if (latest === version_here || (named === undefined && !version_newer(latest, version_here))) {
     say(named ? `Already on ${named}.` : `On ${version_here}, the latest. Nothing to do.`)
     if (quiet) update_handoff_fail(directory, `On ${version_here}, the latest.`, handoff_at_ms)
     return 0

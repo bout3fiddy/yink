@@ -70,11 +70,22 @@ async function update_start(): Promise<string | null> {
   }
 }
 
+export function release_newer(version: string, than: string): boolean {
+  if (!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(version)) return version !== than
+  if (!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(than)) return version !== than
+  const parts = version.split('.').map(Number)
+  const other = than.split('.').map(Number)
+  for (let index = 0; index < 3; index += 1) {
+    if (parts[index] !== other[index]) return (parts[index] as number) > (other[index] as number)
+  }
+  return false
+}
+
 // A newer release that this Mac can take: something waits on the person.
 export function update_waits(update: Update | null): boolean {
   if (update === null || update.latest === null || update.refused !== null) return false
 
-  return update.latest !== update.version && update.state !== 'updating'
+  return release_newer(update.latest, update.version) && update.state !== 'updating'
 }
 
 // What Settings shows of updating, and the press that starts it. Once updating, it asks until

@@ -28,7 +28,7 @@ import {
   SwitchRow,
 } from './settings_parts'
 import { text_copy } from './text_copy'
-import { update_waits, use_update, type Update } from './update_data'
+import { release_newer, update_waits, use_update, type Update } from './update_data'
 import './settings_page.css'
 import { Button } from './button'
 import { use_features } from './features_data'
@@ -377,7 +377,7 @@ function update_said(update: Update | null, refusal: string | null): Said | null
     return { name: 'Updated', note, press: false, state }
   }
 
-  if (latest === null || latest === update.version) return null
+  if (latest === null || !release_newer(latest, update.version)) return null
 
   if (update.refused !== null) {
     return { name: `${latest} is out`, note: update.refused, press: false, state: 'refused' }
