@@ -10,6 +10,7 @@ type Press = {
   readonly target: HTMLElement | null
   readonly at_ms: number
   readonly pointer: boolean
+  readonly recover: boolean
 }
 
 // Longer than this after it was made, a press would be a surprise.
@@ -129,9 +130,10 @@ export function home_press_hold(): void {
     // A delayed touch recovery fires its own detail-0 click: never consume a pending non-touch
     // marker or overwrite a newer held press, and hold it only if nothing else is waiting.
     if (touch_recovery_clicking()) {
-      if (held !== null) return
+      if (held !== null && !held.recover) return
       const target = keyboard_target(event)
-      if (target !== null) held = { at: element_center(target), target, at_ms, pointer: false }
+      if (target === null) return
+      held = { at: element_center(target), target, at_ms, pointer: false, recover: true }
       return
     }
     const from_mouse = mouse.take()
@@ -140,7 +142,9 @@ export function home_press_hold(): void {
     if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {
       const target = keyboard_target(event)
       held =
-        target === null ? null : { at: element_center(target), target, at_ms, pointer: false }
+        target === null
+          ? null
+          : { at: element_center(target), target, at_ms, pointer: false, recover: false }
       return
     }
     // Only touch replays use button_tap_click: mouse and Pencil clicks held by cached Home must
@@ -150,6 +154,7 @@ export function home_press_hold(): void {
       target: null,
       at_ms,
       pointer: event.detail !== 0 && !from_mouse,
+      recover: false,
     }
   }
   window.addEventListener('click', press, { capture: true })
