@@ -355,6 +355,11 @@ test('Codex asking before it acts is put to the person, and their answer goes ba
   host.act(host.core.answer((edit as { key: string }).key, true))
   expect(host.calls()).toEqual([{ id: 1, result: { decision: 'accept' } }])
 
+  // The host is told when a step that is no command has ended, so it knows none is in hand.
+  const edited = host.codex(completed({ type: 'fileChange', id: 'f', changes: [] }))
+  const came = { type: 'tool_result', tool_use_id: 'f', content: '', is_error: false }
+  expect(edited.host).toEqual([{ type: 'user', message: { content: [came] } }])
+
   // What the board cannot answer, Codex is told so, and carries on.
   host.codex({ id: 2, method: 'item/tool/requestUserInput', params: { threadId: thread_id } })
   expect(host.calls()).toMatchObject([{ id: 2, error: { code: -32601 } }])

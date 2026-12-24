@@ -2,12 +2,14 @@
 // network of its own: each thing that happens goes in, and what to do about it comes out. The
 // person's requests are handed to Claude as they come, even mid-turn, so a second message
 // steers the work in hand; one from someone else, such as another agent asking, waits for the
-// turn to end and has a turn of its own. Claude's steps become the request's work line; its last
-// words are the answer. A request the person stops ends the turn it is in.
+// turn to end and has a turn of its own. The person never waits for such a turn: it is paused
+// once its step in hand has ended, and goes on after theirs. Claude's steps become the request's
+// work line; its last words are the answer. A request the person stops ends the turn it is in.
 
 import type { ThinkingWanted } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
+import { helpers_of_tasks } from '../shared/agent_helpers'
 import { address_set, addressed_to } from '../shared/addressed'
 import { lane_of, type Joined, type Who } from '../shared/board_news'
 import {
@@ -21,7 +23,8 @@ import {
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
 // Written before handing work over, then replaced with the answer before sending it. Work the
-// agent was stopped in from outside is marked with how many times it has been cut so.
+// agent was stopped in from outside is marked with how many times it has been cut so; work
+// paused for the person is marked too, with none when nothing has cut it.
 export type WorkKept = { readonly id: string; readonly answer?: Ack; readonly cut?: number }
 export type WorkStore = {
   read(): readonly WorkKept[]
@@ -228,7 +231,7 @@ const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', '
 
 type RunningTurn =
   | { phase: 'idle'; requests: [] }
-  | { phase: 'running' | 'interrupting'; requests: HostRequest[] }
+  | { phase: 'running' | 'interrupting' | 'pausing'; requests: HostRequest[] }
 
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
@@ -241,6 +244,12 @@ export class HostCore {
   // turn to itself, including while its first message still awaits an echo.
   private sender: 'person' | 'guest' | { agent: string } | null = null
   private readonly held: HostRequest[] = []
+
+  // The steps of the turn in hand that have begun and not ended, by their ids.
+  private readonly steps = new Set<string>()
+
+  // Whether helpers of the agent's are at work: an interrupt would end them, their work lost.
+  private helping = false
   private readonly stopped = new Set<string>()
   // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
   private readonly finished = new Set<string>()
@@ -263,11 +272,13 @@ export class HostCore {
 
   // What the agent is told of the board with a request, after its words: the board's brief with
   // the first, and the note of each page it has not been told of yet. None by default.
+  // An agent that can only be stopped by ending its program is not paused.
   constructor(
     private readonly uuid: () => string,
     private readonly context: (request: HostRequest) => string | null = () => null,
     private readonly person: () => string | null = () => null,
     private readonly store?: WorkStore,
+    private readonly pauses = true,
   ) {
     this.kept = store?.read().slice(-work_kept_max) ?? []
   }
@@ -404,12 +415,40 @@ export class HostCore {
       this.held.push(request)
 
       // The person's message held while the agent answers another agent says whose.
-      if (typeof sender !== 'object' || !personal(request)) return actions
+      if (typeof sender !== 'object' || !personal(request)) return [...actions, ...this.paused()]
 
-      return actions.map(action => ({ ...action, message: `Answering ${sender.agent} first.` }))
+      const message = this.pauses && !this.helping
+        ? `Pausing ${sender.agent}'s work for you.`
+        : `Answering ${sender.agent} first.`
+      return [...actions.map(action => ({ ...action, message })), ...this.paused()]
     }
 
     return this.outward([...actions, this.handed(request)])
+  }
+
+  // The person's message goes before the work of anyone else: that turn is interrupted, once no
+  // step or helper of it is at work, so none is left half done (formal/Turns.tla, Pausing).
+  private paused(): HostAction[] {
+    if (!this.pauses || this.sender === null || this.sender === 'person') return []
+
+    if (this.turn.phase !== 'running' || this.steps.size > 0 || this.helping) return []
+
+    if (!this.held.some((one) => personal(one) && !this.owned.has(one.id))) return []
+
+    this.turn.phase = 'pausing'
+    return [interrupt(this.uuid())]
+  }
+
+  // A helper's own steps are part of the step that asked it.
+  private steps_seen(message: Record<string, unknown>): void {
+    if (typeof message.parent_tool_use_id === 'string') return
+
+    const content = (message.message as { content?: unknown } | undefined)?.content
+
+    for (const block of Array.isArray(content) ? content : []) {
+      if (block?.type === 'tool_use') this.steps.add(String(block.id))
+      if (block?.type === 'tool_result') this.steps.delete(String(block.tool_use_id))
+    }
   }
 
   private handed(request: HostRequest): HostAction {
@@ -431,7 +470,8 @@ export class HostCore {
 
     const told = this.context(request)
     const words = request_words(request, this.person())
-    const parts = [words, cut === undefined ? null : cut_note, told]
+    const note = cut === undefined ? null : cut === 0 ? paused_note : cut_note
+    const parts = [words, note, told]
     const text = parts.filter((part) => part !== null).join('\n\n')
     return { kind: 'write', line: user_line(uuid, text) }
   }
@@ -446,13 +486,26 @@ export class HostCore {
       return this.outward(this.taken(message.uuid))
     }
 
-    if (type === 'assistant') return this.outward(this.stepped(message))
+    if (type === 'user') {
+      this.steps_seen(message)
+      return this.paused()
+    }
+
+    if (type === 'assistant') {
+      this.steps_seen(message)
+      return this.outward(this.stepped(message))
+    }
 
     if (type === 'said') return this.outward(this.spoke(message))
 
     if (type === 'result') return this.outward(this.ended(message))
 
     if (type === 'control_request') return this.asked(message)
+
+    if (type === 'system' && message.subtype === 'background_tasks_changed') {
+      this.helping = helpers_of_tasks(message.tasks, 0).length > 0
+      return this.paused()
+    }
 
     return []
   }
@@ -613,6 +666,8 @@ export class HostCore {
     this.sent.clear()
     this.turn = { phase: 'idle', requests: [] }
     this.sender = null
+    this.steps.clear()
+    this.helping = false
     this.stopped.clear()
     this.said.clear()
     this.spoken.clear()
@@ -654,7 +709,10 @@ export class HostCore {
 
     const first = this.turn.requests.find(one => !this.owned.has(one.id))?.id
     if (first === undefined) return []
-    return [{ kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } }]
+    return [
+      { kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } },
+      ...this.paused(),
+    ]
   }
 
   // A periodic heartbeat from the host while a long-running child job keeps the engine quiet.
@@ -744,8 +802,13 @@ export class HostCore {
 
     const turn = this.turn.requests.map(request => request.id)
     const interrupted = this.turn.phase === 'interrupting'
+
+    // A turn that ended by itself before it could be paused is answered as any other.
+    const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
+    const waiting = pausing ? this.turn.requests.filter(({ id }) => !this.stopped.has(id)) : []
     const first = turn.find(one => !this.owned.has(one))
     this.turn = { phase: 'idle', requests: [] }
+    this.steps.clear()
     if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id))
 
@@ -757,11 +820,26 @@ export class HostCore {
 
     assert(this.said.size === 0 && this.spoken.size === 0, 'an ended turn leaves no progress state')
 
+    if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
+
     const answered = this.answered(open, interrupted, message, words, first)
     this.keep(turn, answered.flatMap(answer =>
       this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
     ))
     return [...answered, ...this.released()]
+  }
+
+  // Work paused for the person waits ahead of any other agent's. It is marked on disk, so that a
+  // host started again before then goes on with it as this one would.
+  private set_aside(requests: readonly HostRequest[]): Ack[] {
+    assert(this.sender === null, 'only a turn that has ended is set aside')
+    this.held.unshift(...requests)
+    this.keep(
+      requests.map(({ id }) => id),
+      requests.map(({ id }) => ({ id, cut: this.cuts.get(id) ?? 0 })),
+    )
+    const message = `Paused: ${this.person() ?? 'a person'} goes first.`
+    return requests.map(({ id }) => ({ kind: 'ack', id, state: 'working', message }))
   }
 
   // The board took an answer: remember it as finished so a stale delivery is never run again,
@@ -850,6 +928,14 @@ export const cut_note = [
   'go on from where it ends, and do not start over. The step you were in may or may not have',
   'happened, so check before you do it again. Commands and helpers you left running may have',
   'ended. If you had not begun this request, begin it now.',
+].join(' ')
+
+// Told with a request whose work was paused for the person's message, when it goes on.
+export const paused_note = [
+  'You had begun this request when a message from the person came first, which paused it. Go on',
+  'from where you stopped, and do not start over: the steps that ended are done, and commands',
+  'you left running may still run. No words of your answer have been sent: give it whole, from',
+  'its beginning, even if you had begun to write it.',
 ].join(' ')
 
 // Told alone, when the agent was stopped with no request in hand and work of its own going on.

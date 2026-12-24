@@ -672,6 +672,7 @@ class AgentHost {
       (request) => this.context_for(request, this.told_agent),
       person_name,
       work_store(work_kept_file(this.binding_file)),
+      agent_speaks(place.agent) !== 'agy',
     )
   }
 

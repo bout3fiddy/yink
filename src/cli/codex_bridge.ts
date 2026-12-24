@@ -301,13 +301,7 @@ export class CodexBridge {
       return text === '' ? [] : [{ type: 'said', text }]
     }
 
-    // A command done says what it printed, as Claude's tool result does, for failure reporting.
-    if (method === 'item/completed' && item.type === 'commandExecution') {
-      const output = typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''
-      const failed = typeof item.exitCode === 'number' && item.exitCode !== 0
-      const came = { type: 'tool_result', tool_use_id: String(item.id), content: output }
-      return [{ type: 'user', message: { content: [{ ...came, is_error: failed }] } }]
-    }
+    if (method === 'item/completed') return step_ended(item)
 
     if (method !== 'item/started') return []
 
@@ -352,6 +346,18 @@ export class CodexBridge {
     const request = { subtype: 'can_use_tool', tool_name: tool.name, input: tool.input }
     return { host: [{ type: 'control_request', request_id: key, request }], codex: [] }
   }
+}
+
+// A command done says what it printed, as Claude's tool result does, for failure reporting. Any
+// other step says only that it ended, so the host knows when none is in hand.
+function step_ended(item: Message): Message[] {
+  if (step_of(item) === null) return []
+
+  const command = item.type === 'commandExecution'
+  const output = command && typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''
+  const failed = command && typeof item.exitCode === 'number' && item.exitCode !== 0
+  const came = { type: 'tool_result', tool_use_id: String(item.id), content: output }
+  return [{ type: 'user', message: { content: [{ ...came, is_error: failed }] } }]
 }
 
 // Codex leaves the commands of a turn it stops running (0.167): each in a session of its own,

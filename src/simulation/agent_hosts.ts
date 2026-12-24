@@ -45,6 +45,7 @@ export const hosts_stats_zero = {
   asks_refused_waiting: 0,
   asks_refused_deep: 0,
   person_held_behind_question: 0,
+  question_turns_paused: 0,
 }
 export type HostsStats = typeof hosts_stats_zero
 
@@ -67,6 +68,9 @@ export const request_bound_ms = 15 * 60_000
 
 // The board is left alone this long after the last thing the person does, for all to end.
 const drain_ms = 2 * request_bound_ms
+
+// An agent asks one thing at a time.
+const ask_step = 'ask'
 
 type Line = { readonly uuid: string; readonly text: string }
 type Blocked = { readonly event: string; readonly to: Agent; readonly until_ms: number }
@@ -312,6 +316,7 @@ class Hosts {
     const progress = { type: 'text', text: `Asking ${to.member.label} for help.` }
     const step = {
       type: 'tool_use',
+      id: ask_step,
       name: 'Bash',
       input: { description: `Asking ${to.member.label}` },
     }
@@ -331,6 +336,8 @@ class Hosts {
     this.note(
       `ask ${agent.member.label} ${to.member.label} ${typeof made === 'string' ? made : 'ok'}`,
     )
+
+    if (typeof made === 'string') this.asking_ended(agent)
 
     if (made === 'waiting_on_you') this.stats.asks_refused_waiting += 1
 
@@ -356,6 +363,13 @@ class Hosts {
     this.stats[answered ? 'asks_answered' : 'asks_timed_out'] += 1
     turn.blocked = null
     turn.end_ms = Math.max(turn.end_ms, this.time.now_ms())
+    this.asking_ended(agent)
+  }
+
+  // The ask's step is over: the host may pause the turn for the person now, and not before.
+  private asking_ended(agent: Agent): void {
+    const content = [{ type: 'tool_result', tool_use_id: ask_step, content: '' }]
+    this.apply(agent, agent.core.claude({ type: 'user', message: { content } }))
   }
 
   private turn_end(agent: Agent, turn: Turn): void {
@@ -409,6 +423,14 @@ class Hosts {
     const turn = agent.turn
 
     if (turn === null) return this.violate(`${agent.member.label}: interrupt with no turn`)
+
+    // Stop may cut a step short. A pause for the person never does.
+    const phase = (agent.core as unknown as { turn: { phase: string } }).turn.phase
+
+    if (phase === 'pausing') {
+      this.stats.question_turns_paused += 1
+      if (turn.blocked !== null) this.violate(`${agent.member.label}: paused within a step`)
+    }
 
     turn.interrupted = true
     turn.blocked = null

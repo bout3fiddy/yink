@@ -19,18 +19,48 @@ function turns(): Machine {
   let running: number[] = []
   let interrupt = false
   let unrelated = 'held'
+  let step = false
+  let pausing = false
 
   function send(i: number) {
     const actions = core.request({
       id: id(i), text: 'Paint', state: 'queued', ...(i === 3 && { asked_by: 'Birch' }),
     })
-    const write = actions.find(a => a.kind === 'write')
-    assert(write)
-    const message = JSON.parse(write.line)
-    assert.equal(message.type, 'user')
-    sent.set(i, message.uuid)
-    if (i !== 3) phase[i-1] = 'sent'
+    if (i !== 3 && ['sent', 'running'].includes(unrelated)) {
+      phase[i-1] = 'waiting'
+      const [receipt, ...rest] = actions
+      assert(receipt?.kind === 'ack' && receipt.message === "Pausing Birch's work for you.")
+      paused(rest)
+      return
+    }
+    assert.equal(actions.length, 2)
+    handed(actions.slice(1), [i])
   }
+
+  // Exactly these are handed over, in this order.
+  function handed(actions: HostAction[], ids: number[]) {
+    assert.equal(actions.length, ids.length)
+    for (const [index, action] of actions.entries()) {
+      assert(action.kind === 'write')
+      const message = JSON.parse(action.line)
+      assert.equal(message.type, 'user')
+      const i = ids[index]!
+      assert(message.message.content[0].text.includes(id(i)))
+      sent.set(i, message.uuid)
+      if (i === 3) unrelated = 'sent'
+      else phase[i-1] = 'sent'
+    }
+  }
+
+  function paused(actions: HostAction[]) {
+    if (actions.length === 0) return
+    assert(actions.length === 1 && actions[0]!.kind === 'write')
+    assert.equal(JSON.parse(actions[0]!.line).request.subtype, 'interrupt')
+    assert(!pausing && !step, 'one pause, between steps')
+    pausing = true
+  }
+
+  const waiting = () => [1, 2].filter(i => phase[i-1] === 'waiting')
 
   function effects(actions: HostAction[]) {
     for (const action of actions) {
@@ -40,8 +70,7 @@ function turns(): Machine {
         interrupt = true
       } else {
         assert(action.kind === 'ack' && action.state === 'working')
-        const first = unrelated === 'running' ? 3 : running[0]!
-        assert.deepEqual(action.turn, { id: id(first), part: 'active' })
+        assert.deepEqual(action.turn, { id: id(running[0]!), part: 'active' })
       }
     }
   }
@@ -51,24 +80,31 @@ function turns(): Machine {
     assert(uuid)
     const actions = core.claude({ type: 'user', isReplay: true, uuid })
     sent.delete(i)
-    if (i === 3) unrelated = 'running'
-    else {
-      running.push(i)
-      group[i-1] = running[0]!
-      phase[i-1] = 'running'
+    if (i === 3) {
+      unrelated = 'running'
+      const [ack, ...rest] = actions
+      assert(ack?.kind === 'ack' && ack.state === 'working')
+      assert.deepEqual(ack.turn, { id: id(3), part: 'active' })
+      paused(rest)
+      return
     }
+    running.push(i)
+    group[i-1] = running[0]!
+    phase[i-1] = 'running'
     effects(actions)
   }
 
   function stop(i: number) {
     effects(core.stop(id(i)))
-    if (phase[i-1] === 'held') phase[i-1] = 'done'
+    if (['held', 'waiting'].includes(phase[i-1]!)) phase[i-1] = 'done'
     stopped.push(i)
   }
 
   function finish() {
-    const acks = core.claude(answer)
+    const actions = core.claude(answer)
     const open = running.filter(i => !stopped.includes(i))
+    const acks = actions.slice(0, open.length)
+    handed(actions.slice(open.length), unrelated === 'paused' && sent.size === 0 ? [3] : [])
     assert.equal(acks.length, open.length)
     for (const [index, ack] of acks.entries()) {
       assert(ack.kind === 'ack' && ack.id === id(open[index]!))
@@ -92,18 +128,40 @@ function turns(): Machine {
       'Echo(1)': () => echo(1), 'Echo(2)': () => echo(2),
       'Stop(1)': () => stop(1), 'Stop(2)': () => stop(2),
       Finish: finish,
-      Other() { send(3); echo(3) },
+      'Wait(1)': () => send(1), 'Wait(2)': () => send(2),
+      Other: () => send(3),
+      OtherEcho: () => echo(3),
+      StepBegin() {
+        const content = [{ type: 'tool_use', id: 'step', name: 'Bash', input: {} }]
+        assert.equal(core.claude({ type: 'assistant', message: { content } }).length, 1)
+        step = true
+      },
+      StepEnd() {
+        const content = [{ type: 'tool_result', tool_use_id: 'step', content: '' }]
+        step = false
+        paused(core.claude({ type: 'user', message: { content } }))
+      },
+      Paused() {
+        const [note, ...rest] = core.claude({ type: 'result', subtype: 'error_during_execution' })
+        assert(note?.kind === 'ack' && note.id === id(3) && note.state === 'working')
+        pausing = false
+        unrelated = 'paused'
+        const theirs = waiting()
+        handed(rest, theirs.length > 0 ? theirs : [3])
+      },
       Release() {
-        const [last] = core.claude(answer)
+        const [last, ...rest] = core.claude(answer)
         assert(last?.kind === 'ack' && last.id === id(3) && last.message === answer.result)
+        pausing = false
         unrelated = 'done'
+        handed(rest, waiting())
       },
       Next: () => undefined,
     },
     read() {
       const expected = [...sent.keys(), ...running, ...(unrelated === 'running' ? [3] : [])]
       assert.deepEqual(core.in_hand(), expected.map(id))
-      return { phase, group, interrupt, count: result.length, unrelated,
+      return { phase, group, interrupt, count: result.length, unrelated, step, pausing,
         stopped: sorted(stopped), result: sorted(result) }
     },
   }

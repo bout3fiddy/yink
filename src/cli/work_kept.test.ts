@@ -60,7 +60,7 @@ test('work kept that cannot be read is none, never a reason not to start', () =>
       JSON.stringify([{ id: id(1), answer: { kind: 'write', line: '{}' } }]),
       JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(2), state: 'updated' } }]),
       JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(1), state: 'working' } }]),
-      JSON.stringify([{ id: id(1), cut: 0 }]),
+      JSON.stringify([{ id: id(1), cut: -1 }]),
       JSON.stringify([{ id: id(1), cut: 9 }]),
       JSON.stringify([{ id: id(1), cut: 1, answer: { kind: 'ack', id: id(1), state: 'failed' } }]),
     ]

@@ -674,6 +674,9 @@ mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
 mutate Turns ForgetAnswered OneAnswer
 mutate Turns GuestSteers Isolated
+mutate Turns CutStep Unbroken
+mutate Turns WaitForWork Prompt
+mutate Turns DropPaused Resumed
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly

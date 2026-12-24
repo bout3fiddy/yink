@@ -78,7 +78,7 @@ receiver that never answers all need separate handling.
 | Opening, Media, Pages | [boards.ts](boards.ts) checks staged delivery and shared video retention, plus page choices for every nonempty subset of four pages. |
 | Features | [extensions.ts](extensions.ts) checks the feature registry over all switch combinations. |
 | Agents | [agents.ts](agents.ts) compares the wait detector with all permitted and refused new destinations for each free asker in the five-agent graph. |
-| Turns | [turns.ts](turns.ts) drives HostCore with two messages, wire echoes, stops, an unrelated agent and results. Checks the order of acknowledgements, in-hand requests and interrupts. |
+| Turns | [turns.ts](turns.ts) drives HostCore with two messages, wire echoes, stops, an unrelated agent whose work is paused between steps, and results. Checks the order of acknowledgements, in-hand requests and interrupts. |
 | Held | [held.ts](held.ts) uses HeldPeer and HttpWork with delayed responses, request number reuse, cancellation and shutdown. |
 | Roads | [roads.ts](roads.ts) replays each route decision through DirectRoad, in-memory line framing and the handshake filter. It controls meeting outcomes and line loss. |
 

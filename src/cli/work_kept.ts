@@ -28,7 +28,7 @@ export function work_store(file: string): WorkStore {
           const { answer, cut } = one
           const fields = 1 + Number(answer !== undefined) + Number(cut !== undefined)
           if (Object.keys(one).length !== fields || fields > 2) return []
-          if (cut !== undefined && !(Number.isSafeInteger(cut) && cut >= 1 && cut <= cuts_max)) {
+          if (cut !== undefined && !(Number.isSafeInteger(cut) && cut >= 0 && cut <= cuts_max)) {
             return []
           }
           if (answer === undefined) continue

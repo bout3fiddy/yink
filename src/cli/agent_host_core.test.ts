@@ -2,6 +2,7 @@
 // over stream-json with --replay-user-messages: a message is echoed when a turn takes it in.
 
 import { expect, test } from 'bun:test'
+import { tasks_line } from '../shared/agent_helpers'
 import type { Who } from '../shared/board_news'
 import {
   answer_text,
@@ -9,6 +10,7 @@ import {
   HostCore,
   earlier_lines,
   name_from,
+  paused_note,
   relisten_after,
   relisten_ms_first,
   relisten_ms_max,
@@ -22,9 +24,12 @@ import {
 
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`
 
-function host() {
+function host(pauses = true) {
   let count = 0
-  const core = new HostCore(() => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`)
+  const core = new HostCore(
+    () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`,
+    undefined, undefined, undefined, pauses,
+  )
   const written = (actions: HostAction[]) =>
     actions.flatMap((action) => (action.kind === 'write' ? [JSON.parse(action.line)] : []))
   const acks = (actions: HostAction[]) => actions.filter((action) => action.kind === 'ack')
@@ -244,8 +249,123 @@ test('a request sent again after its answer went unheard is answered again, not 
   expect(core.request(request)).toEqual([{ kind: 'ack', id: id(1), state: 'received' }, answer!])
 })
 
-test('the person waits on an agent’s question only for its turn, says why, and goes first', () => {
+const step_ended = (tool_use_id: string, parent_tool_use_id: string | null = null) => ({
+  type: 'user', parent_tool_use_id,
+  message: { content: [{ type: 'tool_result', tool_use_id, content: 'ok' }] },
+})
+const step_begun = (step: string, parent_tool_use_id: string | null = null) => ({
+  type: 'assistant', parent_tool_use_id,
+  message: { content: [{ type: 'tool_use', id: step, name: 'Read', input: { file_path: step } }] },
+})
+
+// Turns' Pausing: another agent's work waits for the person, never the other way round.
+test('the person’s message pauses an agent’s work between steps; it goes on after', () => {
+  const { core, written, acks } = host()
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+  core.request({ id: id(2), state: 'queued', text: 'Ready?', asked_by: 'Sorrel' })
+
+  // Two steps at once, one with a helper's own inside it: none is cut short.
+  core.claude(step_begun('a'))
+  core.claude(step_begun('b'))
+  core.claude(step_begun('inner', 'b'))
+  expect(core.request({ id: id(3), state: 'queued', text: 'Hello?' })).toEqual([
+    { kind: 'ack', id: id(3), state: 'received', message: "Pausing Thistle's work for you." },
+  ])
+  expect(core.claude(step_ended('a'))).toEqual([])
+  expect(core.claude(step_ended('inner', 'b'))).toEqual([])
+  const [interrupt, ...more] = written(core.claude(step_ended('b')))
+  expect(interrupt.request.subtype).toBe('interrupt')
+  expect(more).toEqual([])
+
+  // A second message of the person's while it is pausing goes with the first, and asks no more.
+  expect(written(core.request({ id: id(4), state: 'queued', text: 'Status?' }))).toEqual([])
+  const paused = core.claude(result('', 'error_during_execution'))
+  expect(acks(paused)).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Paused: a person goes first.' },
+  ])
+  const theirs = written(paused)
+  expect(theirs.map((line) => line.message.content[0].text)).toEqual([
+    expect.stringContaining('Hello?'),
+    expect.stringContaining('Status?'),
+  ])
+  for (const line of theirs) core.claude(replay(line.uuid))
+
+  // Thistle's goes on next, before Sorrel's, told that it had begun, and is answered once.
+  const [again, none] = written(core.claude(result('Hi.')))
+  expect(none).toBeUndefined()
+  expect(again.message.content[0].text).toContain('Split?')
+  expect(again.message.content[0].text).toContain(paused_note)
+  expect(core.claude(replay(again.uuid))).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', turn: { id: id(1), part: 'active' } },
+  ])
+  const last = core.claude(result('Yes, split it.'))
+  expect(acks(last)).toEqual([
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: 'Yes, split it.',
+      turn: { id: id(1), part: 'answer' },
+    },
+  ])
+  expect(written(last)[0].message.content[0].text).toContain('Ready?')
+})
+
+test('work not yet taken is paused once taken; ended by itself first, it is answered', () => {
+  const { core, written, acks } = host()
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  expect(written(core.request({ id: id(2), state: 'queued', text: 'Hello?' }))).toEqual([])
+  expect(written(core.claude(replay(asked.uuid)))[0].request.subtype).toBe('interrupt')
+  const ended = core.claude(result('Yes.'))
+  expect(acks(ended)).toEqual([
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: 'Yes.',
+      turn: { id: id(1), part: 'answer' },
+    },
+  ])
+  expect(written(ended)[0].message.content[0].text).toContain('Hello?')
+})
+
+test('stopped while pausing, neither the work nor the person’s message comes back', () => {
   const { core, written } = host()
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+  core.request({ id: id(2), state: 'queued', text: 'Hello?' })
+  expect(core.stop(id(1))).toEqual([])
+  const [next] = written(core.claude(result('', 'error_during_execution')))
+  expect(next.message.content[0].text).toContain('Hello?')
+  core.claude(replay(next.uuid))
+  expect(core.claude(result('Hi.'))).toHaveLength(1)
+  expect(core.busy()).toBe(false)
+
+  // The person takes their own message back: the paused work goes on at once.
+  const [more] = written(core.request({ id: id(3), state: 'queued', text: 'More?', ...thistle }))
+  core.claude(replay(more.uuid))
+  core.request({ id: id(4), state: 'queued', text: 'Wait' })
+  core.stop(id(4))
+  const [back] = written(core.claude(result('', 'error_during_execution')))
+  expect(back.message.content[0].text).toContain('More?')
+})
+
+// An interrupt ends the agent's helpers, but not the commands it left running.
+test('work is not paused while a helper of the agent’s is at work', () => {
+  const { core, written } = host()
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+  core.claude(tasks_line([{ id: 'h', text: 'Look', since_ms: 0 }]))
+  expect(core.request({ id: id(2), state: 'queued', text: 'Hello?' })).toEqual([
+    { kind: 'ack', id: id(2), state: 'received', message: 'Answering Thistle first.' },
+  ])
+  const command = { task_id: 'c', task_type: 'local_bash', description: 'Serve' }
+  const left = { type: 'system', subtype: 'background_tasks_changed', tasks: [command] }
+  expect(written(core.claude(left))[0].request.subtype).toBe('interrupt')
+})
+
+// agy stops only by ending, so its turn on another agent's question is left to end.
+test('an agent that cannot be paused has the person wait for its turn, says why, and next', () => {
+  const { core, written } = host(false)
   const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }
   const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
   core.claude(replay(asked.uuid))

@@ -13,6 +13,7 @@ import {
   carried_message,
   cut_note,
   cuts_max,
+  paused_note,
   request_words,
   type HostAction,
   type HostRequest,
@@ -132,6 +133,42 @@ test('a request still queued after a lost receipt gets the receipt before its ke
   const replies = core.request(listened(restarted.stream_next(new Set())))
   expect(replies).toEqual([received(1), answer[0]!])
   expect(told(restarted, replies)).toEqual(['received', 'updated'])
+})
+
+// The board takes each word of it, and a host started again in the middle asks nobody.
+test('an agent’s work paused for the person is on disk, and the next host goes on with it', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  queued(events, 1, 'Split it?')
+  queued(events, 2, 'Status?')
+  const [asked, status] = events.poll().map(listened)
+  const { store, kept } = disk()
+  const uuid = counter()
+  const core = new HostCore(uuid, undefined, () => 'Nanda', store)
+  const sent = core.request({ ...asked!, asked_by: 'Thistle' })
+  expect(told(events, sent)).toEqual(['received'])
+  expect(told(events, core.claude(replay(written(sent)[0].uuid)))).toEqual(['working'])
+
+  expect(told(events, core.request(status!))).toEqual(['received'])
+  const paused = core.claude({ type: 'result', subtype: 'error_during_execution', is_error: true })
+  expect(told(events, paused)).toEqual(['working'])
+  expect(events.poll()[0]).toMatchObject({ message: 'Paused: Nanda goes first.' })
+  expect(kept()).toEqual([{ id: id(1), cut: 0 }, { id: id(2) }])
+  expect(told(events, core.claude(replay(written(paused)[0].uuid)))).toEqual(['working'])
+  const ended = core.claude(result('Going well.'))
+  expect(told(events, ended)).toEqual(['updated'])
+  expect(kept()).toContainEqual({ id: id(1) })
+  expect(told(events, core.claude(replay(written(ended)[0].uuid)))).toEqual(['working'])
+
+  // Paused again, the host is lost before the work is handed over.
+  core.request({ id: id(3), state: 'received', text: 'And now?' })
+  core.claude({ type: 'result', subtype: 'error_during_execution', is_error: true })
+  const next = new HostCore(uuid, undefined, undefined, store)
+  const again = { ...listened(events.poll()[0]), asked_by: 'Thistle' }
+  expect(next.request(again)).toEqual([{ kind: 'recall', id: id(1) }])
+  const handed = next.recalled(id(1), null)
+  expect(words_handed(handed)[0]).toContain(paused_note)
+  next.claude(replay(written(handed)[0].uuid))
+  expect(told(events, next.claude(result('Yes, split it.')))).toEqual(['updated'])
 })
 
 test('a guest the person let in waits for its own turn, and its answer is its own', () => {
