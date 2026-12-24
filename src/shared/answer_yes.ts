@@ -772,12 +772,15 @@ export function yes_picks_valid(asks: readonly YesAsk[], value: unknown): value 
   )
 }
 
+const reply_escape = '\u200b'
+
 function reply_line(asks: readonly YesAsk[], index: number, pick: number): string {
   const ask = asks[index]
   assert(ask !== undefined, 'a question that was asked is answered')
   assert(pick >= 0 && pick < yes_words(ask).length, 'a pick is one of its choices')
   const said = `${ask.text} ${yes_words(ask)[pick]!}`
-  return asks.length === 1 ? said : `${index + 1}. ${said}`
+  const line = asks.length === 1 ? said : `${index + 1}. ${said}`
+  return line.startsWith('@') ? `${reply_escape}${line}` : line
 }
 
 // The lines that answer what was picked, or no words when nothing was.
@@ -819,7 +822,8 @@ function pick_read(asks: readonly YesAsk[], ask: YesAsk, at: number, line: strin
   assert(asks[at] === ask, 'a question is read in its place')
 
   for (let pick = 0; pick < yes_words(ask).length; pick += 1) {
-    if (reply_line(asks, at, pick) === line) return pick
+    const replied = reply_line(asks, at, pick)
+    if (replied === line || replied === `${reply_escape}${line}`) return pick
   }
 
   assert(yes_choices_max >= 1, 'a question has an answer to press')
