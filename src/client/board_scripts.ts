@@ -428,7 +428,7 @@ export class BoardScripts {
     const found = this.found(editor)
 
     for (const [id, run] of this.running) {
-      if (found.get(id)?.hash !== run.hash) this.halt(id)
+      if (found.get(id)?.hash !== run.hash || !this.allowed.includes(run.hash)) this.halt(id)
     }
 
     const states = new Map<string, ScriptState>()
