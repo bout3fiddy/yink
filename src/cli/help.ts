@@ -1057,15 +1057,17 @@ Markdown with each step on its own line.`,
 List the workflows, when each runs, the model it runs on if it has its own (after an arrow, its
 fallback), and how its last run ended. --json adds the runs.`,
   'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
-    --recipe <what to do> [--at <HH:MM> [--days <days>] [--from <day>] [--until <day>|done]]
+    --recipe <what to do> [--at <HH:MM,...> [--days <days>] [--from <day>] [--until <day>|done]]
     [--done-means <words>] [--model <model> [--thinking <level>]] [--json]
 Add a workflow: a recipe the board's agent runs as a request marked with the workflow's name.
 It runs whenever it is played, by the person's Play or by an agent's workflow-play, and with
---at on a schedule too, on this computer's clock (--at 09:00, --days daily, weekdays, weekends
-or names like mon,thu; daily when left out). --from and --until (2027-01-31) bound the days it
-runs; past --until the schedule has ended and only a play runs it. With --until done it runs
-until the agent of a run says so with workflow-done, and --done-means says in one short line
-what done is ("Everything on the list is proved done"), which the person reads there.
+--at on a schedule too, on this computer's clock (--at 09:00, or up to twelve times a day as
+--at 09:40,15:00,21:00; --days daily, weekdays, weekends or names like mon,thu; daily when left
+out). One job at several times is one workflow, not several. --from and --until (2027-01-31)
+bound the days it runs; past --until the schedule has ended and only a play runs it. With
+--until done it runs until the agent of a run says so with workflow-done, and --done-means says
+in one short line what done is ("Everything on the list is proved done"), which the person
+reads there.
 A bound agent adds to its own board only. To run workflows one after another, have the first
 run play the next.
 Each run is run by a fresh agent, started for the run and ended after it, never by the board's
@@ -1073,7 +1075,7 @@ agents: at --model (such as opus, or a ChatGPT or Gemini model) and --thinking (
 high...) if given. Any agent a board's Start offers can run it, at the models and levels its
 program offers. Without --model it takes the first agent set up here, at its usual model.`,
   'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
-    [--name <words>] [--recipe <what to do>] [--at <HH:MM>] [--days <days>]
+    [--name <words>] [--recipe <what to do>] [--at <HH:MM,...>] [--days <days>]
     [--from <day>|none] [--until <day>|done|none] [--done-means <words>] [--schedule on|off]
     [--model <model>] [--thinking <level>|none] [--json]
 Change a workflow. Only what is passed changes. --schedule off switches its schedule off and

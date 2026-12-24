@@ -187,6 +187,7 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
 export type ScheduleAsked = {
   readonly days: readonly number[]
   readonly minute: number
+  readonly also?: readonly number[]
   readonly from: string | null
   readonly until: string | null
   readonly done: boolean

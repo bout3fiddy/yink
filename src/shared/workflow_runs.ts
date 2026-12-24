@@ -5,7 +5,12 @@ import { assert } from './assert'
 import type { StreamEntry } from './board_stream'
 import type { RunOutcome } from './run_outcome'
 import { request_id_pattern } from './whiteboard'
-import { schedule_after, schedule_within, type ZoneOffset } from './workflow_schedule'
+import {
+  schedule_after,
+  schedule_minutes,
+  schedule_within,
+  type ZoneOffset,
+} from './workflow_schedule'
 import {
   workflow_runs_max,
   workflows_state_valid,
@@ -170,7 +175,7 @@ export function schedule_fire(
       decided.push(made.run.id)
     }
 
-    const due_ms = schedule_after(schedule.days, schedule.minute, now_ms, zone)
+    const due_ms = schedule_after(schedule.days, schedule_minutes(schedule), now_ms, zone)
     const moved = { ...schedule, due_ms }
     const workflows = next.workflows.map((w) =>
       w.id === workflow.id ? { ...w, schedule: moved } : w,

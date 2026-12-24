@@ -33,6 +33,9 @@ import type { Schedule, ScheduleDate } from '../shared/workflow_schedule'
 import {
   schedule_after,
   schedule_done_open,
+  schedule_minutes,
+  schedule_times,
+  type ScheduleTimes,
   type Weekday,
   type ZoneOffset,
 } from '../shared/workflow_schedule'
@@ -72,9 +75,8 @@ const file: StateFile<WorkflowState> = {
 
 // A schedule as an asker gives it: its days, time, window and whether it is on. Its next due
 // time is the host's to work out.
-export type ScheduleAsked = {
+export type ScheduleAsked = ScheduleTimes & {
   readonly days: readonly Weekday[]
-  readonly minute: number
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
   readonly on: boolean
@@ -239,12 +241,13 @@ export class Workflows {
     if (asked === null) return null
 
     const now_ms = this.ports.now_ms()
-    const due_ms = schedule_after(asked.days, asked.minute, now_ms, this.ports.zone)
+    const minutes = schedule_minutes(asked)
+    const due_ms = schedule_after(asked.days, minutes, now_ms, this.ports.zone)
     assert(due_ms > now_ms, 'a schedule is first due after now')
     assert(asked.days.length > 0, 'a schedule names its days')
-    const { days, minute, from, until, on } = asked
+    const { days, from, until, on } = asked
     const done = asked.done === true ? { done: schedule_done_open } : {}
-    return { days, minute, due_ms, on, from, until, ...done }
+    return { days, ...schedule_times(minutes), due_ms, on, from, until, ...done }
   }
 
   // The schedule a change asks for: new settings, or the ones it has switched on or off.

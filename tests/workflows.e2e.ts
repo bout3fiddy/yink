@@ -557,6 +557,61 @@ test('When and Model have their way back, say what is wrong, and keep what is se
     await when.getByRole('button', { name: 'Done' }).click()
     await expect.poll(async () => (await schedule()).until).toBeNull()
 
+    // Several times a day: a press on the arc adds a bead, one drawn off it is dropped, and the
+    // keys do the same. The sentence counts them.
+    await sheet.getByRole('button', { name: /^When/ }).click()
+    await when.getByRole('button', { name: 'Time: 6 pm' }).click()
+    const beads = when.getByRole('slider', { name: 'Time' })
+    const drawn = when.getByRole('group', { name: 'Times' })
+    const at_minute = async (minute: number, out = 0) => {
+      const box = (await drawn.boundingBox())!
+      const angle = Math.PI * (1 - minute / (24 * 60))
+      const [x, y] = [163 + (132 + out) * Math.cos(angle), 150 - (132 + out) * Math.sin(angle)]
+      return [box.x + (x / 326) * box.width, box.y + (y / 160) * box.height] as const
+    }
+    await expect(async () => {
+      const before = await drawn.boundingBox()
+      await page.waitForTimeout(100)
+      expect(await drawn.boundingBox()).toEqual(before)
+    }).toPass()
+    for (const minute of [6 * 60, 9 * 60 + 45, 14 * 60]) {
+      await page.mouse.click(...(await at_minute(minute)))
+    }
+    await expect(beads).toHaveCount(4)
+    await expect(when.getByRole('button', { name: /: 4 times$/ })).toBeVisible()
+    await shot(page, '6-when-times-ipad-wide')
+    await page.mouse.move(...(await at_minute(14 * 60)))
+    await page.mouse.down()
+    await page.mouse.move(...(await at_minute(15 * 60)), { steps: 4 })
+    await page.mouse.up()
+    await expect(when.locator('[aria-valuetext="3 pm"]')).toBeVisible()
+    await page.mouse.move(...(await at_minute(6 * 60)))
+    await page.mouse.down()
+    await page.mouse.move(...(await at_minute(6 * 60, -80)), { steps: 4 })
+    await page.mouse.up()
+    await expect(beads).toHaveCount(3)
+    await when.locator('[aria-valuetext="3 pm"]').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(when.locator('[aria-valuetext="3:15 pm"]')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(when.locator('[aria-valuetext="6:15 pm"]')).toBeFocused()
+    await page.keyboard.press('Delete')
+    await expect(beads).toHaveCount(3)
+    await page.setViewportSize(phone)
+    await expect(page.getByRole('complementary', { name: 'Boards' })).toBeHidden()
+    await when.getByRole('button', { name: 'Every few hours' }).click()
+    await expect(beads).toHaveCount(6)
+    await shot(page, '6-when-few-hours-phone')
+    await when.getByRole('button', { name: 'Set times' }).click()
+    await expect(beads).toHaveCount(3)
+    await shot(page, '6-when-times-phone')
+    await page.setViewportSize(ipad_landscape)
+    await when.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect
+      .poll(async () => (await schedule()).also)
+      .toEqual([15 * 60 + 15, 18 * 60])
+    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Fridays, 3 times')
+
     // Until it is done: its agent ends it, the sheet says why, and chosen again it begins anew.
     await sheet.getByRole('button', { name: /^When/ }).click()
     await when.getByRole('button', { name: 'Stops: no end' }).click()

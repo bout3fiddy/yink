@@ -65,8 +65,8 @@ A trigger is manual, scheduled, or both. Nothing else.
   Each play gives a key, and a play again with the same key, from whoever, is the same run:
   one run per workflow and key, across retries and restarts (OnePerKey). The run says who
   started it: the person, the agent by its name, or the schedule.
-- **A schedule, if switched on** (off by default): days of the week and a time of day on this
-  computer's clock. A scheduled workflow can still be played at any time. The next due time is
+- **A schedule, if switched on** (off by default): days of the week and one to twelve times of
+  day on this computer's clock. A scheduled workflow can still be played at any time. The next due time is
   kept with the workflow. When it is due, a run is decided in the same write that moves it to
   the first due time after now: each due time runs at most once, and a host that was off
   across several runs once when it starts, not once per time missed. Past the run bound the
@@ -158,6 +158,6 @@ The liveness properties hold for behaviours where the flag ends on.
 
 Model bounds: two workflows, two run slots, two keys, two plays by the person or an agent,
 the flag switched twice, and two agents started for each run.
-Schedule: a period of two over six ticks, three runs, a window from
+Schedule: two times in a period of three over six ticks, three runs, a window from
 the second tick to the fourth, done said at any time after a run. The stream's eviction (`gap`) and the arrival events are
 implementation tests.

@@ -15,7 +15,7 @@ import { request_id_pattern, request_text_valid, text_code_points_max } from './
 import {
   schedule_date_valid,
   schedule_days_valid,
-  schedule_minute_valid,
+  schedule_minutes_valid,
   type Schedule,
   type ScheduleDone,
 } from './workflow_schedule'
@@ -401,10 +401,11 @@ function schedule_valid(value: unknown): value is Schedule {
   const from_ok = t.from === null || schedule_date_valid(t.from)
   const until_ok = t.until === null || schedule_date_valid(t.until)
   return (
-    Object.keys(t).length === (t.done === undefined ? 6 : 7) &&
+    Object.keys(t).length === 6 + Number(t.done !== undefined) + Number(t.also !== undefined) &&
     (t.done === undefined || (t.until === null && schedule_done_valid(t.done))) &&
     schedule_days_valid(t.days) &&
-    schedule_minute_valid(t.minute) &&
+    (t.also === undefined || (Array.isArray(t.also) && t.also.length > 0)) &&
+    schedule_minutes_valid([t.minute, ...((t.also as unknown[]) ?? [])]) &&
     Number.isSafeInteger(t.due_ms) &&
     typeof t.on === 'boolean' &&
     from_ok &&

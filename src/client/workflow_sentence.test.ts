@@ -1,16 +1,23 @@
 import { expect, test } from 'bun:test'
 import { schedule_date_valid } from '../shared/workflow_schedule'
 import {
+  arc,
+  arc_away,
   arc_minute,
   arc_point,
+  bead_at,
   date_add,
   day_joins,
   days_phrase,
+  every_few_hours,
   fortnight,
   last_monday,
   monday_of,
   month_said,
   runs_on,
+  time_added,
+  time_dropped,
+  time_moved,
 } from './workflow_sentence'
 
 test('the days are said as a person says them, Monday first', () => {
@@ -113,4 +120,24 @@ test('week stepping and fortnights stay distinct and valid at supported year bou
   expect(first).toBe('0100-01-04')
   expect(date_add(first, -7)).toBe('0100-01-04')
   expect(fortnight(first).flat().every(schedule_date_valid)).toBe(true)
+})
+
+test('beads are taken, added, moved and dropped, and one time always stays', () => {
+  const times = [580, 900, 1260]
+  const bead = arc_point(900)
+  expect(bead_at(times, bead.x + 5, bead.y - 5)).toBe(900)
+  expect(bead_at(times, arc.cx, arc.cy - 20)).toBeNull()
+  expect(arc_away(bead.x, bead.y)).toBeLessThan(2)
+  expect(arc_away(arc.cx, arc.cy)).toBe(arc.r)
+  expect(time_added(times, 340)).toEqual([340, 580, 900, 1260])
+  expect(time_added(times, 900)).toEqual(times)
+  const full = Array.from({ length: 12 }, (_, i) => i * 60)
+  expect(time_added(full, 1000)).toEqual(full)
+  expect(time_moved(times, 580, 1000)).toEqual([900, 1000, 1260])
+  expect(time_moved(times, 580, 900)).toEqual(times)
+  expect(time_dropped(times, 900)).toEqual([580, 1260])
+  expect(time_dropped([900], 900)).toEqual([900])
+  // Every third hour from the morning to midnight, through the time held.
+  expect(every_few_hours(9 * 60)).toEqual([360, 540, 720, 900, 1080, 1260])
+  expect(every_few_hours(22 * 60)).toEqual([420, 600, 780, 960, 1140, 1320])
 })

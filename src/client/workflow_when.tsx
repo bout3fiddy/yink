@@ -1,10 +1,10 @@
 // When a workflow runs, on the panel its sheet stands on. It is always played by hand, with Play
-// on Home: that row says so. A schedule can be switched on too: some days of the week at a time
-// of day on the Mac's clock, from a first day, until its agent says it is done, until a last day,
-// or with no end. Switched off, it keeps its settings for when it is on again. Past its last day,
-// or done, it has ended, and Play still runs the workflow. Done saves it, and so do Back and the
-// sheet put away any other way: what was set is never lost unsaid. What is wrong is said here,
-// as it is set. Nothing else starts a workflow (formal/Workflows.md).
+// on Home: that row says so. A schedule can be switched on too: some days of the week at one or
+// more times of day on the Mac's clock, from a first day, until its agent says it is done, until
+// a last day, or with no end. Switched off, it keeps its settings for when it is on again. Past
+// its last day, or done, it has ended, and Play still runs the workflow. Done saves it, and so do
+// Back and the sheet put away any other way: what was set is never lost unsaid. What is wrong is
+// said here, as it is set. Nothing else starts a workflow (formal/Workflows.md).
 
 import {
   useEffect,
@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from 'react'
 import { today_iso } from '../shared/todos'
-import { schedule_minute_read } from '../shared/workflow_schedule'
+import { schedule_minute_read, schedule_minutes } from '../shared/workflow_schedule'
 import type { Workflow } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
 import { BottomSheet, type SheetPlace } from './bottom_sheet'
@@ -25,12 +25,17 @@ import { Fold, Grow } from './motion'
 import { SwitchRow } from './settings_parts'
 import {
   arc,
+  arc_away,
   arc_minute,
+  arc_off,
   arc_point,
+  arc_reach,
+  bead_at,
   date_add,
   day_joins,
   day_name,
   days_phrase,
+  every_few_hours,
   fortnight,
   last_monday,
   minute_step,
@@ -39,6 +44,9 @@ import {
   presets,
   preset_chosen,
   runs_on,
+  time_added,
+  time_dropped,
+  time_moved,
   week_order,
 } from './workflow_sentence'
 import {
@@ -85,19 +93,21 @@ function use_asked(workflow: Workflow) {
   const kept = workflow.schedule
   const [on, on_set] = useState(kept?.on === true)
   const [days, days_set] = useState<number[]>(kept === null ? [1, 2, 3, 4, 5] : [...kept.days])
-  const [time, time_set] = useState(kept === null ? '09:00' : minute_text(kept.minute))
+  const [minutes, minutes_set] = useState<number[]>(
+    kept === null ? [9 * 60] : [...schedule_minutes(kept)],
+  )
   const [from, from_set] = useState<string | null>(kept?.from ?? null)
   const [until, until_set] = useState<string | null>(kept?.until ?? null)
   const [done, done_set] = useState(kept?.done !== undefined)
   const [again, again_set] = useState(false)
-  const asked = { on, days, time, from, until, done, again }
+  const asked = { on, days, minutes, from, until, done, again }
   // One way to stop at a time. Done chosen once its agent has said so begins it anew.
   const end_set = (end: End) => {
     done_set(end === 'done')
     again_set(end === 'done' && kept?.done?.at_ms != null)
     until_set(end === 'done' ? null : end)
   }
-  const set = { on_set, days_set, time_set, from_set, end_set }
+  const set = { on_set, days_set, minutes_set, from_set, end_set }
   return { asked, set }
 }
 
@@ -181,10 +191,10 @@ type Asked = ReturnType<typeof use_asked>
 function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   const [open, open_set] = useState<Part | null>(null)
   const now_ms = Date.now()
-  const { days, time, from, until } = asked
+  const { days, minutes, from, until } = asked
   const kept_until = workflow.schedule?.until ?? null
   const has_done = workflow.schedule?.done !== undefined
-  const chosen = schedule_chosen(days, time)
+  const chosen = schedule_chosen(days, minutes)
   const trouble =
     window_trouble(kept_until, from, until, now_ms) ?? ('missing' in chosen ? chosen.missing : null)
   const stands = schedule_stands(workflow.schedule, now_ms)
@@ -240,18 +250,19 @@ function ended_said(workflow: Workflow, now_ms: number): string {
 type Part = 'days' | 'time' | 'from' | 'until'
 type SentencePart = { text: string; word?: Part; name?: string }
 
-// "Every weekday at 9 am, starting today, with no end.", its words each named for what they set.
+// "Every weekday at 9 am, starting today, with no end.", or "Every day 5 times", its words each
+// named for what they set.
 function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
-  const { days, time, from, until, done } = asked
-  const at = schedule_minute_read(time)
+  const { days, minutes, from, until, done } = asked
+  const one = minutes.length === 1
   return [
     { text: 'Every ' },
     { text: days_phrase(days), word: 'days', name: 'Days' },
-    { text: ' at ' },
+    { text: one ? ' at ' : ' ' },
     {
-      text: at === null ? 'a time you choose' : minute_said(at),
+      text: one ? minute_said(minutes[0]!) : `${minutes.length} times`,
       word: 'time',
-      name: 'Time',
+      name: one ? 'Time' : minutes.map(minute_said).join(', '),
     },
     { text: ', starting ' },
     {
@@ -329,7 +340,7 @@ type SetterProps = { part: Part; now_ms: number; means: string | null } & Asked
 function Setter({ part, asked, set, now_ms, means }: SetterProps) {
   if (part === 'days') return <PaintedWeek days={asked.days} set={set.days_set} />
 
-  if (part === 'time') return <DayArc time={asked.time} set={set.time_set} />
+  if (part === 'time') return <DayArc minutes={asked.minutes} set={set.minutes_set} />
 
   const today = today_iso(now_ms)
 
@@ -499,29 +510,45 @@ function WeekDay({ day, days, set }: WeekDayProps) {
   )
 }
 
-type DayArcProps = { time: string; set: (time: string) => void }
+type DayArcProps = { minutes: number[]; set: (minutes: number[]) => void }
 
-// The day as an arc, midnight at each foot and noon at its top, and a bead on it at the time:
-// drawn along, it stops every quarter of an hour; the arrow keys move it a quarter, Page Up and
-// Down an hour. A press on the time itself opens the device's own picker, for any minute.
-function DayArc({ time, set }: DayArcProps) {
-  const minute = schedule_minute_read(time) ?? 9 * 60
-  const drag = use_arc_drag(minute, set)
+// The day as an arc, midnight at each foot and noon at its top, and a bead on it at each time. A
+// press on the arc adds one; drawn along, a bead stops every quarter of an hour, and drawn off
+// the arc it is dropped. The one last held is large, its time said in the middle: a press on that
+// opens the device's own picker, for any minute.
+function DayArc({ minutes, set }: DayArcProps) {
+  const beads = use_beads(minutes, set)
+  const held = beads.held
+  const few = every_few_hours(held)
+  const evenly = few.join() === minutes.join()
+  const before = useRef<number[] | null>(null)
+  const few_set = () => {
+    if (evenly) return
+
+    before.current = minutes
+    set(few)
+  }
+  const times_set = () => {
+    if (!evenly) return
+
+    const times = before.current ?? [held]
+    beads.hold(times.includes(held) ? held : times[0]!)
+    set(times)
+  }
   return (
     <div className="workflow-when__setter workflow-when__arc">
       <svg
         className="workflow-when__day-arc"
         viewBox={`0 0 ${arc.width} ${arc.height}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Time"
-        aria-valuemin={0}
-        aria-valuemax={24 * 60 - minute_step}
-        aria-valuenow={minute}
-        aria-valuetext={minute_said(minute)}
-        {...drag}
+        ref={beads.svg}
+        role="group"
+        aria-label="Times"
+        {...beads.pointer}
       >
-        <ArcMarks minute={minute} />
+        <ArcMarks minute={minutes.length === 1 ? held : null} />
+        {minutes.map((minute) => (
+          <Bead key={minute} minute={minute} beads={beads} />
+        ))}
       </svg>
       <span className="workflow-when__arc-name" data-at="dawn">
         6 am
@@ -532,7 +559,25 @@ function DayArc({ time, set }: DayArcProps) {
       <span className="workflow-when__arc-name" data-at="dusk">
         6 pm
       </span>
-      <TimeField minute={minute} set={set} />
+      <TimeField minute={held} set={beads.exact} />
+      <div className="workflow-when__presets">
+        <Button
+          kind="quiet"
+          className="workflow-when__preset"
+          aria-pressed={!evenly}
+          onClick={times_set}
+        >
+          Set times
+        </Button>
+        <Button
+          kind="quiet"
+          className="workflow-when__preset"
+          aria-pressed={evenly}
+          onClick={few_set}
+        >
+          Every few hours
+        </Button>
+      </div>
     </div>
   )
 }
@@ -546,50 +591,189 @@ const arc_keys: Record<string, number> = {
   PageDown: -60,
 }
 
-// The bead follows a finger drawn along the arc, and the keys.
-function use_arc_drag(minute: number, set: (time: string) => void) {
-  const drawing = useRef(false)
-  const to = (next: number) => set(minute_text(Math.min(24 * 60 - 1, Math.max(0, next))))
-  const at = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    const x = ((event.clientX - box.left) / box.width) * arc.width
-    const y = ((event.clientY - box.top) / box.height) * arc.height
-    to(arc_minute(x, y))
+type Beads = ReturnType<typeof use_beads>
+
+// The beads and the one held: taken, added, drawn along and dropped by a finger, or by the keys.
+function use_beads(minutes: number[], set: (minutes: number[]) => void) {
+  const [last, hold] = useState(minutes[0]!)
+  const [off, off_set] = useState(false)
+  const held = minutes.includes(last) ? last : minutes[0]!
+  const now = useRef({ minutes, held })
+  now.current = { minutes, held }
+  // Written at once: a finger moves on before the next drawing.
+  const put = (next: number[], minute: number) => {
+    now.current = { minutes: next, held: minute }
+    hold(minute)
+    set(next)
   }
-  const end = () => (drawing.current = false)
+  const move = (to: number) => {
+    const { minutes: times, held: from } = now.current
+    const next = time_moved(times, from, Math.min(24 * 60 - 1, Math.max(0, to)))
+
+    if (!next.includes(from)) put(next, next.find((minute) => !times.includes(minute))!)
+  }
+  // By the keys, past any time already there, and the focus goes with it.
+  const step = (by: number) => {
+    const { minutes: times, held: from } = now.current
+    let to = from + by
+    while (times.includes(to)) to += by
+    move(to)
+  }
+  const svg = use_focus_kept(held)
+  const add = (minute: number) => {
+    const next = time_added(now.current.minutes, minute)
+
+    if (next.includes(minute)) put(next, minute)
+  }
+  const drop = () => {
+    const { minutes: times, held: gone } = now.current
+    const next = time_dropped(times, gone)
+    const near = [...next].sort((a, b) => Math.abs(a - gone) - Math.abs(b - gone))
+    put(next, near[0]!)
+  }
+  // The picker's own minute: one that is set already is the one held.
+  const exact = (minute: number) =>
+    now.current.minutes.includes(minute) ? hold(minute) : move(minute)
+  const take = (minute: number) => put(now.current.minutes, minute)
+  const pointer = use_bead_drag({ now, take, add, move, drop, off_set })
+  return { held, off, svg, hold, exact, step, add, drop, pointer }
+}
+
+// A bead moved, added or dropped by the keys leaves the focus on the one now held.
+function use_focus_kept(held: number) {
+  const svg = useRef<SVGSVGElement>(null)
+  const on = useRef(false)
+  useEffect(() => {
+    if (on.current) svg.current?.querySelector<SVGGElement>(`[aria-valuenow="${held}"]`)?.focus()
+  }, [held])
+  useEffect(() => {
+    const seen = (event: Event) => {
+      on.current = event.type === 'keydown' && svg.current?.contains(event.target as Node) === true
+    }
+    document.addEventListener('keydown', seen, true)
+    document.addEventListener('pointerdown', seen, true)
+    return () => {
+      document.removeEventListener('keydown', seen, true)
+      document.removeEventListener('pointerdown', seen, true)
+    }
+  }, [])
+  return svg
+}
+
+type BeadDrag = {
+  now: { readonly current: { minutes: number[]; held: number } }
+  take: (minute: number) => void
+  add: (minute: number) => void
+  move: (minute: number) => void
+  drop: () => void
+  off_set: (off: boolean) => void
+}
+
+function use_bead_drag({ now, take, add, move, drop, off_set }: BeadDrag) {
+  const drawing = useRef<'down' | 'along' | 'off' | null>(null)
+  const down = useRef({ x: 0, y: 0 })
+  const end = (dropped: boolean) => {
+    if (dropped && drawing.current === 'off') drop()
+
+    drawing.current = null
+    off_set(false)
+  }
   return {
     onPointerDown: (event: ReactPointerEvent<SVGSVGElement>) => {
-      drawing.current = true
+      const { x, y } = arc_at(event)
+      const near = bead_at(now.current.minutes, x, y)
+
+      if (near === null && arc_away(x, y) > arc_reach) return
+
+      if (near === null) add(arc_minute(x, y))
+      else take(near)
+
+      drawing.current = 'down'
+      down.current = { x, y }
       event.currentTarget.setPointerCapture(event.pointerId)
-      at(event)
     },
-    onPointerMove: (event: ReactPointerEvent<SVGSVGElement>) => drawing.current && at(event),
-    onPointerUp: end,
-    onPointerCancel: end,
-    onKeyDown: (event: KeyboardEvent<SVGSVGElement>) => {
-      const step = arc_keys[event.key]
+    onPointerMove: (event: ReactPointerEvent<SVGSVGElement>) => {
+      if (drawing.current === null) return
 
-      if (step === undefined) return
+      const { x, y } = arc_at(event)
 
-      event.preventDefault()
-      to(minute + step)
+      // Held still, a bead set to the minute keeps it.
+      if (drawing.current === 'down' && Math.hypot(x - down.current.x, y - down.current.y) < 4) {
+        return
+      }
+
+      const off = now.current.minutes.length > 1 && arc_away(x, y) > arc_off
+      drawing.current = off ? 'off' : 'along'
+      off_set(off)
+
+      if (!off) move(arc_minute(x, y))
     },
+    onPointerUp: () => end(true),
+    onPointerCancel: () => end(false),
   }
 }
 
-// The arc, the part of the day gone by, a tick each hour, and the bead.
-function ArcMarks({ minute }: { minute: number }) {
-  const bead = arc_point(minute)
+function arc_at(event: ReactPointerEvent<SVGSVGElement>): { x: number; y: number } {
+  const box = event.currentTarget.getBoundingClientRect()
+  return {
+    x: ((event.clientX - box.left) / box.width) * arc.width,
+    y: ((event.clientY - box.top) / box.height) * arc.height,
+  }
+}
+
+// One time's bead. The arrow keys move it, Enter adds another after it and Delete drops it.
+function Bead({ minute, beads }: { minute: number; beads: Beads }) {
+  const { x, y } = arc_point(minute)
+  const held = minute === beads.held
+  const press = (event: KeyboardEvent<SVGGElement>) => {
+    const step = arc_keys[event.key]
+    const drops = event.key === 'Delete' || event.key === 'Backspace'
+
+    if (step === undefined && event.key !== 'Enter' && !drops) return
+
+    event.preventDefault()
+
+    if (step !== undefined) beads.step(step)
+    else if (drops) beads.drop()
+    else beads.add((minute + 3 * 60) % (24 * 60))
+  }
+  return (
+    <g
+      className="workflow-when__bead"
+      role="slider"
+      tabIndex={0}
+      aria-label="Time"
+      aria-valuemin={0}
+      aria-valuemax={24 * 60 - 1}
+      aria-valuenow={minute}
+      aria-valuetext={minute_said(minute)}
+      data-off={(held && beads.off) || undefined}
+      onFocus={() => beads.hold(minute)}
+      onKeyDown={press}
+    >
+      <circle cx={x} cy={y} r={held ? 11 : 8} />
+      {held && <circle className="workflow-when__bead-eye" cx={x} cy={y} r={4} />}
+    </g>
+  )
+}
+
+// The arc: for one time, a tick each hour and the part of the day gone by; for several, only the
+// ticks its hours are named at.
+function ArcMarks({ minute }: { minute: number | null }) {
   const foot = arc_point(0)
-  const end = arc_point(24 * 60)
   const along = (to: { x: number; y: number }) =>
     `M${foot.x} ${foot.y}A${arc.r} ${arc.r} 0 0 1 ${to.x} ${to.y}`
   return (
     <>
-      <path className="workflow-when__arc-line" d={along(end)} />
-      {minute > 0 && <path className="workflow-when__arc-gone" d={along(bead)} />}
+      <path className="workflow-when__arc-line" d={along(arc_point(24 * 60))} />
+      {minute !== null && minute > 0 && (
+        <path className="workflow-when__arc-gone" d={along(arc_point(minute))} />
+      )}
       {Array.from({ length: 25 }, (_, hour) => {
         const major = hour % 6 === 0
+
+        if (minute === null && !major) return null
+
         const inner = arc_point(hour * 60, arc.r - (major ? 12 : 7))
         const outer = arc_point(hour * 60, arc.r - 1)
         return (
@@ -604,14 +788,12 @@ function ArcMarks({ minute }: { minute: number }) {
           />
         )
       })}
-      <circle className="workflow-when__bead" cx={bead.x} cy={bead.y} r={11} />
-      <circle className="workflow-when__bead-eye" cx={bead.x} cy={bead.y} r={4} />
     </>
   )
 }
 
 // The time, large, in the arc's middle; a press on it opens the device's own picker.
-function TimeField({ minute, set }: { minute: number; set: (time: string) => void }) {
+function TimeField({ minute, set }: { minute: number; set: (minute: number) => void }) {
   const field = useRef<HTMLInputElement>(null)
   return (
     <span className="workflow-when__time">
@@ -623,7 +805,11 @@ function TimeField({ minute, set }: { minute: number; set: (time: string) => voi
         aria-label="Exact time"
         value={minute_text(minute)}
         onClick={() => open_picker(field.current)}
-        onChange={(event) => event.currentTarget.value && set(event.currentTarget.value)}
+        onChange={(event) => {
+          const chosen = schedule_minute_read(event.currentTarget.value)
+
+          if (chosen !== null) set(chosen)
+        }}
       />
     </span>
   )

@@ -12,6 +12,7 @@ import {
   schedule_after,
   schedule_day_start_ms,
   schedule_ended,
+  schedule_times_max,
   schedule_within,
   type ScheduleDate,
   type Weekday,
@@ -131,7 +132,7 @@ function schedule_case_check(item: DstCase, prng: Prng): void {
 
   for (const minute of item.minutes) {
     const after_ms = start_ms - prng.between(60_000, 8 * 60 * 60_000)
-    const due_ms = schedule_after([weekday], minute, after_ms, item.zone)
+    const due_ms = schedule_after([weekday], [minute], after_ms, item.zone)
     const target = local_midnight + minute * 60_000
     assert(due_ms > after_ms, `${item.name}:${minute} due after now`)
     assert(due_ms >= start_ms && due_ms < end_ms, `${item.name}:${minute} due inside its day`)
@@ -155,13 +156,30 @@ function schedule_case_check(item: DstCase, prng: Prng): void {
     assert(schedule_ended(sched, end_ms, item.zone), `${item.name}:${minute} ended at next day`)
     assert(!schedule_within(sched, end_ms, end_ms, item.zone), `${item.name}:${minute} past end`)
 
-    const next_due = schedule_after([weekday], minute, due_ms, item.zone)
+    const next_due = schedule_after([weekday], [minute], due_ms, item.zone)
     assert(next_due >= end_ms, `${item.name}:${minute} does not double-fire same day`)
     if (due_ms + 60 * 60_000 < end_ms) {
-      const later = schedule_after([weekday], minute, due_ms + 60 * 60_000, item.zone)
+      const later = schedule_after([weekday], [minute], due_ms + 60 * 60_000, item.zone)
       assert(later >= end_ms, `${item.name}:${minute} skips repeated occurrence after rollback`)
     }
   }
+}
+
+// Every time of the day in turn, each due once, in order, and none stepped over.
+function schedule_day_check(item: DstCase): void {
+  const weekday = new Date(`${item.date}T00:00:00Z`).getUTCDay() as Weekday
+  const start_ms = schedule_day_start_ms(item.date, item.zone)
+  const end_ms = schedule_day_start_ms(item.next_date, item.zone)
+  const minutes = [...new Set(item.minutes)].sort((a, b) => a - b).slice(0, schedule_times_max)
+  const alone = minutes.map((m) => schedule_after([weekday], [m], start_ms - 1, item.zone))
+  const due = [...new Set(alone.filter((at_ms) => at_ms < end_ms))].sort((a, b) => a - b)
+  assert(due.length > 0, `${item.name} has a time that day`)
+  let at_ms = start_ms - 1
+  for (const next_ms of due) {
+    at_ms = schedule_after([weekday], minutes, at_ms, item.zone)
+    assert(at_ms === next_ms, `${item.name} runs each time in turn`)
+  }
+  assert(schedule_after([weekday], minutes, at_ms, item.zone) >= end_ms, `${item.name} day over`)
 }
 
 function store_open(disk: SimulatedDisk, time: VirtualTime, zone: ZoneOffset, seq: { n: number }) {
@@ -295,7 +313,7 @@ function skipped_day_check(
 
   const minute = prng.below(24 * 60)
   const before_ms = start_ms - prng.between(60_000, 12 * 60 * 60_000)
-  const due_ms = schedule_after([weekday], minute, before_ms, zone)
+  const due_ms = schedule_after([weekday], [minute], before_ms, zone)
   assert(due_ms === end_ms, `${name} due lands at the moment after the skipped day`)
 
   const empty = { days: [weekday] as const, minute, due_ms, on: true, from: date, until: date }
@@ -345,6 +363,7 @@ export function schedule_simulate(prng: Prng, trace: (event: string) => void): v
   const random_case = random_dst_case(prng)
   trace(`schedule ${random_case.name}`)
   for (const item of dst_cases) schedule_case_check(item, prng)
+  for (const item of [...dst_cases, random_case]) schedule_day_check(item)
   schedule_case_check(random_case, prng)
 
   const apia: ZoneOffset = (at_ms) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)

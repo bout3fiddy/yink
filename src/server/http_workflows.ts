@@ -14,7 +14,8 @@ import { stream_entries_max } from '../shared/board_stream'
 import {
   schedule_date_valid,
   schedule_days_valid,
-  schedule_minute_valid,
+  schedule_minutes_valid,
+  schedule_times,
 } from '../shared/workflow_schedule'
 import {
   path_workflows,
@@ -168,7 +169,7 @@ function change_response(change: WorkflowChange, board: string | null): Response
 const date_read = (value: unknown) =>
   value === undefined || value === null ? null : schedule_date_valid(value) ? value : undefined
 
-// A schedule as asked: its days and time of day, its window's first and last days (each may be
+// A schedule as asked: its days and times of day, its window's first and last days (each may be
 // left out), whether it runs until it is done in place of a last day, and whether it is on (on
 // when left out). Undefined when malformed.
 export function schedule_read(value: unknown): ScheduleAsked | undefined {
@@ -176,23 +177,28 @@ export function schedule_read(value: unknown): ScheduleAsked | undefined {
 
   if (t === null || typeof t !== 'object') return undefined
 
-  const { days, minute } = t
+  const { days } = t
+  const minutes = [t.minute, ...(Array.isArray(t.also) ? t.also : [])]
   const [from, until] = [date_read(t.from), date_read(t.until)]
   const on = t.on === undefined ? true : t.on
   const days_sorted = Array.isArray(days) ? [...new Set(days)].sort() : null
   const window = from !== undefined && until !== undefined && (!from || !until || from <= until)
-  const valid = schedule_days_valid(days_sorted) && schedule_minute_valid(minute) && window
+  const valid = schedule_days_valid(days_sorted) && schedule_minutes_valid(minutes) && window
   assert(!valid || days_sorted.length <= 7, 'a week has seven days')
 
   if (!valid || typeof on !== 'boolean') return undefined
 
   const done = t.done === undefined ? false : t.done
 
+  assert(schedule_minutes_valid(minutes), 'the times read are in order')
+
+  if (t.also !== undefined && !Array.isArray(t.also)) return undefined
+
   if (typeof done !== 'boolean' || (done && until !== null)) return undefined
 
   assert(from !== undefined && until !== undefined, 'a window read is whole')
   assert(from === null || until === null || from <= until, 'a window read runs forward')
-  return { days: days_sorted, minute, from, until, on, ...(done && { done }) }
+  return { days: days_sorted, ...schedule_times(minutes), from, until, on, ...(done && { done }) }
 }
 
 // The person, or an agent by its board and its name.
@@ -218,7 +224,7 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
   if (recipe === null) return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
 
   if ((asked !== undefined && asked !== null) !== (schedule !== undefined)) {
-    const message = 'A schedule has days 0 to 6, a minute of day, and its days as 2027-01-31.'
+    const message = 'A schedule has days 0 to 6, minutes of day in order, and dates 2027-01-31.'
     return json_error(400, 'invalid_schedule', message)
   }
 

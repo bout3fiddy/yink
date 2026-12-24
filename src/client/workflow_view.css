@@ -581,8 +581,8 @@
   color: var(--green);
 }
 
-/* The arc of the day: the part gone by is green, the bead green with a white eye, the time large
-   in its middle, the hours named inside it. */
+/* The arc of the day: a green bead at each time, the held one larger with a white eye, its time
+   large in the middle, the hours named inside it. */
 .workflow-when__arc {
   position: relative;
   align-items: center;
@@ -596,10 +596,11 @@
   cursor: pointer;
 }
 
-.workflow-when__day-arc:focus-visible {
+/* The ring goes round the bead the keys are on. */
+.workflow-when__bead:focus-visible {
   outline: var(--stroke-firm) solid var(--green);
   outline-offset: 4px;
-  border-radius: var(--corner-xl);
+  border-radius: 50%;
 }
 
 .workflow-when__arc-line {
@@ -628,6 +629,16 @@
 
 .workflow-when__bead {
   fill: var(--green);
+  outline: none;
+}
+
+/* Drawn off the arc, it is dropped as the finger lifts. */
+.workflow-when__bead[data-off] {
+  opacity: 0.3;
+}
+
+.workflow-when__arc .workflow-when__presets {
+  width: 100%;
 }
 
 .workflow-when__bead-eye {

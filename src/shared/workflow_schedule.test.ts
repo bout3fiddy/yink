@@ -6,6 +6,9 @@ import {
   schedule_after,
   schedule_days_read,
   schedule_minute_read,
+  schedule_minutes,
+  schedule_minutes_read,
+  schedule_times,
   schedule_said,
   schedule_date_valid,
   schedule_day_start_ms,
@@ -18,23 +21,23 @@ const friday_10 = Date.UTC(2026, 11, 11, 10, 0)
 
 test('the next due time is the first chosen day and time strictly after now', () => {
   const utc = () => 0
-  expect(schedule_after([5], 18 * 60, friday_10, utc)).toBe(Date.UTC(2026, 11, 11, 18, 0))
-  expect(schedule_after([5], 9 * 60, friday_10, utc)).toBe(Date.UTC(2026, 11, 18, 9, 0))
-  expect(schedule_after([5], 10 * 60, friday_10, utc)).toBe(friday_10 + 7 * day_ms)
+  expect(schedule_after([5], [18 * 60], friday_10, utc)).toBe(Date.UTC(2026, 11, 11, 18, 0))
+  expect(schedule_after([5], [9 * 60], friday_10, utc)).toBe(Date.UTC(2026, 11, 18, 9, 0))
+  expect(schedule_after([5], [10 * 60], friday_10, utc)).toBe(friday_10 + 7 * day_ms)
   const daily = [0, 1, 2, 3, 4, 5, 6] as const
-  expect(schedule_after(daily, 9 * 60, friday_10, utc)).toBe(Date.UTC(2026, 11, 12, 9, 0))
+  expect(schedule_after(daily, [9 * 60], friday_10, utc)).toBe(Date.UTC(2026, 11, 12, 9, 0))
 })
 
 test('the time of day is on this computer clock', () => {
   const berlin = () => 60
-  expect(schedule_after([5], 18 * 60, friday_10, berlin)).toBe(Date.UTC(2026, 11, 11, 17, 0))
+  expect(schedule_after([5], [18 * 60], friday_10, berlin)).toBe(Date.UTC(2026, 11, 11, 17, 0))
 })
 
 test('the lists say a schedule in a few plain words', () => {
-  expect(schedule_said([0, 1, 2, 3, 4, 5, 6], 9 * 60)).toBe('Daily 9 am')
-  expect(schedule_said([5], 18 * 60)).toBe('Fridays 6 pm')
-  expect(schedule_said([1, 2, 3, 4, 5], 8 * 60 + 30)).toBe('Weekdays 8:30 am')
-  expect(schedule_said([1, 4], 0)).toBe('Mon, Thu 12 am')
+  expect(schedule_said([0, 1, 2, 3, 4, 5, 6], [9 * 60])).toBe('Daily 9 am')
+  expect(schedule_said([5], [18 * 60])).toBe('Fridays 6 pm')
+  expect(schedule_said([1, 2, 3, 4, 5], [8 * 60 + 30])).toBe('Weekdays 8:30 am')
+  expect(schedule_said([1, 4], [0])).toBe('Mon, Thu 12 am')
 })
 
 test('days and a time of day read as typed', () => {
@@ -113,9 +116,9 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(schedule_day_start_ms('2026-03-08', havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
   const daily = [0, 1, 2, 3, 4, 5, 6] as const
   const havana_sat = Date.UTC(2026, 2, 7, 20, 0)
-  const havana_due = schedule_after(daily, 0, havana_sat, havana)
+  const havana_due = schedule_after(daily, [0], havana_sat, havana)
   expect(havana_due).toBe(Date.UTC(2026, 2, 8, 5, 0))
-  expect(schedule_after(daily, 30, havana_sat, havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  expect(schedule_after(daily, [30], havana_sat, havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
   const havana_schedule = {
     days: daily,
     minute: 0,
@@ -127,17 +130,17 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(schedule_within(havana_schedule, havana_due, havana_due, havana)).toBe(true)
 
   // Spring-forward skipped 02:30 lands on 03:00 EDT; fall-back 01:30 runs once at first 01:30.
-  expect(schedule_after([0], 2 * 60 + 30, Date.UTC(2026, 2, 7, 20, 0), ny_spring)).toBe(
+  expect(schedule_after([0], [2 * 60 + 30], Date.UTC(2026, 2, 7, 20, 0), ny_spring)).toBe(
     Date.UTC(2026, 2, 8, 7, 0),
   )
-  const fall_first = schedule_after([0], 90, Date.UTC(2026, 9, 31, 20, 0), ny_fall)
+  const fall_first = schedule_after([0], [90], Date.UTC(2026, 9, 31, 20, 0), ny_fall)
   expect(fall_first).toBe(Date.UTC(2026, 10, 1, 5, 30))
-  expect(schedule_after([0], 90, fall_first, ny_fall)).toBe(Date.UTC(2026, 10, 8, 6, 30))
+  expect(schedule_after([0], [90], fall_first, ny_fall)).toBe(Date.UTC(2026, 10, 8, 6, 30))
 
   // Eastern midnight fall-back (01:00 -> 00:00 at 22:00 UTC) starts the day at first midnight.
   const beirut = (at_ms: number) => (at_ms < Date.UTC(2026, 9, 24, 22, 0) ? 180 : 120)
   expect(schedule_day_start_ms('2026-10-25', beirut)).toBe(Date.UTC(2026, 9, 24, 21, 0))
-  expect(schedule_after([0], 0, Date.UTC(2026, 9, 24, 15, 0), beirut)).toBe(
+  expect(schedule_after([0], [0], Date.UTC(2026, 9, 24, 15, 0), beirut)).toBe(
     Date.UTC(2026, 9, 24, 21, 0),
   )
   const far = { ...fall_schedule, from: null, until: '9999-12-31' }
@@ -194,11 +197,11 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   const rollback = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 11, 16, 0) ? 510 : 420)
   const first_midnight = Date.UTC(2026, 0, 11, 15, 30)
   expect(schedule_day_start_ms('2026-01-12', rollback)).toBe(first_midnight)
-  expect(schedule_after([1], 0, Date.UTC(2026, 0, 11, 15, 0), rollback)).toBe(first_midnight)
-  expect(schedule_after([1], 0, Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
+  expect(schedule_after([1], [0], Date.UTC(2026, 0, 11, 15, 0), rollback)).toBe(first_midnight)
+  expect(schedule_after([1], [0], Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
     Date.UTC(2026, 0, 18, 17, 0),
   )
-  expect(schedule_after([1], 45, Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
+  expect(schedule_after([1], [45], Date.UTC(2026, 0, 11, 16, 30), rollback)).toBe(
     Date.UTC(2026, 0, 11, 17, 45),
   )
   const mon_sched = {
@@ -217,15 +220,37 @@ test('a rollback longer than a day keeps the first midnight and skips its repeat
   const zone = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 1, 12) ? 13 * 60 : -12 * 60)
   const first = Date.UTC(2026, 0, 1, 11)
   expect(schedule_day_start_ms('2026-01-02', zone)).toBe(first)
-  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 10), zone)).toBe(first)
-  expect(schedule_after([5], 0, first, zone)).toBe(Date.UTC(2026, 0, 9, 12))
-  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 16, 30), zone)).toBe(
+  expect(schedule_after([5], [0], Date.UTC(2026, 0, 1, 10), zone)).toBe(first)
+  expect(schedule_after([5], [0], first, zone)).toBe(Date.UTC(2026, 0, 9, 12))
+  expect(schedule_after([5], [0], Date.UTC(2026, 0, 1, 16, 30), zone)).toBe(
     Date.UTC(2026, 0, 9, 12),
   )
 
   const early = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 1, 11, 30) ? 13 * 60 : -12 * 60)
   expect(schedule_day_start_ms('2026-01-02', early)).toBe(first)
-  expect(schedule_after([5], 0, Date.UTC(2026, 0, 1, 11, 30), early)).toBe(
+  expect(schedule_after([5], [0], Date.UTC(2026, 0, 1, 11, 30), early)).toBe(
     Date.UTC(2026, 0, 9, 12),
   )
+})
+
+test('several times a day come due each in turn, and are read and said in order', () => {
+  const utc = () => 0
+  const times = schedule_minutes_read('21:00, 09:40,15:00,15:00')!
+  expect(times).toEqual([580, 900, 1260])
+  expect(schedule_minutes_read('09:40,25:00')).toBeNull()
+  expect(schedule_minutes_read(Array.from({ length: 13 }, (_, i) => `${i}:00`).join())).toBeNull()
+  expect(schedule_times(times)).toEqual({ minute: 580, also: [900, 1260] })
+  expect(schedule_minutes(schedule_times([540]))).toEqual([540])
+  expect(schedule_said([0, 1, 2, 3, 4, 5, 6], times)).toBe('Daily 9:40 am, 3 pm, 9 pm')
+  const afternoon = schedule_after([5], times, friday_10, utc)
+  expect(afternoon).toBe(Date.UTC(2026, 11, 11, 15, 0))
+  const night = schedule_after([5], times, afternoon, utc)
+  expect(night).toBe(Date.UTC(2026, 11, 11, 21, 0))
+  expect(schedule_after([5], times, night, utc)).toBe(Date.UTC(2026, 11, 18, 9, 40))
+
+  // Two times in the hour the clocks skip are one moment, due once.
+  const ny = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 7, 0) ? -300 : -240)
+  const skipped = schedule_after([0], [130, 150], Date.UTC(2026, 2, 8, 5, 0), ny)
+  expect(skipped).toBe(Date.UTC(2026, 2, 8, 7, 0))
+  expect(schedule_after([0], [130, 150], skipped, ny)).toBeGreaterThan(skipped + 6 * day_ms)
 })

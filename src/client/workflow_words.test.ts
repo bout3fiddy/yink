@@ -20,7 +20,7 @@ import {
   runs_of,
   runs_this_week,
   schedule_chosen,
-  schedule_hint,
+  schedule_short,
   schedule_stands,
   schedule_write,
   window_trouble,
@@ -172,18 +172,19 @@ test('runs are newest first, and the open one is found', () => {
   expect(run_open(runs_of(all, id(2)))).toBeNull()
 })
 
-test('the When sheet asks for days and a time, or says what is missing', () => {
-  expect(schedule_chosen([5, 1, 5], '18:30')).toEqual({ days: [1, 5], minute: 18 * 60 + 30 })
-  expect(schedule_chosen([], '18:30')).toEqual({ missing: 'Choose at least one day.' })
-  expect(schedule_chosen([1], '')).toEqual({ missing: 'Choose a time of day.' })
+test('the When sheet asks for days and times, or says what is missing', () => {
+  expect(schedule_chosen([5, 1, 5], [1110])).toEqual({ days: [1, 5], minute: 1110 })
+  expect(schedule_chosen([1], [580, 900])).toEqual({ days: [1], minute: 580, also: [900] })
+  expect(schedule_chosen([], [1110])).toEqual({ missing: 'Choose at least one day.' })
   expect(minute_text(9 * 60)).toBe('09:00')
   expect(minute_text(18 * 60 + 5)).toBe('18:05')
 })
 
-test('a choice’s hint says a schedule with "at"; a count of none is not said', () => {
-  expect(schedule_hint([5], 18 * 60)).toBe('Fridays at 6 pm')
-  expect(schedule_hint([0, 1, 2, 3, 4, 5, 6], 9 * 60)).toBe('Daily at 9 am')
-  expect(schedule_hint([1, 4], 8 * 60 + 30)).toBe('Mon, Thu at 8:30 am')
+test('a line says one time, or how many; a count of none is not said', () => {
+  expect(schedule_short([5], [18 * 60])).toBe('Fridays 6 pm')
+  expect(schedule_short([0, 1, 2, 3, 4, 5, 6], [340, 460, 900])).toBe('3 times a day')
+  expect(schedule_short([1, 2, 3, 4, 5], [340, 460])).toBe('Weekdays, 2 times')
+  expect(schedule_short([1, 4], [340, 460])).toBe('Mon, Thu, 2 times')
   expect(count_said(0, false)).toBeNull()
   expect(count_said(2, false)).toBe('2 this week')
   expect(count_said(1, true)).toBe('1 run')
@@ -207,12 +208,12 @@ test('the days of a window, and a time, are said as the schedule says them', () 
 test('Done switches a kept schedule, keeping its settings, or sets them as asked', () => {
   const kept = { ...daily, days: [5] as const, minute: 18 * 60, until: '2027-01-31' }
   const window = { from: null, until: '2027-01-31' }
-  const asked = { on: true, days: [5], time: '18:00', ...window, done: false, again: false }
+  const asked = { on: true, days: [5], minutes: [18 * 60], ...window, done: false, again: false }
   expect(schedule_write(kept, asked, now_ms)).toEqual({ kind: 'none' })
   const off = { kind: 'switch', on: false } as const
   expect(schedule_write(kept, { ...asked, on: false }, now_ms)).toEqual(off)
   expect(schedule_write({ ...kept, on: false }, asked, now_ms)).toEqual({ ...off, on: true })
-  expect(schedule_write(kept, { ...asked, time: '09:30' }, now_ms)).toEqual({
+  expect(schedule_write(kept, { ...asked, minutes: [9 * 60 + 30] }, now_ms)).toEqual({
     kind: 'set',
     days: [5],
     minute: 9 * 60 + 30,
@@ -221,6 +222,8 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
     done: false,
     on: true,
   })
+  const twice = schedule_write(kept, { ...asked, minutes: [580, 1080] }, now_ms)
+  expect(twice).toMatchObject({ kind: 'set', minute: 580, also: [1080] })
   expect(schedule_write(null, { ...asked, on: false }, now_ms)).toEqual({ kind: 'none' })
   expect(schedule_write(null, asked, now_ms)).toMatchObject({ kind: 'set', on: true })
   expect(schedule_write(kept, { ...asked, days: [] }, now_ms)).toEqual({
@@ -242,7 +245,7 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
     missing: '1 Mar 2026 has passed. Choose a later last day, or clear it.',
   })
   const ended = { ...kept, until: '2026-03-01' }
-  const late = { ...asked, until: '2026-03-01', time: '09:30' }
+  const late = { ...asked, until: '2026-03-01', minutes: [9 * 60 + 30] }
   expect(schedule_write(ended, late, now_ms)).toMatchObject({ kind: 'set' })
 })
 
@@ -254,7 +257,7 @@ test('until it is done is said and saved as an end of its own, and begins anew',
   expect(schedule_stands(said, now_ms)).toBe('ended')
   expect(when_words(workflow(1, said), now_ms)).toMatch(/^Done 1\d Dec$/u)
   const days = [...daily.days]
-  const settings = { on: true, days, time: '09:00', from: null, until: null }
+  const settings = { on: true, days, minutes: [9 * 60], from: null, until: null }
   const asked = { ...settings, done: true, again: false }
   expect(schedule_write(open, asked, now_ms)).toEqual({ kind: 'none' })
   expect(schedule_write(said, asked, now_ms)).toEqual({ kind: 'none' })

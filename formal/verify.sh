@@ -530,6 +530,7 @@ mutate Schedule IgnoreOff StartsOnlyOn
 mutate Schedule IgnoreWindow InWindow
 mutate Schedule SkipMissed MissedRun
 mutate Schedule IgnoreDone NothingAfterDone
+mutate Schedule StepOver NextTime
 
 bun "$source_dir/agents.ts"
 bun "$source_dir/extensions.ts"

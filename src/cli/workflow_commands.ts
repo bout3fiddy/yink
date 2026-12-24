@@ -11,8 +11,10 @@ import {
   schedule_date_valid,
   schedule_days_read,
   schedule_ended,
-  schedule_minute_read,
+  schedule_minutes,
+  schedule_minutes_read,
   schedule_said,
+  schedule_times,
   zone_local,
   type Schedule,
 } from '../shared/workflow_schedule'
@@ -97,7 +99,7 @@ export function when_said(workflow: Workflow, now_ms = Date.now()): string {
 
   if (schedule === null || !schedule.on) return 'Manual'
 
-  const said = `Manual and ${schedule_said(schedule.days, schedule.minute)}`
+  const said = `Manual and ${schedule_said(schedule.days, schedule_minutes(schedule))}`
   const window = [
     schedule.from === null ? '' : ` from ${schedule.from}`,
     schedule.until === null ? '' : ` until ${schedule.until}`,
@@ -170,15 +172,18 @@ function schedule_of(
 
   if (asked.every((one) => one === undefined)) return undefined
 
-  const minute = options.at === undefined ? prior?.minute : schedule_minute_read(options.at)
+  const kept = prior === null ? undefined : schedule_minutes(prior)
+  const minutes = options.at === undefined ? kept : schedule_minutes_read(options.at)
   const days = options.days === undefined ? prior?.days : schedule_days_read(options.days)
   const from = date_of(options.from, prior?.from ?? null)
   const done = options.until === undefined ? prior?.done !== undefined : options.until === 'done'
   const until = done ? null : date_of(options.until, prior?.until ?? null)
 
-  if (minute === undefined) return usage(command, 'Pass --at with the time of day it runs.')
+  if (minutes === undefined) return usage(command, 'Pass --at with the times of day it runs.')
 
-  if (minute === null) return usage(command, '--at takes a time of day such as 09:00.')
+  if (minutes === null) {
+    return usage(command, '--at takes one to twelve times of day such as 09:00 or 09:00,15:00.')
+  }
 
   if (days === null) return usage(command, '--days takes daily, weekdays or names like mon,thu.')
 
@@ -188,7 +193,8 @@ function schedule_of(
   }
 
   const on = prior?.on ?? true
-  return { days: days ?? schedule_days_read('daily'), minute, from, until, on, done }
+  const times = schedule_times(minutes)
+  return { days: days ?? schedule_days_read('daily'), ...times, from, until, on, done }
 }
 
 // --schedule on or off: the schedule switched, its settings kept.

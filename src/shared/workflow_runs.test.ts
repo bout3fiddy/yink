@@ -26,6 +26,22 @@ function daily(on = true, from: string | null = null, until: string | null = nul
   return added.state
 }
 
+test('several times a day run once each, and those missed while off run once together', () => {
+  const state = daily()
+  const workflow = state.workflows[0]!
+  const schedule = { ...workflow.schedule!, also: [15 * 60, 21 * 60] }
+  const hour = 60 * 60_000
+  const several = { ...state, workflows: [{ ...workflow, schedule }] }
+  const first = schedule_fire(several, monday_9, ids, () => 0)
+  expect(due_of(first.state)).toBe(monday_9 + 6 * hour)
+  const second = schedule_fire(first.state, monday_9 + 6 * hour, ids, () => 0)
+  expect(second.decided).toHaveLength(1)
+  expect(due_of(second.state)).toBe(monday_9 + 12 * hour)
+  const late = schedule_fire(first.state, monday_9 + 13 * hour, ids, () => 0)
+  expect(late.decided).toHaveLength(1)
+  expect(due_of(late.state)).toBe(monday_9 + day_ms)
+})
+
 test('once its agent has said it is done, a due time runs nothing and only moves on', () => {
   const state = daily()
   const workflow = state.workflows[0]!
@@ -85,7 +101,7 @@ test('one switched off decides nothing; one outside its window only moves on', (
 test('a workflow fires during the final hour of a 25-hour DST last day', () => {
   const ny = (at_ms: number) => (at_ms < Date.UTC(2026, 10, 1, 6, 0) ? -240 : -300)
   const before = Date.UTC(2026, 9, 31, 12)
-  const due_ms = schedule_after([0], 23 * 60 + 30, before, ny)
+  const due_ms = schedule_after([0], [23 * 60 + 30], before, ny)
   expect(due_ms).toBe(Date.UTC(2026, 10, 2, 4, 30))
   const added = workflow_add(
     workflows_empty(),
@@ -115,7 +131,7 @@ test('a daily-midnight workflow fires on a day whose local midnight is skipped',
   const havana = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 5, 0) ? -300 : -240)
   const before = Date.UTC(2026, 2, 7, 20, 0)
   const days = [0, 1, 2, 3, 4, 5, 6] as const
-  const due_ms = schedule_after(days, 0, before, havana)
+  const due_ms = schedule_after(days, [0], before, havana)
   expect(due_ms).toBe(Date.UTC(2026, 2, 8, 5, 0))
   const added = workflow_add(
     workflows_empty(),
@@ -145,7 +161,7 @@ test('a daily-midnight workflow fires on a day whose local midnight is skipped',
 test('a workflow bounded to a dateline-skipped day moves on without crashing', () => {
   const apia = (at_ms: number) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)
   const before = Date.UTC(2011, 11, 28, 12)
-  const due_ms = schedule_after([5], 0, before, apia)
+  const due_ms = schedule_after([5], [0], before, apia)
   expect(due_ms).toBe(Date.UTC(2011, 11, 30, 10))
   const added = workflow_add(
     workflows_empty(),

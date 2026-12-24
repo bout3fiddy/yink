@@ -8,11 +8,13 @@ import {
   schedule_date_valid,
   schedule_days_valid,
   schedule_ended,
-  schedule_minute_read,
+  schedule_minutes,
   schedule_said,
+  schedule_times,
   zone_local,
   type Schedule,
   type ScheduleDate,
+  type ScheduleTimes,
   type Weekday,
 } from '../shared/workflow_schedule'
 import type { Run, RunBy, Workflow, WorkflowState } from '../shared/workflows'
@@ -63,7 +65,7 @@ export function when_words(workflow: Workflow, now_ms: number): string {
 
   if (stands === 'ended') return `Ended ${date_said(schedule.until!, now_ms)}`
 
-  return schedule_said(schedule.days, schedule.minute)
+  return schedule_short(schedule.days, schedule_minutes(schedule))
 }
 
 // A day of the window as the sheet and the lists say it: "31 Jan", and its year where it is not
@@ -136,10 +138,16 @@ export function run_by_said(by: RunBy): string {
   return by.kind === 'person' ? 'You' : by.kind === 'agent' ? by.name : 'Schedule'
 }
 
-// A schedule as a choice's hint says it, with the time joined by "at": "Fridays at 6 pm".
-export function schedule_hint(days: readonly Weekday[], minute: number): string {
-  const said = schedule_said(days, minute)
-  return said.replace(/ (\d{1,2}(?::\d{2})? [ap]m)$/u, ' at $1')
+// A schedule in a line's few words: its time, or how many it has: "Daily 9 am", "5 times a day",
+// "Weekdays, 3 times".
+export function schedule_short(days: readonly Weekday[], minutes: readonly number[]): string {
+  if (minutes.length === 1) return schedule_said(days, minutes)
+
+  if (days.length === 7) return `${minutes.length} times a day`
+
+  const one = schedule_said(days, [0])
+  assert(one.endsWith(' 12 am'), 'the days are said before the time')
+  return `${one.slice(0, -' 12 am'.length)}, ${minutes.length} times`
 }
 
 // The count a line says beside a sheet, or under its name on a phone: none where there is none.
@@ -264,21 +272,18 @@ export function runs_this_week(runs: readonly Run[], now_ms: number): number {
 
 export const runs_said = (count: number) => (count === 1 ? '1 run' : `${count} runs`)
 
-export type ScheduleChosen = { readonly days: readonly Weekday[]; readonly minute: number }
+export type ScheduleChosen = ScheduleTimes & { readonly days: readonly Weekday[] }
 
 // The schedule the When sheet asks for, or what is missing for it, in words.
 export function schedule_chosen(
   days: readonly number[],
-  time: string,
+  minutes: readonly number[],
 ): ScheduleChosen | { readonly missing: string } {
   const sorted = [...new Set(days)].sort((a, b) => a - b)
-  const minute = schedule_minute_read(time)
 
   if (!schedule_days_valid(sorted)) return { missing: 'Choose at least one day.' }
 
-  if (minute === null) return { missing: 'Choose a time of day.' }
-
-  return { days: sorted, minute }
+  return { days: sorted, ...schedule_times(minutes) }
 }
 
 // What Done on the When sheet writes: nothing, the schedule switched on or off with its settings
@@ -286,21 +291,19 @@ export function schedule_chosen(
 export type ScheduleWrite =
   | { readonly kind: 'none' }
   | { readonly kind: 'switch'; readonly on: boolean }
-  | {
+  | (ScheduleChosen & {
       readonly kind: 'set'
-      readonly days: readonly Weekday[]
-      readonly minute: number
       readonly from: ScheduleDate | null
       readonly until: ScheduleDate | null
       readonly done: boolean
       readonly on: boolean
-    }
+    })
   | { readonly kind: 'missing'; readonly missing: string }
 
 type Asked = {
   readonly on: boolean
   readonly days: readonly number[]
-  readonly time: string
+  readonly minutes: readonly number[]
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
 
@@ -310,7 +313,7 @@ type Asked = {
 }
 
 export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: number): ScheduleWrite {
-  const chosen = schedule_chosen(asked.days, asked.time)
+  const chosen = schedule_chosen(asked.days, asked.minutes)
   const { from, until, done, on } = asked
   assert(!done || until === null, 'until done, there is no last day')
 
@@ -330,7 +333,7 @@ export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: numb
 
   const same =
     kept !== null &&
-    kept.minute === chosen.minute &&
+    schedule_minutes(kept).join() === asked.minutes.join() &&
     kept.days.join() === chosen.days.join() &&
     kept.from === from &&
     kept.until === until &&

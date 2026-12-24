@@ -237,6 +237,16 @@ test('the agent of a run ends a workflow that runs until it is done, once', () =
   expect(again.ok && again.state).toBe(done.state)
   expect(workflow_done(done.state, wid(9), 'Gone.', 9)).toMatchObject({ code: 'not_found' })
 
+  // Its times are in order, each once, and no more than a day holds.
+  const timed = (also: number[]) => ({
+    ...made.state,
+    workflows: [{ ...made.state.workflows[0]!, schedule: { ...settings, also } }],
+  })
+  expect(workflows_state_valid(timed([900, 1260]))).toBe(true)
+  for (const bad of [[], [540], [900, 600], Array.from({ length: 12 }, (_, i) => 600 + i)]) {
+    expect(workflows_state_valid(timed(bad))).toBe(false)
+  }
+
   // One with another end is not its agent's to end, and it has one end at a time.
   const never = workflow_change(made.state, wid(1), { schedule: settings })
   if (!never.ok) throw new Error(never.code)

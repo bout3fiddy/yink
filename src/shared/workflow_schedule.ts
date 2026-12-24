@@ -1,5 +1,5 @@
-// When a scheduled workflow is due: on some days of the week, at a time of day, on this
-// computer's clock, within an optional window of a first and a last day. Switched off, it
+// When a scheduled workflow is due: on some days of the week, at one or more times of day, on
+// this computer's clock, within an optional window of a first and a last day. Switched off, it
 // keeps all of that for when it is switched on again. The next due time is kept with the
 // workflow, and moved past now in the same write that decides its run (formal/Schedule.tla):
 // a due time runs at most once, and a host that was off across several runs once when it
@@ -9,6 +9,7 @@ import { assert } from './assert'
 
 export const day_ms = 24 * 60 * 60_000
 export const minutes_in_day = 24 * 60
+export const schedule_times_max = 12
 
 assert(day_ms === minutes_in_day * 60_000, 'a day is its minutes')
 
@@ -24,9 +25,11 @@ export type ScheduleDone = { readonly at_ms: number | null; readonly why: string
 
 export const schedule_done_open: ScheduleDone = { at_ms: null, why: null }
 
-export type Schedule = {
+// The times of a day it runs at: the first, and any others after it, in order.
+export type ScheduleTimes = { readonly minute: number; readonly also?: readonly number[] }
+
+export type Schedule = ScheduleTimes & {
   readonly days: readonly Weekday[]
-  readonly minute: number
   readonly due_ms: number
   readonly on: boolean
 
@@ -54,15 +57,39 @@ export function schedule_minute_valid(minute: unknown): minute is number {
   return Number.isInteger(minute) && (minute as number) >= 0 && (minute as number) < minutes_in_day
 }
 
+// Its times of day, in order, each once.
+export function schedule_minutes_valid(minutes: unknown): minutes is readonly number[] {
+  if (!Array.isArray(minutes) || minutes.length === 0) return false
+
+  if (minutes.length > schedule_times_max || !minutes.every(schedule_minute_valid)) return false
+
+  return minutes.every((minute, i) => i === 0 || minute > minutes[i - 1]!)
+}
+
+export function schedule_minutes({ minute, also }: ScheduleTimes): readonly number[] {
+  const minutes = [minute, ...(also ?? [])]
+  assert(schedule_minutes_valid(minutes), 'a schedule orders its times of day')
+  assert(also === undefined || also.length > 0, 'other times are kept only where there are some')
+  return minutes
+}
+
+export function schedule_times(minutes: readonly number[]): ScheduleTimes {
+  assert(schedule_minutes_valid(minutes), 'times of day are given in order')
+  assert(minutes.length <= schedule_times_max, 'a day has a few times')
+  const [minute, ...also] = minutes
+  assert(minute !== undefined, 'there is a first time')
+  return { minute, ...(also.length > 0 && { also }) }
+}
+
 // The first due time strictly after `after_ms`. Within eight days there is always one.
 export function schedule_after(
   days: readonly Weekday[],
-  minute: number,
+  minutes: readonly number[],
   after_ms: number,
   zone: ZoneOffset,
 ): number {
   assert(schedule_days_valid(days), 'a schedule names its days')
-  assert(schedule_minute_valid(minute), 'a schedule names a time of day')
+  assert(schedule_minutes_valid(minutes), 'a schedule names its times of day')
   const local_now = after_ms + zone(after_ms) * 60_000
   const local_midnight = Math.floor(local_now / day_ms) * day_ms
 
@@ -70,9 +97,11 @@ export function schedule_after(
     const local_day = local_midnight + ahead * day_ms
     const weekday = new Date(local_day).getUTCDay() as Weekday
     if (!days.includes(weekday)) continue
-    const due_ms = local_due_ms(local_day, minute, zone)
+    // In a day the clock changes, two times can fall on one moment: they are one due time.
+    const due = minutes.map((minute) => local_due_ms(local_day, minute, zone))
+    const due_ms = Math.min(...due.filter((at_ms) => at_ms > after_ms))
 
-    if (due_ms > after_ms) {
+    if (Number.isFinite(due_ms)) {
       assert(
         due_ms + zone(due_ms) * 60_000 - local_now <= 11 * day_ms,
         'a due time comes within the week',
@@ -97,11 +126,12 @@ function time_said(minute: number): string {
   return at === 0 ? `${twelve} ${half}` : `${twelve}:${String(at).padStart(2, '0')} ${half}`
 }
 
-// As the When sheet and the lists say it: "Daily 9 am", "Fridays 6 pm", "Mon, Thu 8:30 am".
-export function schedule_said(days: readonly Weekday[], minute: number): string {
+// As the When sheet and the lists say it: "Daily 9 am", "Fridays 6 pm", "Mon, Thu 8:30 am",
+// "Daily 9 am, 3 pm".
+export function schedule_said(days: readonly Weekday[], minutes: readonly number[]): string {
   assert(schedule_days_valid(days), 'a schedule said names its days')
-  assert(schedule_minute_valid(minute), 'a schedule said names a time')
-  const time = time_said(minute)
+  assert(schedule_minutes_valid(minutes), 'a schedule said names its times')
+  const time = minutes.map(time_said).join(', ')
 
   if (days.length === 7) return `Daily ${time}`
 
@@ -150,6 +180,19 @@ export function schedule_minute_read(text: string): number | null {
   const minute = Number(match[1]) * 60 + Number(match[2])
   assert(schedule_minute_valid(minute), 'a time read is a time of day')
   return minute
+}
+
+// Times of day as typed, "09:00" or "09:40,15:00,21:00", in any order.
+export function schedule_minutes_read(text: string): number[] | null {
+  const minutes = text.split(',').map(schedule_minute_read)
+  const read = minutes.filter((minute) => minute !== null)
+  assert(minutes.length > 0, 'splitting leaves one part at least')
+
+  if (read.length !== minutes.length) return null
+
+  const sorted = [...new Set(read)].sort((a, b) => a - b)
+  assert(sorted.length <= minutes.length, 'a time given twice is one time')
+  return schedule_minutes_valid(sorted) ? sorted : null
 }
 
 const date_pattern = /^(\d{4})-(\d{2})-(\d{2})$/u

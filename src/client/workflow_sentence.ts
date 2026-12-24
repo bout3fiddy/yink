@@ -4,6 +4,7 @@
 // here, pure, so each is tested on its own (workflow_sentence.test.ts).
 
 import { assert } from '../shared/assert'
+import { schedule_times_max } from '../shared/workflow_schedule'
 
 // Monday first, as a week is said; a weekday's number is JavaScript's, Sunday 0.
 export const week_order = [1, 2, 3, 4, 5, 6, 0] as const
@@ -94,6 +95,59 @@ export function arc_minute(x: number, y: number): number {
   const above = angle >= 0 ? angle : x < arc.cx ? Math.PI : 0
   const minute = ((Math.PI - above) / Math.PI) * 24 * 60
   return Math.min(last_minute, Math.max(0, Math.round(minute / minute_step) * minute_step))
+}
+
+// How far a finger is from the arc's line, in the arc's own units.
+export function arc_away(x: number, y: number): number {
+  assert(Number.isFinite(x) && Number.isFinite(y), 'a point by the arc')
+  const on = arc_point(arc_minute(x, y))
+  const across = Math.abs(Math.hypot(x - arc.cx, y - arc.cy) - arc.r)
+  return y > arc.cy ? Math.hypot(x - on.x, y - on.y) : across
+}
+
+// The time whose bead a finger is on: the nearest within a bead's reach, or none.
+export function bead_at(minutes: readonly number[], x: number, y: number): number | null {
+  const far = (minute: number) => {
+    const bead = arc_point(minute)
+    return Math.hypot(bead.x - x, bead.y - y)
+  }
+  const near = [...minutes].sort((a, b) => far(a) - far(b))[0]
+  return near !== undefined && far(near) <= bead_reach ? near : null
+}
+
+// A press this near a bead takes it; this near the line, it adds one; a bead drawn this far off
+// it is dropped.
+const bead_reach = 24
+export const arc_reach = 28
+export const arc_off = 56
+
+const in_order = (minutes: readonly number[]) => [...new Set(minutes)].sort((a, b) => a - b)
+
+// The times with one moved: onto another, it stays where it was, so no time is lost unseen.
+export function time_moved(minutes: readonly number[], from: number, to: number): number[] {
+  assert(minutes.includes(from), 'a time moved is one of them')
+  return minutes.includes(to) ? [...minutes] : in_order([...minutes.filter((m) => m !== from), to])
+}
+
+export function time_added(minutes: readonly number[], minute: number): number[] {
+  assert(minute >= 0 && minute < 24 * 60, 'a time added is of the day')
+  return minutes.length >= schedule_times_max ? [...minutes] : in_order([...minutes, minute])
+}
+
+// The last time stays: a schedule has one at least.
+export function time_dropped(minutes: readonly number[], minute: number): number[] {
+  return minutes.length === 1 ? [...minutes] : minutes.filter((m) => m !== minute)
+}
+
+const hours_step = 3 * 60
+const hours_from = 6 * 60
+
+// Every few hours: each third hour from the morning to midnight, through a time already set.
+export function every_few_hours(minute: number): number[] {
+  assert(minute >= 0 && minute < 24 * 60, 'a time of day')
+  const first = hours_from + (minute % hours_step)
+  const count = Math.ceil((24 * 60 - first) / hours_step)
+  return Array.from({ length: count }, (_, i) => first + i * hours_step)
 }
 
 const day_ms = 86_400_000
