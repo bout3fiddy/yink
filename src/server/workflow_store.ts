@@ -520,7 +520,9 @@ export class Workflows {
 
     if (this.ports.journal(run.board, run.request_id) !== 'missing') {
       this.launched.delete(run.id)
-      return this.save(run_started(this.read(), run.id))
+      this.ports.open(run.board)
+      const agent = this.stream.taker(run.board, run.request_id)
+      return this.save(run_started(this.read(), run.id, agent ?? undefined))
     }
 
     const active = this.launched.get(run.id)

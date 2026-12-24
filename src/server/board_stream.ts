@@ -8,6 +8,7 @@
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
+import { board_sessions_count_max } from '../shared/constants'
 import {
   stream_after,
   stream_board_forget,
@@ -34,6 +35,7 @@ export const stream_listeners_max = 8
 export class BoardStream {
   private state: StreamState | null = null
   private readonly listeners = new Set<() => void>()
+  private readonly takers = new Map<string, ReadonlyMap<string, string>>()
 
   constructor(private readonly disk: Disk) {
     assert(typeof disk.read === 'function', 'the stream reads through a disk')
@@ -75,6 +77,18 @@ export class BoardStream {
     if (this.state === null) return 0
 
     const next = stream_observe(this.state, board, events, now_ms)
+    const held = new Map<string, string>()
+
+    for (const event of events) {
+      if (event.request_id !== undefined && event.held_for !== undefined) {
+        held.set(event.request_id, event.held_for.label)
+      }
+    }
+
+    if (held.size === 0) this.takers.delete(board)
+    else this.takers.set(board, held)
+    assert(held.size <= events.length, 'a request has one holder')
+    assert(this.takers.size <= board_sessions_count_max, 'boards noted are bounded')
 
     if (next === this.state) return 0
 
@@ -88,8 +102,15 @@ export class BoardStream {
     return added
   }
 
+  taker(board: string, request_id: string): string | null {
+    assert(board_id_pattern.test(board), 'a board is noted by its id')
+    assert(request_id.length > 0, 'a request is named')
+    return this.takers.get(board)?.get(request_id) ?? null
+  }
+
   forget(board: string): void {
     assert(board_id_pattern.test(board), 'a board forgotten is named by its id')
+    this.takers.delete(board)
     if (this.state === null) return
 
     const next = stream_board_forget(this.state, board)
