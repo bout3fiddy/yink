@@ -150,7 +150,16 @@ function read_text_or_stdin(
 
 export function feed_list(): Outcome {
   const dir = feeds_dir()
-  const entries = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+  let entries: string[]
+  try {
+    entries = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return failure('feed_error', sentence(`Could not read feeds directory ${dir}: ${msg}`), {
+      action: 'ask_human',
+      message: `Check that ${dir} is a directory this user can read.`,
+    })
+  }
   const feeds: {
     name: string
     path: string
@@ -213,7 +222,15 @@ export function feed_path(options: FeedOptions): Outcome {
     )
   }
   const dir = feeds_dir()
-  fs.mkdirSync(dir, { recursive: true })
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return failure('feed_error', sentence(`Could not create feeds directory ${dir}: ${msg}`), {
+      action: 'ask_human',
+      message: `Check that ${dir} is a directory this user can write.`,
+    })
+  }
   const full = path.join(dir, `${name}.sqlite`)
   const exists = fs.existsSync(full)
   return success('feed_path', full, full, { feed: name, path: full, exists })
