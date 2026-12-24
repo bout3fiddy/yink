@@ -165,11 +165,19 @@ export function agents_offer(registry: BoardRegistry, session: string) {
   const starting = state.starting.get(session)
   const elapsed = state.devices.time.elapsed_ms()
   assert(starting === undefined || starting.at_ms <= elapsed, 'a start is in the past')
+  const members = starting === undefined
+    ? []
+    : registry.members(session).filter((member) => !starting.before.includes(member.id))
+  const runs = members.length === 0 || !registry.workflows_on()
+    ? []
+    : registry.workflows().read().runs.filter((run) => run.board === session && !run.outcome)
+  const taken = new Set(runs.map((run) => run.agent))
+  const joined = !runs.some((run) => run.phase === 'starting') &&
+    members.some((member) => !taken.has(member.label))
   const phase = starting === undefined ? 'ready'
-    : registry.members(session).some((member) => !starting.before.includes(member.id))
-      ? 'joined'
-      : elapsed - starting.at_ms > starting_ms_max ? 'expired'
-      : 'reserved'
+    : joined ? 'joined'
+    : elapsed - starting.at_ms > starting_ms_max ? 'expired'
+    : 'reserved'
 
   if (phase === 'joined' || phase === 'expired') state.starting.delete(session)
 
