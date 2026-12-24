@@ -796,7 +796,8 @@ export class HostCore {
 
     if (this.naming) {
       this.naming = false
-      const named: HostAction = { kind: 'named', name: name_from(words) ?? '' }
+      const failed = message.is_error === true || message.subtype !== 'success'
+      const named: HostAction = { kind: 'named', name: failed ? '' : (name_from(words) ?? '') }
       return this.naming_echoed ? [named] : [{ kind: 'unechoed' }, named]
     }
 
