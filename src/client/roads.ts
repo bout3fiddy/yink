@@ -68,7 +68,8 @@ export function roads_install(): void {
   // What the last meeting that did not open saw, told to the computer with the next.
   const saw: { said: string | null } = { said: null }
   const dev = device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0)
-  const history = new LineHistory(dev, now_ms, () => window.localStorage)
+  const loaded_at = Math.round(performance.timeOrigin)
+  const history = new LineHistory(dev, now_ms, () => window.localStorage, loaded_at)
   window.addEventListener('pagehide', () => history.interrupted())
   const line = new DirectRoad({
     fetch: plain,
@@ -91,6 +92,7 @@ export function roads_install(): void {
 
   const look = (event: Event) => {
     if (document.visibilityState !== 'visible') return
+    if (event.type === 'visibilitychange') history.shown()
     line.look(event.type === 'online')
   }
   document.addEventListener('visibilitychange', look)

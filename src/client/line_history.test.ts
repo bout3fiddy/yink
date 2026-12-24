@@ -39,6 +39,23 @@ test('a bounded history survives reopening and discards stale failures', () => {
   expect(list()).toHaveLength(0)
 })
 
+test('a line is told of with no failure before it, and says how the page came to it', async () => {
+  const { open, list, tick } = setup()
+  const page = open()
+  tick(40)
+  expect(page.begin()).toMatchObject({ came: 'load', came_ms: 40 })
+  tick(5000)
+  page.shown()
+  tick(300)
+  const up = { ...page.begin(), why: 'open', stage: 'open' } as const
+  expect(up).toMatchObject({ came: 'sight', came_ms: 300 })
+  const told: unknown[] = []
+  const line = { fetch: async (r: Request) => (told.push(await r.json()), receipt()) }
+  await page.deliver(line, origin, up)
+  expect(told).toEqual([{ failures: [], recovered: up }])
+  expect(list()).toHaveLength(0)
+})
+
 test('only an acknowledged snapshot goes, even when another page records a failure', async () => {
   const { open, list, tick } = setup()
   const page = open()

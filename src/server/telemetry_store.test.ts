@@ -16,6 +16,7 @@ import {
   telemetry_prune,
   telemetry_records_per_minute_max,
 } from './telemetry_store'
+import type { Attempt } from '../shared/line_history'
 import { telemetry_route } from './http_telemetry'
 
 const noon = new Date(2026, 11, 16, 12).getTime()
@@ -243,11 +244,23 @@ test('connection reports share the budget and strip unknown fields', async () =>
     expect((await route([{ ...failed, ...bad }])).status).toBe(400)
   }
   expect((await route(Array(17).fill(failed))).status).toBe(400)
+  // How fast each step went is kept as far as it is that: anything else is left out.
+  const speed = { steps: { offer: 3, path: 90 }, came: 'sight', came_ms: 7, way: 'hh', trip_ms: 4 }
+  const odd = { steps: { offer: -1, words: 1 }, came: 'home', way: '192.0.2.1', trip_ms: 'x' }
+  for (const [given, kept] of [[speed, speed], [odd, {}]] as const) {
+    const up = JSON.stringify({ failures: [], recovered: { ...recovered, ...given } })
+    const answer = await telemetry_route(posted(up), store, () => noon, (batch, open) => {
+      expect(batch).toEqual([])
+      expect(open).toEqual({ ...recovered, ...kept } as Attempt)
+      return true
+    })
+    expect(answer.headers.get('x-yink-history')).toBe('kept')
+  }
   const ok = await route([{ ...failed, text: 'private words', address: '192.0.2.1' }])
   expect(ok.headers.get('x-yink-history')).toBe('kept')
   const lost = await telemetry_route(sent([failed]), store, () => noon, () => false)
   expect(lost.headers.has('x-yink-history')).toBe(false)
   expect(lost.status).toBe(503)
-  expect(store.reserve_history(telemetry_records_per_minute_max - 16)).toBe(true)
+  expect(store.reserve_history(telemetry_records_per_minute_max - 18)).toBe(true)
   expect((await route([failed])).status).toBe(429)
 })

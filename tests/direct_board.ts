@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import type { Attempt } from '../src/shared/line_history'
 import { time_real } from '../src/shared/time'
 import { SimulatedDisk } from '../src/simulation/simulated_disk'
 import { registry_environment_simulated } from '../src/simulation/simulated_registry'
@@ -58,8 +59,11 @@ const devices = Devices.open(new SimulatedDisk())
 agents_serve(devices)
 // The two ends are on this machine: no one else's server is asked where it is.
 let recovered = 0
+let opened: Attempt | null = null
 direct_peers({ stun: [], told: (event) => {
-  if (event.what === 'device' && event.attempt?.stage === 'open') recovered++
+  if (event.what !== 'device' || event.attempt?.stage !== 'open') return
+  recovered++
+  opened = event.attempt
 } })
 const env = registry_environment_simulated(time_real)
 const registry = BoardRegistry.open(env)
@@ -158,5 +162,6 @@ for await (const line of console) {
 
   const lines = direct_peers().lines()
   const live = direct_peers().live_streams()
-  console.log(JSON.stringify({ carried: stand_in.carried, refused: stand_in.refused, lines, live, recovered }))
+  const { carried, refused } = stand_in
+  console.log(JSON.stringify({ carried, refused, lines, live, recovered, opened }))
 }

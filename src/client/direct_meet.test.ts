@@ -8,6 +8,7 @@ import {
   line_meet_soon,
   more_asks_max,
   saw_chars_max,
+  way_seen,
   type MeetDeps,
 } from './direct_meet'
 
@@ -473,4 +474,26 @@ test('a waiting meeting keeps saying where it is, and tells the next what it saw
   next.channels[0]!.open()
   await pass(10)
   expect('line' in (await again)).toBe(true)
+})
+
+test('the way a line went is said by kind, and never by address', async () => {
+  const seen = (stats: Record<string, object>) =>
+    way_seen({ getStats: async () => new Map(Object.entries(stats)) as unknown as RTCStatsReport })
+  const pair = {
+    type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.0042,
+    localCandidateId: 'l', remoteCandidateId: 'r',
+  }
+  const ends = {
+    l: { type: 'local-candidate', candidateType: 'prflx' },
+    r: { type: 'remote-candidate', candidateType: 'host', address: '2001:db8::7' },
+  }
+  expect(await seen({ ...ends, p: pair })).toEqual({ way: 'ph', trip_ms: 4 })
+  // The pair the browser names is the one it uses, whichever others also answered.
+  const other = { ...pair, localCandidateId: 'x' }
+  const transport = { type: 'transport', selectedCandidatePairId: 'q' }
+  const two = { ...ends, p: other, q: pair, t: transport }
+  expect(await seen(two)).toEqual({ way: 'ph', trip_ms: 4 })
+  expect(await seen(ends)).toBeNull()
+  const refuses = { getStats: () => Promise.reject(new Error('closed')) }
+  expect(await way_seen(refuses)).toBeNull()
 })

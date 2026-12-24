@@ -47,7 +47,8 @@ function history_accept(
 ): Response {
   const invalid = () => json_error(400, 'invalid_history', 'Invalid connection history.')
   const list = body.failures
-  if (!Array.isArray(list) || !list.length || list.length > history_max) return invalid()
+  // None failed, most often: the line's own opening is told all the same.
+  if (!Array.isArray(list) || list.length > history_max) return invalid()
   if (store && !store.reserve_history(list.length + 1)) {
     return json_error(429, 'telemetry_busy', 'Too many records this minute.')
   }

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
+import { steps, type Attempt } from '../src/shared/line_history'
 import { contexts_close } from './board_child'
 
 // The test's handshake has a certificate of its own making: Chromium fetches a page's worker only
@@ -16,7 +17,15 @@ test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Ready = { handshake: string; session: string; code: string; video_hash: string }
 type Carried = { method: string; path: string }
-type Handshake = { recovered: number; carried: Carried[]; refused: Carried[]; lines: number; live: number }
+type Handshake = {
+  recovered: number
+  // The last line a page said it opened, and how long each step took it.
+  opened: Attempt | null
+  carried: Carried[]
+  refused: Carried[]
+  lines: number
+  live: number
+}
 
 function computer() {
   const child = spawn('bun', ['tests/direct_board.ts'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -73,6 +82,18 @@ test('away, the page meets its computer and the handshake server carries nothing
     // Its live connection crosses by the line's second channel, where no picture holds it up.
     await expect.poll(async () => (await board.ask('handshake')).live).toBeGreaterThanOrEqual(1)
     expect(await status_read(page, session)).toEqual({ status: 200, session })
+
+    // The page tells its computer how long each step took, in this browser's own events.
+    await expect.poll(async () => (await board.ask('handshake')).opened).not.toBeNull()
+    const { opened } = await board.ask('handshake')
+    const took = opened!.steps!
+    expect(Object.keys(took).sort()).toEqual([...steps].sort())
+    for (const order of [['offer', 'answer', 'taken'], ['path', 'secure', 'open', 'live']] as const) {
+      const at = order.map((step) => took[step]!)
+      expect(at).toEqual([...at].sort((a, b) => a - b))
+    }
+    expect(took.live!).toBeLessThanOrEqual(opened!.ms)
+    expect(opened).toMatchObject({ came: 'load', way: expect.stringMatching(/^[hsp]{2}$/) })
 
     // A write goes down the line as well, and is the handshake server's page's own: not turned away.
     const written = await page.evaluate(async (id) => {

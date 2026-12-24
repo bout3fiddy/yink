@@ -1,8 +1,10 @@
-// A small outbox for an outage, shared across reloads. A page that had no line can only
-// tell the Mac later. Use the actual open channel, never a request through the handshake.
+// What the page tells its Mac of each line it opens: how long each step took, and the meetings
+// before it that failed. Those wait in a small outbox, shared across reloads: a page that had no
+// line can only tell the Mac later. Use the actual open channel, never a request through the
+// handshake.
 import { generation_headers } from '../shared/generation'
 import { page_generation, reply_unused } from './page_generation'
-import { attempt_read, history_max, type Attempt } from '../shared/line_history'
+import { attempt_read, history_max, type Arrival, type Attempt } from '../shared/line_history'
 import { telemetry_path, type TelemetryDevice } from '../shared/telemetry'
 import type { Met } from './direct_meet'
 import type { PageLine } from './direct_line'
@@ -15,11 +17,13 @@ export class LineHistory {
   private sending = false
   private local = true
   private active = new Set<Attempt>()
+  private came: Arrival = 'load'
 
   constructor(
     private readonly dev: TelemetryDevice,
     private readonly now: () => number,
     private readonly store: () => StorageOf,
+    private came_at = now(),
   ) {
     this.save(this.read())
   }
@@ -48,10 +52,18 @@ export class LineHistory {
     }
   }
 
+  // The page is in sight again.
+  shown(): void {
+    this.came = 'sight'
+    this.came_at = this.now()
+  }
+
   begin(): Attempt {
+    const start = this.now()
     const a: Attempt = {
-      start: this.now(), ms: 0, dev: this.dev, stage: 'offer', why: 'interrupted',
+      start, ms: 0, dev: this.dev, stage: 'offer', why: 'interrupted',
       status: 0, meeting: '', sent: null, got: null, heard: null,
+      steps: {}, came: this.came, came_ms: Math.max(0, start - this.came_at),
     }
     if (this.active.size < history_max) this.active.add(a)
     return a
@@ -67,10 +79,15 @@ export class LineHistory {
     if (met === null || (!active && !('line' in met))) return
     if ('line' in met) {
       const recovered = { ...a, ms: met.took_ms, stage: 'open', why: 'open' } as const
-      void this.deliver(met.line, window.location.origin, recovered).catch(() => undefined)
+      void this.opened(met, recovered).catch(() => undefined)
     } else if ('why' in met || met.unmet !== 'off') {
       this.failed({ ...a, why: 'why' in met ? met.why : 'unmet' })
     }
+  }
+
+  private async opened(met: Extract<Met, { line: PageLine }>, up: Attempt): Promise<void> {
+    const way = await met.way
+    await this.deliver(met.line, window.location.origin, { ...up, ...way })
   }
 
   failed(a: Attempt): void {
@@ -82,10 +99,6 @@ export class LineHistory {
   async deliver(line: Pick<PageLine, 'fetch'>, origin: string, recovered: Attempt): Promise<void> {
     if (this.sending) return
     const pending = this.read()
-    if (!pending.length) {
-      if (this.memory.length) this.save([])
-      return
-    }
     this.sending = true
     try {
       const response = await line.fetch(new Request(origin + telemetry_path, {

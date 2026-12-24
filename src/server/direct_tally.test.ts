@@ -164,4 +164,7 @@ test('the first retained failure dates recovery, including retries and handshake
   expect(peers.history(device, [next, first], up)).toBe(true)
   expect(events.at(-1)).toMatchObject({ failures: 2, recovery_ms: 24200, attempt: up })
   expect(events[0]?.attempt).toEqual(next)
+  // A line opened with none failed before it recovers from nothing.
+  expect(peers.history(device, [], up)).toBe(true)
+  expect(events.at(-1)).toEqual({ device, what: 'device', attempt: up })
 })

@@ -708,7 +708,7 @@ export class DirectPeers {
   }
 
   history(device: string, failures: Attempt[], recovered: Attempt): boolean {
-    assert(failures.length > 0 && failures.length <= history_max, 'a bounded outage report')
+    assert(failures.length <= history_max, 'a bounded outage report')
     assert(recovered.stage === 'open', 'only a working line delivers its history')
     assert(/^[0-9a-f]{64}$/.test(device), 'the paired device owns its report')
     const tell = this.deps.told
@@ -716,12 +716,12 @@ export class DirectPeers {
     for (const attempt of failures) {
       if (tell({ device, what: 'device', attempt }) === false) return false
     }
+    const opened = { device, what: 'device', attempt: recovered } as const
+    if (failures.length === 0) return tell(opened) !== false
     const first = Math.min(...failures.map((a) => a.start))
     const recovery_ms = Math.max(0, recovered.start + recovered.ms - first)
     assert(recovery_ms <= history_ms + 60_000, 'recovery spans only retained history')
-    return tell({
-      device, what: 'device', attempt: recovered, recovery_ms, failures: failures.length,
-    }) !== false
+    return tell({ ...opened, recovery_ms, failures: failures.length }) !== false
   }
 
   // A page says what it saw of its last meeting that did not open: kept beside it in the log,

@@ -7,7 +7,7 @@ import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
 import { candidates_max, LineFrames, LinePoll } from '../shared/line_poll'
-import type { Attempt } from '../shared/line_history'
+import type { Attempt, Step } from '../shared/line_history'
 import type { LineHistory } from './line_history'
 import { PageLine } from './direct_line'
 
@@ -54,13 +54,21 @@ export type MeetDeps = {
 }
 
 export type Met =
-  | { readonly line: PageLine; readonly close: () => void; readonly took_ms: number }
+  | {
+    readonly line: PageLine
+    readonly close: () => void
+    readonly took_ms: number
+    // The way it went, once that is known: nothing waits for it.
+    readonly way?: Promise<Way | null>
+  }
   // The two were introduced, and could not find each other: the network is in the way.
   | { readonly why: Why }
   // No meeting was had at all: there is none to be had at this address (`off`), or the handshake
   // server or the computer would not or could not take it now (`unmet`). The handshake server says
   // the rest.
   | { readonly unmet: 'off' | 'now' }
+
+type Way = Pick<Attempt, 'way' | 'trip_ms'>
 
 type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown; join?: unknown }
 
@@ -113,11 +121,13 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   }
   const channel = peer.createDataChannel(lane_label.board, { ordered: true })
   channel.binaryType = 'arraybuffer'
+  const mark = steps_marked(peer, deps)
   const mine: RTCIceCandidateInit[] = []
   let told = 0
   peer.onicecandidate = (event) => {
     if (event.candidate !== null && event.candidate.candidate !== '') {
       mine.push(event.candidate.toJSON())
+      mark('place')
     }
   }
   const give_up = (met: Met): Met => {
@@ -127,30 +137,8 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     return met
   }
 
-  let met: Answer
-  try {
-    await peer.setLocalDescription(await peer.createOffer())
-    const offer = peer.localDescription
-    assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
-    told = mine.length
-    const saw = deps.saw?.said ?? null
-    if (deps.saw) deps.saw.said = null
-    if (deps.attempt) deps.attempt.stage = 'handshake'
-    const asked = await asked_json(deps, direct_path, {
-      offer: { type: 'offer', sdp: offer.sdp },
-      ...(saw === null ? {} : { saw }),
-    })
-    if (asked === 'full') return give_up({ why: 'pages_full' })
-    if (asked === null || asked === 'off') return give_up({ unmet: asked === null ? 'now' : 'off' })
-    met = asked as Answer
-    if (deps.attempt) {
-      deps.attempt.stage = 'answer'
-      deps.attempt.meeting = typeof met.id === 'string' ? met.id.slice(0, 8) : ''
-    }
-    await peer.setRemoteDescription(met.answer)
-  } catch {
-    return give_up({ unmet: 'now' })
-  }
+  const met = await answered(peer, deps, mark, () => (told = mine.length))
+  if ('unmet' in met || 'why' in met) return give_up(met)
 
   if (deps.attempt) deps.attempt.stage = 'checks'
   const computer = found_in(met.answer.sdp ?? '')
@@ -166,11 +154,69 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     return give_up({ why: direct_why(page as Found[], computer) })
   }
 
+  mark('open')
   if (deps.attempt) deps.attempt.stage = 'channel'
   const live = await live_opened(peer, channel, deps, met.live === true)
   if (live === 'lost') return give_up({ unmet: 'now' })
+  if (live !== null) mark('live')
   const elapsed = deps.now_ms() - started_ms
-  return line_on(peer, channel, live, deps, ended, elapsed, met.join === 1)
+  const on = line_on(peer, channel, live, deps, ended, elapsed, met.join === 1)
+  return deps.attempt ? { ...on, way: way_seen(peer) } : on
+}
+
+// The offer made and told, and the computer's answer taken in; or why there was none. `offered`
+// is called as the offer is told: what the page finds of itself from then on is said later.
+async function answered(
+  peer: RTCPeerConnection,
+  deps: MeetDeps,
+  mark: (step: Step) => void,
+  offered: () => void,
+): Promise<Answer | Exclude<Met, { line: PageLine }>> {
+  const { attempt } = deps
+  try {
+    await peer.setLocalDescription(await peer.createOffer())
+    const offer = peer.localDescription
+    assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
+    offered()
+    mark('offer')
+    const saw = deps.saw?.said ?? null
+    if (deps.saw) deps.saw.said = null
+    if (attempt) attempt.stage = 'handshake'
+    const asked = await asked_json(deps, direct_path, {
+      offer: { type: 'offer', sdp: offer.sdp },
+      ...(saw === null ? {} : { saw }),
+    })
+    if (asked === 'full') return { why: 'pages_full' }
+    if (asked === null || asked === 'off') return { unmet: asked === null ? 'now' : 'off' }
+    const met = asked as Answer
+    mark('answer')
+    if (attempt) {
+      attempt.stage = 'answer'
+      attempt.meeting = typeof met.id === 'string' ? met.id.slice(0, 8) : ''
+    }
+    await peer.setRemoteDescription(met.answer)
+    mark('taken')
+    return { id: met.id, answer: met.answer, live: met.live, join: met.join }
+  } catch {
+    return { unmet: 'now' }
+  }
+}
+
+// Notes when each step of the meeting was first done, for the computer's log.
+function steps_marked(peer: RTCPeerConnection, deps: MeetDeps): (step: Step) => void {
+  const { attempt } = deps
+  if (!attempt) return () => undefined
+  const done = (attempt.steps ??= {})
+  const mark = (step: Step) => void (done[step] ??= Math.max(0, deps.now_ms() - attempt.start))
+  peer.oniceconnectionstatechange = () => {
+    const at = peer.iceConnectionState
+    if (at === 'connected' || at === 'completed') mark('path')
+  }
+  // The line has a use of its own for this one once it is open (line_on).
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'connected') mark('secure')
+  }
+  return mark
 }
 
 // A fast peer may finish during setRemoteDescription.
@@ -279,6 +325,27 @@ async function more_asked(
 type Stat = Record<string, unknown> & { readonly type: string }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
 
+// The way an open line goes (shared/line_history.ts), by kind alone.
+export async function way_seen(peer: Pick<RTCPeerConnection, 'getStats'>): Promise<Way | null> {
+  try {
+    const stats = new Map<string, Stat>()
+    ;(await peer.getStats()).forEach((one: Stat, id: string) => stats.set(id, one))
+    const all = [...stats.values()]
+    const chosen = all.find((one) => one.type === 'transport')?.selectedCandidatePairId
+    const pair = stats.get(String(chosen)) ??
+      all.find((one) => one.type === 'candidate-pair' && one.nominated && one.state === 'succeeded')
+    if (!pair) return null
+    const kind = (id: unknown) => String(stats.get(String(id))?.candidateType ?? '?').slice(0, 1)
+    const trip = pair.currentRoundTripTime
+    return {
+      way: kind(pair.localCandidateId) + kind(pair.remoteCandidateId),
+      ...(typeof trip === 'number' ? { trip_ms: Math.round(trip * 1000) } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
 // What the page saw of a meeting that did not open, in a few counts: where it found itself
 // (h host, s seen from outside, r relayed; v4, v6, or a name it keeps to itself), how many
 // places it knew the computer at, and how its checks went. No address, nothing of the board.
@@ -326,7 +393,7 @@ function line_on(
   ended: () => void,
   took_ms: number,
   join: boolean,
-): Met {
+): Extract<Met, { line: PageLine }> {
   assert(channel.readyState === 'open', 'a line is made on an open channel')
   assert(second === null || second.label === lane_label.live, 'the second channel is named so')
   type Channels =
