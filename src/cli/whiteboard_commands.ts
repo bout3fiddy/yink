@@ -798,8 +798,9 @@ function carried_handed(event: BoardEvent) {
     selection,
     selected_shapes,
   } = event
-  const { guest_name } = event
+  const { guest_name, agent_sent } = event
   return {
+    ...(agent_sent === true && { agent_sent: true }),
     ...(guest_name !== undefined && { guest_name }),
     ...(page !== undefined && { page }),
     ...(page_name !== undefined && { page_name }),
@@ -859,6 +860,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       (event.crops && !event.crop) ||
       !event_request_complete(event) ||
       !asker_valid(asked_by, asked_from) ||
+      (event.agent_sent !== undefined && event.agent_sent !== true) ||
       !guest_valid(event.guest_name)
     )
       return null

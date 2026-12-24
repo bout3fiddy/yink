@@ -115,6 +115,7 @@ export function event_public(event: BoardEvent) {
     state,
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
+    ...(event.agent_sent === true ? { agent_sent: true } : {}),
     ...(event.guest_name === undefined ? {} : { guest_name: event.guest_name }),
     ...(event.page === undefined ? {} : { page: event.page }),
     ...(event.page_name === undefined ? {} : { page_name: event.page_name }),

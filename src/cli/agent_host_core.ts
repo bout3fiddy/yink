@@ -91,6 +91,8 @@ export type HostRequest = {
   // Set when a guest wrote it and the person let it through.
   guest_name?: string
 
+  agent_sent?: true
+
   // The model and level the person chose, when the agent works at another: taken up first.
   thinking?: ThinkingWanted
 }
@@ -402,7 +404,7 @@ export class HostCore {
       this.held.push(request)
 
       // The person's message held while the agent answers another agent says whose.
-      if (typeof sender !== 'object' || request.asked_by !== undefined) return actions
+      if (typeof sender !== 'object' || !personal(request)) return actions
 
       return actions.map(action => ({ ...action, message: `Answering ${sender.agent} first.` }))
     }
@@ -421,7 +423,9 @@ export class HostCore {
     const uuid = this.uuid()
     this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
-      : request.guest_name !== undefined ? 'guest' : 'person'
+      : request.guest_name !== undefined ? 'guest'
+      : request.agent_sent === true ? { agent: 'an agent' }
+      : 'person'
 
     if (this.owned.has(request.id)) return { kind: 'write', line: user_line(uuid, request.text!) }
 
@@ -857,7 +861,9 @@ export const cut_own_note = [
 ].join(' ')
 
 const personal = (request: HostRequest) =>
-  request.guest_name === undefined && request.asked_by === undefined
+  request.guest_name === undefined &&
+  request.asked_by === undefined &&
+  request.agent_sent !== true
 
 export const interrupt = (request_id: string): { kind: 'write'; line: string } => ({
   kind: 'write',
@@ -878,7 +884,9 @@ export function user_line(uuid: string, text: string): string {
 // person by the name they gave in Settings.
 export function request_sender(request: HostRequest, person: string | null): string {
   if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
-  if (request.asked_by === undefined) return person ?? 'The person'
+  if (request.asked_by === undefined) {
+    return request.agent_sent === true ? 'An agent' : (person ?? 'The person')
+  }
   if (request.asked_from === undefined) return `${request.asked_by}, an agent,`
   return `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
 }
