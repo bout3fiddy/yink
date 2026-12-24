@@ -173,8 +173,8 @@ const sample_data = global_chats_build({
 })
 
 describe('global_chats_build and global_chats_filter', () => {
-  test('groups chats into on_board, other_boards ranked by asking/unread, and earlier', () => {
-    expect(sample_data.on_board.map((item) => item.name)).toEqual(['Birch', 'Wren'])
+  test('groups chats into on_board, other_boards and earlier, each with its news first', () => {
+    expect(sample_data.on_board.map((item) => item.name)).toEqual(['Wren', 'Birch'])
     expect(sample_data.other_boards.map((item) => item.name)).toEqual(['Reed', 'Alder'])
     expect(sample_data.other_boards[0]!.asking).toBe(true)
     expect(sample_data.other_boards[1]!.origin).toBe('Architecture in Symbiote')
@@ -222,4 +222,51 @@ describe('global_chats_build and global_chats_filter', () => {
       project_words: 'Booking in Interview Study',
     })
   })
+})
+
+test('lists the agents of this board and of the others by how active they are', () => {
+  // Joined in the worst order: asleep first, with news. Aster's later step does not lift it
+  // over Zinnia, at work before it.
+  const names = ['Gone', 'Asleep', 'Awake', 'Zinnia', 'Aster', 'Asks']
+  const room = (name: string, index: number): Room => ({
+    lane: name,
+    here: name,
+    names: [name],
+    last: 'Words.',
+    at_ms: name === 'Aster' ? 9900 : 9000 - index,
+    unread: name === 'Asleep' ? 3 : 0,
+  })
+  const working = ['Zinnia', 'Aster', 'Asks']
+  const other = (name: string, index: number): AgentNow => ({
+    board: '2222222222222222',
+    id: `m-${name}`,
+    name,
+    state: name === 'Asks' ? 'asks' : working.includes(name) ? 'working' : 'idle',
+    text: '',
+    page: null,
+    page_name: null,
+    since_ms: 1000,
+    step_ms: name === 'Aster' ? 9900 : 9000 - index,
+  })
+  const data = global_chats_build({
+    screen_board: '1111111111111111',
+    chat_board: '1111111111111111',
+    local_rooms: names.map(room),
+    local_named: names,
+    open_lane: 'Asleep',
+    local_connected: (one) => one.here !== 'Gone',
+    local_working: (one) => working.includes(one.lane),
+    local_asking: (one) => one.lane === 'Asks',
+    local_sleeping: (one) => one.lane === 'Asleep',
+    boards,
+    projects,
+    agents: names.slice(1).map(other),
+    entries: [],
+    presence: { '2222222222222222': { listening: names.slice(1), sleeping: ['Asleep'] } },
+    named_by_board: {},
+    reads_for: () => ({ all: 0, lanes: {} }),
+  })
+  const active = ['Asks', 'Zinnia', 'Aster', 'Awake', 'Asleep']
+  expect(data.on_board.map((item) => item.name)).toEqual([...active, 'Gone'])
+  expect(data.other_boards.map((item) => item.name)).toEqual(active)
 })

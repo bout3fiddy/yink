@@ -142,13 +142,24 @@ function entry_matches_chat(entry: LatestEntry, agent: AgentNow, chat: string): 
   return entry.board === agent.board && entry.chat === chat
 }
 
-function sort_other_active(a: GlobalChatItem, b: GlobalChatItem): number {
+// How near a chat is to the person's eye: its agent waits on them, is at work, is awake, or is
+// asleep or gone.
+function activity_rank(item: GlobalChatItem): number {
+  if (item.asking) return 0
+  if (item.connected !== false && item.working) return 1
+  return item.sleeping || item.connected === false ? 3 : 2
+}
+
+// The most active first, on this board as on the others; among equals, news, then the latest,
+// then the order they came in. Agents at work keep that order whatever their latest: it is each
+// step they take, and rows that traded places at every step would move from under a finger.
+function sort_active(a: GlobalChatItem, b: GlobalChatItem): number {
+  const rank = activity_rank(a)
+  const latest = rank === 1 ? 0 : (b.at_ms ?? 0) - (a.at_ms ?? 0)
   return (
-    Number(b.asking) - Number(a.asking) ||
+    rank - activity_rank(b) ||
     Number(b.unread > 0) - Number(a.unread > 0) ||
-    Number(b.working) - Number(a.working) ||
-    (b.at_ms ?? 0) - (a.at_ms ?? 0) ||
-    a.name.localeCompare(b.name)
+    latest
   )
 }
 
@@ -323,10 +334,9 @@ export function global_chats_build(input: GlobalChatsInput): GlobalChatsData {
   collect_other_active(ctx)
   collect_other_earlier(ctx)
 
-  const on_board = ctx.active_items.filter((item) => item.on_screen_board)
-  const other_boards = ctx.active_items
-    .filter((item) => !item.on_screen_board)
-    .sort(sort_other_active)
+  const active = [...ctx.active_items].sort(sort_active)
+  const on_board = active.filter((item) => item.on_screen_board)
+  const other_boards = active.filter((item) => !item.on_screen_board)
   const earlier = [...ctx.earlier_items].sort(sort_earlier)
   const other_unread = [...on_board, ...other_boards].reduce(
     (sum, item) => sum + (item.current ? 0 : item.unread),
@@ -390,7 +400,7 @@ export function global_chats_filter(
   const active = all_active
     .map((item) => ({ item, score: item_score(item, needle) }))
     .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score || sort_other_active(a.item, b.item))
+    .sort((a, b) => b.score - a.score || sort_active(a.item, b.item))
     .map((row) => row.item)
 
   const earlier = data.earlier
