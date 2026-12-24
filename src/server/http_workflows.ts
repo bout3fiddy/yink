@@ -142,7 +142,7 @@ async function workflows_list(
   return answer ?? json_no_store({ version, unchanged: true })
 }
 
-function change_response(change: WorkflowChange): Response {
+function change_response(change: WorkflowChange, board: string | null): Response {
   assert(change.ok || refusal_status[change.code] >= 400, 'a refusal is told as one')
 
   if (!change.ok) {
@@ -154,7 +154,15 @@ function change_response(change: WorkflowChange): Response {
 
   const { run, workflow } = change
   assert(workflows_state_valid(change.state), 'what is told is valid')
-  return json_no_store({ ...(run && { run }), ...(workflow && { workflow }), state: change.state })
+  const state =
+    board === null
+      ? change.state
+      : {
+          ...change.state,
+          workflows: change.state.workflows.filter((w) => w.board === board),
+          runs: change.state.runs.filter((r) => r.board === board),
+        }
+  return json_no_store({ ...(run && { run }), ...(workflow && { workflow }), state })
 }
 
 const date_read = (value: unknown) =>
@@ -299,7 +307,7 @@ function post_add(
   assert(name !== undefined && recipe !== undefined, 'the words are asked')
   const words = { name, board, recipe, ...(done_means !== undefined && { done_means }) }
   const added = { ...words, schedule: schedule ?? null, thinking, fallback }
-  return change_response(registry.workflows().add(added))
+  return change_response(registry.workflows().add(added), asker.board)
 }
 
 function post_run(input: Record<string, unknown>, asker: Asker, registry: BoardRegistry) {
@@ -329,7 +337,12 @@ const named_actions = ['remove', 'play', 'change', 'chat', 'done']
 
 // A chat begun from the workflow's panel, by the id of the agent that began it: its host says so
 // as it joins, while it is on the workflow's board.
-function post_chat(workflow: Workflow, chat: unknown, registry: BoardRegistry) {
+function post_chat(
+  workflow: Workflow,
+  chat: unknown,
+  registry: BoardRegistry,
+  board: string | null,
+) {
   const members = registry.members(workflow.board)
   const here = members.some((member) => (member.chat ?? member.id) === chat)
 
@@ -339,11 +352,16 @@ function post_chat(workflow: Workflow, chat: unknown, registry: BoardRegistry) {
 
   const kept = registry.workflows().chat_add(workflow.id, chat)
   assert(!kept.ok || kept.workflow?.chats?.includes(chat) === true, 'the chat asked is kept')
-  return change_response(kept)
+  return change_response(kept, board)
 }
 
 // The agent says the workflow's work is done, and why, in a line.
-function post_done(workflow: Workflow, why: unknown, registry: BoardRegistry) {
+function post_done(
+  workflow: Workflow,
+  why: unknown,
+  registry: BoardRegistry,
+  board: string | null,
+) {
   const line = workflow_done_clean(why)
   assert(workflow_id_pattern.test(workflow.id), 'the workflow done is a kept one')
 
@@ -351,7 +369,7 @@ function post_done(workflow: Workflow, why: unknown, registry: BoardRegistry) {
 
   const change = registry.workflows().done(workflow.id, line)
   assert(!change.ok || change.workflow?.schedule?.done?.at_ms !== null, 'one done has ended')
-  return change_response(change)
+  return change_response(change, board)
 }
 
 function post_named(
@@ -376,16 +394,16 @@ function post_named(
     return json_error(404, 'not_found', 'No such workflow on this board.')
   }
 
-  if (input.action === 'remove') return change_response(workflows.remove(id))
+  if (input.action === 'remove') return change_response(workflows.remove(id), asker.board)
 
-  if (input.action === 'done') return post_done(workflow, input.why, registry)
+  if (input.action === 'done') return post_done(workflow, input.why, registry, asker.board)
 
-  if (input.action === 'chat') return post_chat(workflow, input.chat, registry)
+  if (input.action === 'chat') return post_chat(workflow, input.chat, registry, asker.board)
 
   if (input.action === 'change') {
     const fields = fields_read(input, false)
     if (fields instanceof Response) return fields
-    return change_response(workflows.change(id, { ...fields, thinking, fallback }))
+    return change_response(workflows.change(id, { ...fields, thinking, fallback }), asker.board)
   }
 
   const key = input.key
@@ -396,7 +414,7 @@ function post_named(
 
   const by =
     asker.who === null ? { kind: 'person' as const } : { kind: 'agent' as const, name: asker.who }
-  return change_response(workflows.play(id, key, by))
+  return change_response(workflows.play(id, key, by), asker.board)
 }
 
 async function workflows_post(request: Request, context: WorkflowsContext) {
