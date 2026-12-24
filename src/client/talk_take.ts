@@ -944,11 +944,12 @@ export class TalkTake implements TakeShown {
     if (!this.held.get().some((held) => held.id === id)) return
 
     const run = this.runs.get(id)
-    if (run !== undefined) this.discarded.add(run)
+    if (run !== undefined) {
+      this.discarded.add(run)
+      run.upload = { phase: 'failed' }
+    }
     this.forget([id])
-    const post = () => void take_post(this.session, { take: id, discard: true }, this.time_now())
-    if (run === undefined) post()
-    else void run.queue.then(post, post)
+    void take_post(this.session, { take: id, discard: true }, this.time_now())
   }
 
   // Held takes have gone to the agent: the board keeps them, and this page lets them go.
