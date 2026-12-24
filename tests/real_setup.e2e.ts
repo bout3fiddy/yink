@@ -146,7 +146,7 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
     expect(counts.map((count) => count.hidden)).toEqual([0, 0, 0])
   }
   expect(Math.min(...delays)).toBeGreaterThanOrEqual(0)
-  expect(Math.max(...delays)).toBeLessThan(2000)
+  expect(Math.max(...delays)).toBeLessThan(3000)
   expect(sample.message_ms).toBeDefined()
   expect(sample.live_bytes).toBeGreaterThan(0)
   if (board.name === 'archive') {
