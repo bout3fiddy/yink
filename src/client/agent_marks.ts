@@ -95,6 +95,7 @@ export function marks_read(
   messages: readonly AgentMessage[],
   resolved: readonly number[],
   agents: readonly string[] = [],
+  board: string | null = null,
 ): Marks {
   const newest = said_newest(items, messages)
   const comments = newest === null ? [] : answer_pinned(newest.text)!.comments
@@ -107,6 +108,8 @@ export function marks_read(
       of: comments.length,
       key: `${newest!.seq}:${index + 1}`,
     }))
+    // A place on another board keeps its number in the answer, and has no pin on this canvas.
+    .filter((note) => note.board === undefined || note.board === board)
     .filter((note) => !resolved.includes(note.n))
   assert(notes.length <= comments_max, 'one answer pins a bounded number of comments')
   return {
@@ -296,7 +299,7 @@ export class AgentMarks {
   private agents: readonly string[] = []
 
   constructor(
-    session: string,
+    private readonly session: string,
     private readonly storage: () => Store | null = () => window.localStorage,
   ) {
     assert(session.length > 0, 'marks belong to a board')
@@ -341,12 +344,12 @@ export class AgentMarks {
     this.items = items ?? []
     this.messages = messages
     this.agents = agents
-    const fresh = marks_read(this.items, messages, [], agents)
+    const fresh = marks_read(this.items, messages, [], agents, this.session)
 
     // Comments pinned since are new; resolutions from another tab on this device join ours.
     if (fresh.seq > 0) this.kept = this.merged(fresh.seq).kept
 
-    const marks = marks_read(this.items, messages, this.kept.resolved, agents)
+    const marks = marks_read(this.items, messages, this.kept.resolved, agents, this.session)
     assert(marks.seq === fresh.seq, 'resolving changes no answer')
 
     if (JSON.stringify(marks) !== JSON.stringify(this.marks.get())) this.marks.set(marks)

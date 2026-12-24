@@ -145,13 +145,13 @@ test('a chat place on another page publishes follow_page_turned', async () => {
   try {
     renderToStaticMarkup(createElement(Harness))
     // Same-page and hidden off-page links do not publish a page turn.
-    expect(go({ ids: ['shape:hidden'] })).toBe(false)
-    expect(go({ ids: ['shape:same'] })).toBe(true)
+    expect(go({ ids: ['shape:hidden'] })).toBe('no_shape')
+    expect(go({ ids: ['shape:same'] })).toBe('went')
     await Promise.resolve()
     await Promise.resolve()
     expect(dom.posted).toEqual([])
 
-    expect(go({ ids: ['shape:other'] })).toBe(true)
+    expect(go({ ids: ['shape:other'] })).toBe('went')
     expect(current()).toBe('page:two' as TLPageId)
     expect(board_home_open_on()).toBeNull()
     await Promise.resolve()

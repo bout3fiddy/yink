@@ -76,7 +76,9 @@ export const navigation = {
     source: 'src/client/place_arrive.ts',
     initial: 'idle',
     states: {
-      idle: { request: 'pending' },
+      idle: { request: 'pending', elsewhere: 'opening', covered: 'lowering', no_board: 'idle' },
+      lowering: { lowered: 'opening' },
+      opening: { again: 'opening', opened: 'pending' },
       pending: { covered: 'pending', ready: 'scheduled', leave: 'idle' },
       scheduled: { exists: 'revealed', missing: 'missing', cancel: 'idle' },
       revealed: {},

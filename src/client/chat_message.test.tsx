@@ -165,7 +165,7 @@ test('a pinned comment is pressed to go to its place only where there is a canva
   expect(text_of(plain)).toBe('Two pieces.1Where a request finds its agent2The drawing, 2 shapes')
 
   const placed = renderToStaticMarkup(
-    <PlaceGo.Provider value={() => true}>
+    <PlaceGo.Provider value={() => 'went'}>
       <AnswerText text={answer} />
     </PlaceGo.Provider>,
   )
@@ -180,7 +180,7 @@ test('a pinned comment is pressed to go to its place only where there is a canva
 test('words linked to a place are text in their sentence, not a box', () => {
   const answer = 'Keep it light: [Pencil always draws](shape:a) here.'
   const html = renderToStaticMarkup(
-    <PlaceGo.Provider value={() => true}>
+    <PlaceGo.Provider value={() => 'went'}>
       <AnswerText text={answer} />
     </PlaceGo.Provider>,
   )

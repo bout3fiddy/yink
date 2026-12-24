@@ -13,8 +13,13 @@
 // block shows, after the shape, and the view then comes to that line:
 //
 //   3. [shape:d @144] Where a request finds its agent
+//
+// The shapes are on the chat's own board, unless the place names another one before them:
+//
+//   4. [board:0123456789abcdef shape:e] The first sketch of it
 
 import { assert } from './assert'
+import { board_id_pattern } from './board_session'
 import { selection_count_max } from './chat_selection'
 import { request_text_valid } from './whiteboard'
 
@@ -25,6 +30,8 @@ export type ShapeComment = {
   readonly line?: number
   // True when ids keep the order a stroke touched them, written [shape:a -> shape:b].
   readonly ordered?: true
+  // The board the shapes are on, where a place names one: the chat's own when it does not.
+  readonly board?: string
 }
 
 // One message selects at most sixteen shapes, so it holds at most as many comments.
@@ -36,6 +43,7 @@ const id_pattern = /^shape:[\w.-]{1,128}$/
 const line_pattern = /^(\d{1,2})\. \[([^\]]+)\] (.+)$/u
 const at_line_pattern = /^@([1-9]\d{0,6})$/
 const ordered_sep = ' -> '
+const board_mark = 'board:'
 export const comment_line_max = 9_999_999
 
 // A comment is one line: whatever was typed or pasted, with its breaks and runs of space made
@@ -73,6 +81,13 @@ function line_valid(line: unknown, ids: readonly string[]): boolean {
   return whole && ids.length === 1
 }
 
+// Another board is named by its id. A stroke touches shapes of one board, so an ordered
+// comment names none.
+function board_named_valid(board: unknown, comment: Partial<ShapeComment>): boolean {
+  assert(board !== undefined, 'a board to check is named')
+  return typeof board === 'string' && board_id_pattern.test(board) && comment.ordered !== true
+}
+
 // Its shapes are named once each, sorted unless ordered, and its words are already clean.
 export function comment_valid(value: unknown): value is ShapeComment {
   const comment = value as Partial<ShapeComment> | null
@@ -81,6 +96,8 @@ export function comment_valid(value: unknown): value is ShapeComment {
   if (comment === null || typeof comment !== 'object') return false
 
   if (comment.ordered !== undefined && comment.ordered !== true) return false
+
+  if (comment.board !== undefined && !board_named_valid(comment.board, comment)) return false
 
   if (!Array.isArray(comment.ids) || typeof comment.text !== 'string') return false
 
@@ -112,7 +129,8 @@ export function comments_text(comments: readonly ShapeComment[]): string {
     }
 
     const at = comment.line === undefined ? '' : ` @${comment.line}`
-    return `${index + 1}. [${comment.ids.join(' ')}${at}] ${comment.text}`
+    const on = comment.board === undefined ? '' : `${board_mark}${comment.board} `
+    return `${index + 1}. [${on}${comment.ids.join(' ')}${at}] ${comment.text}`
   })
   return [comments_header, ...lines].join('\n')
 }
@@ -125,11 +143,14 @@ function comment_from_line(named_raw: string, text: string): ShapeComment {
     return { ids: named_raw.split(ordered_sep), text, ordered: true }
   }
 
-  const named = named_raw.split(' ')
+  const all = named_raw.split(' ')
+  const on = all.length > 1 && all[0]!.startsWith(board_mark)
+  const board = on ? { board: all[0]!.slice(board_mark.length) } : {}
+  const named = on ? all.slice(1) : all
   const at = named.length > 1 ? at_line_pattern.exec(named[named.length - 1]!) : null
   const ids = at === null ? named : named.slice(0, -1)
   assert(ids.length >= 1 && ids.length <= named.length, 'a comment names what it is about')
-  return at === null ? { ids, text } : { ids, text, line: Number(at[1]) }
+  return at === null ? { ids, text, ...board } : { ids, text, line: Number(at[1]), ...board }
 }
 
 // The comments a message holds, or null for any other words. Exact: what is read back is
@@ -166,8 +187,11 @@ export function comments_parse(text: string): ShapeComment[] | null {
 //
 //   Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
 //   The request is found in [its handler](shape:d @144).
+//   It began as [a sketch](board:0123456789abcdef shape:e) on another board.
 export const place_link_source =
-  String.raw`\[([^[\]\n]{1,200})\]\((shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128}){0,15})` +
+  String.raw`\[([^[\]\n]{1,200})\]\(` +
+  String.raw`((?:board:(?:default|[0-9a-f]{16}) )?` +
+  String.raw`shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128}){0,15})` +
   String.raw`(?: @([1-9]\d{0,6}))?\)`
 
 // The place a link names, or null for a link that names none well: its shapes read once each
@@ -178,20 +202,29 @@ export function place_link_comment(
   at: string | undefined,
 ): ShapeComment | null {
   assert(typeof words === 'string' && typeof named === 'string', 'a link has words and shapes')
-  const ids = [...new Set(named.split(' '))].sort()
+  const names = named.split(' ')
+  const board = names[0]!.startsWith(board_mark) ? names[0]!.slice(board_mark.length) : null
+  const ids = [...new Set(board === null ? names : names.slice(1))].sort()
   const text = comment_text_clean(words)
 
   if (text === '') return null
 
-  const comment: ShapeComment = at === undefined ? { ids, text } : { ids, text, line: Number(at) }
+  const comment: ShapeComment = {
+    ids,
+    text,
+    ...(at !== undefined && { line: Number(at) }),
+    ...(board !== null && { board }),
+  }
   return comment_valid(comment) ? comment : null
 }
 
 // Where a place is, as words: the same for the same shapes and line, whatever its words.
-export function place_key(place: { readonly ids: readonly string[]; readonly line?: number }) {
+export function place_key(place: Pick<ShapeComment, 'ids' | 'line' | 'board'>) {
   assert(place.ids.length > 0, 'a place names a shape')
   assert(place.line === undefined || place.ids.length === 1, 'only one shape has lines')
-  return place.line === undefined ? place.ids.join(' ') : `${place.ids.join(' ')} @${place.line}`
+  const on = place.board === undefined ? '' : `${board_mark}${place.board} `
+  const at = place.line === undefined ? '' : ` @${place.line}`
+  return `${on}${place.ids.join(' ')}${at}`
 }
 
 // The places an answer links in its sentences, each once, in the order they first come.

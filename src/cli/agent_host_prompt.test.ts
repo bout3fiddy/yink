@@ -171,4 +171,5 @@ test('a request tells the agent when the person is viewing another board', () =>
   expect(told).toContain('on page "Global chat" (page:global)')
   expect(told).toContain('/tmp/boards/Board UX-UI Design (7592756392000006)')
   expect(told).toContain('Read it if this message refers to what they are viewing.')
+  expect(told).toContain('[words](board:7592756392000006 shape:a)')
 })

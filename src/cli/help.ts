@@ -97,6 +97,9 @@ the chat and their view comes to the shapes; they step on to the next place from
 name what you drew or showed, and they need not look for it. For one block of text from
 whiteboard-show, a line of its file may follow the shapes, and the view comes to that line:
   The request finds its agent in [its handler](shape:d @144).
+For shapes on another board, name it first, by the id in its folder's name or its address. The
+press opens that board at the shapes:
+  It began as [the first sketch](board:0123456789abcdef shape:e).
 Notes that belong to no sentence may still end an answer, after an empty line:
   Comments on shapes:
   1. [shape:a shape:b] These overlap

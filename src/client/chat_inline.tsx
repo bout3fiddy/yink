@@ -2,7 +2,7 @@
 // from the rest of a message, which can hold a drawing's files and takes: Home shows an agent's
 // step by these, and must not wait for the canvas to load (src/client/home_first.test.ts).
 
-import { Fragment, createContext, useContext, useMemo, useState, type KeyboardEvent } from 'react'
+import { Fragment, createContext, useContext, useMemo, type KeyboardEvent } from 'react'
 import { unreachable } from '../shared/assert'
 import { place_key, type ShapeComment } from '../shared/shape_comments'
 import { Button } from './button'
@@ -13,7 +13,7 @@ import {
   type Inline,
   type Leaf,
 } from './chat_markup'
-import { PlaceGo } from './place_context'
+import { use_place_press } from './place_context'
 import { place_state, use_walk, walk_to } from './place_walk'
 import './chat_message.css'
 
@@ -30,27 +30,23 @@ export const Places = createContext<readonly ShapeComment[]>([])
 // answer's places begins there. Its number is its pin's. Where there is no canvas, or the
 // answer does not number it, it is the words alone.
 function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
-  const go = useContext(PlaceGo)
+  const { press: go, lost } = use_place_press(place)
   const places = useContext(Places)
   const current = use_walk()
-  const [gone, gone_set] = useState(false)
   const key = place_key(place)
   const at = places.findIndex((each) => place_key(each) === key)
 
   if (go === null || at < 0) return <>{text}</>
 
   const press = () => {
-    const there = go({ ids: place.ids, line: place.line })
-    gone_set(!there)
-
-    if (there) walk_to(places, at)
+    if (go()) walk_to(places, at)
   }
   return (
     <>
       <Button
         kind="word"
         className="chat-text__place"
-        data-place={gone ? 'gone' : place_state(current, places, key)}
+        data-place={lost !== null ? 'gone' : place_state(current, places, key)}
         data-place-key={key}
         aria-label={`Show on the canvas: ${text}`}
         onClick={press}
@@ -63,7 +59,7 @@ function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
           </span>
         </span>
       </Button>
-      {gone && <small className="chat-text__place-gone">, not on the board now</small>}
+      {lost !== null && <small className="chat-text__place-gone">{lost}</small>}
     </>
   )
 }

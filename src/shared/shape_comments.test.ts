@@ -207,3 +207,36 @@ test('places linked in an answer are read once each, at most as many as comments
     text: 'two lines',
   })
 })
+
+test('a place may name another board, in a list and in a link, and is read back the same', () => {
+  const board = '0123456789abcdef'
+  const comments: ShapeComment[] = [
+    { ids: ['shape:a', 'shape:b'], text: 'There', board },
+    { ids: ['shape:d'], text: 'Its line', line: 4, board: 'default' },
+    { ids: ['shape:a', 'shape:b'], text: 'Here' },
+  ]
+  const text = comments_text(comments)
+  expect(text).toContain(`1. [board:${board} shape:a shape:b] There`)
+  expect(text).toContain('2. [board:default shape:d @4] Its line')
+  expect(comments_parse(text)).toEqual(comments)
+
+  const said = `See [there](board:${board} shape:b shape:a), [a line](board:${board} shape:d @4) ` +
+    'and [here](shape:a shape:b).'
+  expect(places_inline(said)).toEqual([
+    { ids: ['shape:a', 'shape:b'], text: 'there', board },
+    { ids: ['shape:d'], text: 'a line', line: 4, board },
+    { ids: ['shape:a', 'shape:b'], text: 'here' },
+  ])
+  expect(new Set(places_inline(said).map(place_key)).size).toBe(3)
+
+  for (const named of [
+    'board:nowhere shape:a',
+    `board:${board}`,
+    `board:${board}  shape:a`,
+    `shape:a board:${board}`,
+    `board:${board} shape:a -> shape:b`,
+  ]) {
+    expect(comments_parse(`${comments_header}\n1. [${named}] Here`)).toBeNull()
+    expect(places_inline(`[words](${named})`)).toEqual([])
+  }
+})

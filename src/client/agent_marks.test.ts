@@ -382,3 +382,13 @@ test('what storage holds is read back, and anything else is nothing resolved', (
     expect(kept_parse(raw)).toEqual({ seq: 0, resolved: [] })
   }
 })
+
+test('a place on another board has no pin here, and the others keep their numbers', () => {
+  const [here, there] = ['0123456789abcdef', 'fedcba9876543210']
+  const text = `[One](board:${there} shape:a), [two](shape:b) and [three](board:${here} shape:c).`
+  const { notes } = marks_read([], [said(1, text)], [], [], here)
+  expect(notes.map(({ n, ids }) => ({ n, ids }))).toEqual([
+    { n: 2, ids: ['shape:b'] },
+    { n: 3, ids: ['shape:c'] },
+  ])
+})

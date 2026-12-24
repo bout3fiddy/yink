@@ -61,11 +61,12 @@ const capabilities = [
     name: 'pin comments to shapes',
     argv: 'answer',
     how: [
-      'Link two to five of your own words to the shapes they name, where you say them:',
+      'Link two to five of your words to the shapes they name, where you say them:',
       '"Keep it light: [Pencil always draws](shape:a shape:b)." The board numbers and pins',
-      'each; pressed in the chat, it brings the reader there, then on to the next. Never list',
-      'them again. A line of a text block: "[the handler](shape:d @144)". A note fitting no',
-      'sentence may end an answer: an empty line, "Comments on shapes:", "1. [shape:a] words".',
+      'each; a press goes there. Never list them again. A line of a text',
+      'block: "[the handler](shape:d @144)". On another board: "[its sketch](board:<id>',
+      'shape:e)". A note fitting no sentence may end an answer: an empty line,',
+      '"Comments on shapes:", "1. [shape:a] words".',
     ].join(' '),
   },
   {

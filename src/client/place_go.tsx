@@ -31,7 +31,13 @@ const patch_pad_px = 14
 
 // Where the view goes, and where the wash lies: along a line, or under the whole place.
 type Found = { readonly view: Box; readonly band: Box | null }
-type Wash = { readonly box: Box; readonly line: boolean; readonly n: number }
+// A wash is of the canvas it was laid on: another board, opened before it has faded, has none.
+type Wash = {
+  readonly editor: Editor
+  readonly box: Box
+  readonly line: boolean
+  readonly n: number
+}
 const wash = atom<Wash | null>('place wash', null)
 let washes_count = 0
 
@@ -134,7 +140,7 @@ export function place_go(editor: Editor, place: Place, going: Going = 'note'): b
   if (found.band === null && going === 'walk') return true
 
   washes_count += 1
-  wash.set({ box: found.band ?? found.view, line: found.band !== null, n: washes_count })
+  wash.set({ editor, box: found.band ?? found.view, line: found.band !== null, n: washes_count })
   return true
 }
 
@@ -174,6 +180,21 @@ function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
   look()
 }
 
+// Runs `then` with a phone's chat out of the canvas's way, as a board is about to open for a
+// place in it, so the place is measured in the room it is seen in. At once where no chat
+// covers the canvas.
+export function chat_lowered(then: () => void): void {
+  const board = document.querySelector<HTMLElement>(".board[data-sheet='full']")
+
+  if (board === null) {
+    then()
+    return
+  }
+
+  board.dispatchEvent(new Event(sheet_lower_event))
+  setTimeout(then, motion_ms('standard'))
+}
+
 function place_go_turned(session: string, editor: Editor, place: Place): boolean {
   const from = editor.getCurrentPageId()
   const went = place_go(editor, place)
@@ -204,25 +225,27 @@ export function use_place_go(
   }, [waiting, session, chat_open, editor])
   return useCallback(
     (place) => {
-      if (editor === null) return false
+      if (editor === null) return 'no_shape'
       const ready = board_loading(editor.store)?.whole.get() !== false
-      if (ready && !place_reachable(editor, place)) return false
+      if (ready && !place_reachable(editor, place)) return 'no_shape'
 
       before?.()
 
-      if (!canvas_covered(editor) && ready) return place_go_turned(session, editor, place)
+      if (!canvas_covered(editor) && ready) {
+        return place_go_turned(session, editor, place) ? 'went' : 'no_shape'
+      }
 
       const sheet = ready ? sheet_full(editor) : null
 
       if (sheet !== null) {
         sheet.dispatchEvent(new Event(sheet_lower_event))
         after_lowered(editor, sheet, () => place_go_turned(session, editor, place))
-        return true
+        return 'went'
       }
 
       waiting_set({ place, session })
       chat_close()
-      return true
+      return 'went'
     },
     [session, editor, chat_close, before],
   )
@@ -238,7 +261,7 @@ export function PlaceWash() {
     () => {
       const now = wash.get()
 
-      if (now === null) return null
+      if (now === null || now.editor !== editor) return null
 
       const pad = now.line ? -band_inset_px : patch_pad_px
       const from = editor.pageToViewport({ x: now.box.minX, y: now.box.minY })

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'
 import {
   board_linked,
+  board_pad,
   chat_button,
   chat_open,
   chat_send,
@@ -201,6 +202,77 @@ test('a comment in an answer on Home opens its board at the place', async ({ bro
     await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
     await ipad.screenshot({ path: test.info().outputPath('pad_from_home.png') })
+  })
+})
+
+test.describe('places on another board', () => {
+  test.use({
+    except: {
+      check: 'lifetime',
+      reason: 'The chat stays open as its place is gone to on another board.',
+    },
+  })
+
+  test('a place pressed in a chat beside another board opens its board there', async ({
+    browser,
+  }) => {
+    await board_pad(browser, async ({ ipad, root, cli, bound, session }) => {
+      const few = path.join(root, 'few.ts')
+      fs.writeFileSync(few, source(4))
+      const far = bound('show', '--file', few, '--x=9000', '--y=7000')
+      const other_file = path.join(root, 'other.json')
+      const link = ['--protocol', '4', '--owner', 'other', '--out', other_file]
+      const linked = cli('whiteboard-link', ...link)
+      const other = String(linked.session)
+      cli('session-rename', '--session', other, '--name', 'Second')
+      const shown = ['--binding', other_file, '--file', few, '--x=5000', '--y=3000']
+      const second = cli('whiteboard-show', ...shown)
+      expect(second).toMatchObject({ code: 'block_shown' })
+      const gone = '0000000000000abc'
+      const said = bound(
+        'say',
+        '--idempotency-key',
+        '00000000-0000-7000-8000-000000000003',
+        '--message',
+        `See [the few lines](${far.shape}), [the second board](board:${other} ${second.shape}), ` +
+          `[taken away](shape:nowhere) and [no such board](board:${gone} shape:a).`,
+      )
+      expect(said.code).toBe('message_sent')
+      await chat_open(ipad)
+
+      // From its own board to the other one, the chat staying beside it.
+      await place(ipad, 'the second board').click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${other}$`))
+      await expect.poll(async () => (await seen(ipad, second.shape)).part).toBeGreaterThan(0.99)
+      await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
+      await expect(place(ipad, 'the few lines')).toBeVisible()
+
+      // Pressed again, it is on the canvas in sight.
+      await place(ipad, 'the second board').click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${other}$`))
+      await expect(place(ipad, 'the second board')).not.toContainText('not on the board now')
+
+      // A board this computer has not is said to be gone, and nothing moves.
+      await place(ipad, 'no such board').click()
+      await expect(ipad.locator('.chat-text__place-gone')).toHaveText(', its board is gone')
+      await expect(ipad).toHaveURL(new RegExp(`/s/${other}$`))
+
+      // The chat's own place, its board not in sight: a phone's chat pulled up makes room for it.
+      await ipad.setViewportSize({ width: 390, height: 844 })
+      const grip = ipad.getByRole('separator', { name: 'Chat height' })
+      await grip.press('ArrowUp')
+      await expect(grip).toHaveAttribute('aria-valuenow', '100')
+      await place(ipad, 'the few lines').click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${session}$`))
+      await expect(grip).not.toHaveAttribute('aria-valuenow', '100')
+      await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
+      await expect(place(ipad, 'the few lines')).not.toContainText('not on the board now')
+      await ipad.screenshot({ path: test.info().outputPath('phone_place_across.png') })
+
+      // A shape that is gone is said to be, once its own board has been looked at.
+      await place(ipad, 'taken away').click()
+      await expect(place(ipad, 'taken away')).toHaveAttribute('data-place', 'gone')
+    })
   })
 })
 

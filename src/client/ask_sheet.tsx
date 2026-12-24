@@ -92,7 +92,7 @@ function AskPanel(props: Props) {
   const lane = `${one.board} ${one.who ?? ''}`
   // At work as the request was read: as the ask ends its tray stays until the answer is read.
   const at_work = item !== null && item.reply === null && read?.state === 'working'
-  const go = board === undefined ? null : go_to_board(props, one.board)
+  const go = board === undefined ? null : go_to_board(props, one.board, list)
   // Where the agent drew for this ask, else where it was asked from.
   const page = item?.canvas_page ?? one.page
   return (
@@ -195,14 +195,18 @@ export function use_sheet_turn(on: string | null) {
 
 // A comment in the answer names a place on the board, and there is no canvas here: a press puts
 // the sheet away, opens the board with its chat closed, and the board goes to the place.
-function go_to_board({ onOpen, onChoose }: Props, board: string): Go {
+function go_to_board({ onOpen, onChoose }: Props, own: string, list: Props['list']): Go {
   return (place) => {
+    const board = place.board ?? own
+
+    if (!list.some((each) => each.id === board)) return 'no_board'
+
     onOpen(null)
     chat_open_keep('draw', false)
     place_carry(board, place)
     board_home_hold(board)
     onChoose(board)
-    return true
+    return 'went'
   }
 }
 

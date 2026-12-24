@@ -123,6 +123,26 @@ function pinned_title_for(sessions: SessionsState, pinned: ChatPin): string {
   return found === undefined ? pinned.title : board_label(found)
 }
 
+// Opening a board from the chat, on its page: for its own chat, or for a place in it pressed in
+// another board's, which stays open.
+function use_chat_leaves(onChoose: (id: string) => void) {
+  const on_go_place = useCallback(
+    (target_board: string) => {
+      board_home_hold(target_board)
+      onChoose(target_board)
+    },
+    [onChoose],
+  )
+  const on_go_board = useCallback(
+    (target_board: string) => {
+      chat_pin_clear()
+      on_go_place(target_board)
+    },
+    [on_go_place],
+  )
+  return { on_go_board, on_go_place }
+}
+
 // Persistent chat state at the app shell so an open chat stays mounted and never reloads
 // across boards, Home, project pages, or Settings.
 function use_app_chat(
@@ -168,14 +188,7 @@ function use_app_chat(
     },
     [on_board],
   )
-  const on_go_board = useCallback(
-    (target_board: string) => {
-      chat_pin_clear()
-      board_home_hold(target_board)
-      onChoose(target_board)
-    },
-    [onChoose],
-  )
+  const leaves = use_chat_leaves(onChoose)
   const mounted = (on_board || (chat_open && pinned !== null)) && chat_session !== null
   const host = mounted ? (
     <DrawChatHost
@@ -186,7 +199,7 @@ function use_app_chat(
       chat_open={showing}
       set_open={set_open}
       on_select_chat={on_select_chat}
-      on_go_board={on_go_board}
+      {...leaves}
       sessions={sessions}
       canvas={canvas}
       onScope={scope_set}

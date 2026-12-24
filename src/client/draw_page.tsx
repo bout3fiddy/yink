@@ -14,9 +14,9 @@ import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
 import { use_canvas_open } from './canvas_open'
-import { use_place_arrive } from './place_arrive'
-import { PlaceGo } from './place_context'
-import { PlaceWash, use_place_go } from './place_go'
+import { place_carry, use_place_arrive } from './place_arrive'
+import { PlaceGo, type Go } from './place_context'
+import { chat_lowered, PlaceWash, use_place_go } from './place_go'
 import { local_editor, use_board_store } from './board_store'
 import { BoardPair } from './board_pair'
 import { hidden_frames_install } from './hidden_frames'
@@ -119,6 +119,7 @@ export type DrawChatHostProps = {
   set_open: (open: boolean) => void
   on_select_chat: (board: string, title: string, lane: string | null) => void
   on_go_board: (board: string) => void
+  on_go_place: (board: string) => void
   sessions: SessionsState
   canvas: ActiveCanvas | null
   onScope: (scope: ChatScope | null) => void
@@ -133,6 +134,7 @@ export function DrawChatHost(props: DrawChatHostProps) {
     set_open,
     on_select_chat,
     on_go_board,
+    on_go_place,
     sessions,
   } = props
   const chat_scope = use_chat_scope(chat_session)
@@ -173,10 +175,12 @@ export function DrawChatHost(props: DrawChatHostProps) {
         board_session={board_session}
         board_ready={board_ready}
         canvas={ready_canvas}
+        shown_editor={active?.editor ?? null}
         title={chat_title}
         other_board={other_board}
         sessions={sessions}
         onSelectChat={on_select_chat}
+        onGoPlace={on_go_place}
         setOpen={set_open}
       />
     </TalkBoard.Provider>
@@ -440,7 +444,10 @@ type DrawChatProps = {
   title: string
   other_board?: { origin: string; onGoBoard?: () => void }
   sessions: SessionsState
+  // The canvas on screen, whichever board the chat is of.
+  shown_editor: Editor | null
   onSelectChat: (board: string, title: string, lane: string | null) => void
+  onGoPlace: (board: string) => void
   setOpen: (open: boolean) => void
 }
 
@@ -569,6 +576,30 @@ function use_starts_on(props: DrawChatProps): StartsOn | undefined {
   }, [board, title, elsewhere])
 }
 
+// Where a place pressed in the chat is gone to: on the canvas in sight when its board is there,
+// else its board is opened with the place carried to it, the chat still beside it.
+function use_chat_place_go(props: DrawChatProps, close: () => void, reveal: () => void): Go {
+  const { board_session: shown, shown_editor, chat, sessions, onGoPlace } = props
+  const here = use_place_go(shown ?? chat.session, shown_editor, chat.viewing, close, reveal)
+  const boards = sessions.list
+  return useCallback(
+    (place) => {
+      const board = place.board ?? chat.session
+
+      if (board === shown && shown_editor !== null) return here(place)
+
+      if (boards !== null && !boards.some((each) => each.id === board)) return 'no_board'
+
+      chat_lowered(() => {
+        place_carry(board, place)
+        onGoPlace(board)
+      })
+      return 'went'
+    },
+    [chat.session, shown, shown_editor, here, boards, onGoPlace],
+  )
+}
+
 function DrawChat(props: DrawChatProps) {
   const { chat, board_session, board_ready, canvas, title, other_board, setOpen } = props
   const starts_on = use_starts_on(props)
@@ -596,7 +627,7 @@ function DrawChat(props: DrawChatProps) {
     () => { if (board_session !== null) board_home_close(board_session) },
     [board_session],
   )
-  const go = use_place_go(chat.session, chat.editor, chat.viewing, close, reveal)
+  const go = use_chat_place_go(props, close, reveal)
   const { chat_shown, toggle_chat } = use_draw_chat_toggle(board_session, chat.viewing, setOpen)
   return (
     <PlaceGo.Provider value={go}>

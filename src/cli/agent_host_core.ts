@@ -1031,7 +1031,8 @@ function viewing_sentence(request: HostRequest, person: string | null): string |
   return (
     `${person ?? 'The person'} is currently viewing another board: ` +
     `${label}${viewed_page}.${where} ` +
-    'Read it if this message refers to what they are viewing.'
+    'Read it if this message refers to what they are viewing. ' +
+    `Link shapes there as [words](board:${request.viewing_board} shape:a).`
   )
 }
 

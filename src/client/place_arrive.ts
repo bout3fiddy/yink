@@ -6,9 +6,9 @@ import type { Place } from './place_context'
 import { place_go } from './place_go'
 import { drawing_fit } from './tool_strip'
 
-// A place pressed where there is no canvas, in an answer opened from Home or a project's page:
-// it is carried to its board's page, which goes there once the drawing has arrived. So is the
-// page of an ask opened in chat from there.
+// A place pressed where its board is not on screen, in an answer opened from Home or a project's
+// page, or in a chat beside another board: it is carried to its board's page, which goes there
+// once the drawing has arrived. So is the page of an ask opened in chat from there.
 type Carried = { readonly board: string } & ({ readonly place: Place } | { readonly page: string })
 let carried: Carried | null = null
 

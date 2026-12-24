@@ -31,7 +31,7 @@ import {
 import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { InlineList, keys_kept, LeafView, Places } from './chat_inline'
 import { motion_ms } from './motion'
-import { PlaceGo } from './place_context'
+import { use_place_press } from './place_context'
 import { AnswerFile } from './answer_file'
 import { TalkSlip } from './talk_card'
 import { text_copy } from './text_copy'
@@ -110,8 +110,7 @@ function SlipComments({ comments }: { comments: readonly ShapeComment[] }) {
 }
 
 function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
-  const go = useContext(PlaceGo)
-  const [gone, gone_set] = useState(false)
+  const { press, lost } = use_place_press(comment)
   const words = (
     <>
       <span className="chat__comment-n" aria-hidden="true">
@@ -120,21 +119,21 @@ function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
       <span>
         {comment.text}
         {comment.ids.length > 1 && <small>, {comment.ids.length} shapes</small>}
-        {gone && <small>, not on the board now</small>}
+        {lost !== null && <small>{lost}</small>}
       </span>
     </>
   )
 
-  if (go === null) return <li>{words}</li>
+  if (press === null) return <li>{words}</li>
 
   return (
     <li data-place="true">
-      <AnswerFile ids={comment.ids} />
+      {comment.board === undefined && <AnswerFile ids={comment.ids} />}
       <button
         type="button"
         className="chat__place"
         aria-label={`Show on the canvas: ${comment.text}`}
-        onClick={() => gone_set(!go({ ids: comment.ids, line: comment.line }))}
+        onClick={press}
         onKeyDown={keys_kept}
       >
         {words}

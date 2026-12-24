@@ -35,7 +35,7 @@ The adjacent tables describe behavior at event boundaries. They do not execute i
 | P04 | `use_making`, `rail_projects`, `use_name_finish` | Separate naming, posting and confirmed removal. Submission and cancellation each settle an edit once. |
 | P05 | `board_pages_view.page_beside_install` | Only deletion of the observed page can consume its saved neighbor. Check survival before switching. |
 | P06 | `BoardPages`, `use_name_finish` | Wait for complete records before listing. On teardown save an undecided page name. |
-| P07 | `place_arrive`, `arrival_watch` | A scheduled reveal can consume only its own destination. |
+| P07 | `place_arrive`, `arrival_watch` | A place on a board not in sight opens that board first. A scheduled reveal can consume only its own destination. |
 | P08 | `view_keep`, `arrival_watch` | Cancel a pending first fit on departure. Flush a dirty camera once. |
 | P09 | `view_glide.camera_glide` | Ignore internal stops while applying. Retired ticks cannot act on a successor. |
 | P10 | `top_strip_view.use_strip` | Folded, covered and open strips respond differently to outside presses. |

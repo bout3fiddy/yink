@@ -11,7 +11,7 @@ import { place_key, type ShapeComment } from '../shared/shape_comments'
 import { Button } from './button'
 import { icon_step_back, icon_step_next } from './icons'
 import { Fold, motion_ms } from './motion'
-import { PlaceGo, type Go } from './place_context'
+import { PlaceGo, place_of, type Go } from './place_context'
 import './place_walk.css'
 
 export type Walk = {
@@ -98,7 +98,7 @@ function WalkLine({ current, go }: LineProps) {
 
     if (next === undefined) return
 
-    go({ ids: next.ids, line: next.line })
+    go(place_of(next))
     walk_to(places, at + by)
   }
   return (
