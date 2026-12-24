@@ -88,22 +88,23 @@ async function todos_get(
     'a stored epoch is sixteen hex digits',
   )
   const same_epoch = epoch === null ? current.epoch === undefined : epoch === current.epoch
+  const empty_recovery = epoch !== null && current.version === 0 && current.epoch === undefined
   const same_version = wanted !== null && wanted === current.version
 
-  if (same_version && (same_epoch || epoch === null)) {
+  if (wanted !== null && ((same_version && (same_epoch || epoch === null)) || empty_recovery)) {
     await wait_for_change(request, registry.todos, wait_ms)
   }
 
   const latest = registry.todos.read(registry.now_ms())
   if (
     wanted !== null &&
-    wanted === latest.version &&
-    same_epoch &&
-    latest.epoch === current.epoch
+    ((wanted === latest.version && same_epoch && latest.epoch === current.epoch) ||
+      (empty_recovery && latest.version === 0 && latest.epoch === undefined))
   ) {
+    const kept_epoch = epoch ?? latest.epoch
     return json_no_store({
       version: wanted,
-      ...(latest.epoch !== undefined ? { epoch: latest.epoch } : {}),
+      ...(kept_epoch !== undefined ? { epoch: kept_epoch } : {}),
       unchanged: true,
     })
   }

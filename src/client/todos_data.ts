@@ -47,6 +47,35 @@ function publish(next: Feed): void {
   for (const listener of listeners) listener()
 }
 
+const retired_epochs_max = 16
+const retired_epochs = new Set<string>()
+
+function retire_epoch(epoch: string | undefined): void {
+  if (epoch === undefined) return
+  retired_epochs.add(epoch)
+  if (retired_epochs.size > retired_epochs_max) {
+    const oldest = retired_epochs.values().next().value
+    if (oldest !== undefined) retired_epochs.delete(oldest)
+  }
+}
+
+function state_accept(next: TodoState, since_epoch: string | undefined): boolean {
+  const current = snapshot.phase === 'loading' ? null : snapshot.state
+  if (next.epoch !== undefined && retired_epochs.has(next.epoch)) return false
+  if (current !== null) {
+    if (current.epoch !== undefined && next.epoch === undefined) return false
+    if (current.epoch !== next.epoch) {
+      if (current.epoch !== since_epoch) return false
+      retire_epoch(current.epoch)
+      return true
+    }
+    if (next.version < current.version) return false
+  } else if (snapshot.phase === 'loading' && snapshot.state?.epoch !== next.epoch) {
+    retire_epoch(snapshot.state?.epoch)
+  }
+  return true
+}
+
 function state_parse(raw: unknown): TodoState | null {
   return todos_state_valid(raw) ? raw : null
 }
@@ -66,7 +95,7 @@ async function poll_loop(): Promise<void> {
     const abort = new AbortController()
     controller = abort
     const since = snapshot.phase === 'current' ? snapshot.state.version : null
-    const since_epoch = snapshot.phase === 'current' ? snapshot.state.epoch : undefined
+    const since_epoch = snapshot.state?.epoch
     try {
       const response = await todos_read(since, abort.signal, since_epoch)
       if (abort.signal.aborted) return
@@ -83,6 +112,11 @@ async function poll_loop(): Promise<void> {
             // Asked again at once, a page that cannot read the answer would never stop asking.
             publish({ phase: 'behind', state: snapshot.state })
             kept_look()
+            await delay(retry_delay_ms, abort.signal)
+            if (abort.signal.aborted) return
+            continue
+          }
+          if (!state_accept(state, since_epoch)) {
             await delay(retry_delay_ms, abort.signal)
             if (abort.signal.aborted) return
             continue
@@ -154,6 +188,7 @@ type MutationResult =
   | { readonly ok: false; readonly message: string }
 
 async function post_action(payload: Record<string, unknown>): Promise<MutationResult> {
+  const since_epoch = snapshot.state?.epoch
   try {
     const response = await page_write(path_todos, {
       method: 'POST',
@@ -173,7 +208,7 @@ async function post_action(payload: Record<string, unknown>): Promise<MutationRe
     }
     const parsed = state_parse(body.state)
     if (parsed !== null) {
-      publish({ phase: 'current', state: parsed })
+      if (state_accept(parsed, since_epoch)) publish({ phase: 'current', state: parsed })
       // Wake the long-poll with the new version.
       restart_poll()
     }
