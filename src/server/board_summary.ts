@@ -63,9 +63,10 @@ export function board_summary(
   const joined = members.slice(0, agents_shown_max)
   const { events, messages } = board.events.chat()
   const kept = board.events.asks_kept()
-  const persons = events.filter((event) => event.asked === undefined)
+  const shown = events.filter((event) => event.asked === undefined)
+  const persons = shown.filter((event) => event.agent_sent !== true)
   const entries = board_latest(session.id, persons, messages, joined)
-  const read = chats_heard([...persons, ...messages], joined)
+  const read = chats_heard([...shown, ...messages], joined)
   const summary: BoardSummary = {
     entries,
     news: board_news(persons, messages, joined),

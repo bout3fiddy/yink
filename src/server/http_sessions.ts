@@ -65,7 +65,9 @@ function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
 function board_news_read(registry: BoardRegistry, board: Board): BoardNews {
   const { events, messages } = board.events.chat()
   const members = registry.members(board.session).slice(0, agents_shown_max)
-  const persons = events.filter((event) => event.asked === undefined)
+  const persons = events.filter(
+    (event) => event.asked === undefined && event.agent_sent !== true,
+  )
   const said = board_news(persons, messages, members)
   assert(registry.board_open(board.session) === board, 'news is read from an open board')
   assert(members.length <= agents_shown_max, 'news names the agents a board shows')
