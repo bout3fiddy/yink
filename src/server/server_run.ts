@@ -84,7 +84,14 @@ const agents_kept = (file: HomeFile): Kept => ({
 
 // The boards, the machine's key and the paired devices, from the data directory; or why not.
 type Opened =
-  | { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake; file: HomeFile }
+  | {
+      registry: BoardRegistry
+      key: string
+      devices: Devices
+      wake: BoardWake
+      file: HomeFile
+      feeds: SqliteFeedStore
+    }
   | { damaged: string }
 
 function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => void): Opened {
@@ -124,7 +131,14 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()
     workflows_open(registry, home)
-    return { registry, key, devices, wake, file }
+    let feeds: SqliteFeedStore
+    try {
+      feeds = new SqliteFeedStore(path.join(options.data_directory, 'feeds'))
+    } catch (error) {
+      file.close()
+      return { damaged: `The feeds folder cannot be opened: ${String(error)}` }
+    }
+    return { registry, key, devices, wake, file, feeds }
   } catch (error) {
     file?.close()
     if (!(error instanceof StorageError)) throw error
@@ -172,7 +186,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
 
   if ('damaged' in opened) return { kind: 'storage_damaged', message: opened.damaged }
 
-  const { registry, key, wake, file } = opened
+  const { registry, key, wake, file, feeds } = opened
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
   const handshake: { keep: HandshakeKeep | null } = { keep: null }
@@ -203,7 +217,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
       log: (line) => console.error(line),
       on: () => file.setting_get('voice_keep') !== 'off',
     }),
-    feeds: new SqliteFeedStore(path.join(options.data_directory, 'feeds')),
+    feeds,
     on_fatal,
   }
   let server
