@@ -935,7 +935,9 @@ export class BoardEvents {
       if (index < 0) return 'full'
       const [retired] = events.splice(index, 1)
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
-      if (this.kept !== null && !retired.asked) kept = asks_kept_add(this.kept, retired)
+      if (this.kept !== null && !retired.asked && retired.agent_sent !== true) {
+        kept = asks_kept_add(this.kept, retired)
+      }
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
 

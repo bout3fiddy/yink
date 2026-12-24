@@ -59,6 +59,7 @@ export function asks_kept_read(disk: Disk): readonly AskKept[] {
 // the newest `asks_kept_max`, newest first.
 export function asks_kept_add(kept: readonly AskKept[], event: BoardEvent): readonly AskKept[] {
   assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
+  if (event.agent_sent === true) return kept
   const added = ask_kept(event)
   const next = [added, ...kept.filter((one) => one.id !== added.id)]
     .sort((a, b) => b.at_ms - a.at_ms)
