@@ -71,7 +71,14 @@ export async function server_run(options: ServerRunOptions): Promise<ServerRunRe
   })
   if (claim.kind === 'held') return claim
 
-  const result = await board_serve(options)
+  let static_files: ReturnType<typeof static_files_load>
+  try {
+    static_files = static_files_load(options.static_directory)
+  } catch {
+    server_state_release(options.data_directory)
+    return { kind: 'not_built' }
+  }
+  const result = await board_serve({ ...options, static_files })
   if (result.kind !== 'serving') server_state_release(options.data_directory)
   return result
 }
@@ -175,7 +182,11 @@ function folder_gone(home: string, id: string): void {
   }
 }
 
-async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> {
+type BoardServeOptions = ServerRunOptions & {
+  static_files: ReturnType<typeof static_files_load>
+}
+
+async function board_serve(options: BoardServeOptions): Promise<ServerRunResult> {
   assert(Number.isInteger(options.port), 'port is an integer')
   const on_fatal = (error: Error) => {
     server_state_release(options.data_directory)
@@ -199,7 +210,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     prepare_binding: binding_archive(options.data_directory, () => registry.bindings_live()),
     // All interfaces: the iPad reaches the board over the local network.
     hostname: '0.0.0.0',
-    static_files: static_files_load(options.static_directory),
+    static_files: options.static_files,
     pairing,
     tailnet_address: tailnet_discovery(),
     secure_origin: secure_discovery(),
