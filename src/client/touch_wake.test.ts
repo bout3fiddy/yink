@@ -1996,3 +1996,47 @@ test('viewport repair does not fight an upward-shifted iOS keyboard', () => {
     }
   })
 })
+
+test('pointer recovery ignores a finger tap that overlaps a Pencil on a video', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    const video = new (globalThis.HTMLVideoElement as new () => unknown)()
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const finger = (type: 'pointerdown' | 'pointerup', id: number, at_ms: number) => {
+      env.pointer(type, {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+    }
+    const pen = (type: 'pointerdown' | 'pointerup', id: number, at_ms: number) => {
+      env.pointer(type, {
+        pointerId: id, pointerType: 'pen', isPrimary: true, button: 0,
+        clientX: 300, clientY: 400, timeStamp: at_ms, target: video,
+      })
+    }
+    try {
+      pen('pointerdown', 200, 100)
+      finger('pointerdown', 201, 120)
+      finger('pointerup', 201, 140)
+      advance(300)
+      expect(button.clicks).toBe(0)
+      pen('pointerup', 200, 160)
+
+      finger('pointerdown', 202, 500)
+      pen('pointerdown', 203, 510)
+      pen('pointerup', 203, 520)
+      finger('pointerup', 202, 540)
+      advance(300)
+      expect(button.clicks).toBe(0)
+
+      finger('pointerdown', 204, 900)
+      finger('pointerup', 204, 920)
+      advance(300)
+      expect(button.clicks).toBe(1)
+    } finally {
+      stop()
+    }
+  })
+})

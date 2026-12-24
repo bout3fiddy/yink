@@ -96,7 +96,11 @@ function far(contact: Contact, x: number, y: number): boolean {
   return Math.hypot(x - contact.x, y - contact.y) > tap_slop_px
 }
 
-function down(state: ContactsState, event: ContactEvent & { kind: 'down' }): ContactsStep {
+function down(
+  state: ContactsState,
+  event: ContactEvent & { kind: 'down' },
+  video_active: boolean,
+): ContactsStep {
   // The same pointer going down again, or a new first contact of its type, proves a lost lift.
   const stale = (contact: Contact) =>
     contact.id === event.id || (event.primary && contact.type === event.type)
@@ -114,7 +118,7 @@ function down(state: ContactsState, event: ContactEvent & { kind: 'down' }): Con
   const began: Contact = {
     serial: state.serial_next,
     id, type, primary, button, x, y, at_ms, target,
-    alone: kept.length === 0,
+    alone: kept.length === 0 && !(video_active && type === 'touch'),
     moved: false,
   }
   const live = [...kept.map((contact) => ({ ...contact, alone: false })), began]
@@ -136,10 +140,14 @@ function up(state: ContactsState, event: ContactEvent & { kind: 'up' }): Contact
   return { state: { ...state, live }, began: null, ended }
 }
 
-export function contacts_step(state: ContactsState, event: ContactEvent): ContactsStep {
+export function contacts_step(
+  state: ContactsState,
+  event: ContactEvent,
+  video_active = false,
+): ContactsStep {
   assert(state.live.length <= contacts_live_max, 'live contacts are bounded')
 
-  if (event.kind === 'down') return down(state, event)
+  if (event.kind === 'down') return down(state, event, video_active)
 
   if (event.kind === 'up') return up(state, event)
 
@@ -186,6 +194,12 @@ function video_down(id: number, type: string, primary: boolean): void {
   video_clear_stale(id, type, primary)
   if (video_live.length >= contacts_live_max) video_live = video_live.slice(1)
   video_live.push({ id, type })
+  state = {
+    ...state,
+    live: state.live.map((contact) =>
+      contact.type === 'touch' ? { ...contact, alone: false } : contact,
+    ),
+  }
   video_serial += 1
   assert(video_live.length <= contacts_live_max, 'live video contacts are bounded')
 }
@@ -195,7 +209,7 @@ function video_end(id: number): void {
 }
 
 function feed(event: ContactEvent): void {
-  const step = contacts_step(state, event)
+  const step = contacts_step(state, event, video_live.length > 0)
   state = step.state
 
   // Told in the order it happened: what a new contact ended, then the contact itself.
