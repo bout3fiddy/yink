@@ -382,10 +382,11 @@ function scene_newest(held: string, names: readonly string[]): string | undefine
   let newest_ms = -Infinity
   for (const name of names) {
     if (!finished.test(name)) continue
-    const made_ms = mtime_ms(path.join(held, name))
-    if (made_ms > newest_ms) {
+    const info = fs.lstatSync(path.join(held, name), { throwIfNoEntry: false })
+    if (!info?.isFile()) continue
+    if (info.mtimeMs > newest_ms) {
       newest = name
-      newest_ms = made_ms
+      newest_ms = info.mtimeMs
     }
   }
   return newest
