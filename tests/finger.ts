@@ -31,6 +31,27 @@ async function finger_at(
   }
 }
 
+// A finger held on a control, slid across by `dx` and lifted there.
+export async function finger_slide(page: Page, control: Locator, held_ms: number, dx: number) {
+  const box = (await control.boundingBox())!
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: string, touchPoints: object[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints } as never)
+
+  try {
+    await touch('touchStart', [at])
+    await page.waitForTimeout(held_ms)
+    for (let step = 1; step <= 6; step++) {
+      await touch('touchMove', [{ ...at, x: at.x + (dx * step) / 6 }])
+      await page.waitForTimeout(16)
+    }
+    await touch('touchEnd', [])
+  } finally {
+    await cdp.detach()
+  }
+}
+
 // A finger that comes down at one point and lifts at another, near enough to be a tap.
 export async function finger_drift(
   page: Page,

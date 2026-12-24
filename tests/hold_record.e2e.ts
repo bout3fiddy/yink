@@ -4,7 +4,7 @@
 
 import { expect, test } from './journey'
 import { chat_open, read_event } from './whiteboard_board'
-import { finger_hold } from './finger'
+import { finger_hold, finger_slide } from './finger'
 import { microphone_fake, microphone_state, microphone_wake, say } from './microphone_fake'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
@@ -55,5 +55,16 @@ test('held, the microphone records sound alone and waits for Send', async ({
     expect(event.voice.raw).toBe(true)
     expect(event.voice.early).toBeUndefined()
     expect(event.voice.seconds).toBeGreaterThan(1)
+
+    // Slid left, it locks: the lift leaves it recording, and one tap on the button stops it.
+    const stop = ipad.getByRole('button', { name: 'Stop recording' })
+    await finger_slide(ipad, record, 900, -120)
+    await ipad.waitForTimeout(1500)
+    await expect(stop).toBeVisible()
+    expect((await microphone_state(ipad)).live).toBe(1)
+    await finger_hold(ipad, stop, 60)
+    await expect(take).toBeVisible()
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+    await expect(ipad.locator('.chat__mine')).toHaveCount(1)
   })
 })

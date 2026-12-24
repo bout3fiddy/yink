@@ -18,7 +18,7 @@ import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
-import { icon_microphone, icon_pause } from './icons'
+import { icon_lock, icon_microphone, icon_pause, icon_stop } from './icons'
 import { use_features } from './features_data'
 import { use_hold_record } from './use_hold_record'
 import { page_holds } from './page_hold'
@@ -352,8 +352,13 @@ function use_holds(
 ) {
   const on = use_features()?.hold_record === true
   const holdable = on && able && (waits ? !!waits.raw && joins : idle)
-  const hold = () => void recorder.start(voice_spent(waits), true)
-  return { holdable, hold, release: recorder.release }
+  const [locked, locked_set] = useState(false)
+  const hold = () => {
+    locked_set(false)
+    void recorder.start(voice_spent(waits), true)
+  }
+  const lock = () => locked_set(true)
+  return { holdable, hold, lock, locked, release: recorder.release }
 }
 
 // A recording of the message that waits goes with that message, which comes back to the field
@@ -482,6 +487,13 @@ const voice_names = {
   paused: 'Continue recording',
 } as const
 
+// Sound held keeps the microphone until it is locked, and then a tap stops it.
+function voice_icon({ raw, locked, phase }: Voice) {
+  if (raw) return locked ? icon_stop : icon_microphone
+
+  return phase === 'recording' ? icon_pause : icon_microphone
+}
+
 // One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
   const held = use_hold_record(voice)
@@ -497,7 +509,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       {...held.props(voice.primed)}
       onClick={(event) => held.tapped(event) && voice.press()}
     >
-      {voice.phase === 'recording' ? icon_pause : icon_microphone}
+      {voice_icon(voice)}
     </Button>
   )
 }
@@ -635,6 +647,11 @@ function VoiceLive({ voice }: { voice: Voice }) {
       {words ?
         <p className="chat__take-words">{words_newest(words)}</p>
       : <LiveWave voice={voice} />}
+      {voice.raw && !voice.locked && (
+        <span className="chat__take-lock" aria-hidden="true">
+          ‹ {icon_lock}
+        </span>
+      )}
       <Button
         kind="close"
         className="chat__take-remove"

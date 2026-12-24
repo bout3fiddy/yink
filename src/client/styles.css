@@ -4928,3 +4928,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+
+/* While sound is held: slide left to lock it. */
+.chat__take-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--ink-quiet);
+}

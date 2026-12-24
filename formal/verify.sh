@@ -309,6 +309,7 @@ mutate HoldRecord AutoSendsHeld ByHand
 mutate HoldRecord HearsHeld Unheard
 mutate HoldRecord StopOnCancel UnderFinger
 mutate HoldRecord LateMicrophone Quiet
+mutate HoldRecord LiftEndsLocked Stays
 
 check VoiceKeep VoiceKeep pass
 mutate VoiceKeep ByRequest Sealed
