@@ -170,7 +170,9 @@ export function shape_texts_extract(record: unknown): string[] | null {
   const id = (record as { id?: unknown }).id
   if (typeof id === 'string' && id.trim() !== '') found.push(id.trim())
   const parent = (record as { parentId?: unknown }).parentId
-  if (typeof parent === 'string' && parent.startsWith('shape:')) found.push(parent.trim())
+  if (typeof parent === 'string' && parent.trim() !== '' && parent !== 'page:page') {
+    found.push(parent.trim())
+  }
 
   const props = (record as { props?: Record<string, unknown> }).props
   if (props !== null && typeof props === 'object') {
