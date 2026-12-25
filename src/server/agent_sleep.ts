@@ -38,6 +38,7 @@ export type SleepRecord = {
 
   // The workflow whose Edit or Investigate panel it was started from, told again as it wakes.
   readonly about?: WorkflowAbout
+  readonly leaving?: true
 }
 
 // The session its program resumes, as the host's --resume takes it.
@@ -69,6 +70,7 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
   const record = value as Record<string, unknown>
   const {
     session, member, owner, agent, model, effort, resume, last_active_ms, budget_refused, about,
+    leaving,
   } = record
   return (
     typeof session === 'string' &&
@@ -84,6 +86,7 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
     Number.isSafeInteger(last_active_ms) &&
     (last_active_ms as number) >= 0 &&
     (budget_refused === undefined || typeof budget_refused === 'boolean') &&
+    (leaving === undefined || leaving === true) &&
     (about === undefined || workflow_about_valid(about))
   )
 }

@@ -461,8 +461,16 @@ function adopt_valid(
 
     if (record === null || record.session !== session) return 'invalid'
 
-    const { model, effort, resume: id, about } = record
-    return { binding_file: binding_file_of(file), resume: id, model, effort, record: file, about }
+    const { model, effort, resume: id, about, leaving } = record
+    return {
+      binding_file: binding_file_of(file),
+      resume: id,
+      model,
+      effort,
+      record: file,
+      ...(leaving === undefined ? {} : { leaving }),
+      about,
+    }
   }
 
   if (!named.endsWith('.binding') || resume === undefined || !resume_pattern.test(resume)) {
@@ -509,6 +517,7 @@ type Adopt = {
   effort?: Effort
   // The record it was woken from, which the host takes before it starts.
   record?: string
+  leaving?: true
 
   // The workflow it was started for, as its record says.
   about?: WorkflowAbout
@@ -624,6 +633,7 @@ class AgentHost {
   private listening: Listening = { phase: 'detached', waited_ms: 0 }
   private admission: Admission = { phase: 'initial' }
   private exit: 'running' | 'leaving' | 'retaining' = 'running'
+  private leaving_board = false
 
   private get listener() {
     return this.listening.phase === 'listening' ? this.listening.host : null
@@ -778,6 +788,21 @@ class AgentHost {
     assert(this.place.take !== undefined, 'only a run agent ends with its run')
     this.run_phase = 'none'
     void this.leave_and_end(0, 'its run is done')
+  }
+
+  private leave_if_done() {
+    if (
+      this.ending ||
+      this.leaving_board ||
+      this.place.adopt?.leaving !== true ||
+      this.acks.size > 0 ||
+      this.local_busy()
+    ) {
+      return
+    }
+
+    this.leaving_board = true
+    void this.leave_and_end(0, 'left on board')
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -1384,7 +1409,7 @@ class AgentHost {
 
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
-    if (this.ending) return
+    if (this.ending || this.leaving_board) return
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
@@ -1493,6 +1518,7 @@ class AgentHost {
     const settled = () => {
       if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
       this.run_end()
+      this.leave_if_done()
     }
     sent.then(settled, settled)
 
@@ -1821,6 +1847,7 @@ class AgentHost {
       this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
     this.run_end()
+    this.leave_if_done()
   }
 
   // What the agent is told of the board after a request's words: the brief with the first, and
@@ -2039,7 +2066,13 @@ class AgentHost {
     this.asleep_end(id, 'asleep', board)
   }
 
-  private asleep_end(id: string, why: string, board: 'connected' | 'offline' = 'connected') {
+  private asleep_end(
+    id: string,
+    why: string,
+    board: 'connected' | 'offline' = 'connected',
+    leaving = false,
+    code = 0,
+  ) {
     const { agent, model, session, about } = this.place
     const binding = this.binding
     assert(binding !== null && !this.ending, 'one that sleeps keeps its place on the board')
@@ -2054,6 +2087,7 @@ class AgentHost {
       resume: id,
       last_active_ms: this.last_activity_ms,
       ...(about && { about }),
+      ...(leaving && { leaving: true as const }),
     })
     // A server starting concurrently may have scanned for sleepers before this write.
     // Reclaim the record and reconnect unless a successor already took it.
@@ -2061,13 +2095,15 @@ class AgentHost {
       if (sleep_claim(sleep_file(this.binding_file)) !== null) return
     }
 
-    this.end(0, `${why} (${id})`, 'kept')
+    this.end(code, `${why} (${id})`, 'kept')
   }
 
   private async idle_tick() {
     if (this.ending || this.idle_phase !== 'ready' || this.binding === null) return
 
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
+
+    if (this.place.adopt?.leaving === true) return this.leave_if_done()
 
     // Woken by a request another agent took, or taken over from a host of older code, and quiet
     // since: asleep again.
@@ -2121,6 +2157,15 @@ class AgentHost {
       left = await leave(this.place, this.binding)
     } catch {
       // The board's data directory may already be gone; still exit cleanly.
+    }
+
+    if (!left && this.binding !== null && !this.ending) {
+      const id = this.thinker_resume()
+
+      if (id !== undefined && fs.existsSync(this.binding_file)) {
+        this.asleep_end(id, why, 'connected', true, code)
+        return
+      }
     }
 
     this.end(code, why, left ? 'removed' : 'kept')
