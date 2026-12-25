@@ -67,12 +67,24 @@ export function list_read(path: string, plain = poll_fetch): ListRead {
   }
 }
 
+type Source = { epoch: number }
+const sources = new WeakMap<ListRead, Source>()
+
+function source_of(read: ListRead): Source {
+  const known = sources.get(read)
+  if (known !== undefined) return known
+  const source = { epoch: 0 }
+  sources.set(read, source)
+  return source
+}
+
 const page_waits: Waits = {
   now_ms: () => performance.now(), pause, hidden: () => document.hidden, returns: on_return,
 }
 
 export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
   const { read, parse, show, edits = new ListEdits(), failed, keep } = list
+  const source = source_of(read)
   let shown: Snapshot | null = null
   // The question or the pause in hand. An edit here, or the page coming back, ends it.
   let turn = new AbortController()
@@ -90,6 +102,7 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
         const value = parse(text)
         failed?.(value === null)
         if (value === null) return false
+        source.epoch += 1
         shown = next
         show(value)
         keep?.(text)
@@ -102,8 +115,10 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
     const asked_ms = waits.now_ms()
     const { generation } = edits
     const since = shown?.generation === generation ? news_version_read(shown.text) : null
+    const epoch = source.epoch
     const text = await read(since, signal)
-    if (signal.aborted || received(text, since, generation)) return list_soon_ms
+    if (signal.aborted || epoch !== source.epoch) return list_soon_ms
+    if (received(text, since, generation)) return list_soon_ms
     return Math.max(list_soon_ms, list_every_ms - (waits.now_ms() - asked_ms))
   }
 
