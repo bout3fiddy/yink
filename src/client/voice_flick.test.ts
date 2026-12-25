@@ -82,3 +82,82 @@ test('reduced motion: lifting a hold settles the button and announces home', asy
     }
   }
 })
+
+const doc = Object.assign(new EventTarget(), { documentElement: {} })
+class StubNode extends EventTarget {
+  nodeType = 1
+  nodeName = 'DIV'
+  tagName = 'DIV'
+  ownerDocument = doc
+  style = { setProperty() {}, removeProperty() {} }
+  setPointerCapture() {}
+}
+
+test('a press dropped while the button is off cannot record after it returns', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { use_voice_flick } = await import('./voice_flick')
+  type Fired = Record<string, ((event: never) => void) | undefined>
+  const prior: [string, PropertyDescriptor | undefined][] = []
+  const write = (name: string, value: unknown) => {
+    prior.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  }
+  write('document', doc)
+  write('getComputedStyle', () => ({ getPropertyValue: () => '0ms' }))
+  write('window', Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }))
+  write('navigator', { vibrate() {} })
+  write('requestAnimationFrame', () => 0)
+  write('cancelAnimationFrame', () => {})
+  write('IS_REACT_ACT_ENVIRONMENT', true)
+  const open = { recording: 0 }
+  let hook!: ReturnType<typeof use_voice_flick>
+  function Harness({ on }: { on: boolean }) {
+    hook = use_voice_flick({
+      holdable: on,
+      pill: { current: null },
+      sounding: false,
+      locked: false,
+      sounds: () => open.recording > 0,
+      hold: () => { open.recording = 1 },
+      lock() {},
+      release: () => { open.recording = 0 },
+      away_set() {},
+    } as never)
+    return null
+  }
+  const root = createRoot(new StubNode() as unknown as Element)
+  const shown = (on: boolean) =>
+    act(async () => {
+      root.render(createElement(Harness, { on }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
+    })
+  const told = (kind: string, pointerId: number, clientX: number, timeStamp: number) => {
+    const props = hook.props({}) as never as Fired
+    props[`onPointer${kind}`]?.({
+      type: `pointer${kind}`, pointerId, clientX, timeStamp, button: 0, isPrimary: true,
+      currentTarget: new StubNode(),
+    } as never)
+  }
+  try {
+    await shown(true)
+    told('Down', 1, 300, 0)
+    told('Move', 1, 220, 30)
+    // The link breaks and comes back while the finger is still down: its lift is late.
+    await shown(false)
+    await shown(true)
+    told('Up', 1, 220, 60)
+    expect(open.recording).toBe(0)
+    told('Down', 2, 300, 100)
+    told('Move', 2, 220, 130)
+    told('Up', 2, 220, 160)
+    expect(open.recording).toBe(1)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [name, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})

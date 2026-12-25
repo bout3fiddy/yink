@@ -329,7 +329,7 @@ export function use_voice_flick(voice: Flicks) {
   useLayoutEffect(() => {
     if (stop) flick.go_left()
     else if (!voice.sounding) flick.go_home()
-  }, [flick, stop, voice.sounding])
+  }, [flick, stop, voice.sounding, voice.holdable])
   useEffect(() => {
     const refit = () => flick.refit()
     window.addEventListener('resize', refit)
