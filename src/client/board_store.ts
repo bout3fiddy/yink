@@ -15,6 +15,7 @@ import {
   type TLAssetStore,
   type TLComponents,
   type TLRecord,
+  type TLStore,
   type TLUser,
 } from 'tldraw'
 import { loadings, type BoardLoading } from './board_loading'
@@ -31,7 +32,7 @@ import { page_id_pattern } from '../shared/take'
 import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
-import { page_holds, strokes_unsent } from './page_hold'
+import { strokes_dropped, strokes_hold, strokes_held } from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
@@ -221,17 +222,29 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   }
 
   useLayoutEffect(() => {
-    if (store) prepare_page(store, screen, session)
+    if (store) store_ready(store, screen, session)
   }, [store, screen, session])
-  useEffect(() => (store ? store_watched(store, socket.current) : undefined), [store])
+  useEffect(() => (store ? store_watched(store, socket.current, session) : undefined), [store])
   return board
 }
 
+// What a store is given as it arrives: what this board had kept of its unanswered records is
+// drawn again, then the page is walked to its front.
+function store_ready(store: TLStore, screen: 'draw' | 'guest', session: string) {
+  const pending = strokes_held(session)
+  if (pending.length > 0) {
+    strokes_dropped(session)
+    store.put(pending as unknown as TLRecord[])
+  }
+  prepare_page(store, screen, session)
+}
+
 // The last batch of an opening is seen to arrive in the store, and the page holds what is drawn
-// there until the computer has it.
-function store_watched(store: { has(id: TLRecord['id']): boolean }, socket: StagedSocket | null) {
+// there until the computer has it. Whatever is still unanswered when the store goes is kept for
+// this board, to be drawn again at its next visit (page_hold.ts).
+function store_watched(store: TLStore, socket: StagedSocket | null, session: string) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
-  return page_holds(strokes_unsent)
+  return strokes_hold(session)
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.
