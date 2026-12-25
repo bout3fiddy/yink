@@ -16,7 +16,7 @@ import {
   type LatestEntry,
 } from '../shared/board_latest'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { kept_read, kept_write } from './kept'
+import { kept_listen, kept_read, kept_write } from './kept'
 import { list_poll, list_read } from './list_poll'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
@@ -51,6 +51,13 @@ function latest_subscribe(listener: () => void): () => void {
     latest_listeners.delete(listener)
   }
 }
+
+function latest_forget(): void {
+  latest_kept = null
+  for (const listener of latest_listeners) listener()
+}
+
+kept_listen(latest_forget)
 
 export function use_latest(): HomeNews | null {
   const latest = useSyncExternalStore(latest_subscribe, latest_now)

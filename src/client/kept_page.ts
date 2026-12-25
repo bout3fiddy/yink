@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
-import { kept_forget } from './kept'
+import { kept_refuse } from './kept'
 import { page_held } from './page_hold'
 import { signal_within } from './signal_within'
 
@@ -138,7 +138,7 @@ function turn_to(page: Stand, told: PageTold): void {
     page.waiting = window.setTimeout(() => turn_to(page, told), held_look_ms)
     return
   }
-  if (turn === 'forget') kept_forget()
+  if (turn === 'forget') kept_refuse()
   page_reload()
 }
 

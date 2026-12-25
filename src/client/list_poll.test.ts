@@ -207,3 +207,67 @@ test('a page that leaves ends its question and asks no more', async () => {
   expect(asked).toHaveLength(2)
   expect(shown).toEqual([1])
 })
+
+test('a list refused as unpaired forgets every kept answer and ignores older reads', async () => {
+  const { kept_write } = await import('./kept')
+  const { list_read } = await import('./list_poll')
+  const held = new Map<string, string>()
+  const store = {
+    get length() { return held.size },
+    key: (i: number) => [...held.keys()][i] ?? null,
+    getItem: (name: string) => held.get(name) ?? null,
+    setItem: (name: string, value: string) => void held.set(name, value),
+    removeItem: (name: string) => void held.delete(name),
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const page = { reloads: 0 }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: store, location: { reload: () => void page.reloads++ } },
+  })
+  try {
+    held.set('draft', 'words')
+    kept_write('sessions', 'secret')
+    kept_write('latest', 'secret')
+    kept_write('home', 'secret')
+    let release!: (response: Response) => void
+    const waiting = new Promise<Response>((resolve) => { release = resolve })
+    const shown: string[] = []
+    const kept: string[] = []
+    const cleared: string[] = []
+    const reads = [
+      list_read('/api/sessions', async () => waiting),
+      list_read('/api/latest', async () => Response.json({ code: 'unpaired' }, { status: 403 })),
+    ]
+    const stops = reads.map((read, i) => {
+      const config = {
+        read,
+        parse: (text: string) => text,
+        show: (text: string) => { shown.push(`${i}:${text}`) },
+        keep: (text: string) => { kept.push(text) },
+        refused: () => { cleared.push(String(i)) },
+      }
+      return list_poll(config, {
+        now_ms: () => 0,
+        hidden: () => false,
+        returns: () => () => {},
+        pause: (_ms, ended) => new Promise<void>((resolve) => {
+          if (ended.aborted) return resolve()
+          ended.addEventListener('abort', () => resolve(), { once: true })
+        }),
+      })
+    })
+    await settle()
+    release(Response.json({ sessions: [] }))
+    await settle()
+    for (const stop of stops) stop()
+    expect(cleared.sort()).toEqual(['0', '1'])
+    expect(shown).toEqual([])
+    expect(kept).toEqual([])
+    expect([...held.keys()]).toEqual(['draft'])
+    expect(page.reloads).toBe(1)
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'window', prior)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

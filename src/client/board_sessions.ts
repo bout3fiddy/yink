@@ -126,6 +126,14 @@ export function use_sessions(role: Role): SessionsState {
     failed: failed_set,
     edits,
     keep: (text) => kept_write('sessions', text),
+    refused: () => {
+      answered_set(false)
+      list_set(null)
+      projects_set([])
+      arranged_set([])
+      marks_set(marks_none)
+      failed_set(false)
+    },
     show: (sessions) => {
       answered_set(true)
       list_set(sessions.sessions)

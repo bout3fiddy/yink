@@ -4,6 +4,7 @@
 import { chat_wait_ms } from '../shared/constants'
 import { news_same, news_version_read } from '../shared/news'
 import { held_fetch } from './held_fetch'
+import { kept_listen, kept_refuse } from './kept'
 import { ListEdits } from './list_edits'
 import { poll_fetch } from './poll_fetch'
 import { on_return } from './reconnect_watch'
@@ -20,7 +21,11 @@ export function arrival(
 }
 
 // Null where the computer did not answer. `since` names the version to wait for a change from.
-export type ListRead = (since: string | null, gone: AbortSignal) => Promise<string | null>
+export type ListRead = (
+  since: string | null,
+  gone: AbortSignal,
+  refused?: () => void,
+) => Promise<string | null>
 
 type List<T> = {
   read: ListRead
@@ -30,6 +35,7 @@ type List<T> = {
   failed?: (failed: boolean) => void
   // Told each answer shown, whole, to keep for the next opening (kept.ts).
   keep?: (text: string) => void
+  refused?: () => void
 }
 
 // How the page waits. A test may hold the clock.
@@ -50,8 +56,11 @@ export const list_soon_ms = 250
 // is asked for as often as it always was.
 export const list_every_ms = 3000
 
-export function list_read(path: string, plain = poll_fetch): ListRead {
-  return async (since, gone) => {
+export function list_read(
+  path: string,
+  plain: (path: string, init: RequestInit) => Response | Promise<Response> = poll_fetch,
+): ListRead {
+  return async (since, gone, refused = device_refused) => {
     const ms = since === null ? request_timeout_ms : chat_wait_ms + request_timeout_ms
     const init: RequestInit = {
       redirect: 'error', cache: 'no-store', signal: signal_within(ms, gone),
@@ -60,9 +69,23 @@ export function list_read(path: string, plain = poll_fetch): ListRead {
       const response = await (since === null
         ? plain(path, init)
         : held_fetch(`${path}?since=${since}`, init))
+      if (response.status === 403) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null
+        if (body?.code === 'unpaired') refused()
+      }
       return response.ok ? await response.text() : null
     } catch {
       return null
+    }
+  }
+}
+
+function device_refused(): void {
+  try {
+    kept_refuse()
+  } finally {
+    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+      window.location.reload()
     }
   }
 }
@@ -83,7 +106,7 @@ const page_waits: Waits = {
 }
 
 export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
-  const { read, parse, show, edits = new ListEdits(), failed, keep } = list
+  const { read, parse, show, edits = new ListEdits(), failed, keep, refused } = list
   const source = source_of(read)
   let shown: Snapshot | null = null
   // The question or the pause in hand. An edit here, or the page coming back, ends it.
@@ -116,7 +139,7 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
     const { generation } = edits
     const since = shown?.generation === generation ? news_version_read(shown.text) : null
     const epoch = source.epoch
-    const text = await read(since, signal)
+    const text = await read(since, signal, device_refused)
     if (signal.aborted || epoch !== source.epoch) return list_soon_ms
     if (received(text, since, generation)) return list_soon_ms
     return Math.max(list_soon_ms, list_every_ms - (waits.now_ms() - asked_ms))
@@ -133,7 +156,13 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
   }
 
   const again = () => turn.abort()
-  const stops = [edits.hear(again), waits.returns(again)]
+  const forget = () => {
+    left = true
+    shown = null
+    again()
+    refused?.()
+  }
+  const stops = [edits.hear(again), waits.returns(again), kept_listen(forget)]
   void run()
   return () => {
     left = true

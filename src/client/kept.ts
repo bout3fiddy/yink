@@ -12,6 +12,12 @@ export const kept_prefix = 'yink.kept.'
 export const kept_chars_max = 512 * 1024
 
 const local = (): Store => window.localStorage
+const listeners = new Set<() => void>()
+
+export function kept_listen(run: () => void): () => void {
+  listeners.add(run)
+  return () => void listeners.delete(run)
+}
 
 export function kept_read<T>(
   name: string, parse: (text: string) => T | null, store: () => Store = local,
@@ -52,6 +58,11 @@ export function kept_forget(store: () => Store = local): void {
   } catch {
     // Restricted storage kept nothing.
   }
+}
+
+export function kept_refuse(): void {
+  kept_forget()
+  for (const run of [...listeners]) run()
 }
 
 // The value of a JSON answer, or null for text that is none.

@@ -5,7 +5,7 @@
 // device.
 
 import { place_named } from './home_place'
-import { kept_json, kept_read, kept_write } from './kept'
+import { kept_json, kept_listen, kept_read, kept_write } from './kept'
 
 export const snapshot_name = 'home'
 const soon_ms = 600
@@ -67,18 +67,30 @@ export function home_snapshot_install(): () => void {
   if (root === null) return () => undefined
 
   let timer: number | null = null
+  let stopped = false
+  const take = () => {
+    if (stopped) return
+    snapshot_take()
+  }
   const later = () => {
+    if (stopped) return
     if (timer !== null) window.clearTimeout(timer)
-    timer = window.setTimeout(snapshot_take, soon_ms)
+    timer = window.setTimeout(take, soon_ms)
   }
   const watch = new MutationObserver(later)
   watch.observe(root, { childList: true, subtree: true, characterData: true, attributes: true })
-  const left = () => document.visibilityState === 'hidden' && snapshot_take()
+  const left = () => document.visibilityState === 'hidden' && take()
   document.addEventListener('visibilitychange', left)
-  later()
-  return () => {
+  const stop = () => {
+    stopped = true
     watch.disconnect()
     document.removeEventListener('visibilitychange', left)
     if (timer !== null) window.clearTimeout(timer)
+  }
+  const unlisten = kept_listen(stop)
+  later()
+  return () => {
+    unlisten()
+    stop()
   }
 }
