@@ -8,6 +8,7 @@
 
 import { board_home_set } from './board_home_open'
 import { chat_pin_clear } from './chat_pin'
+import { mark_set } from './device_marks'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import { member_label_valid } from '../shared/board_member'
@@ -32,13 +33,12 @@ export function agent_place_keep(
   assert(page === null || page_id_pattern.test(page), 'a page is kept by its id')
 
   try {
-    const store = storage()
-
-    store?.setItem(lane_key(board), lane)
-    store?.setItem(chat_view_key(role), 'chat')
+    storage()?.setItem(lane_key(board), lane)
   } catch {
     // The board opens where this device last was.
   }
+
+  mark_set(chat_view_key(role), 'chat', storage)
 }
 
 type LaneAsked = (session: string, lane: string) => void

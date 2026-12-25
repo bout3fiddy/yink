@@ -9,6 +9,7 @@ import { assert } from '../shared/assert'
 import { telemetry_storage } from './telemetry'
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
+type Writer = Pick<Storage, 'setItem'>
 
 export const feed_cache_prefix = 'yink.data-feed.v1.'
 
@@ -38,10 +39,12 @@ export function mark_get(key: string, store: () => Store = local): string | null
   }
 }
 
-export function mark_set(key: string, value: string, store: () => Store = local): void {
+export function mark_set(key: string, value: string, store: () => Writer | null = local): void {
   assert(key.length > 0, 'a mark has a name')
 
-  if (written(key, value, store) || (feeds_drop(store) && written(key, value, store))) {
+  const room = store as () => Store
+
+  if (written(key, value, store) || (feeds_drop(room) && written(key, value, store))) {
     held.delete(key)
     return
   }
@@ -50,13 +53,17 @@ export function mark_set(key: string, value: string, store: () => Store = local)
 
   if (told) return
 
-  const most = storage_most(store)
+  const most = storage_most(room)
   told = telemetry_storage(key_family(key), most.family, most.chars)
 }
 
-function written(key: string, value: string, store: () => Store): boolean {
+function written(key: string, value: string, store: () => Writer | null): boolean {
   try {
-    store().setItem(key, value)
+    const kept = store()
+
+    if (kept === null) return false
+
+    kept.setItem(key, value)
     return true
   } catch {
     return false
