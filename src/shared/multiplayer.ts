@@ -25,7 +25,7 @@ export const guest_drafts_max = 24
 export const guest_draft_shapes_max = 64
 export const guest_message_length_max = 4000
 // The URL-safe alphabet tldraw's createShapeId() (nanoid) mints, bounded to match selection ids.
-export const guest_shape_id_pattern = /^shape:[A-Za-z0-9_-]{1,128}$/
+export const guest_shape_id_pattern = /^shape:(?!new-)[A-Za-z0-9_-]{1,128}$/
 
 const reserved_names = new Set([
   'owner',

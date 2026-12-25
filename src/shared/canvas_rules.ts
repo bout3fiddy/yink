@@ -13,6 +13,7 @@ import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video
 import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
 import { record_ink_problem } from './ink_points'
+import { scene_placeholder_pattern } from './native_scene'
 import { pages_max } from './page_name'
 import {
   guest_shape_id_pattern,
@@ -117,6 +118,12 @@ export function record_stays(record: CanvasRuleRecord, session: string, kept: Re
 
 const refused = { kind: 'refused' } as const
 
+function reserved(id: unknown): boolean {
+  assert(typeof id === 'string' || id === undefined || id === null, 'a record id is a string')
+  assert(scene_placeholder_pattern instanceof RegExp, 'placeholder ids have a pattern')
+  return typeof id === 'string' && scene_placeholder_pattern.test(id)
+}
+
 function canvas_records_full(context: RecordAuthContext): boolean {
   const count = context.canvas_records_count()
   assert(Number.isSafeInteger(count) && count >= 0, 'canvas records have a whole count')
@@ -167,7 +174,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
         }
         if (typeof record.fromId !== 'string') return refused
         if (!guest_owns_shape(context.record_get(record.fromId), guest)) return refused
-        if (prev === null && canvas_records_full(context)) return refused
+        if (prev === null && (canvas_records_full(context) || reserved(record.id))) return refused
       }
       return { kind: 'kept', record }
     case 'shape':

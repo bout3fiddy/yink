@@ -200,3 +200,65 @@ test('living sketches validate roles, placeholders and JS syntax without running
     if (!parsed.ok) expect(parsed.errors.join(' ')).toContain(want)
   }
 })
+
+test('updates may name placeholder-shaped records that guests cannot create', async () => {
+  const hash = '0'.repeat(64)
+  const sketch = { action: 'Play', source: 'board.on("tap", () => {})',
+    roles: { Pad: ['shape:new-foo'] }, controls: ['Pad'], writable: [] }
+  const parsed = scene_request_parse({
+    adds: [],
+    updates: [
+      { record: { id: 'shape:kept', type: 'geo', parentId: 'shape:new-foo' }, base_hash: hash },
+      { record: { id: 'binding:kept', type: 'arrow', fromId: 'shape:new-foo',
+        toId: 'shape:kept' }, base_hash: hash },
+      { record: { id: 'shape:sketch', type: 'geo', meta: { sketch } }, base_hash: hash },
+    ],
+    deletes: [],
+  })
+  expect(parsed.ok).toBe(true)
+
+  const { createTLSchema, toRichText } = await import('tldraw')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { Board } = await import('./board')
+  const room_shape = (id: string, parent_id: string, x: number) => ({
+    id, typeName: 'shape', type: 'geo', x, y: 0, rotation: 0, index: 'a1',
+    parentId: parent_id, isLocked: false, opacity: 1, meta: {},
+    props: {
+      w: 100, h: 100, geo: 'rectangle', dash: 'draw', growY: 0, flipX: false,
+      flipY: false, url: '', scale: 1, color: 'black', labelColor: 'black',
+      fill: 'none', size: 'm', font: 'draw', align: 'middle',
+      verticalAlign: 'middle', richText: toRichText(''),
+    },
+  })
+  const disk = new SimulatedDisk()
+  Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+  const board = Board.open({ disk, time: new VirtualTime() })
+  const socket = { readyState: 1, send(_s: string) {}, close() { this.readyState = 3 } }
+  try {
+    const page = board.native.scene_read().records.find((r) => r.typeName === 'page')!
+    const guest = { id: '0123456789abcdef', name: 'Guest' }
+    expect(board.session_open('g', 'draw', socket, guest)).toBe(true)
+    const connect = { type: 'connect', connectRequestId: 'c', lastServerClock: 0,
+      protocolVersion: 8, schema: createTLSchema().serialize() }
+    board.session_message('g', socket, JSON.stringify(connect))
+    const first = room_shape('shape:first', page.id, 0)
+    const second = room_shape('shape:second', page.id, 50)
+    const planted = room_shape('shape:new-foo', page.id, 20)
+    const link = { id: 'binding:new-foo', typeName: 'binding', type: 'arrow',
+      fromId: first.id, toId: second.id, meta: {},
+      props: { terminal: 'start', normalizedAnchor: { x: 0.5, y: 0.5 },
+        isExact: false, isPrecise: false, snap: 'none' } }
+    const diff = {
+      [first.id]: ['put', first], [second.id]: ['put', second],
+      [planted.id]: ['put', planted], [link.id]: ['put', link],
+    }
+    board.session_message('g', socket, JSON.stringify({ type: 'push', clientClock: 1, diff }))
+    const ids = board.native.scene_read().records.map((record) => record.id)
+    expect(ids).toContain('shape:first')
+    expect(ids).not.toContain('shape:new-foo')
+    expect(ids).not.toContain('binding:new-foo')
+  } finally {
+    board.destroy()
+  }
+})

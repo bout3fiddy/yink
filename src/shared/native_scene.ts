@@ -29,6 +29,7 @@ export const native_route_revert = 'native/revert'
 
 // One request is at most the 800 shapes a unified proposal may hold, within its 1 MiB.
 export const scene_operations_max = 800
+export const scene_placeholder_pattern = /^(shape|binding|page):new-[A-Za-z0-9_-]{1,64}$/
 export const native_edit_bytes_max = 1024 * 1024 + 4096
 export const native_revert_bytes_max = 256
 

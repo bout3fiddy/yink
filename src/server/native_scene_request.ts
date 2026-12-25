@@ -1,7 +1,7 @@
 // The shape of one agent edit request on the native shared scene, and the parser that turns
 // untrusted input into it. `native_edit_revision.ts` plans and applies what is parsed here.
 
-import { scene_operations_max } from '../shared/native_scene'
+import { scene_operations_max, scene_placeholder_pattern } from '../shared/native_scene'
 export { scene_operations_max } from '../shared/native_scene'
 import { assert } from '../shared/assert'
 import { scene_record_bytes_max } from '../shared/constants'
@@ -45,7 +45,6 @@ const scene_request_bytes_max = 1024 * 1024
 const record_depth_max = 32
 const record_values_max = 20_000
 const request_errors_max = 16
-const placeholder_pattern = /^(shape|binding|page):new-[A-Za-z0-9_-]{1,64}$/
 const record_type_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const record_id_length_max = 256
 
@@ -133,7 +132,7 @@ function adds_read(reading: Reading, items: unknown[]): SceneRecord[] {
 
     if (record === null) continue
 
-    if (!placeholder_pattern.test(record.id)) {
+    if (!scene_placeholder_pattern.test(record.id)) {
       error_add(reading, `added ${record.id} must use a placeholder id like shape:new-key`)
       continue
     }
@@ -166,7 +165,7 @@ function updates_read(reading: Reading, items: unknown[]): SceneUpdate[] {
 
     if (record === null) continue
 
-    if (placeholder_pattern.test(record.id)) {
+    if (scene_placeholder_pattern.test(record.id)) {
       error_add(reading, `updated ${record.id} cannot use a placeholder id`)
       continue
     }
@@ -193,7 +192,7 @@ function deletes_read(reading: Reading, items: unknown[]): SceneDelete[] {
 
     const id = removal.id
 
-    if (!record_id_valid(id) || placeholder_pattern.test(id) || id.startsWith('page:')) {
+    if (!record_id_valid(id) || scene_placeholder_pattern.test(id) || id.startsWith('page:')) {
       error_add(reading, 'a deleted id must name an existing shape or binding')
       continue
     }
@@ -427,17 +426,20 @@ function value_scalar_problem(value: unknown): string | null {
 function references_validate(reading: Reading, request: SceneRequest): void {
   assert(reading.placeholders.size === request.adds.length, 'every add has a placeholder')
 
-  const records = [...request.adds, ...request.updates.map((update) => update.record)]
+  const records = [
+    ...request.adds.map((record) => ({ record, added: true })),
+    ...request.updates.map((update) => ({ record: update.record, added: false })),
+  ]
 
-  for (const record of records) {
+  for (const { record, added } of records) {
     for (const reference of record_references(record)) {
-      if (!placeholder_pattern.test(reference)) continue
+      if (!scene_placeholder_pattern.test(reference)) continue
 
       // Only a shape is put on a page; a binding binds shapes.
       const kind = reference.startsWith('shape:') ||
         (record.typeName === 'shape' && reference.startsWith('page:'))
 
-      if (!kind || !reading.placeholders.has(reference)) {
+      if (!kind || (added && !reading.placeholders.has(reference))) {
         error_add(reading, `${record.id} references ${reference}, which this request does not add`)
       }
     }
