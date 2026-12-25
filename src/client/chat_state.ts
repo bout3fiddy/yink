@@ -615,11 +615,7 @@ export function chat_lane_keep(session: string, name: string): void {
 const follow_ms_max = 120_000
 
 export function lane_stored(session: string): string | null {
-  try {
-    return window.localStorage.getItem(lane_key(session))
-  } catch {
-    return null
-  }
+  return mark_get(lane_key(session))
 }
 
 const thumbs_store = () => window.localStorage

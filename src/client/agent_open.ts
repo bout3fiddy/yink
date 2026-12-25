@@ -32,11 +32,7 @@ export function agent_place_keep(
   assert(member_label_valid(lane), 'an agent’s chat is kept by its name')
   assert(page === null || page_id_pattern.test(page), 'a page is kept by its id')
 
-  try {
-    storage()?.setItem(lane_key(board), lane)
-  } catch {
-    // The board opens where this device last was.
-  }
+  mark_set(lane_key(board), lane, storage)
 
   mark_set(chat_view_key(role), 'chat', storage)
 }
