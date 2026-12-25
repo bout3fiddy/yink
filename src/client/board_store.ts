@@ -31,8 +31,9 @@ import { gzip_adapter, gzip_asked, gzip_wanted, quiet_close_adapter } from './gz
 import { page_id_pattern } from '../shared/take'
 import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
+import { kept_json, kept_read, kept_write } from './kept'
 import { page_generation } from './page_generation'
-import { strokes_dropped, strokes_hold, strokes_held } from './page_hold'
+import { pending_from_json, strokes_hold, strokes_take, type Pending } from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
@@ -222,29 +223,53 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   }
 
   useLayoutEffect(() => {
-    if (store) store_ready(store, screen, session)
+    if (store) prepare_page(store, screen, session)
   }, [store, screen, session])
-  useEffect(() => (store ? store_watched(store, socket.current, session) : undefined), [store])
+  useEffect(() => (store ? store_watched(store, socket.current, session, screen) : undefined),
+    [store, session, screen])
   return board
 }
 
-// What a store is given as it arrives: what this board had kept of its unanswered records is
-// drawn again, then the page is walked to its front.
-function store_ready(store: TLStore, screen: 'draw' | 'guest', session: string) {
-  const pending = strokes_held(session)
-  if (pending.length > 0) {
-    strokes_dropped(session)
-    store.put(pending as unknown as TLRecord[])
-  }
-  prepare_page(store, screen, session)
+const is_plain = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v)
+function merged(current: unknown, from: unknown, to: unknown): unknown {
+  if (!is_plain(from) || !is_plain(to) || !is_plain(current)) return to
+  const out: Record<string, unknown> = { ...current }
+  for (const k of Object.keys(to)) if (!(k in from) || from[k] !== to[k])
+    out[k] = merged(current[k], from[k], to[k])
+  for (const k of Object.keys(from)) if (!(k in to)) delete out[k]
+  return out
 }
-
-// The last batch of an opening is seen to arrive in the store, and the page holds what is drawn
-// there until the computer has it. Whatever is still unanswered when the store goes is kept for
-// this board, to be drawn again at its next visit (page_hold.ts).
-function store_watched(store: TLStore, socket: StagedSocket | null, session: string) {
+function put_pending(store: TLStore, pending: Pending): void {
+  const latest = new Map(pending.updated.map(([from, to]) => [from.id, to] as const))
+  const puts: TLRecord[] = []
+  for (const r of pending.added) {
+    if (store.has(r.id as TLRecord['id'])) continue
+    puts.push((latest.get(r.id) ?? r) as unknown as TLRecord)
+  }
+  for (const [from, to] of pending.updated) {
+    const cur = from.id === to.id ? store.get(to.id as TLRecord['id']) : undefined
+    if (cur !== undefined) puts.push(merged(cur, from, to) as TLRecord)
+  }
+  const gone = pending.removed.map((r) => r.id as TLRecord['id']).filter((id) => store.has(id))
+  try {
+    if (puts.length) store.put(puts)
+    if (gone.length) store.remove(gone)
+  } catch {
+    return
+  }
+}
+function store_watched(
+  store: TLStore, socket: StagedSocket | null, session: string, screen: 'draw' | 'guest',
+) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
-  return strokes_hold(session)
+  const key = screen === 'draw' ? session : `guest:${session}`
+  const name = `strokes.${key}`
+  const saved = strokes_take(key) ?? kept_read(name, (t) => pending_from_json(kept_json(t)))
+  kept_write(name, '')
+  if (saved !== null) put_pending(store, saved)
+  return strokes_hold(key, (run) => store.listen(run), (p) =>
+    kept_write(name, p === null ? '' : JSON.stringify(p)))
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.

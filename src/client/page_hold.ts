@@ -18,83 +18,69 @@ export function page_held(): boolean {
   return [...holders].some((held) => held())
 }
 
-// Records changed here and not yet known to be with the computer, as the sync library counts
-// them. It names its client for the page to find, though not in its types.
-type Diff = { readonly added: object; readonly updated: object; readonly removed: object }
-type Client = { readonly speculativeChanges?: Diff }
-
-// A record as the canvas keeps it: its own name, its kind, and all else the canvas gave it.
-export type RecordLike = {
-  readonly id: string
-  readonly typeName: string
-} & Record<string, unknown>
-
-// The records each board had kept at the departure, to be drawn again at its next visit.
-const kept = new Map<string, readonly RecordLike[]>()
-
-const sync_client = (): Client | undefined => (globalThis as { tlsync?: Client }).tlsync
-
-function unsent(client: Client | undefined): boolean {
-  const diff = client?.speculativeChanges
-  // A board with no client to ask may hold anything.
-  if (diff === undefined) return true
-  return [diff.added, diff.updated, diff.removed].some((part) => Object.keys(part).length > 0)
+export type RecordLike = { id: string; typeName: string; [key: string]: unknown }
+type Pair = [RecordLike, RecordLike]
+export type Pending = { added: RecordLike[]; updated: Pair[]; removed: RecordLike[] }
+type Client = {
+  speculativeChanges?: { added?: unknown; updated?: unknown; removed?: unknown }
+  pendingPushRequests?: unknown[]; unsentChanges?: { nextDiff?: unknown }
+  isConnectedToRoom?: boolean; socket?: { onReceiveMessage?: (run: () => void) => () => void }
 }
-
-// An addition is the record itself; an update carries [before, after], of which the newer half
-// is the record of the change. Anything else is not one to draw again.
-function changed(value: unknown): RecordLike | null {
-  const record = Array.isArray(value) ? value[1] : value
-  if (record === null || typeof record !== 'object') return null
-  const found = record as Record<string, unknown>
-  return typeof found.id === 'string' && typeof found.typeName === 'string'
-    ? (found as RecordLike)
-    : null
+const kept = new Map<string, Pending>(), unacked = new Set<string>()
+const current = (): Client | null => (globalThis as { tlsync?: Client | null }).tlsync ?? null
+const is_record = (v: unknown): v is RecordLike =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) &&
+  typeof (v as RecordLike).id === 'string' && typeof (v as RecordLike).typeName === 'string'
+const records = (g: unknown): RecordLike[] =>
+  g !== null && typeof g === 'object' ? Object.values(g).filter(is_record) : []
+const pairs = (g: unknown): Pair[] =>
+  g !== null && typeof g === 'object' ? Object.values(g).flatMap((x) =>
+    Array.isArray(x) && is_record(x[0]) && is_record(x[1]) ? [[x[0], x[1]] as Pair] : []) : []
+function unsent(client: Client | null): boolean {
+  const d = client?.speculativeChanges; if (d === undefined) return true
+  return [d.added, d.updated, d.removed].some(
+    (p) => p !== null && typeof p === 'object' && Object.keys(p).length > 0)
 }
-
-// The records of a board's change the computer has not answered: added whole or moved by an
-// update, each once, and none the board itself has taken away.
-function unanswered(client: Client | undefined): readonly RecordLike[] {
-  const diff = client?.speculativeChanges
-  if (diff === undefined) return []
-  const gone = diff.removed as Record<string, unknown>
-  const records: RecordLike[] = []
-  for (const part of [diff.added, diff.updated]) {
-    for (const value of Object.values(part)) {
-      const record = changed(value)
-      if (record === null || record.id in gone || records.some((one) => one.id === record.id)) {
-        continue
-      }
-      records.push(record)
-    }
+export const strokes_unsent = (): boolean => unsent(current())
+function watch(session: string, client: Client | null): void {
+  const d = client?.speculativeChanges; if (d === undefined) return
+  const added = records(d.added), updated = pairs(d.updated), removed = records(d.removed)
+  if (added.length + updated.length + removed.length > 0) {
+    return void (unacked.add(session), kept.set(session, { added, updated, removed }))
   }
-  return records
+  const busy = (client?.pendingPushRequests?.length ?? 0) > 0 ||
+    client?.unsentChanges?.nextDiff != null
+  if (busy || (client?.isConnectedToRoom === false && unacked.has(session))) return
+  unacked.delete(session); kept.delete(session)
 }
-
-// Keeps a board's unanswered records at the departure; none lets go of them.
-function strokes_kept(session: string, records: readonly RecordLike[]): void {
-  if (records.length === 0) kept.delete(session)
-  else kept.set(session, [...records])
-}
-
-// The records kept for a board, to be drawn again on its next store.
-export function strokes_held(session: string): readonly RecordLike[] {
-  return kept.get(session) ?? []
-}
-
-// The records a board had kept are drawn again; it keeps nothing more for now.
-export function strokes_dropped(session: string): void {
-  kept.delete(session)
-}
-
-// While a board's records are unanswered the page is held; at the departure whatever of them
-// is still unanswered is kept for that board alone, so it is drawn again at the next visit.
-// What the computer has answered is kept by nothing: leaving with no change pending lets go.
-export function strokes_hold(session: string): () => void {
-  const client = sync_client()
-  const release = page_holds(() => unsent(client))
+export function strokes_hold(
+  session: string, listen?: (run: () => void) => () => void,
+  save?: (pending: Pending | null) => void,
+): () => void {
+  const pinned = current(), client = () => pinned ?? current()
+  const release = page_holds(() => unsent(client())), look = () => watch(session, client())
+  const unlisten = listen?.(look) ?? (() => undefined)
+  const unsocket = client()?.socket?.onReceiveMessage?.(look) ?? (() => undefined)
+  const away = () => { look(); save?.(kept.get(session) ?? null) }
+  const hears = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+  if (hears) window.addEventListener('pagehide', away)
   return () => {
-    strokes_kept(session, unanswered(client))
-    release()
+    unlisten(); unsocket(); release(); if (hears) window.removeEventListener('pagehide', away)
+    away()
   }
+}
+export function strokes_held(session: string): readonly RecordLike[] {
+  const p = kept.get(session); return p ? [...p.added, ...p.updated.map(([, to]) => to)] : []
+}
+export function strokes_take(session: string): Pending | null {
+  const p = kept.get(session) ?? null
+  strokes_dropped(session); return p
+}
+export function strokes_dropped(session: string): void {
+  kept.delete(session); unacked.delete(session)
+}
+export function pending_from_json(value: unknown): Pending | null {
+  if (value === null || typeof value !== 'object') return null
+  const v = value as Partial<Pending>
+  return { added: records(v.added), updated: pairs(v.updated), removed: records(v.removed) }
 }
