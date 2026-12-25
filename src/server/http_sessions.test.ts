@@ -227,3 +227,41 @@ test('ink, images and canvases stay on their own board', async () => {
 
   expect(await status(id)).toMatchObject({ session_name: null, agent_revision: 0 })
 })
+
+test('deleting a board ends its guest room and frees only its places', async () => {
+  const { guests_total_max } = await import('./guests')
+  const { guests_reset } = await import('./http_guest_gate')
+  const guests = guests_reset()
+  try {
+    const shared = await board_new('Shared')
+    const other = await board_new('Other')
+    const admit = (board: string, name: string) => {
+      const invite = guests.invite_create(board)
+      const knock = guests.knock(invite.code, name, [], null)
+      if (typeof knock === 'string') throw new Error(knock)
+      const guest = guests.admit(board, knock.id)
+      if (typeof guest === 'string') throw new Error(guest)
+      return guest
+    }
+
+    for (let i = 0; i < guests_total_max - 1; i += 1) admit(shared, `Guest ${i}`)
+    const kept = admit(other, 'Other Guest')
+    const pending = guests.invite_create(shared)
+    const waiting = guests.knock(pending.code, 'Waiting', [], null)
+    if (typeof waiting === 'string') throw new Error(waiting)
+    guests.invite_create(shared)
+
+    expect((await post('/api/sessions/delete', { session: shared })).status).toBe(200)
+
+    const invite = guests.invite_create(other)
+    const knock = guests.knock(invite.code, 'New Guest', [], null)
+    if (typeof knock === 'string') throw new Error(knock)
+    expect(typeof guests.admit(other, knock.id)).toBe('object')
+    expect(guests.list(shared)).toEqual([])
+    expect(guests.knocks_waiting(shared)).toEqual([])
+    expect(guests.invites_active(shared)).toEqual([])
+    expect(guests.list(other).map((guest) => guest.id)).toContain(kept.id)
+  } finally {
+    guests_reset()
+  }
+})

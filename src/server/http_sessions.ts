@@ -18,6 +18,7 @@ import {
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import { guests_store } from './http_guest_gate'
 
 const name_problem = `Send a name of 1 to ${board_name_length_max} characters on one line.`
 
@@ -242,6 +243,7 @@ export async function session_delete_route(request: Request, registry: BoardRegi
 
   if (result === 'not_found') return lookup_error({ kind: 'not_found' })
 
+  guests_store().end_board(id)
   assert(result === 'removed', 'cleanup completed before the acknowledgement')
   assert(registry.board_open(id) === null, 'the deleted room is closed')
   return json_no_store({ deleted: id })
