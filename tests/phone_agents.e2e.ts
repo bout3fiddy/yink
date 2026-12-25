@@ -86,6 +86,22 @@ async function offer_fits(offer: Locator, viewport = upright) {
   }
 }
 
+// Nothing of the chat behind shows through the offer. On 2026-12-25 the composer's microphone
+// stood over the last agent's press: here each point over the field is the sheet's own.
+async function offer_covers(page: Page, offer: Locator) {
+  const voice = page.locator('.chat__composer .chat__voice[data-holdable]')
+  await expect(voice).toHaveCount(1)
+  const under = await box(voice)
+  const sheet = await box(offer)
+  const [x, y] = [under.x + under.width / 2, under.y + under.height / 2]
+  expect(y).toBeGreaterThan(sheet.y)
+  const covered = await offer.evaluate(
+    (one, [x, y]) => one.contains(document.elementFromPoint(x, y)),
+    [x, y] as const,
+  )
+  expect(covered).toBe(true)
+}
+
 // The last words of the thread are wholly in sight, above the bar in the field's place.
 async function last_in_sight(page: Page, last: Locator, bar: Locator) {
   await rested(page)
@@ -112,6 +128,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
 
   try {
     await start_disposable(root)
+    // The microphone that can be flicked stands above what is beside it.
+    command(root, 'feature-on', '--name', 'hold_record')
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
@@ -139,6 +157,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     ])
     await rested(page)
     await offer_fits(offer)
+    await offer_covers(page, offer)
     await expect(plus).toHaveAttribute('aria-expanded', 'true')
     await expect(plus).toHaveCSS('background-color', closed)
     await expect(plus.locator('svg')).toHaveCSS('transform', 'none')

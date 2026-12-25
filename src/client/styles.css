@@ -3329,10 +3329,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 
 /* The composer is a bone well. The caret says it is being typed in; reached by keys, it takes
-   the ring. */
+   the ring. It is one layer: its microphone and menus, at 2 within it, stay under a sheet that
+   rises over the chat. */
 .chat__composer {
   display: flex;
   position: relative;
+  z-index: 1;
   flex-direction: column;
   border-radius: var(--corner-card);
   corner-shape: var(--corner);
