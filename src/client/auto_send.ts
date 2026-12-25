@@ -365,7 +365,10 @@ export class AutoSend {
     if (pressed_last) return take.stop()
 
     this.asked = null
-    if (!this.spoke) return microphone.close()
+    if (!this.spoke) {
+      const heard = was.chat ? this.ear.heard() : null
+      if (heard === null || !voiced(heard)) return microphone.close()
+    }
 
     this.spoke = false
     const owed: Owed = {
