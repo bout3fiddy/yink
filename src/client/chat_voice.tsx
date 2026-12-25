@@ -428,8 +428,8 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     ...controls,
     raw,
     ...holds,
-    // Whether the recorder still has sound that is not with the chat.
-    capturing: capture.phase !== 'idle',
+    // Whether the recorder still has this chat's sound that is not with the chat yet.
+    capturing: capture.phase !== 'idle' && (capture.phase !== 'saving' || here),
     send: () => recorder.finish(composer.send),
     recording: capture.phase === 'recording',
     ...recording_on(recorder, composer.send),
