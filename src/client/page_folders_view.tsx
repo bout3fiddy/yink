@@ -122,10 +122,21 @@ export function page_file(editor: Editor, tree: FolderTree, page: string, folder
 
 // The rail's filing of the tree, so the rail's own gestures move pages and folders: a folder is
 // a project and a page a board, by an id a board could have, given in the board's order.
-function filing_of(tree: FolderTree, listed: readonly PageListed[]) {
-  const key = (n: number) => (n + 1).toString(16).padStart(16, '0')
-  const keys = new Map(listed.map((page, n) => [page.id, key(n)]))
-  const pages = new Map(listed.map((page, n) => [key(n), page.id]))
+function filing_of(
+  tree: FolderTree,
+  listed: readonly PageListed[],
+  keying: { readonly by_page: Map<string, string>; next: number },
+) {
+  const key_for = (id: string) => {
+    const known = keying.by_page.get(id)
+    if (known !== undefined) return known
+    const made = keying.next.toString(16).padStart(16, '0')
+    keying.next += 1
+    keying.by_page.set(id, made)
+    return made
+  }
+  const keys = new Map(listed.map((page) => [page.id, key_for(page.id)]))
+  const pages = new Map(listed.map((page) => [keys.get(page.id)!, page.id]))
   const named = (id: string) => keys.get(id)!
   const filing: Filing = {
     projects: tree.folders.map((one) => ({
@@ -153,6 +164,40 @@ function tree_of(filing: Filing, pages: ReadonlyMap<string, string>): FolderTree
   }
   assert(filing.projects.every((one) => one.parent === undefined), 'folders are one level deep')
   return tree
+}
+
+function filing_current(
+  filing: Filing,
+  current: Filing,
+  pages: ReadonlyMap<string, string>,
+): Filing {
+  const seen = new Set<string>()
+  const take = (ids: readonly string[]) =>
+    ids.filter((id) => {
+      if (!pages.has(id) || seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+  const projects = filing.projects.flatMap((project) => {
+    const here = current.projects.find((one) => one.id === project.id)
+    return here === undefined ? [] : [{ ...here, boards: take(project.boards) }]
+  })
+  for (const project of current.projects) {
+    if (!projects.some((one) => one.id === project.id)) {
+      projects.push({ ...project, boards: take(project.boards) })
+    }
+  }
+  const loose = take(filing.loose)
+  const missing = [...current.projects.flatMap((one) => one.boards), ...current.loose]
+  for (const id of missing) {
+    if (!pages.has(id) || seen.has(id)) continue
+    seen.add(id)
+    const project = current.projects.find((one) => one.boards.includes(id))
+    if (project === undefined) loose.push(id)
+    else projects.find((one) => one.id === project.id)!.boards.push(id)
+  }
+  assert(seen.size === pages.size, 'every page is shown once')
+  return { projects, loose }
 }
 
 // A move kept: the pages it put elsewhere, and the folders, if their order changed.
@@ -186,7 +231,8 @@ type TreeProps = {
 
 export function PagesTree(props: TreeProps) {
   const { editor, tree, listed, editable } = props
-  const map = useMemo(() => filing_of(tree, listed), [tree, listed])
+  const keying = useRef({ by_page: new Map<string, string>(), next: 1 })
+  const map = useMemo(() => filing_of(tree, listed, keying.current), [tree, listed, keying])
   const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
   const [menu, menu_set] = useState<Held | null>(null)
   const [nav, nav_set] = useState<HTMLElement | null>(null)
@@ -201,11 +247,17 @@ export function PagesTree(props: TreeProps) {
     folded: (id) => !opened(id),
     unfold: (id) => fold(id, true),
     rise: () => {},
-    place: (_held, _from, _to, next) => tree_keep(editor, tree, tree_of(next, map.pages)),
+    place: (_held, _from, _to, next) =>
+      tree_keep(
+        editor,
+        tree,
+        tree_of(filing_current(next, map.filing, map.pages), map.pages),
+      ),
     menu: menu_set,
     flat: true,
   })
-  const shown = drag?.filing ?? map.filing
+  const shown =
+    drag === null ? map.filing : filing_current(drag.filing, map.filing, map.pages)
   const parts = { props, map, drag, menu, menu_set, opened, fold }
   return (
     <nav
