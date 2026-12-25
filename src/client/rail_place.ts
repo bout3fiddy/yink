@@ -132,6 +132,32 @@ export function place_last(filing: Filing, held: Held, to: string | null): Place
   return { to, index: without(there, held.id).length }
 }
 
+export function place_found(filing: Filing, held: Held): Place | null {
+  if (held.kind === 'board') {
+    const to = project_of(filing.projects, held.id)?.id ?? null
+    const index = list_of(filing, to).indexOf(held.id)
+    return index < 0 ? null : { to, index }
+  }
+
+  const project = filing.projects.find((one) => one.id === held.id)
+
+  if (project === undefined) return null
+
+  const to = project.parent ?? null
+  const index = projects_in(filing.projects, to).findIndex((one) => one.id === held.id)
+  return index < 0 ? null : { to, index }
+}
+
+export function place_fit(filing: Filing, held: Held, place: Place): Place {
+  const to =
+    place.to !== null && filing.projects.some((one) => one.id === place.to) ? place.to : null
+  const there =
+    held.kind === 'board'
+      ? without(list_of(filing, to), held.id)
+      : projects_in(filing.projects, to).filter((one) => one.id !== held.id)
+  return { to, index: Math.min(place.index, there.length) }
+}
+
 // The filing with the held one in `place`.
 export function filing_with(filing: Filing, held: Held, place: Place): Filing {
   if (held.kind === 'board') return board_placed(filing, held.id, place.to, place.index)

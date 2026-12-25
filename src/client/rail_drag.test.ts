@@ -1,0 +1,80 @@
+import { expect, jest, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Filing } from '../shared/board_project'
+import { use_rail_drag, type Drag } from './rail_drag'
+import { browser_install } from './todo_sheet.test'
+const a = 'a'.repeat(16); const c = 'c'.repeat(16); const added = 'd'.repeat(16)
+const base: Filing = { projects: [], loose: [a, c] }; let live = base
+const pointer = (type: string, y: number, target: any) => {
+  const event = new Event(type)
+  Object.defineProperties(event, { target: { value: target }, button: { value: 0 },
+    isPrimary: { value: true }, pointerId: { value: 1 }, clientX: { value: 10 },
+    clientY: { value: y } })
+  return event
+}
+test('a held row latches beside a row added during the hold', async () => {
+  jest.useFakeTimers()
+  const env = browser_install()
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 1; const win = window as any
+  win.requestAnimationFrame = (cb: FrameRequestCallback) => (frames.set(next, cb), next++)
+  win.cancelAnimationFrame = (id: number) => void frames.delete(id)
+  const rows: any[] = []
+  const box = { top: 0, bottom: 1000, left: 0, right: 100, width: 100, height: 1000 }
+  const nav = Object.assign(new EventTarget(), {
+    setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+    querySelectorAll: () => rows, contains: () => true,
+    getBoundingClientRect: () => box,
+    clientTop: 0, scrollTop: 0,
+  }) as unknown as HTMLElement
+  const row = (id: string, top: number) => {
+    const el = env.doc.createElement('LI')
+    Object.defineProperties(el, { dataset: { value: { board: id } },
+      closest: { value: () => null }, offsetTop: { value: top },
+      offsetHeight: { value: 40 }, offsetParent: { value: nav } })
+    rows.push(el)
+  }
+  row(a, 0); row(c, 40)
+  let drag: Drag | null = null; let placed: Filing | null = null
+  const reconcile = (shown: Filing): Filing => ({
+    projects: shown.projects,
+    loose: shown.loose.includes(added) ? shown.loose : [...shown.loose, added],
+  })
+  const wiring = {
+    get filing() { return live }, stand: null, folded: () => false, unfold() {}, rise() {},
+    place: (_held: any, _from: any, _to: any, nextFiling: Filing) => { placed = nextFiling },
+    menu() {}, reconcile,
+  } as any
+  function Harness() {
+    drag = use_rail_drag(nav, wiring)
+    return null
+  }
+  const holder = env.doc.createElement('DIV'); env.doc.body.appendChild(holder)
+  const root = createRoot(holder as unknown as Element); const flush = async () => {
+    let failure: unknown = null
+    await act(async () => {
+      const jobs = [...frames.values()]; frames.clear()
+      for (const job of jobs) { try { job(0) } catch (error) { failure = error } }
+    })
+    return failure
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    const target = { closest: (s: string) => s === '.rail__link' ? target
+      : s === '[data-board]' ? { dataset: { board: a } } : null }
+    nav.dispatchEvent(pointer('pointerdown', 20, target))
+    await act(async () => { jest.advanceTimersByTime(350) })
+    expect(drag).not.toBeNull()
+    live = reconcile(base)
+    row(added, 80)
+    nav.dispatchEvent(pointer('pointermove', 90, nav)); expect(await flush()).toBeNull()
+    nav.dispatchEvent(pointer('pointermove', 110, nav)); expect(await flush()).toBeNull()
+    nav.dispatchEvent(pointer('pointermove', 70, nav)); expect(await flush()).toBeNull()
+    await act(async () => { nav.dispatchEvent(pointer('pointerup', 0, nav)) })
+    expect(placed).not.toBeNull(); expect(placed!.loose).toEqual([c, a, added])
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    env.restore(); jest.useRealTimers()
+  }
+})

@@ -16,6 +16,8 @@ import type { Filing } from '../shared/board_project'
 import { laid_top, reflow } from './motion'
 import {
   filing_with,
+  place_fit,
+  place_found,
   place_last,
   place_of,
   place_over,
@@ -62,6 +64,8 @@ export type DragWiring = {
 
   // Opens the menu of a row, or with null closes whichever is open.
   menu(held: Held | null): void
+
+  reconcile?(shown: Filing): Filing
 
   // One level only, as a board's folders of pages are: a project is never put in another.
   flat?: boolean
@@ -238,12 +242,28 @@ class Slide {
     const lifted = this.lifted
     const holding = press !== null && press.phase !== 'waiting'
     assert(holding && lifted !== null, 'only a held one latches')
-    const { stand } = this.wired.current
+    const held = press.held
+    const { stand, reconcile } = this.wired.current
+    const lifted_now = reconcile === undefined ? lifted : reconcile(lifted)
+    const shown = this.shown?.filing ?? lifted_now
+    let basis = reconcile === undefined ? shown : reconcile(shown)
+
+    if (held.kind === 'project' && !basis.projects.some((one) => one.id === held.id)) {
+      const project = shown.projects.find((one) => one.id === held.id)
+      if (project !== undefined) basis = { ...basis, projects: [...basis.projects, project] }
+    }
+
+    const from = place_found(lifted_now, held)
+    const current = place_found(basis, held) ?? place_fit(basis, held, this.at)
+    this.lifted = lifted_now
+
+    if (from !== null) this.from = from
 
     if (rising) {
       // Risen a level, the rows of both glide from where they were to where they stand.
       this.spring_to('rise', () => relist(this.nav, () => this.wired.current.rise()))
-      this.reveal(press.held, lifted, null, true)
+      this.at = current
+      this.reveal(held, basis, null, true)
       return
     }
 
@@ -251,15 +271,15 @@ class Slide {
 
     // Over itself it stays where it latched, and a folded project it is in keeps opening.
     if (hit === null) {
-      this.reveal(press.held, lifted, this.shown?.target ?? null, false)
+      this.at = current
+      this.reveal(held, basis, this.shown?.target ?? null, false)
       return
     }
 
-    const over = place_over(lifted, press.held, hit.over, hit.lower, stand)
-    const nested = this.wired.current.flat === true && press.held.kind === 'project'
+    const over = place_over(basis, held, hit.over, hit.lower, stand)
+    const nested = this.wired.current.flat === true && held.kind === 'project'
     const place = nested && over !== null && over.to !== null ? null : over
-
-    if (place !== null) this.at = place
+    this.at = place ?? current
 
     const target =
       hit.over.kind === 'project' && place !== null && place.to === hit.over.id && place.index === 0
@@ -272,7 +292,7 @@ class Slide {
       this.spring_to(null, () => {})
     }
 
-    this.reveal(press.held, lifted, target, false)
+    this.reveal(held, basis, target, false)
   }
 
   // Shows the held one at `this.at`, when that, the target or rising has changed.

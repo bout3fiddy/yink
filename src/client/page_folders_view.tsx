@@ -243,6 +243,7 @@ export function PagesTree(props: TreeProps) {
   const fold = (id: string, open: boolean) => folds_set((all) => ({ ...all, [id]: open }))
   const drag = use_rail_drag(editable ? nav : null, {
     filing: map.filing,
+    reconcile: (shown) => filing_current(shown, map.filing, map.pages),
     stand: null,
     folded: (id) => !opened(id),
     unfold: (id) => fold(id, true),
