@@ -2116,13 +2116,14 @@ class AgentHost {
   }
 
   private async leave_and_end(code: number, why: string) {
+    let left = false
     try {
-      await leave(this.place, this.binding)
+      left = await leave(this.place, this.binding)
     } catch {
       // The board's data directory may already be gone; still exit cleanly.
     }
 
-    this.end(code, why)
+    this.end(code, why, left ? 'removed' : 'kept')
   }
 
   // The binding goes with the host, unless it is kept for the host taking over.
@@ -2277,14 +2278,17 @@ async function earlier_read(
 
 // The host leaves the board when it ends on its own, so no chip is left for an agent gone.
 async function leave(place: Place, binding: Binding | null) {
-  if (binding === null) return
+  if (binding === null) return true
 
   const roster = await members(place)
 
-  if (roster === null || !roster.members.some((member) => member.id === binding.owner)) return
+  if (roster === null) return false
+
+  if (!roster.members.some((member) => member.id === binding.owner)) return true
 
   const fields = { session: place.session, member: binding.owner, revision: roster.revision }
-  await membership_command('revoke', membership_options(fields))
+  const result = await membership_command('revoke', membership_options(fields))
+  return result.kind === 'success'
 }
 
 type Listing = { names: Map<string, string> }
