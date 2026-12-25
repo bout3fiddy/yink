@@ -412,10 +412,12 @@ export class AutoSend {
 
     const key = owed.voice_key ?? chat.voice_key
     const ink = owed.ink.filter((id) => this.ink.has(id))
+    const sig = this.host.signal()
     this.owed = null
     this.sending = true
     try {
       const picture = await this.picture(editor, ink, this.marked(editor, ink))
+      if (sig.aborted || !this.active) return
       const current = this.chat
       if (current === null || current.voice === null) return
       if ((current.chat_id ?? null) !== owed.chat_id || current.lane !== owed.lane) return
@@ -500,7 +502,9 @@ export class AutoSend {
     marked: readonly TLShapeId[],
   ): Promise<boolean> {
     const ids = [...ink, ...marked].slice(0, selection_count_max)
+    const sig = this.host.signal()
     const picture = await this.picture(editor, ink, marked)
+    if (sig.aborted || !this.active) return false
     let selection: Selection | undefined
     try {
       selection = selection_of(editor, this.session, ids)

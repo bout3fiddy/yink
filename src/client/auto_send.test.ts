@@ -585,3 +585,67 @@ test('a drawing-only take closed by the linger is kept and goes by itself', asyn
     auto.dispose()
   }
 })
+
+test('a kept recording is not sent after its auto-send is disposed', async () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  const state = { phase: 'idle' }
+  const heard: Heard = { quiet: 0, speaking: true, done: null, words: 'words' }
+  const take = {
+    phase: { get: () => state.phase },
+    held: { get: () => [] as { id: string }[] },
+    sends_itself: false,
+    start: () => { state.phase = 'running' },
+    stop: () => { state.phase = 'idle' },
+    sent: () => {},
+    discard: () => {},
+  }
+  const auto = new AutoSend(
+    'default',
+    { editor: { store: { listen: () => () => {} } }, take } as never,
+    {
+      ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+      signal: () => new AbortController().signal,
+      elapsed_ms: () => now,
+      every: (_ms, run) => {
+        judge = run
+        return () => {}
+      },
+    },
+  )
+  type Chat = NonNullable<AutoSend['chat']>
+  const chat: { -readonly [Key in keyof Chat]: Chat[Key] } = {
+    free: true, agents: [], lane: null, voice: null,
+    chat_id: 'chat', voice_key: 'key',
+    aside: async () => ({ kind: 'sent' }),
+  }
+  auto.chat = chat
+  let sent = 0
+  auto.microphone = {
+    send: () => {},
+    restart: () => {},
+    close: () => { auto.microphone = null },
+    keep: async () => {
+      auto.microphone = null
+      return 'key'
+    },
+  }
+  const tick = async () => {
+    now += 100
+    judge!()
+    await microtasks_drain()
+  }
+  try {
+    await tick()
+    state.phase = 'running'
+    await tick()
+    chat.voice = () => { sent += 1 }
+    now += 100
+    judge!()
+    auto.dispose()
+    await microtasks_drain()
+    expect(sent).toBe(0)
+  } finally {
+    auto.dispose()
+  }
+})
