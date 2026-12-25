@@ -134,3 +134,41 @@ test('closing questions keep their thumbs in every list the chat renders', () =>
     })
   }
 })
+
+test("a question under a quote or a table is read as the agent's own words", () => {
+  const table = '| Page | State |\n|---|---|\n| Home | ready |'
+  const quoted = '> Make it blue'
+  const longer = 'Done.\n\n> Make it blue,\n> on the phone too\nThat is in. Shall I deploy it?'
+
+  for (const text of [
+    `${quoted}\nShall I deploy it?`,
+    longer,
+    '> Shall I build it?\nIt is built. Shall I deploy it?',
+    `${table}\nShall I deploy it?`,
+  ]) {
+    const read = answer_yes(text)
+    expect(read?.asks).toEqual([{ text: 'Shall I deploy it?' }])
+    expect(read?.spoken).toBe(true)
+  }
+
+  expect(answer_yes(`${quoted}\nShall I deploy it?`)?.lead).toBe(quoted)
+  expect(answer_yes(`${table}\nShall I deploy it?`)?.lead).toBe(table)
+  expect(answer_yes(longer)?.lead).toContain('> on the phone too')
+
+  for (const asked of [
+    'Shall I deploy it?\n> Noted.',
+    'Shall I deploy it?\n> Shall I update the docs?',
+  ]) {
+    expect(answer_yes(asked)?.asks).toEqual([{ text: 'Shall I deploy it?' }])
+    expect(answer_yes(asked)?.lead).toBe(asked)
+  }
+
+  for (const text of [
+    '> Shall I deploy it?',
+    'You wrote:\n> Shall I deploy it?',
+    '> Make it blue\nThat is in.\n> Done. Shall I deploy it?',
+    'That is in.\n| Asked |\n|---|\n| Shall I deploy it? |',
+    '| Asked | State |\n|---|---|\n| Shall I deploy it? | open |',
+    'Done.\n\nComments on shapes:\n1. [shape:a] Done. Shall I deploy it?',
+  ]) expect(answer_yes(text)).toBeNull()
+})

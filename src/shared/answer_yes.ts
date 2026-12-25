@@ -182,7 +182,64 @@ const offer_pattern = new RegExp(
 const either_pattern = /\b(?:or|which|what|how|where|who)\b/iu
 const spoken_parts_max = 3
 
-// Read where an answer closes: its last few paragraphs, never code, a quote or a table.
+// The lines the chat draws as blocks of their own: a quote's, from the ">" it opens with,
+// and a table's rows, from its head over the rule under it. A bar with no rule under it is
+// words, as the chat draws it.
+const quote_line_pattern = /^ {0,3}>/u
+const table_rule_pattern = /^ *\|(?: *:?-+:? *\|)+ *(?::?-+:? *)?$/
+const bar_line = (line: string): boolean => line.trimStart().startsWith('|')
+
+const drawn_of = (lines: readonly string[]): boolean[] => {
+  const drawn = lines.map((line) => quote_line_pattern.test(line))
+  let at = 0
+
+  while (at < lines.length) {
+    if (drawn[at] === true) {
+      at += 1
+      continue
+    }
+
+    const head = lines[at] ?? ''
+    const rule = lines[at + 1] ?? ''
+    const table =
+      head.trimStart().startsWith('|') && rule.includes('|') && table_rule_pattern.test(rule)
+
+    if (table) {
+      while (at < lines.length && bar_line(lines[at] ?? '')) {
+        drawn[at] = true
+        at += 1
+      }
+      continue
+    }
+
+    at += 1
+  }
+
+  assert(drawn.length === lines.length, 'every line is drawn or words')
+  return drawn
+}
+
+// Where a paragraph's own words begin: the chat's blocks over them and none under them, for
+// under them there is no place to cut, so null keeps them whole in the lead.
+const own_at = (part: string): number | null => {
+  const lines = part.split('\n')
+  const drawn = drawn_of(lines)
+  let start = 0
+
+  while (start < drawn.length && drawn[start] === true) start += 1
+  let at = start
+
+  while (at < drawn.length && drawn[at] === false) at += 1
+  assert(start <= at && at <= drawn.length, 'the blocks stand over the words read')
+  if (at < drawn.length) return null
+
+  const cut = start === 0 ? 0 : lines.slice(0, start).join('\n').length + 1
+  assert(cut <= part.length + 1, 'the blocks end within their paragraph')
+  return cut
+}
+
+// Read where an answer closes: its last few paragraphs of the agent's own words, as the chat
+// draws them: never code, and a quote's or a table's lines are blocks of their own.
 function answer_spoken(text: string): YesAnswer | null {
   const parts = code_marked(text.split('\n')).join('\n').split(/(?:\r?\n){2,}/u)
   assert(parts.length > 0, 'an answer has a last paragraph')
@@ -194,12 +251,16 @@ function answer_spoken(text: string): YesAnswer | null {
 
   const own = offers_read(last)
   const said = said_read(last)
+  const cut = own_at(last) ?? -1
   const only =
+    cut >= 0 &&
     !last.includes('](') &&
     own.length > 0 &&
     said.length === own.length &&
     said.every((one, index) => one === own[index])
-  const lead = only ? text.slice(0, text.length - last.length).trimEnd() : text
+  const lead = only ? text.slice(0, text.length - last.length + cut).trimEnd() : text
+  assert(!only || text.startsWith(lead), 'the lead is where the answer begins')
+  assert(lead.length <= text.length, 'the lead is part of the answer')
   assert(text.endsWith(last) || !only, 'the paragraph that asks is the last')
   assert(asks.every((ask) => yes_text_valid(ask.text)), 'a question read can be sent back')
   return { lead, asks, spoken: true }
@@ -223,11 +284,14 @@ const words_bare = (text: string) => {
 function said_read(part: string): string[] {
   assert(!part.includes('\n\n'), 'a paragraph is read at a time')
 
-  if (/^\s*(?:```|>|\||Comments on shapes:)/u.test(part)) return []
+  if (/^\s*(?:```|Comments on shapes:)/u.test(part)) return []
 
-  const lines = part
-    .split('\n')
+  const raw = part.split('\n')
+  const drawn = drawn_of(raw)
+  const lines = raw
+    .filter((_, index) => !drawn[index])
     .map((line) => words_bare(line).replace(/^(?:[-*+•]|\d{1,3}[.)])[ \t]+/u, ''))
+  assert(lines.length <= raw.length, 'the chat draws the lines that are not read')
   const said = lines.flatMap((line) => line.split(/(?<=[.!?:;]) +/u))
   assert(said.length >= lines.length, 'every line says something, if nothing')
   return said
