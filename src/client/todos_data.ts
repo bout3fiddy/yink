@@ -99,7 +99,7 @@ async function poll_loop(): Promise<void> {
     try {
       const response = await todos_read(since, abort.signal, since_epoch)
       if (abort.signal.aborted) return
-      if (response.status === 404) {
+      if (response.status === 404 || response.status === 401 || response.status === 403) {
         publish({ phase: 'closed', state: null })
         return
       }
@@ -197,6 +197,12 @@ async function post_action(payload: Record<string, unknown>): Promise<MutationRe
       cache: 'no-store',
       signal: AbortSignal.timeout(request_timeout_ms),
     })
+    if (response.status === 401 || response.status === 403) {
+      const refusal = (await response.json().catch(() => null)) as { message?: string } | null
+      stop_poll()
+      publish({ phase: 'closed', state: null })
+      return { ok: false, message: refusal?.message ?? 'Could not save that change.' }
+    }
     const body = (await response.json()) as {
       state?: unknown
       item?: TodoItem
