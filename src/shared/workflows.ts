@@ -27,6 +27,8 @@ export const workflows_count_max = 32
 // A workflow's panel keeps its latest chats; one let go stays in the board's own chat.
 export const workflow_chats_max = 8
 export const workflow_runs_max = 64
+export const run_cause_length_max = 69
+export const workflow_retired_causes_max = 16_384
 export const workflow_name_code_points_max = 60
 export const workflow_recipe_code_points_max = 3000
 export const workflow_done_code_points_max = 120
@@ -76,6 +78,7 @@ export type Workflow = {
   // What done means for it, in a line, as its agent wrote it: shown where the person chooses
   // that it runs until it is done, and told to each run.
   readonly done_means?: string
+  readonly retired_causes?: readonly string[]
 }
 
 // What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
@@ -450,6 +453,15 @@ function workflow_valid(value: unknown): value is Workflow {
         w.chats.length <= workflow_chats_max &&
         w.chats.every((chat) => member_label_valid(chat)) &&
         new Set(w.chats).size === w.chats.length)) &&
+    (w.retired_causes === undefined ||
+      (Array.isArray(w.retired_causes) &&
+        w.retired_causes.every(
+          (cause) =>
+            typeof cause === 'string' &&
+            /^(play|due):/u.test(cause) &&
+            cause.length <= run_cause_length_max,
+        ) &&
+        new Set(w.retired_causes).size === w.retired_causes.length)) &&
     Number.isSafeInteger(w.created_at_ms)
   )
 }
@@ -503,6 +515,8 @@ export function workflows_state_valid(value: unknown): value is WorkflowState {
     Array.isArray(runs) &&
     runs.length <= workflow_runs_max &&
     runs.every(run_valid) &&
-    new Set(runs.map((r) => r.request_id)).size === runs.length
+    new Set(runs.map((r) => r.request_id)).size === runs.length &&
+    workflows.reduce((count, w) => count + (w.retired_causes?.length ?? 0), 0) <=
+      workflow_retired_causes_max
   )
 }

@@ -12,6 +12,8 @@ import {
   type ZoneOffset,
 } from './workflow_schedule'
 import {
+  run_cause_length_max,
+  workflow_retired_causes_max,
   workflow_runs_max,
   workflows_state_valid,
   type Run,
@@ -28,8 +30,8 @@ export type RunDecision = {
   readonly by: RunBy
 }
 
-// A run is written as starting before its request is queued. The oldest ended runs make room.
-// A cause decided already, a play's key given again by whoever, is the run it made.
+// A run is written as starting before its request is queued. The oldest ended runs make room,
+// and their play keys are kept: a key already decided is the run it made, or no new run.
 type Decided =
   | { readonly ok: true; readonly state: WorkflowState; readonly run: Run }
   | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
@@ -55,13 +57,38 @@ export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: 
 
   if (prior !== undefined) return { ok: true, state, run: prior }
 
+  if (workflow.retired_causes?.includes(decision.cause)) {
+    return decline('invalid', 'That key has already run this workflow.')
+  }
+
   const runs = state.runs.slice()
+  let workflows = state.workflows
 
   if (runs.length >= workflow_runs_max) {
     const index = runs.findIndex((r) => r.phase === 'ended')
 
     if (index < 0) return decline('runs_full', `At most ${workflow_runs_max} runs at once.`)
 
+    const gone = runs[index]!
+    if (gone.cause.startsWith('play:')) {
+      if (gone.cause.length > run_cause_length_max) {
+        return decline('runs_full', 'A play key is too long to keep.')
+      }
+
+      const retired = state.workflows.reduce(
+        (count, w) => count + (w.retired_causes?.length ?? 0),
+        0,
+      )
+      if (retired >= workflow_retired_causes_max) {
+        return decline('runs_full', 'The workflows have kept all the play keys they can.')
+      }
+
+      workflows = state.workflows.map((w) =>
+        w.id === gone.workflow
+          ? { ...w, retired_causes: [...(w.retired_causes ?? []), gone.cause] }
+          : w,
+      )
+    }
     runs.splice(index, 1)
   }
 
@@ -72,7 +99,7 @@ export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: 
     started_at_ms: now_ms,
     outcome: null,
   }
-  const next = { ...state, version: state.version + 1, runs: [...runs, run] }
+  const next = { ...state, version: state.version + 1, runs: [...runs, run], workflows }
   assert(workflows_state_valid(next), 'a decided run keeps the state valid')
   return { ok: true, state: next, run }
 }

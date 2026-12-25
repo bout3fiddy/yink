@@ -187,3 +187,45 @@ test('a workflow bounded to a dateline-skipped day moves on without crashing', (
   expect(fired.decided).toEqual([])
   expect(due_of(fired.state)).toBe(Date.UTC(2012, 0, 5, 10))
 })
+
+test('a replayed play key decides nothing new once its run is let go', async () => {
+  const { run_decide, run_end, run_started } = await import('./workflow_runs')
+  let state = daily()
+  const workflow = state.workflows[0]!.id
+  const played = (key: string) => {
+    const made = run_decide(
+      state,
+      { ...ids(), workflow, cause: `play:${key}`, by: { kind: 'person' } },
+      1000,
+    )
+    if (!made.ok) throw new Error(made.message)
+    const started = run_started(made.state, made.run.id)
+    state = run_end(started, made.run.id, {
+      outcome: 'done',
+      title: null,
+      output: 'Done.',
+      steps: [],
+      ended_at_ms: 1001,
+    })
+    return made.run.id
+  }
+
+  const stable = played('stable')
+  const kept = run_decide(
+    state,
+    { ...ids(), workflow, cause: 'play:stable', by: { kind: 'person' } },
+    1000,
+  )
+  expect(kept.ok && kept.run.id).toBe(stable)
+
+  for (let n = 0; n < workflow_runs_max * 2; n += 1) played(`later${n}`)
+
+  expect(state.runs.some((run) => run.id === stable)).toBe(false)
+  const replay = run_decide(
+    state,
+    { ...ids(), workflow, cause: 'play:stable', by: { kind: 'person' } },
+    1000,
+  )
+  expect(replay.ok).toBe(false)
+  expect(state.runs).toHaveLength(workflow_runs_max)
+})
