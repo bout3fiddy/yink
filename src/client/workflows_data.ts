@@ -92,7 +92,6 @@ async function read_once(): Promise<number | null> {
     if (since !== null && unchanged_since(body, since)) return quiet()
 
     if (workflows_state_valid(body)) {
-      if (feed.state !== null && body.version < feed.state.version) return quiet()
       if (feed.phase === 'current' && feed.state.version === body.version) return quiet()
 
       publish({ phase: 'current', state: body })

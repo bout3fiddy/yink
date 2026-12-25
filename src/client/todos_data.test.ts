@@ -203,3 +203,55 @@ test('a page too old to read an answer says so, keeps its list, and waits to ask
     env.restore()
   }
 })
+
+// A restored computer answers with the state it has now, even when its version went back.
+test('a restored answer replaces the held workflows and a later write is shown', async () => {
+  const env = browser_install()
+  const fetch_before = globalThis.fetch
+  const kept = {
+    id: 'fedcba9876543210', board: 'default', recipe: 'Do it.', schedule: null, created_at_ms: 1,
+  }
+  const flow = (version: number, name: string) => ({
+    version, cursor: 0, runs: [], workflows: [{ ...kept, name }],
+  })
+  let current = flow(57, 'Before restore')
+  globalThis.fetch = Object.assign(
+    async (input: unknown, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        current = flow(41, 'Changed after restore')
+        return Response.json({ state: current })
+      }
+      const since = new URL(String(input), 'http://yink.test').searchParams.get('since')
+      const unchanged = since !== null && Number(since) === current.version
+      return Response.json(unchanged ? { version: current.version, unchanged } : current)
+    },
+    { preconnect: fetch_before.preconnect },
+  ) as typeof fetch
+  const { workflow_schedule } = await import('./workflows_data')
+  let seen!: ReturnType<typeof use_workflows>
+  const shown = () => [seen.state?.version, seen.state?.workflows.map((one) => one.name)]
+  function Probe() {
+    seen = use_workflows(true)
+    return null
+  }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)))
+  const ask = { days: [1], from: null, until: null, done: false, on: true }
+  try {
+    await act(async () => root.render(createElement(Probe)))
+    await settled()
+    expect(shown()).toEqual([57, ['Before restore']])
+    current = flow(40, 'After restore')
+    seen.retry()
+    await settled()
+    expect(shown()).toEqual([40, ['After restore']])
+    await act(async () => {
+      await workflow_schedule('fedcba9876543210', { ...ask, minute: 600 })
+    })
+    expect(shown()).toEqual([41, ['Changed after restore']])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
