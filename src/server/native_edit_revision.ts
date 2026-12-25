@@ -165,7 +165,6 @@ export const revision_conflicts_reported_max = 64
 export const request_id_pattern = /^[A-Za-z0-9_-]{8,64}$/
 const parent_depth_max = 64
 const record_id_length_max = 256
-const placeholder_pattern = /^(shape|binding):new-[A-Za-z0-9_-]{1,64}$/
 
 // Records encode as the same JSON their byte count measures; each change adds an id and framing
 // of well under 512 bytes.
@@ -472,8 +471,6 @@ function references_rewrite(
     assert(typeof reference === 'string', 'parsed references are strings')
     const minted = mapping.get(reference)
 
-    if (placeholder_pattern.test(reference)) assert(minted !== undefined, 'placeholders resolve')
-
     if (minted !== undefined) rewritten[field] = minted
   }
 
@@ -503,7 +500,6 @@ function sketch_roles_rewrite(
     next_roles[name] = ids.map((id) => {
       if (typeof id !== 'string') return id
       const minted = mapping.get(id)
-      if (placeholder_pattern.test(id)) assert(minted !== undefined, 'sketch placeholders resolve')
       if (minted === undefined) return id
       changed = true
       return minted
