@@ -236,3 +236,61 @@ test('the pairing and status endpoints describe the board', async () => {
   expect(status.pen_connected).toBe(false)
   expect(status.stage_connected).toBe(false)
 })
+
+test('switching multiplayer off ends guest leases and deleting a board frees places', async () => {
+  const { feature_switch } = await import('../cli/features_kept')
+  const { guest_header } = await import('../shared/multiplayer')
+  const { guests_reset, guests_store } = await import('./http_guest_gate')
+  const { settings_serve } = await import('./http_settings')
+  const home = fs.mkdtempSync(path.join(directory, 'guest-feature-'))
+  settings_serve(home)
+  guests_reset()
+  const guests = guests_store()
+  const id = board_default_id
+  const { code } = guests.invite_create(id)
+  const knock = guests.knock(code, 'Sam', [], null)
+  if (typeof knock === 'string') throw new Error(knock)
+  const admitted = guests.admit(id, knock.id)
+  if (typeof admitted === 'string') throw new Error(admitted)
+  const polled = guests.knock_poll(knock.id, knock.secret)
+  if (polled?.state !== 'admitted') throw new Error('guest not admitted')
+  const headers = { [guest_header]: polled.token }
+  const ws = new (WebSocket as any)(
+    `ws://127.0.0.1:${server.port}/sync?role=draw&session=${id}&sessionId=guest-off`,
+    { headers },
+  ) as WebSocket
+  try {
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve()
+      ws.onerror = () => reject(new Error('guest socket refused'))
+    })
+    const closed = new Promise<number>((resolve) => {
+      ws.onclose = (event) => resolve(event.code)
+    })
+    feature_switch(home, 'multiplayer', false)
+    const shut = await Promise.race([closed, Bun.sleep(2000).then(() => 0)])
+    expect(shut).toBe(4002)
+    expect(guests.list(id)).toEqual([])
+    feature_switch(home, 'multiplayer', true)
+    expect((await fetch(`${origin}/api/multiplayer/me`, { headers })).status).toBe(401)
+
+    const made = registry.create('Guest board')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const other = made.session.id
+    const invite = guests.invite_create(other)
+    const removed = await fetch(`${origin}/api/sessions/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: other }),
+    })
+    expect(removed.status).toBe(200)
+    expect(guests.list(other)).toEqual([])
+    expect(guests.invites_active(other)).toEqual([])
+    expect(guests.invite_board(invite.code)).toBeNull()
+  } finally {
+    ws.close()
+    feature_switch(home, 'multiplayer', true)
+    guests_reset()
+    settings_serve(null)
+  }
+})

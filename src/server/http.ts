@@ -46,6 +46,7 @@ import {
   type Role,
 } from '../shared/constants'
 import { generation_header, generation_valid } from '../shared/generation'
+import type { Time } from '../shared/time'
 import { owner_pattern } from '../shared/whiteboard'
 import { png_measure } from './board_pictures'
 import { png_size } from '../shared/png'
@@ -147,7 +148,7 @@ import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { direct_paths, direct_peers, direct_route } from './http_direct'
-import { grant_own, type Grant } from './grant'
+import { grant_end, grant_open, grant_own, grant_timer, type Grant } from './grant'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import { HeldPeer, held_device_sockets_max, held_local_sockets_max } from './http_held'
@@ -276,12 +277,24 @@ const static_files_count_max = 4096
 // The app is under seven megabytes with its compressed copies; this is room to grow.
 const static_bytes_max = 64 * 1024 * 1024
 const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
+const guest_feature_poll_ms = 200
 
 // Every page's live connection and direct line belongs to its device's grant.
 export const device_sockets_close = () => devices_end()
 export const device_sockets_close_one = (id: string) => devices_end(id)
 
-export function server_start(options: ServerOptions): Promise<Server<SocketData>> {
+function guest_feature_watch(time: Time): () => void {
+  assert(typeof time.timeout_set === 'function', 'the feature watch keeps time')
+  const grant = grant_open({ kind: 'worker', id: 'guest-feature', time })
+  const tick = () => {
+    if (feature_closed(path_multiplayer, settings_home())) guests_store().end_all()
+    grant_timer(grant, tick, guest_feature_poll_ms)
+  }
+  assert(grant_timer(grant, tick, guest_feature_poll_ms) !== null, 'the feature watch starts')
+  return () => grant_end(grant)
+}
+
+export async function server_start(options: ServerOptions): Promise<Server<SocketData>> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
   const guard = guard_create(options.on_fatal)
@@ -291,7 +304,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
   const work = options.work ?? new HttpWork()
   const answer = answer_create(options, page, fronted, guard, work)
 
-  return serve<SocketData>({
+  const server = await serve<SocketData>({
     port: options.port,
     hostname: options.hostname,
     ...(options.tls ? { tls: { cert: options.tls.cert, key: options.tls.key } } : {}),
@@ -334,6 +347,15 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
         ),
     },
   })
+  const stop_watch = guest_feature_watch(registry.clock())
+  const unlisten = registry.on_removed((id) => guests_store().end_board(id))
+  const stop = server.stop.bind(server)
+  server.stop = (close_active?: boolean) => {
+    stop_watch()
+    unlisten()
+    return stop(close_active)
+  }
+  return server
 }
 
 // Each request as the server answers it: as it came, or as a page's held connection carried it

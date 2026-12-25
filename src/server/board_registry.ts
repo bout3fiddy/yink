@@ -400,6 +400,8 @@ export class BoardRegistry {
   private workflows_held: WorkflowHost | null = null
   workflows_on: () => boolean = () => true
 
+  private removed_cb: ((id: string) => void) | null = null
+
   workflows(): Workflows {
     if (this.workflows_held === null) this.workflows_held = new WorkflowHost(this)
 
@@ -435,6 +437,15 @@ export class BoardRegistry {
   environment_disk(): Disk {
     assert(typeof this.environment.disk.write_atomic === 'function', 'the disk writes atomically')
     return this.environment.disk
+  }
+
+  on_removed(cb: (id: string) => void): () => void {
+    assert(typeof cb === 'function', 'a removal listener is a function')
+    this.removed_cb = cb
+    assert(this.removed_cb === cb, 'a removal listener is registered')
+    return () => {
+      if (this.removed_cb === cb) this.removed_cb = null
+    }
   }
 
   // The clock, for a timer of the workflows: the registry's, which a simulation keeps.
@@ -1321,6 +1332,7 @@ export class BoardRegistry {
     this.used_ms.delete(id)
     this.summary_forget(id)
     board?.destroy()
+    this.removed_cb?.(id)
     this.cleanup()
     assert(this.find(id) === null, 'a deleted board cannot reopen')
     assert(this.owner(id) === null, 'a deleted link no longer authorizes anything')

@@ -355,6 +355,25 @@ export class Guests {
     return removed
   }
 
+  end_all(): number {
+    const changed = this.invites.size > 0 || this.knocks.size > 0 || this.active.size > 0
+    this.invites.clear()
+    this.knocks.clear()
+    assert(
+      this.invites.size === 0 && this.knocks.size === 0,
+      'no invite or knock outlives the guests',
+    )
+
+    let removed = 0
+    for (const id of [...this.active.keys()]) {
+      this.revoke(id)
+      removed += 1
+    }
+    assert(this.active.size === 0, 'every guest is revoked')
+    if (changed) this.on_change_cb?.()
+    return removed
+  }
+
   list(board: string): GuestListed[] {
     assert(board_id_pattern.test(board), 'listing guests names one board')
     this.sweep()
