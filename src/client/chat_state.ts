@@ -1290,8 +1290,8 @@ const aside_unreadable: Promise<AsideOutcome> = Promise.resolve({
 
 // A complete message made elsewhere on the page, such as comments pinned to shapes, sent as
 // the field's own are: saved as the one request before a byte leaves, then sent once. The
-// field, and whatever is attached to it, are left exactly as they were. `begun` is told the
-// request's id before it is saved, so its maker can tell after a reload what became of it.
+// field, and whatever is attached to it, are left as they were while it goes. `begun` is told
+// the request's id before it is saved, so its maker can tell after a reload what became of it.
 async function composer_aside(
   flight: AsideFlight,
   text: string,
@@ -1344,6 +1344,30 @@ async function composer_aside(
   return composer_flown(flight, request, (outcome) => aside_told(flight, request, outcome))
 }
 
+function yes_words(request: Send): string {
+  const lines = request.yes_lines
+  return lines === null || lines === undefined ? '' : lines.text
+}
+
+function yes_refused_draft(draft: Draft, request: Send): Draft {
+  const words = yes_words(request)
+  if (words === '') return draft
+  if (draft.text === words || draft.text.startsWith(`${words}\n\n`)) return draft
+
+  const between = draft.text === '' ? '' : '\n\n'
+  const text = `${words}${between}${draft.text}`
+  return text.length > draft_length_max ? draft : { ...draft, text }
+}
+
+function yes_settled_draft(draft: Draft, request: Send): Draft {
+  const words = yes_words(request)
+  if (words === '') return draft
+  const between = `${words}\n\n`
+  if (draft.text === words) return { ...draft, text: '' }
+  if (!draft.text.startsWith(between)) return draft
+  return { ...draft, text: draft.text.slice(between.length) }
+}
+
 function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcome): AsideOutcome {
   const after = slot.view.draft
   assert(after.pending?.request_id === request.request_id, 'only its own request settles')
@@ -1356,26 +1380,13 @@ function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcom
   const cleared = { ...after, pending: null, aside: undefined }
 
   if (outcome.ok === false) {
-    const words = request.yes_lines?.text ?? ''
-
-    if (words !== '') {
-      const back = request_handed_back(cleared, request, words)
-
-      if (back !== null) {
-        slot_keep(slot, back, { doubt: '' })
-        return { kind: 'refused', message: outcome.message }
-      }
-
-      slot_set(slot, { doubt: outcome.message })
-      return { kind: 'refused', message: outcome.message }
-    }
-
-    slot_keep(slot, cleared)
+    const returned = { send: request, message: outcome.message }
+    slot_keep(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
     return { kind: 'refused', message: outcome.message }
   }
 
-  slot_keep(slot, cleared)
-  slot_set(slot, { sent: { send: request, receipt: outcome.receipt }, doubt: '' })
+  const sent = { send: request, receipt: outcome.receipt }
+  slot_keep(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
   props.chat.refresh()
   return { kind: 'sent' }
 }
@@ -1477,9 +1488,9 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   slot_keep(slot, left, { doubt: outcome.message })
 }
 
-// A request made beside the field, sent again from the chat. Whatever comes of it, the field
-// keeps its words and its attachment: they were never part of it. Refused, it goes back to
-// its maker, which shows it as it was made.
+// A request made beside the field, sent again from the chat. The field keeps its own words and
+// attachment. Refused, its maker takes it back; a Yes also goes into the field once, and a
+// later Yes that goes takes it away.
 function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) {
   const current = slot.view.draft
   assert(current.aside === true, 'only a request made beside the field settles here')
@@ -1489,22 +1500,12 @@ function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) 
   const cleared = { ...current, pending: null, aside: undefined }
 
   if (outcome.ok === false) {
-    const words = request.yes_lines?.text ?? ''
-
-    if (words !== '') {
-      const back = request_handed_back(cleared, request, words)
-
-      if (back !== null) return slot_keep(slot, back, { doubt: '' })
-
-      return slot_set(slot, { doubt: outcome.message })
-    }
-
     const returned = { send: request, message: outcome.message }
-    return slot_keep(slot, cleared, { doubt: '', returned })
+    return slot_keep(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
   }
 
   const sent = { send: request, receipt: outcome.receipt }
-  slot_keep(slot, cleared, { doubt: '', sent })
+  slot_keep(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
   props.chat.refresh()
 }
 
