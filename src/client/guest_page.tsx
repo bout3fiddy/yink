@@ -9,6 +9,7 @@ import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tld
 import { guest_owns_shape } from '../shared/canvas_rules'
 import {
   guest_shape_meta,
+  invite_ttl_ms,
   person_name_length_max,
   type GuestDraftView,
   type PeopleMessage,
@@ -36,44 +37,87 @@ import { ToolStrip } from './tool_strip'
 import './multiplayer.css'
 
 const guest_name_key = 'tldraw-sync.guest-name'
+const guest_knock_key = 'tldraw-sync.guest-knock'
 
 type Knock =
   | { phase: 'checking' }
   | { phase: 'missing' }
   | { phase: 'idle' | 'denied'; board_name: string; owner_name: string }
-  | { phase: 'waiting'; board_name: string; owner_name: string; id: string; secret: string }
-
-function use_knock_state(code: string) {
-  const [entry, set_entry] = useState<Knock>({ phase: 'checking' })
-
-  useEffect(() => {
-    let alive = true
-    void invite_info_fetch(code).then((found) => {
-      if (!alive) return
-      if (found === null) return set_entry({ phase: 'missing' })
-      set_entry({ phase: 'idle', board_name: found.board_name, owner_name: found.owner_name })
-    })
-    return () => {
-      alive = false
+  | {
+      phase: 'waiting'
+      code: string
+      board_name: string
+      owner_name: string
+      id: string
+      secret: string
+      expires_at: number
     }
-  }, [code])
 
+type WaitingKnock = Extract<Knock, { phase: 'waiting' }>
+type KeptKnock = { code: string; entry: WaitingKnock }
+
+function keep_read(code: string): WaitingKnock | null {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(guest_knock_key) ?? 'null') as
+      | Partial<KeptKnock>
+      | null
+    const entry = kept?.code === code ? kept?.entry : undefined
+    if (entry?.phase !== 'waiting' || entry.code !== code) return null
+    if (typeof entry.board_name !== 'string' || typeof entry.owner_name !== 'string') return null
+    if (!/^[0-9a-f]{16}$/.test(entry.id)) return null
+    if (!/^[0-9a-f]{64}$/.test(entry.secret)) return null
+    if (!Number.isFinite(entry.expires_at)) return null
+    return { ...entry }
+  } catch {
+    return null
+  }
+}
+function keep_write(code: string, entry: WaitingKnock) {
+  try {
+    window.sessionStorage.setItem(guest_knock_key, JSON.stringify({ code, entry }))
+  } catch {}
+}
+function keep_clear() {
+  try {
+    window.sessionStorage.removeItem(guest_knock_key)
+  } catch {}
+}
+function use_knock_poll(code: string, entry: Knock, set_entry: (next: Knock) => void) {
   useEffect(() => {
-    if (entry.phase !== 'waiting') return
+    if (entry.phase !== 'waiting' || entry.code !== code) return
+    const current = entry
     let phase: 'ready' | 'reading' | 'ended' = 'ready'
+    const gone = new AbortController()
     const timer = window.setInterval(() => {
       if (phase !== 'ready') return
-      phase = 'reading'
-      void guest_knock_poll(entry.id, entry.secret).then((res) => {
-        if (phase !== 'reading') return
+      if (Date.now() >= current.expires_at) {
         phase = 'ended'
-        if (!res.ok || res.data.state === 'denied') {
-          const { board_name, owner_name } = entry
-          return set_entry({ phase: 'denied', board_name, owner_name })
+        keep_clear()
+        return set_entry({ phase: 'missing' })
+      }
+      phase = 'reading'
+      void guest_knock_poll(current.id, current.secret, gone.signal).then((res) => {
+        if (phase !== 'reading') return
+        if (!res.ok) {
+          if (res.retryable) {
+            phase = 'ready'
+            return
+          }
+          keep_clear()
+          return set_entry({ phase: 'missing' })
         }
+        phase = 'ended'
         if (res.data.state === 'admitted' && res.data.board_url) {
-          window.sessionStorage.setItem('tldraw-sync.guest-mode', '1')
-          return window.location.replace(res.data.board_url)
+          try {
+            window.sessionStorage.setItem('tldraw-sync.guest-mode', '1')
+          } catch {}
+          window.location.replace(res.data.board_url)
+          return
+        }
+        if (res.data.state === 'denied') {
+          const { board_name, owner_name } = current
+          keep_clear()
+          return set_entry({ phase: 'denied', board_name, owner_name })
         }
         phase = 'ready'
       })
@@ -81,15 +125,48 @@ function use_knock_state(code: string) {
     return () => {
       phase = 'ended'
       window.clearInterval(timer)
+      gone.abort()
     }
-  }, [entry])
+  }, [code, entry, set_entry])
+}
+
+function use_knock_state(code: string) {
+  const [entry, set_entry] = useState<Knock>(() => keep_read(code) ?? { phase: 'checking' })
+
+  useEffect(() => {
+    let alive = true
+    const kept = keep_read(code)
+    if (kept !== null) {
+      set_entry(kept)
+    } else {
+      set_entry({ phase: 'checking' })
+      void invite_info_fetch(code).then((found) => {
+        if (!alive) return
+        if (found === null) return set_entry({ phase: 'missing' })
+        set_entry({ phase: 'idle', board_name: found.board_name, owner_name: found.owner_name })
+      })
+    }
+    return () => {
+      alive = false
+    }
+  }, [code])
+
+  use_knock_poll(code, entry, set_entry)
 
   const knock = async (name: string) => {
     const out = await guest_knock_send(code, name)
     if (!out.ok) return out.error
-    set_entry((was) => was.phase === 'idle'
-      ? { ...was, phase: 'waiting', id: out.data.id, secret: out.data.secret }
-      : was)
+    if (entry.phase !== 'idle') return null
+    const next: WaitingKnock = {
+      ...entry,
+      phase: 'waiting',
+      code,
+      id: out.data.id,
+      secret: out.data.secret,
+      expires_at: Date.now() + invite_ttl_ms,
+    }
+    keep_write(code, next)
+    set_entry(next)
     return null
   }
 
@@ -262,6 +339,7 @@ type GuestBoardProps = {
 // Leaving the room must also retire its chat poller and the drawing's reconnecting socket.
 export function GuestBoardPage(props: GuestBoardProps) {
   const [ended, set_ended] = useState(false)
+  useEffect(() => keep_clear(), [])
   if (ended) return <GuestEndedPage />
   return <GuestRoom {...props} onEnd={() => set_ended(true)} />
 }

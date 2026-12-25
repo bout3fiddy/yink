@@ -285,6 +285,7 @@ export function guest_route_allowed(method: string, url: URL, board_id: string):
 
   if (pathname.startsWith(`${path_multiplayer}/`)) {
     const sub = pathname.slice(path_multiplayer.length)
+    if (sub === '/knock/poll') return method === 'POST'
     return guest_mp_actions.has(sub) && session === board_id
   }
 

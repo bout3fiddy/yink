@@ -140,7 +140,7 @@ async function knock_poll_route(request: Request, ctx: MultiplayerContext): Prom
   if (!body.ok) return body.response
 
   const { id, secret } = (body.value ?? {}) as { id?: unknown; secret?: unknown }
-  const polled = guests_store().knock_poll(id, secret)
+  const polled = guests_store().knock_poll(id, secret, 'retry')
   if (polled === null) return json_error(404, 'unknown_knock', 'No such knock is waiting.')
 
   if (polled.state !== 'admitted') return json_no_store(polled)

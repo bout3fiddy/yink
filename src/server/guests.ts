@@ -53,7 +53,7 @@ type Knock = {
   decision:
     | { state: 'waiting' }
     | { state: 'denied' }
-    | { state: 'admitted'; token_once: string; guest_id: string }
+    | { state: 'admitted'; token: string; guest_id: string }
 }
 
 type ActiveGuest = Omit<GuestSession, 'expires_ms'> & {
@@ -245,9 +245,9 @@ export class Guests {
     return list
   }
 
-  // Guest polls its own knock using its one-time knock secret. On admission, the token is handed
-  // out exactly once and then cleared from the knock entry.
-  knock_poll(id: unknown, secret: unknown): KnockPoll | null {
+  // Guest polls its own knock using its one-time knock secret. Ordinary admission pickup clears
+  // the token; a retrying browser can ask again without making another guest.
+  knock_poll(id: unknown, secret: unknown, delivery: 'once' | 'retry' = 'once'): KnockPoll | null {
     if (typeof id !== 'string' || !id_pattern.test(id)) return null
     if (typeof secret !== 'string' || !token_pattern.test(secret)) return null
     const at = this.sweep()
@@ -262,13 +262,13 @@ export class Guests {
     if (decision.state === 'waiting') return { state: 'waiting' }
     if (decision.state === 'denied') return { state: 'denied' }
 
-    const token = decision.token_once
+    const token = decision.token
     const guest = this.active.get(decision.guest_id)
     if (guest === undefined) return { state: 'denied' }
 
     assert(guest.board === knock.board, 'a knock delivers admission to its own board')
     assert(guest.until_elapsed_ms > at, 'a poll never hands out an expired credential')
-    this.knocks.delete(id)
+    if (delivery === 'once') this.knocks.delete(id)
     assert(token_pattern.test(token), 'admitted guest receives a 256-bit token')
     return { state: 'admitted', token, guest: this.describe(guest) }
   }
@@ -296,7 +296,7 @@ export class Guests {
     }
     assert(!this.active.has(id), 'admission cannot take over an existing guest lease')
     this.active.set(id, entry)
-    knock.decision = { state: 'admitted', token_once: token, guest_id: id }
+    knock.decision = { state: 'admitted', token, guest_id: id }
     assert(this.active.size <= guests_total_max, 'active guests fit the computer cap')
     this.on_change_cb?.()
     return this.describe(entry)
@@ -308,7 +308,7 @@ export class Guests {
     const knock = this.knocks.get(knock_id)
     if (!knock || knock.board !== board || knock.decision.state !== 'waiting') return false
     knock.decision = { state: 'denied' }
-    assert(!('token_once' in knock.decision), 'a denied knock holds no token')
+    assert(!('token' in knock.decision), 'a denied knock holds no token')
     return true
   }
 

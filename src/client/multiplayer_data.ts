@@ -42,7 +42,9 @@ export type BoardMultiplayerState = {
   readonly revoked: boolean
 }
 
-type PostResult<T> = { ok: true; data: T } | { ok: false; error: string }
+type PostResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; retryable: boolean }
 
 const empty_state: BoardMultiplayerState = {
   owner_name: 'Host',
@@ -54,21 +56,28 @@ const empty_state: BoardMultiplayerState = {
   revoked: false,
 }
 
-async function json_post<T>(path: string, body: unknown): Promise<PostResult<T>> {
+async function json_post<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<PostResult<T>> {
   try {
     const res = await page_write(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     })
     const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null
     if (!res.ok) {
       const msg = typeof payload?.message === 'string' ? payload.message : 'Request failed.'
-      return { ok: false, error: msg }
+      const retryable = res.status === 408 || res.status === 429 || res.status >= 500
+      return { ok: false, error: msg, retryable }
     }
+    if (payload === null) return { ok: false, error: 'Incomplete answer.', retryable: true }
     return { ok: true, data: payload as T }
   } catch {
-    return { ok: false, error: 'Could not reach the computer.' }
+    return { ok: false, error: 'Could not reach the computer.', retryable: true }
   }
 }
 
@@ -357,9 +366,9 @@ export async function guest_knock_send(code: string, name: string) {
   )
 }
 
-export async function guest_knock_poll(id: string, secret: string) {
-  return json_post<{ state: 'waiting' | 'denied' | 'admitted'; board_url?: string }>(
-    `${path_multiplayer}/knock/poll`,
-    { id, secret },
-  )
+type KnockAnswer = { state: 'waiting' | 'denied' | 'admitted'; board_url?: string }
+
+export async function guest_knock_poll(id: string, secret: string, gone?: AbortSignal) {
+  const signal = gone === undefined ? undefined : signal_within(5000, gone)
+  return json_post<KnockAnswer>(`${path_multiplayer}/knock/poll`, { id, secret }, signal)
 }
