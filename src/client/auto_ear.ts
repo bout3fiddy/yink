@@ -152,7 +152,6 @@ export class ChatEar implements ScopeEar {
     this.epoch += 1
     this.taken = true
     this.said = null
-    this.audio_clear()
     if (this.loudness) this.loudness.from = this.loudness.levels.length
   }
 
