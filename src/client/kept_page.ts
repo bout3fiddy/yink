@@ -179,7 +179,8 @@ export function kept_page_install(): void {
     if (carrier) carrier.controller?.postMessage({ board_shown: shown, board_look: true })
     else {
       void page_newest().then((mark) => {
-        if (mark !== null && mark !== shown) page_hears(page, 'newer')
+        if (mark === 'refused') page_hears(page, 'refused')
+        else if (mark !== null && mark !== shown) page_hears(page, 'newer')
       })
     }
   }
@@ -211,6 +212,7 @@ async function page_newest(): Promise<string | null> {
   try {
     const signal = signal_within(plain_look_timeout_ms, new AbortController().signal)
     const answer = await fetch('/', { cache: 'no-store', signal })
+    if ([401, 403, 404].includes(answer.status)) return 'refused'
     if (!answer.ok || answer.redirected) return null
     return page_mark(new DOMParser().parseFromString(await answer.text(), 'text/html'))
   } catch {
