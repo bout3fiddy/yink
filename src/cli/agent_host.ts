@@ -2159,7 +2159,7 @@ class AgentHost {
       // The board's data directory may already be gone; still exit cleanly.
     }
 
-    if (!left && this.binding !== null && !this.ending) {
+    if (!left && this.binding !== null && !this.ending && !this.core.idle()) {
       const id = this.thinker_resume()
 
       if (id !== undefined && fs.existsSync(this.binding_file)) {

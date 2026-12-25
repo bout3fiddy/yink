@@ -139,3 +139,77 @@ test('an ended host delivers its kept answer once and leaves no files', async ()
     } finally { child.kill('SIGKILL') }
   }
 }, 120_000)
+
+type Chat = { items?: Item[]; sleeping?: string[] }
+type Item = { request_id?: string; reply?: string; state?: string }
+
+test('an agent ended owing nothing is not woken for the next message', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Idle')).session.id as string
+  const fake = path.join(board.dir, 'claude')
+  const sid = '22222222-2222-4222-8222-222222222222'
+  fs.writeFileSync(fake, [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    `const p = (o) => console.log(JSON.stringify({ ...o, session_id: '${sid}' }))`,
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    'p({ type: "user", isReplay: true, uuid: m.uuid })',
+    'const text = m.message.content.map((part) => part.text ?? "").join(" ")',
+    "const result = text.includes('Choose') ? 'Wren' : 'Answered.'",
+    'p({ type: "result", subtype: "success", result })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  const config = path.join(board.dir, 'tldraw-sync'); fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host_spawn = () => Bun.spawn(
+    [process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+     '--session', session, '--agent', 'Claude'],
+    { cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  const first = '00000000-0001-7aaa-8000-000000000041'
+  const second = '00000000-0001-7aaa-8000-000000000042'
+  const chat = async () => (await (await fetch(
+    `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat
+  const send = async (request_id: string, text: string) => {
+    const sent = await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'sketch_notify', text, include_sketch: false, request_id }) })
+    expect(sent.status).toBe(200)
+  }
+  const item = async (request_id: string) =>
+    (await chat()).items?.find((found) => found.request_id === request_id)
+  const child = host_spawn()
+  let next: ReturnType<typeof host_spawn> | undefined
+  try {
+    const agents = path.join(board.dir, 'agents')
+    let binding = ''
+    expect(await until(async () => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((name) => name.endsWith('.binding')) : []
+      if (names.length !== 1) return false
+      binding = path.join(agents, names[0]!)
+      const members = await board.run('whiteboard-members', '--session', session)
+      return (members.listening ?? []).length === 1
+    })).toBe(true)
+    await send(first, 'Say it again.')
+    expect(await until(async () => (await item(first))?.reply === 'Answered.')).toBe(true)
+    const store = work_store(work_kept_file(binding))
+    expect(await until(() => store.read().length === 0)).toBe(true)
+    await board.run('stop')
+    child.kill('SIGINT'); await child.exited
+    expect(fs.readdirSync(agents).filter((name) => name.endsWith('.sleep'))).toEqual([])
+    expect(fs.existsSync(binding)).toBe(true)
+    await board.start()
+    expect(((await chat()).sleeping ?? []).length).toBe(0)
+    await send(second, 'Is anybody still here?'); await Bun.sleep(2_000)
+    expect((await item(second))?.state).toBe('queued')
+    next = host_spawn()
+    expect(await until(async () => (await item(second))?.reply === 'Answered.', 30_000)).toBe(true)
+  } finally {
+    next?.kill('SIGKILL')
+    child.kill('SIGKILL')
+  }
+}, 180_000)
