@@ -92,6 +92,7 @@ async function read_once(): Promise<number | null> {
     if (since !== null && unchanged_since(body, since)) return quiet()
 
     if (workflows_state_valid(body)) {
+      if (feed.state !== null && body.version < feed.state.version) return quiet()
       if (feed.phase === 'current' && feed.state.version === body.version) return quiet()
 
       publish({ phase: 'current', state: body })
@@ -184,7 +185,12 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
     }
 
     // What was asked before this change is older than it, and is asked again.
-    if (workflows_state_valid(body?.state)) publish({ phase: 'current', state: body.state })
+    if (
+      workflows_state_valid(body?.state) &&
+      (feed.state === null || body.state.version >= feed.state.version)
+    ) {
+      publish({ phase: 'current', state: body.state })
+    }
     read_now()
 
     return { ok: true, ...(body?.run && { run: body.run }) }
