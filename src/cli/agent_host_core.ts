@@ -610,14 +610,16 @@ export class HostCore {
     return this.sender !== null
   }
 
+  // A finished answer is kept until the board has it: the host may not leave without leaving
+  // a way for it to be delivered.
+  owes(): boolean {
+    return this.kept.some((one) => one.answer !== undefined)
+  }
+
   // Recovery or an unacknowledged answer holds the host open: it cannot sleep or retire while
   // it still owes the board work or an answer.
   idle(): boolean {
-    return (
-      !this.busy() &&
-      this.recovering.size === 0 &&
-      !this.kept.some((one) => one.answer !== undefined)
-    )
+    return !this.busy() && this.recovering.size === 0 && !this.owes()
   }
 
   // The supervisor replaced a silent engine. The listener stays up, so there may be no

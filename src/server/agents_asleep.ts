@@ -30,6 +30,11 @@ import { file_remove } from './storage'
 // A host takes some seconds to start and take its record; one not there by then is woken again.
 export const wake_wait_ms = 60_000
 
+// A host that ends while its listener is not connected (the board just restarted, or was too
+// busy to answer) leaves its record after the startup sweep, with no listener event to report
+// it. Look for such records often, so an answer it owes is delivered without a restart.
+const records_sweep_ms = 1000
+
 export type Wake = (session: string, agent: string, file: string) => void
 
 type Asleep = {
@@ -50,6 +55,7 @@ export class AgentsAsleep {
   private full_total_ms = 0
   private overflowed = false
   private timer: TimerHandle | null = null
+  private records_timer: TimerHandle | null = null
 
   constructor(
     private readonly directory: string,
@@ -105,6 +111,14 @@ export class AgentsAsleep {
       this.retire()
     }
     this.timer = this.time.timeout_set(tick, delay, true)
+
+    assert(this.records_timer === null, 'opened once')
+    const records_ms = Math.min(delay, records_sweep_ms)
+    const sweep = () => {
+      this.records_timer = this.time.timeout_set(sweep, records_ms, true)
+      this.records_sweep()
+    }
+    this.records_timer = this.time.timeout_set(sweep, records_ms, true)
 
     const sessions = new Set([...this.asleep.values()].map(({ record }) => record.session))
     for (const session of sessions) this.dispatch_ready(session)
@@ -298,7 +312,7 @@ export class AgentsAsleep {
     assert(this.registry.find(session) !== null, 'a board wakes its own')
     assert(here.length <= members.length, 'only a board’s members sleep on it')
 
-    if (active.length === 0) return
+    if (active.length === 0 && !here.some(({ record }) => record.leaving === true)) return
 
     const events = journal.chat().events
     const held_member = (id: string) => events.some((e) => e.held_for?.id === id)
@@ -324,7 +338,7 @@ export class AgentsAsleep {
         (e) => !e.asked && !e.held_for && addressed_to(e.text, labels) === null,
       )
 
-      if (named) this.wake_one(asleep)
+      if (named || asleep.record.leaving === true) this.wake_one(asleep)
       else if (open && !free && !held) open_pool.push(asleep)
     }
 
@@ -482,6 +496,37 @@ export class AgentsAsleep {
     const result = this.registry.change_members(this.key, session, null, member, revision)
     assert(typeof result === 'string' || !record_exists(file), 'one retired leaves no record')
     return typeof result !== 'string'
+  }
+
+  // A host that ended with its listener disconnected left its record after the startup sweep:
+  // admit it now, and wake it for what it owes, so no answer waits for another restart.
+  private records_sweep(): void {
+    assert(this.records_timer !== null, 'the record sweep runs once opened')
+    const late = new Set<string>()
+    sleepers_sweep(
+      this.directory,
+      (file, record) => {
+        const { session, member } = record
+        if (this.member(session, member, record.owner) === null) {
+          sleep_drop(file)
+          return
+        }
+        if (this.registry.listening(session, member)) return
+
+        const id = `${session}:${member}`
+        if (this.asleep.has(id)) return
+
+        this.keep(file, record)
+        if (this.asleep.has(id)) late.add(session)
+      },
+      undefined,
+      undefined,
+      file_remove,
+    )
+    for (const session of late) {
+      assert(board_id_pattern.test(session), 'a late record names a valid board')
+      this.dispatch_ready(session)
+    }
   }
 
   // As a host awake retires itself when long idle and not among the kept: so for one asleep.

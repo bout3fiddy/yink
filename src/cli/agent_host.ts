@@ -2151,7 +2151,23 @@ class AgentHost {
     }
   }
 
+  // Leave the record of one asleep that still owes the board a finished answer, so a host the
+  // board starts delivers it and then leaves. False when there is no such record to leave.
+  private sleep_leaving(code: number, why: string): boolean {
+    if (this.binding === null || this.ending) return false
+
+    const id = this.thinker_resume()
+    if (id === undefined || !fs.existsSync(this.binding_file)) return false
+
+    this.asleep_end(id, why, 'connected', true, code)
+    return true
+  }
+
   private async leave_and_end(code: number, why: string) {
+    // A finished answer the board may not have must not go with the binding: keep the place
+    // and leave the record of one asleep, which delivers it and then leaves.
+    if (this.core.owes() && this.sleep_leaving(code, why)) return
+
     let left = false
     try {
       left = await leave(this.place, this.binding)
@@ -2159,14 +2175,7 @@ class AgentHost {
       // The board's data directory may already be gone; still exit cleanly.
     }
 
-    if (!left && this.binding !== null && !this.ending && !this.core.idle()) {
-      const id = this.thinker_resume()
-
-      if (id !== undefined && fs.existsSync(this.binding_file)) {
-        this.asleep_end(id, why, 'connected', true, code)
-        return
-      }
-    }
+    if (!left && !this.core.idle() && this.sleep_leaving(code, why)) return
 
     this.end(code, why, left ? 'removed' : 'kept')
   }

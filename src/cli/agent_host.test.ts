@@ -213,3 +213,73 @@ test('an agent ended owing nothing is not woken for the next message', async () 
     child.kill('SIGKILL')
   }
 }, 180_000)
+
+test('an answer kept past a board restart reaches the board when its agent ends', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Late')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const request = '00000000-0001-7aaa-8000-000000000051', answer = 'Answered after the restart.'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'; import { createInterface } from 'node:readline'",
+    'const w = (ms) => new Promise((r) => setTimeout(r, ms))',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    "console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    'const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    "const p = (o) => console.log(JSON.stringify({ ...o, session_id:",
+    "  '33333333-3333-4333-8333-333333333333' }))",
+    'if (!t.includes("Choose")) {',
+    `  fs.writeFileSync(${JSON.stringify(at('seen'))}, '')`,
+    `  while (!fs.existsSync(${JSON.stringify(at('release'))})) await w(10)`,
+    '}',
+    `const result = t.includes("Choose") ? "Wren" : ${JSON.stringify(answer)}`,
+    'p({ type: "result", subtype: "success", result })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const child = Bun.spawn(
+    [process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+     '--session', session, '--agent', 'Claude'],
+    { cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    let binding = '', member = ''
+    expect(await until(async () => {
+      const dir = at('agents')
+      const names = fs.existsSync(dir)
+        ? fs.readdirSync(dir).filter((n) => n.endsWith('.binding')) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      if (names.length !== 1 || members.listening?.length !== 1) return false
+      binding = path.join(dir, names[0]!)
+      member = members.listening[0]
+      return true
+    })).toBe(true)
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'sketch_notify', text: 'Take your time.',
+        include_sketch: false, request_id: request }) })).status).toBe(200)
+    expect(await until(() => fs.existsSync(at('seen')))).toBe(true)
+    await board.run('stop'); fs.writeFileSync(at('release'), '')
+    const work = work_kept_file(binding)
+    expect(await until(() =>
+      work_store(work).read().some((x) => x.answer !== undefined))).toBe(true)
+    process.kill(child.pid, 'SIGSTOP'); await board.start()
+    expect(await until(async () =>
+      fetch(`${board.origin}/api/status?server=1`).then((got) => got.ok, () => false))).toBe(true)
+    process.kill(child.pid, 'SIGINT'); process.kill(child.pid, 'SIGCONT'); await child.exited
+    expect(await until(async () => {
+      const chat = await (await fetch(
+        `${board.origin}/api/whiteboard/chat?session=${session}`)).json() as Chat
+      return chat.items?.some((x) => x.request_id === request && x.reply === answer) === true
+    }, 15_000)).toBe(true)
+    expect(await until(() => !fs.existsSync(binding) && !fs.existsSync(work))).toBe(true)
+    const after = await board.run('whiteboard-members', '--session', session)
+    expect(after.members.some((one: { id: string }) => one.id === member)).toBe(false)
+  } finally {
+    child.kill('SIGKILL')
+  }
+}, 120_000)
