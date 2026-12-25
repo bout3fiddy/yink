@@ -649,3 +649,51 @@ test('a kept recording is not sent after its auto-send is disposed', async () =>
     auto.dispose()
   }
 })
+
+test('a first take begun and stopped between two looks goes by itself', async () => {
+  const id = crypto.randomUUID()
+  const state = {
+    phase: 'idle',
+    held: [] as { id: string; length_ms: number; said: never[]; mode: 'sketch' }[],
+  }
+  const take = {
+    phase: { get: () => state.phase },
+    held: { get: () => state.held },
+    sends_itself: false,
+    sent: (ids: readonly string[]) => {
+      state.held = state.held.filter((one) => !ids.includes(one.id))
+    },
+  }
+  let judge: (() => void) | undefined
+  const auto = new AutoSend(
+    'default',
+    { editor: { store: { listen: () => () => {} } }, take } as never,
+    {
+      ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+      signal: () => new AbortController().signal,
+      elapsed_ms: () => 0,
+      every: (_ms, run) => {
+        judge = run
+        return () => {}
+      },
+    },
+  )
+  const asides: string[] = []
+  auto.chat = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async (text) => {
+      asides.push(text)
+      return { kind: 'sent' }
+    },
+  }
+  try {
+    state.held = [{ id, length_ms: 100, said: [], mode: 'sketch' }]
+    judge!()
+    await microtasks_drain()
+    judge!()
+    await microtasks_drain()
+    expect(asides).toEqual([takes_text([id])])
+  } finally {
+    auto.dispose()
+  }
+})

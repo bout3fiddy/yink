@@ -132,7 +132,7 @@ export class AutoSend {
   private sent_ms = 0
   // The takes held at the last look. Takes stopped by hand are held besides them and go by
   // themselves, in turn.
-  private held_ids: ReadonlySet<string> | null = null
+  private held_ids: ReadonlySet<string> = new Set<string>()
   private readonly stopped: string[] = []
   private voice_ms = 0
   private talking_ms = 0
@@ -157,6 +157,7 @@ export class AutoSend {
     this.host = host
     this.ear = host.ear
     this.spoke_ms = host.elapsed_ms()
+    if (board) this.held_ids = new Set(board.take.held?.get().map(({ id }) => id) ?? [])
     const unlisten = board?.editor.store.listen(({ changes }) => {
       const drawn = Object.values(changes.added).filter(is_ink)
       const changed = Object.values(changes.updated).filter(([, to]) =>
@@ -437,9 +438,8 @@ export class AutoSend {
   // lasso stops one and starts another at once (#134), and one may run between two looks (#140).
   private stop_seen(take: TalkTake): void {
     const before = this.held_ids
-    if (before === null && take.phase.get() !== 'running') return
-    const held = take.held.get().map(({ id }) => id)
-    const fresh = held.filter((id) => before?.has(id) === false && !this.stopped.includes(id))
+    const held = take.held?.get().map(({ id }) => id) ?? []
+    const fresh = held.filter((id) => !before.has(id) && !this.stopped.includes(id))
     this.stopped.push(...fresh)
     this.held_ids = new Set(held)
   }
