@@ -80,7 +80,7 @@ async function read_once(): Promise<number | null> {
 
     if (owner.signal.aborted) return null
 
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 403) {
       publish({ phase: 'closed', state: null })
       return read_every_ms
     }
@@ -186,6 +186,7 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
 
     // What was asked before this change is older than it, and is asked again.
     if (
+      feed.phase !== 'closed' &&
       workflows_state_valid(body?.state) &&
       (feed.state === null || body.state.version >= feed.state.version)
     ) {
