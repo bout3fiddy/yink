@@ -207,10 +207,12 @@ export class AutoSend {
 
   // Only what went, and nothing drawn while its message was on its way: that is the next
   // message's, not this one's.
-  private forget(ink: readonly TLShapeId[]): void {
-    this.ear.forget()
+  private forget(ink: readonly TLShapeId[], spoken = false): void {
+    if (spoken) {
+      this.ear.forget()
+      this.spoke = false
+    }
     this.ink_forget(ink)
-    this.spoke = false
     this.spoke_ms = this.host.elapsed_ms()
   }
 
@@ -304,7 +306,7 @@ export class AutoSend {
       }
       if (sig.aborted || !this.active) return
 
-      this.forget(sent)
+      this.forget(sent, microphone !== null && said && !(board && phase === 'running'))
       this.lingers = talking && on ? lingers : null
       this.sent_ms = this.host.elapsed_ms()
     } finally {
@@ -456,6 +458,7 @@ export class AutoSend {
     { take, editor }: NonNullable<AutoSend['board']>,
     on: boolean,
   ) {
+    this.ear.forget()
     take.stop()
     this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
