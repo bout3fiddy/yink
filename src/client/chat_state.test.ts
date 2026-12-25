@@ -223,3 +223,55 @@ test('a refused yes from Home leaves its words in the chat field', async () => {
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+test('a take refused on Retry still waits after a reload', async () => {
+  const state = await import('./chat_state')
+  expect(typeof state.aside_settle).toBe('function')
+  if (typeof state.aside_settle !== 'function') return
+  const { draft_empty } = await import('./chat_delivery')
+  const { slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { event_kinds } = await import('../shared/whiteboard')
+  const { takes_text } = await import('../shared/take')
+  const session = '1234567890abcdef'
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+    get length() { return values.size },
+    key: (index: number) => [...values.keys()][index] ?? null,
+  }
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: storage, sessionStorage: storage },
+  })
+  try {
+    const request: import('./chat_delivery').Send = {
+      kind: event_kinds[0],
+      request_id: '00000000-0000-7000-8000-000000000000',
+      include_sketch: false,
+      text: takes_text([crypto.randomUUID()]),
+    }
+    const slot = slot_get(session, undefined)
+    slot_keep(slot, { ...draft_empty, text: 'typed meanwhile', pending: request, aside: true })
+    state.aside_settle({
+      slot,
+      props: {
+        session, online: true, linked: true, editor: null,
+        chat: { refresh: () => {} },
+      },
+    }, request, { ok: false, message: 'The agent queue is full.' })
+    expect(slot.view.draft.pending).toEqual(request)
+    expect(slot.view.draft.text).toBe('typed meanwhile')
+    expect(slot.view.doubt).toBe('The agent queue is full.')
+    slot_release(slot)
+    const reopened = slot_get(session, undefined)
+    expect(reopened.view.draft.pending).toEqual(request)
+    expect(reopened.view.draft.text).toBe('typed meanwhile')
+    slot_release(reopened)
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'window', before)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

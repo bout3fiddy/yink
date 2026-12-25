@@ -58,6 +58,7 @@ import {
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import { yes_chat, yes_held, yes_held_lines, type YesOpen } from './chat_yes'
 import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
+import { takes_named } from '../shared/take'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
@@ -1489,9 +1490,9 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
 }
 
 // A request made beside the field, sent again from the chat. The field keeps its own words and
-// attachment. Refused, its maker takes it back; a Yes also goes into the field once, and a
-// later Yes that goes takes it away.
-function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) {
+// attachment. Refused, a take stays waiting to be sent again; a Yes goes into the field once,
+// and a later Yes that goes takes it away. Anything else goes back to its maker.
+export function aside_settle({ slot, props }: AsideFlight, request: Send, outcome: Outcome) {
   const current = slot.view.draft
   assert(current.aside === true, 'only a request made beside the field settles here')
 
@@ -1500,6 +1501,9 @@ function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) 
   const cleared = { ...current, pending: null, aside: undefined }
 
   if (outcome.ok === false) {
+    if (takes_named(request.text).length > 0) {
+      return slot_keep(slot, current, { doubt: outcome.message, returned: null })
+    }
     const returned = { send: request, message: outcome.message }
     return slot_keep(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
   }
