@@ -23,6 +23,7 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
   Use `--plan` to see the list first.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
+- `bun run format` wraps the lines over 100 columns, and only those. Run it before you commit.
 - On a committed branch, `bun run gate` runs fast local checks (plus local simulation under a
   CPU queue when sync/server/simulation inputs change), pushes and waits. Every branch push runs
   Linux units (without simulation), typecheck and build. A branch on a passing main commit can

@@ -6,8 +6,8 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { files_checked, line_columns_max, lines_long } from './dev/format'
 
-const line_columns_max = 100
 const function_lines_max = 70
 // TigerStyle asks for two assertions per function on average. The server and shared code hold
 // the system's invariants, so that is where the density is measured.
@@ -15,14 +15,7 @@ const assertions_per_function_min = 2
 
 const root = path.resolve(import.meta.dir)
 const files = [...new Bun.Glob('**/*.{ts,tsx,css}').scanSync(root)].sort()
-// Board benchmarks and their fixtures are maintained code too. Use the same
-// line and function bounds without walking dependencies or generated reports.
-const probes = new Bun.Glob(
-  '**/{latency*,board_latency*,paired_open*,phone_line,real_board,rtc*}.ts',
-)
-const checked = files.concat(
-  [...probes.scanSync(path.join(root, '../tests'))].map((file) => '../tests/' + file),
-)
+const checked = files_checked()
 
 function source_parse(file: string): ts.SourceFile {
   const text = fs.readFileSync(path.join(root, file), 'utf8')
@@ -48,9 +41,10 @@ test('there are source files to check', () => {
 test(`no line is longer than ${line_columns_max} columns`, () => {
   const long: string[] = []
   for (const file of checked) {
-    fs.readFileSync(path.join(root, file), 'utf8').split('\n').forEach((line, index) => {
-      if (line.length > line_columns_max) long.push(`${file}:${index + 1} (${line.length})`)
-    })
+    const text = fs.readFileSync(path.join(root, file), 'utf8')
+    for (const index of lines_long(text)) {
+      long.push(`${file}:${index + 1} (${text.split('\n')[index]!.length})`)
+    }
   }
   expect(long).toEqual([])
 })

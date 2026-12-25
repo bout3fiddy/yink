@@ -21,6 +21,7 @@
     "test:browser": "bun run build && playwright test",
     "test:handshake": "HANDSHAKE_E2E=1 bun test --timeout 30000 src/relay/handshake_e2e.test.ts",
     "fuzz:ui": "bun src/dev/fuzz_ui.ts",
+    "format": "bun src/dev/format.ts",
     "gate": "bun src/dev/gate.ts",
     "latency": "bun tests/latency.ts",
     "release": "bun src/dev/release.ts",
@@ -62,6 +63,7 @@
     "@vitejs/plugin-react": "^4.3.0",
     "esbuild": "0.25.12",
     "jsqr": "^1.4.0",
+    "prettier": "3.10.3",
     "typescript": "^5.5.0",
     "vite": "^6.4.6"
   },
