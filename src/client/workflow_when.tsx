@@ -117,15 +117,21 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   // said in its note, once, and Done waits until it is right.
   const save = use_write(JSON.stringify(asked))
   const write = () => schedule_write(workflow.schedule, asked, Date.now())
-  const finished = use_saved_on_leave(workflow.id, sheet.open, write)
+  const saving = use_saved_on_leave(
+    workflow.id,
+    sheet.open,
+    asked,
+    workflow.schedule?.until ?? null,
+    write,
+  )
   const finish = () => {
     const now = write()
 
     if (now.kind === 'missing') return
 
-    finished.current = true
-    const send = sent(workflow.id, now)
-    return send === null ? done() : save.run(send, done)
+    if (now.kind === 'none') return done()
+
+    return save.run(saving.track(JSON.stringify(asked), now), done)
   }
   const foot = (
     <div className="sheet-foot">
@@ -162,28 +168,104 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   )
 }
 
+type Attempt = { key: string; watch: boolean; status: 'pending' | 'ok' | 'failed' }
+type Current = { key: string; write: ScheduleWrite; full: ScheduleWrite }
+
+const sendable = (write: ScheduleWrite) => write.kind === 'set' || write.kind === 'switch'
+
 // What was set is saved as the panel goes, however it goes: put away, another tab, another
 // sheet. Not again once Done or Back saved it, and not where it is incomplete or wrong.
-function use_saved_on_leave(id: string, open: boolean, write: () => ScheduleWrite) {
-  const finished = useRef(false)
-  const leave = useRef(() => {})
-  leave.current = () => {
-    if (finished.current) return
+function use_saved_on_leave(
+  id: string,
+  open: boolean,
+  asked: Asked['asked'],
+  kept_until: string | null,
+  write: () => ScheduleWrite,
+) {
+  const latest = useRef(current_of(asked, kept_until, write))
+  const attempts = useRef<Attempt[]>([])
+  const flags = useRef({ gone: false, retried: false })
+  latest.current = current_of(asked, kept_until, write)
 
-    finished.current = true
-    const now = write()
-    const send = now.kind === 'missing' ? null : sent(id, now)
-
-    if (send !== null) void send()
+  const live = () => attempts.current.filter((attempt) => attempt.status !== 'failed')
+  function start(key: string, write: ScheduleWrite, watch: boolean) {
+    const send = sent(id, write)
+    if (send === null) return null
+    const attempt: Attempt = { key, watch, status: 'pending' }
+    attempts.current.push(attempt)
+    const request = send()
+    void request.then((done) => {
+      attempt.status = done.ok ? 'ok' : 'failed'
+      if (done.ok || !flags.current.gone || !attempt.watch || flags.current.retried) return
+      const current = latest.current
+      if (current.key !== attempt.key || live().at(-1)?.key === current.key) return
+      flags.current.retried = true
+      save(current, true)
+    })
+    return request
+  }
+  function save(current: Current, watch: boolean) {
+    const last = live().at(-1)
+    if (last?.key === current.key) return
+    if (last === undefined) {
+      if (sendable(current.write)) start(current.key, current.write, watch)
+      return
+    }
+    if (current.full.kind !== 'missing') start(current.key, current.full, watch)
+    else if (sendable(current.write)) start(current.key, current.write, watch)
+  }
+  const leave = () => {
+    if (flags.current.gone) return
+    flags.current = { gone: true, retried: false }
+    const current = latest.current
+    for (const attempt of attempts.current) {
+      if (attempt.key === current.key && attempt.status === 'pending') attempt.watch = true
+    }
+    save(current, true)
   }
   useEffect(() => {
-    if (!open) leave.current()
+    if (open) {
+      flags.current = { gone: false, retried: false }
+      return
+    }
+    leave()
   }, [open])
-  useEffect(() => () => leave.current(), [])
-  return finished
+  useEffect(() => () => leave(), [])
+  return {
+    track: (key: string, write: ScheduleWrite) => () => {
+      if (live().at(-1)?.key === key) return Promise.resolve({ ok: true })
+      const different = live().some((attempt) => attempt.key !== key)
+      const whole = different ? latest.current.full : write
+      const chosen = whole.kind === 'missing' ? write : whole
+      return start(key, chosen, false) ?? Promise.resolve({ ok: true })
+    },
+  }
 }
 
 type Asked = ReturnType<typeof use_asked>
+
+function full_of(asked: Asked['asked'], kept: string | null, now: number): ScheduleWrite {
+  const chosen = schedule_chosen(asked.days, asked.minutes)
+  if ('missing' in chosen) return { kind: 'missing', missing: chosen.missing }
+  const trouble = window_trouble(kept, asked.from, asked.until, now)
+  if (trouble !== null) return { kind: 'missing', missing: trouble }
+  return {
+    kind: 'set',
+    ...chosen,
+    from: asked.from,
+    until: asked.until,
+    done: asked.done,
+    on: asked.on,
+  }
+}
+
+function current_of(asked: Asked['asked'], kept: string | null, write: () => ScheduleWrite) {
+  return {
+    key: JSON.stringify(asked),
+    write: write(),
+    full: full_of(asked, kept, Date.now()),
+  }
+}
 
 // The schedule as one sentence, each of its green words opening what sets it right under its
 // line, the rest of the sentence moved down and faded while it is open; and what is wrong with
