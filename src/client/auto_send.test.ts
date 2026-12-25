@@ -518,3 +518,70 @@ test('a recording taken away while its picture is captured is not sent', async (
     auto.dispose()
   }
 })
+
+test('a drawing-only take closed by the linger is kept and goes by itself', async () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  const state = { phase: 'idle', heard: null as Heard | null, drawn: false }
+  const held: { id: string }[] = []
+  const discarded: string[] = []
+  const asides: string[] = []
+  const take = {
+    phase: { get: () => state.phase }, held: { get: () => held }, sends_itself: false,
+    start: () => { state.phase = 'running' },
+    stop: () => {
+      if (state.phase === 'idle') return
+      state.phase = 'idle'
+      if (!state.drawn) return
+      state.drawn = false
+      held.push({ id: crypto.randomUUID() })
+    },
+    discard: (id: string) => {
+      discarded.push(id)
+      const at = held.findIndex((one) => one.id === id)
+      if (at >= 0) held.splice(at, 1)
+    },
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) {
+        const at = held.findIndex((one) => one.id === id)
+        if (at >= 0) held.splice(at, 1)
+      }
+    },
+  }
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => state.heard, forget: () => { state.heard = null } },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  auto.chat = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async (text) => { asides.push(text); return { kind: 'sent' } },
+  }
+  const tick = async (ms: number) => {
+    now += ms
+    judge!()
+    await microtasks_drain()
+  }
+  try {
+    state.phase = 'running'
+    state.drawn = true
+    state.heard = { quiet: 3, speaking: false, done: 0.9, words: 'first' }
+    await tick(100)
+    expect(held).toHaveLength(0)
+    expect(asides).toHaveLength(1)
+    asides.length = 0
+
+    state.drawn = true
+    state.heard = null
+    await tick(2100)
+    expect(discarded).toEqual([])
+    expect(held).toHaveLength(1)
+    const second = held[0]!.id
+    await tick(100)
+    expect(asides).toEqual([takes_text([second])])
+  } finally {
+    auto.dispose()
+  }
+})

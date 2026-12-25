@@ -442,17 +442,13 @@ export class AutoSend {
     this.held_ids = new Set(held)
   }
 
-  // Ends the listening the person began, keeping nothing: nothing was said since the last message.
+  // Ends the listening the person began: what the take holds stays to go by itself.
   private mic_close(board: AutoSend['board'], microphone: ChatMicrophone | null): void {
     if (microphone !== null) return microphone.close()
 
     if (board === null || board.take.phase.get() !== 'running') return
 
-    const before = new Set(board.take.held.get().map((held) => held.id))
     board.take.stop()
-    for (const held of board.take.held.get()) {
-      if (!before.has(held.id)) board.take.discard(held.id)
-    }
   }
 
   // The take so far goes, and, `on`, another goes on from where it ended.
