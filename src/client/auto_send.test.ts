@@ -697,3 +697,69 @@ test('a first take begun and stopped between two looks goes by itself', async ()
     auto.dispose()
   }
 })
+
+test('a recording is not sent after its chat or microphone is gone', async () => {
+  type Change = {
+    added: Record<string, object>
+    updated: Record<string, [object, object]>
+    removed: Record<string, object>
+  }
+  let listen: ((event: { changes: Change }) => void) | undefined
+  const editor = {
+    store: { listen: (run: typeof listen) => { listen = run; return () => {} } },
+    getShape: () => undefined,
+    isShapeHidden: () => false,
+    getShapeGeometry: () => ({ vertices: [] }),
+    getShapePageTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    getShapePageBounds: () => undefined,
+    inputs: { getIsDragging: () => false },
+    isIn: () => false,
+  }
+  const seen: boolean[] = []
+  const microphone = (): NonNullable<AutoSend['microphone']> => ({
+    send: (_picture, on) => seen.push(on),
+    restart: () => {},
+    close: () => {},
+    keep: async () => false,
+  })
+  const take = { phase: { get: () => 'idle' }, sends_itself: false }
+  let now = 0
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => said, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const chat = (chat_id: string, lane: string) => ({
+    free: true, agents: [], lane, voice: null, chat_id, aside: went_aside,
+  })
+  const [first, second] = [chat('one', 'Moss'), chat('two', 'Pip')]
+  const mic = microphone()
+  auto.chat = first; auto.microphone = mic
+  const draw = (id: string) => {
+    const shape = { id, typeName: 'shape', type: 'draw', props: {} }
+    listen!({ changes: { added: { [id]: shape }, updated: {}, removed: {} } })
+  }
+  const cases: { change: () => void; sends: number }[] = [
+    { change: () => {}, sends: 1 },
+    { change: () => { auto.chat = second }, sends: 1 },
+    { change: () => { auto.chat = { ...first }; auto.microphone = null }, sends: 1 },
+    { change: () => { auto.microphone = microphone() }, sends: 1 },
+    { change: () => {}, sends: 2 },
+    { change: () => auto.dispose(), sends: 2 },
+  ]
+  try {
+    for (const [index, one] of cases.entries()) {
+      auto.chat = first; auto.microphone = mic
+      draw(createShapeId(`shape-${index}`))
+      now += 5000
+      judge!()
+      one.change()
+      await microtasks_drain()
+      expect(seen.length).toBe(one.sends)
+    }
+  } finally {
+    auto.dispose()
+  }
+})

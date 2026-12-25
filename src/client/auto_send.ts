@@ -299,8 +299,8 @@ export class AutoSend {
       const on = lingers > 0
       if (board && phase === 'running') await this.take_go(chat, board, on)
       else if (microphone !== null && said) {
-        microphone.send(inked ? await this.picture(inked.editor, sent, marked) : undefined, on)
-        this.asked = on ? { from: microphone, ms: this.host.elapsed_ms() } : null
+        const picture = inked ? await this.picture(inked.editor, sent, marked) : undefined
+        if (!this.mic_send(chat, microphone, picture, on, sig)) return
       } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
         if (!sig.aborted && this.active) this.drew_ms = this.host.elapsed_ms()
         return
@@ -313,6 +313,24 @@ export class AutoSend {
     } finally {
       this.sending = false
     }
+  }
+
+  private mic_send(
+    chat: ChatLine,
+    microphone: ChatMicrophone,
+    picture: CropDraft | undefined,
+    on: boolean,
+    sig: AbortSignal,
+  ): boolean {
+    const current = this.chat
+    const same =
+      current !== null &&
+      (current.chat_id ?? null) === (chat.chat_id ?? null) &&
+      current.lane === chat.lane
+    if (!same || this.microphone !== microphone || sig.aborted || !this.active) return false
+    microphone.send(picture, on)
+    this.asked = on ? { from: microphone, ms: this.host.elapsed_ms() } : null
+    return true
   }
 
   // While a take runs, what is heard is the take's.
