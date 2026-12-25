@@ -270,11 +270,13 @@ test.describe('Home and Settings beside an open chat', () => {
       // The iPad sees the phone, and forgets it: the phone is let in no more.
       await rail.getByRole('link', { name: /^Settings/ }).click()
       await expect(devices.getByRole('listitem')).toHaveCount(2)
+      // Asked with the phone's cookies beside its page, which loads anew once it is forgotten.
+      const asked = async () => (await phone.request.get(`${origin}/api/devices`)).status()
+      expect(await asked()).toBe(200)
       await devices.getByRole('button', { name: 'Forget iPhone' }).click()
       await ipad.getByRole('button', { name: 'Forget', exact: true }).click()
       await expect(devices.getByRole('listitem')).toHaveCount(1)
-      const refused = await phone.evaluate(async () => (await fetch('/api/devices')).status)
-      expect(refused).toBe(403)
+      expect(await asked()).toBe(403)
       await phone_context.close()
 
       // A board's menu holds the board's own prompt, kept in its folder on the Mac.
