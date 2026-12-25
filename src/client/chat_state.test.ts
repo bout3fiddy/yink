@@ -153,3 +153,73 @@ test('a chat read on Home survives local reload and an older sync from another d
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+test('a refused yes from Home leaves its words in the chat field', async () => {
+  const { yes_from_afar } = await import('./chat_state')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const session = 'abcdabcdabcdabcd'
+  const answer_id = '11111111-1111-7111-8111-111111111111'
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+    get length() { return values.size },
+    key: (index: number) => [...values.keys()][index] ?? null,
+  }
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const fetch_before = globalThis.fetch
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: storage, sessionStorage: storage },
+  })
+  const json = (value: unknown, status = 200) =>
+    new Response(JSON.stringify(value), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+  let posts = 0
+  globalThis.fetch = (async (input: unknown) => {
+    const url = String(input)
+    if (url.startsWith('/api/status')) {
+      return json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) {
+      return json({
+        protocol: whiteboard_protocol,
+        session,
+        changes_count: 1,
+        answers_count: 1,
+        items: [{
+          id: answer_id, request_id: '00000000-0001-7000-8000-000000000000',
+          kind: 'sketch_notify', include_sketch: false, text: 'Can you check?',
+          sketch_hash: null, shapes_count: null, created_at_ms: 1, state: 'updated',
+          status: null, reply: 'Shall I proceed?', answer_seq: 1, answered_at_ms: 2,
+          canvas_revision: null,
+        }],
+        messages: [], asked: [], listening: ['Moss'], crew: ['Moss'],
+        members: [{ id: 'm-0000000000000001-1', label: 'Moss' }],
+      })
+    }
+    if (url.includes('event/v2')) {
+      posts += 1
+      return json({ message: 'The agent queue is full.' }, 409)
+    }
+    throw new Error('unexpected fetch ' + url)
+  }) as typeof fetch
+  try {
+    const outcome = await yes_from_afar(session, answer_id + ':answer', 'Moss')
+    expect(outcome.kind).toBe('refused')
+    expect(posts).toBe(1)
+    const slot = slot_get(session, undefined)
+    const kept =
+      slot.view.draft.pending?.text ?? slot.view.returned?.send.text ?? slot.view.draft.text
+    slot_release(slot)
+    expect(kept).toContain('Shall I proceed?')
+  } finally {
+    globalThis.fetch = fetch_before
+    if (before) Object.defineProperty(globalThis, 'window', before)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

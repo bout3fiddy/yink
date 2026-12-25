@@ -1353,10 +1353,28 @@ function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcom
     return { kind: 'waiting' }
   }
 
-  slot_keep(slot, { ...after, pending: null, aside: undefined })
+  const cleared = { ...after, pending: null, aside: undefined }
 
-  if (outcome.ok === false) return { kind: 'refused', message: outcome.message }
+  if (outcome.ok === false) {
+    const words = request.yes_lines?.text ?? ''
 
+    if (words !== '') {
+      const back = request_handed_back(cleared, request, words)
+
+      if (back !== null) {
+        slot_keep(slot, back, { doubt: '' })
+        return { kind: 'refused', message: outcome.message }
+      }
+
+      slot_set(slot, { doubt: outcome.message })
+      return { kind: 'refused', message: outcome.message }
+    }
+
+    slot_keep(slot, cleared)
+    return { kind: 'refused', message: outcome.message }
+  }
+
+  slot_keep(slot, cleared)
   slot_set(slot, { sent: { send: request, receipt: outcome.receipt }, doubt: '' })
   props.chat.refresh()
   return { kind: 'sent' }
@@ -1471,6 +1489,16 @@ function aside_settle({ slot, props }: Flight, request: Send, outcome: Outcome) 
   const cleared = { ...current, pending: null, aside: undefined }
 
   if (outcome.ok === false) {
+    const words = request.yes_lines?.text ?? ''
+
+    if (words !== '') {
+      const back = request_handed_back(cleared, request, words)
+
+      if (back !== null) return slot_keep(slot, back, { doubt: '' })
+
+      return slot_set(slot, { doubt: outcome.message })
+    }
+
     const returned = { send: request, message: outcome.message }
     return slot_keep(slot, cleared, { doubt: '', returned })
   }
