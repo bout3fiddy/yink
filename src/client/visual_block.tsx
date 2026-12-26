@@ -156,7 +156,7 @@ const registry = Object.fromEntries(
   (Object.keys(parts) as PartName[]).map((name) => [name, part(name)]),
 ) as ComponentRegistry
 
-export default function VisualBlock({ text, broken }: { text: string; broken: ReactNode }) {
+export function VisualBlock({ text, broken }: { text: string; broken: ReactNode }) {
   const read = useMemo(() => visual_read(text), [text])
   if (!read.ok) return <>{broken}</>
   return (

@@ -41,7 +41,9 @@ import './chat_message.css'
 import { Button } from './button'
 import { use_features } from './features_data'
 
-const VisualBlock = lazy(() => import('./visual_block'))
+const VisualBlock = lazy(() =>
+  import('./visual_block').then((visual) => ({ default: visual.VisualBlock })),
+)
 
 // An answer that pins comments to shapes reads as its words, then the comments as the
 // numbered list they are on the canvas. One that links its places in its sentences reads as
