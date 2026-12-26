@@ -13,6 +13,7 @@ import {
   file_forced,
   folder_bare,
   folder_find,
+  folder_forced,
   text_write,
 } from '../cli/board_context'
 import {
@@ -278,10 +279,12 @@ function prompt_keep(value: Record<string, unknown>): Response {
   const file = prompt_config_path()
   assert(path.isAbsolute(file), 'the prompt is kept in a definite place')
 
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+
   if (text.trim() === '') {
     fs.rmSync(file, { force: true })
+    folder_forced(path.dirname(file))
   } else {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     text_write(file, text)
   }
 
@@ -471,6 +474,7 @@ function words_write(file: string, text: string): void {
   fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
   file_forced(temporary)
   fs.renameSync(temporary, file)
+  folder_forced(path.dirname(file))
 }
 
 const words_unplain = () =>

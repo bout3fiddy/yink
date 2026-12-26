@@ -26,7 +26,7 @@ import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
 import { board_write, folder_check, file_forced } from './context_files'
 
-export { board_write, context_home, file_forced, text_write } from './context_files'
+export { board_write, context_home, file_forced, folder_forced, text_write } from './context_files'
 
 export const brief_chars_max = 8000
 const page_words_max = 40

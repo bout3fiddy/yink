@@ -22,6 +22,15 @@ export function file_forced(file: string): void {
   }
 }
 
+export function folder_forced(folder: string): void {
+  const descriptor = fs.openSync(folder, 'r')
+  try {
+    fs.fsyncSync(descriptor)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
 export function text_write(file: string, text: string): void {
   const temporary = `${file}.${process.pid}.tmp`
   // Made anew, so that a link put under its name is not written through.
@@ -29,6 +38,7 @@ export function text_write(file: string, text: string): void {
   fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
   file_forced(temporary)
   fs.renameSync(temporary, file)
+  folder_forced(path.dirname(file))
 }
 
 // A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
