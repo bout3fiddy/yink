@@ -150,6 +150,15 @@ export type WorkflowChange =
     }
   | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
 
+// Adding always answers with the workflow it added.
+export type WorkflowAddChange =
+  | {
+      readonly ok: true
+      readonly state: WorkflowState
+      readonly workflow: Workflow
+    }
+  | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
+
 export const workflows_empty = (): WorkflowState => ({
   version: 0,
   cursor: 0,
@@ -157,7 +166,10 @@ export const workflows_empty = (): WorkflowState => ({
   runs: [],
 })
 
-const refused = (code: WorkflowRefusal, message: string): WorkflowChange => ({
+const refused = (
+  code: WorkflowRefusal,
+  message: string,
+): Extract<WorkflowChange, { readonly ok: false }> => ({
   ok: false,
   code,
   message,
@@ -216,7 +228,7 @@ export function workflow_add(
   state: WorkflowState,
   input: WorkflowAddInput,
   now_ms: number,
-): WorkflowChange {
+): WorkflowAddChange {
   assert(workflow_id_pattern.test(input.id), 'a new workflow has an id')
   assert(board_id_pattern.test(input.board), 'a workflow is on a board')
   assert(input.schedule === null || schedule_valid(input.schedule), 'a schedule added is whole')

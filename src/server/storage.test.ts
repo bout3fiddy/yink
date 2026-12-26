@@ -207,3 +207,35 @@ test('deleting a board removes a rollback journal an interrupted write left', ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a file that cannot be written reports a storage failure and keeps the old file', async () => {
+  const { spyOn } = await import('bun:test')
+  const { StorageError } = await import('./storage')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-full-disk-'))
+  const write = spyOn(fs, 'writeFileSync')
+  try {
+    const disk = disk_open(directory)
+    const file = path.join(directory, 'workflows.state')
+    disk.write_atomic('workflows.state', new Uint8Array([1, 2, 3]))
+    write.mockImplementationOnce(() => {
+      throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+    })
+
+    let failure: unknown
+    try {
+      disk.write_atomic('workflows.state', new Uint8Array([4, 5]))
+    } catch (error) {
+      failure = error
+    }
+
+    expect(failure).toBeInstanceOf(StorageError)
+    expect([...(disk.read('workflows.state') as Uint8Array)]).toEqual([1, 2, 3])
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+
+    disk.write_atomic('workflows.state', new Uint8Array([4, 5]))
+    expect([...(disk.read('workflows.state') as Uint8Array)]).toEqual([4, 5])
+  } finally {
+    write.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

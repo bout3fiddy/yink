@@ -229,7 +229,7 @@ export class Workflows {
     this.ports.saved?.()
   }
 
-  private commit(change: WorkflowChange): WorkflowChange {
+  private commit<T extends WorkflowChange>(change: T): T {
     assert(change.ok || change.message.endsWith('.'), 'a refusal says why in a sentence')
 
     if (change.ok && change.state !== this.read()) this.save(change.state)

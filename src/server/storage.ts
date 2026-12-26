@@ -533,29 +533,34 @@ export function file_replace(directory: string, name: string, bytes: Uint8Array)
   const file_temporary = `${file}.tmp`
   assert(path.dirname(file) === directory, 'files live directly in their directory')
 
-  // One writer owns this file. Retire a partial left by a crash without
-  // opening it: an old symlink must never be followed, nor can partials grow without bound.
-  fs.rmSync(file_temporary, { force: true })
-  const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
-
   try {
+    // One writer owns this file. Retire a partial left by a crash without
+    // opening it: an old symlink must never be followed, nor can partials grow without bound.
+    fs.rmSync(file_temporary, { force: true })
+    const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
+
     try {
-      fs.writeFileSync(descriptor, bytes)
-      fs.fsyncSync(descriptor)
+      try {
+        fs.writeFileSync(descriptor, bytes)
+        fs.fsyncSync(descriptor)
+      } finally {
+        fs.closeSync(descriptor)
+      }
+
+      fs.renameSync(file_temporary, file)
     } finally {
-      fs.closeSync(descriptor)
+      fs.rmSync(file_temporary, { force: true })
     }
 
-    fs.renameSync(file_temporary, file)
-  } finally {
-    fs.rmSync(file_temporary, { force: true })
+    directory_sync(directory)
+
+    // Pair assertion: the file now on disk is as long as the bytes it was given.
+    assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
+    assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
+  } catch (error) {
+    if (error instanceof AssertionError || error instanceof StorageError) throw error
+    throw new StorageError(`Cannot write ${name}.`, { cause: error })
   }
-
-  directory_sync(directory)
-
-  // Pair assertion: the file now on disk is as long as the bytes it was given.
-  assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
-  assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
 }
 
 export const pictures_directory = 'pictures'
