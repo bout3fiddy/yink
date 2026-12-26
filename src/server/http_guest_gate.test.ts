@@ -123,3 +123,23 @@ test('a browser keeps the guest session of every board it joins', () => {
   expect(read(other, cookieA)).toBeNull()
   expect(read(board_default_id, cookieB)).toBeNull()
 })
+
+import { guest_credential_present } from './http_guest_gate'
+
+test('a duplicated guest cookie still counts as a guest credential', () => {
+  const token = '00'.repeat(32)
+  const shadow = '11'.repeat(32)
+  const present = (cookie: string, relay = false) =>
+    guest_credential_present(
+      new Request('http://board/api/sessions', { headers: { cookie } }),
+      relay,
+    )
+
+  expect(present(`tldraw-sync-guest=${token}; tldraw-sync-guest=${shadow}`)).toBe(true)
+  expect(
+    present(`__Host-tldraw-sync-guest=${token}; __Host-tldraw-sync-guest=${shadow}`, true),
+  ).toBe(true)
+  const scoped = `tldraw-sync-guest-${board_default_id}`
+  expect(present(`${scoped}=${token}; ${scoped}=${shadow}`)).toBe(true)
+  expect(present('unrelated=1')).toBe(false)
+})

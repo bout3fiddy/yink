@@ -172,7 +172,7 @@ export function guest_credential_present(request: Request, relay: boolean): bool
   const cookies = request.headers.get('cookie')
   const present =
     request.headers.has(guest_header) ||
-    guest_cookie_names(cookies, relay).some((name) => guest_cookie_read(cookies, name) !== null)
+    guest_cookie_names(cookies, relay).length > 0
   assert(typeof present === 'boolean', 'credential presence is boolean')
   return present
 }
