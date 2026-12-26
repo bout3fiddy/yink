@@ -56,6 +56,27 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     expect(block).toMatchObject({ code: 'block_shown', rows: 24, last: 200 })
     const far = bound('show', '--file', few, '--x=9000', '--y=7000')
     expect(far).toMatchObject({ code: 'block_shown', rows: null })
+    const shown = {
+      root: 'a',
+      elements: {
+        a: {
+          type: 'Drawing',
+          props: {
+            alt: 'The few lines, drawn', of: far.shape, width: 360, height: 60,
+            marks: [{ kind: 'box', x: 2, y: 10, w: 120, h: 40, label: 'few.ts' }],
+          },
+        },
+      },
+    }
+    const fence = '```'
+    const drawn = bound(
+      'say',
+      '--idempotency-key',
+      '00000000-0000-7000-8000-000000000002',
+      '--message',
+      `Drawn here.\n\n${fence}visual\n${JSON.stringify(shown)}\n${fence}`,
+    )
+    expect(drawn.code).toBe('message_sent')
     const said = bound(
       'say',
       '--idempotency-key',
@@ -89,6 +110,15 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       const whole = page.locator(".tl-background__wrapper > .place-wash[data-kind='whole']")
       await expect(whole).toHaveCount(1)
       await expect.poll(async () => (await seen(page, far.shape)).part).toBeGreaterThan(0.99)
+
+      // A piece of the canvas drawn in an answer is pressed to go to it too.
+      await editor.evaluate((editor) => {
+        editor.setCamera({ x: 0, y: 0, z: 1 }, { immediate: true })
+      })
+      await place(page, 'The few lines, drawn').click()
+      await expect.poll(async () => (await seen(page, far.shape)).part).toBeGreaterThan(0.99)
+      const drawn_shot = page === stage ? 'mac_drawn.png' : 'pad_drawn.png'
+      await page.screenshot({ path: test.info().outputPath(drawn_shot) })
 
       // A line of a windowed block: the view comes to the block, scrolled to that line with
       // two lines above it.

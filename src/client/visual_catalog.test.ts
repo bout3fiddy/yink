@@ -1,6 +1,7 @@
 // What an agent writes as a visual is read whole or not at all. Goal: every way to loop, grow,
 // run or reach outside the parts is refused before json-render sees it.
 
+import { place_named } from '../shared/shape_comments'
 import { expect, test } from 'bun:test'
 import { visual_parts_max, visual_read } from './visual_catalog'
 
@@ -104,6 +105,20 @@ test('what is set starts as it is shown, and a Send knows what it waits for', ()
   expect(read.labels.get('/n')).toBe('How many')
   // Two that answer one question show it once.
   expect([...read.heads]).toEqual(['d'])
+})
+
+test('a picture names the shapes it is of, and one named badly is still shown', () => {
+  const picture = (of: string) =>
+    build({ a: { type: 'Picture', props: { hash: 'a'.repeat(64), alt: 'The dial', of } } }).ok
+  expect(picture('shape:b shape:a')).toBe(true)
+  expect(picture('the dial')).toBe(true)
+  expect(place_named('The dial', 'shape:b shape:a')).toEqual({
+    ids: ['shape:a', 'shape:b'], text: 'The dial',
+  })
+  expect(place_named('The dial', 'board:0123456789abcdef shape:a @12')).toEqual({
+    ids: ['shape:a'], text: 'The dial', line: 12, board: '0123456789abcdef',
+  })
+  expect(place_named('The dial', 'the dial')).toBeNull()
 })
 
 test('nothing pressed stands inside something pressed, and no place is unsafe', () => {

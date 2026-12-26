@@ -76,6 +76,10 @@ export const mark = z.discriminatedUnion('kind', [
 ])
 export type Mark = z.infer<typeof mark>
 
+// The shapes on a canvas it is of, named as a link in an answer names them: pressed, it goes
+// there. One that names none well is still shown, and only not pressed.
+const shapes_named = z.string().max(2500)
+
 const heading = { title: short.optional(), note: words.optional() }
 
 // Where a control keeps what the person sets, by its place in the visual's state.
@@ -156,6 +160,7 @@ const parts_first = {
     ...heading,
     // What it shows, said to a reader who does not see it.
     alt: words.min(1),
+    of: shapes_named.optional(),
     width: z.number().min(120).max(1200),
     height: z.number().min(40).max(1200),
     marks: z.array(mark).min(1).max(marks_max),
@@ -194,6 +199,7 @@ const parts_build = {
   Picture: z.object({
     hash: z.string().regex(picture_hash_pattern),
     alt: words.min(1),
+    of: shapes_named.optional(),
   }),
   Option: z.object({ bind, value: short, label: short.optional() }),
   Check: z.object({ label: short, bind, note: words.optional() }),

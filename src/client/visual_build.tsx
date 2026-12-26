@@ -6,10 +6,12 @@ import { useContext, useId, useState, type CSSProperties, type ReactNode } from 
 import { useStateStore } from '@json-render/react'
 import { picture_src } from '../shared/board_picture'
 import { drawn_says_max } from '../shared/drawn_asks'
+import { place_named, type ShapeComment } from '../shared/shape_comments'
 import { Button } from './button'
 import { keys_kept } from './chat_inline'
 import { DrawnReplies, type DrawnReply } from './drawn_reply'
-import { icon_done, icon_send } from './icons'
+import { icon_done, icon_recenter, icon_send } from './icons'
+import { PlaceGo, use_place_press } from './place_context'
 import { SwitchRow } from './settings_parts'
 import { visual_icon } from './visual_icon'
 import type { PartProps, VisualDrawn } from './visual_catalog'
@@ -45,11 +47,42 @@ export function GridPart({
   )
 }
 
-export function PicturePart({ hash, alt }: PartProps<'Picture'>) {
+export function PicturePart({ hash, alt, of }: PartProps<'Picture'>) {
   const session = useContext(DrawnReplies)?.session ?? null
   if (session === null) return <p className="visual-words" data-quiet="true">{alt}</p>
   return (
-    <img className="visual-picture" src={picture_src(session, hash)} alt={alt} loading="lazy" />
+    <PlaceOf alt={alt} of={of}>
+      <img className="visual-picture" src={picture_src(session, hash)} alt={alt} loading="lazy" />
+    </PlaceOf>
+  )
+}
+
+// A picture or drawing of a piece of a canvas is pressed to go to that piece, as a place named
+// in a sentence is. Of nothing, or where there is no way to go, it is only looked at.
+type PlaceOfProps = { alt: string; of: string | undefined; children: ReactNode }
+
+export function PlaceOf({ alt, of, children }: PlaceOfProps) {
+  const place = of === undefined ? null : place_named(alt, of)
+  return place === null ? <>{children}</> : <PlacePressed place={place}>{children}</PlacePressed>
+}
+
+function PlacePressed({ place, children }: { place: ShapeComment; children: ReactNode }) {
+  const { press, lost } = use_place_press(place)
+  if (press === null) return <>{children}</>
+  return (
+    <button
+      type="button"
+      className="visual-place"
+      aria-label={`Show on the canvas: ${place.text}${lost ?? ''}`}
+      onClick={press}
+      onKeyDown={keys_kept}
+    >
+      {children}
+      <span className="visual-place__go" aria-hidden="true">
+        {lost !== null && <small>{lost.replace(/^, /u, '')}</small>}
+        {icon_recenter}
+      </span>
+    </button>
   )
 }
 
@@ -77,7 +110,8 @@ export function OptionPart({
       aria-label={label ?? value}
       onClick={press}
     >
-      {children}
+      {/* It is pressed to choose it, so nothing inside goes anywhere. */}
+      <PlaceGo.Provider value={null}>{children}</PlaceGo.Provider>
       <span className="visual-option__tick" aria-hidden="true">
         {on && icon_done}
       </span>

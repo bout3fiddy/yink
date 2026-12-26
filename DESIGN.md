@@ -371,7 +371,8 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   and tells nobody. Only a question reaches the agent, in the serif of whatever waits on a person:
   thumbs for a yes or no, or a send with the very words it would say above or beside it, in the
   person's own face, or what is still to be set. One press answers the visual, and what was said
-  then stands there in evergreen. A half-written one grows by its whole parts.
+  then stands there in evergreen. A half-written one grows by its whole parts. A picture or drawing
+  of a piece of the canvas is pressed whole to go there, the canvas's mark in lead under its end.
 - **Dials** (`DialsWidget`, on the canvas): what is left or in use, a figure inside three quarters of
   a ring. A few whole things, such as machines, are steps of the ring. A bound stone is a
   flat cell with square corners, as every panel of a dashboard is: no pill, no lift. The one where

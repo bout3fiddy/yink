@@ -32,6 +32,8 @@ const apart = new Set([
   'media__tile',
   // A drawing or words of an agent's own, pressed to choose them (visual_build.tsx).
   'visual-option',
+  // A piece of the canvas shown in an answer, pressed to go to it there.
+  'visual-place',
   'pages__item',
   'pages__front',
   'talk-card__fold',

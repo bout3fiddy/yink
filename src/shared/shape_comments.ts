@@ -188,11 +188,13 @@ export function comments_parse(text: string): ShapeComment[] | null {
 //   Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
 //   The request is found in [its handler](shape:d @144).
 //   It began as [a sketch](board:0123456789abcdef shape:e) on another board.
-export const place_link_source =
-  String.raw`\[([^[\]\n]{1,200})\]\(` +
+const place_named_source =
   String.raw`((?:board:(?:default|[0-9a-f]{16}) )?` +
   String.raw`shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128}){0,15})` +
-  String.raw`(?: @([1-9]\d{0,6}))?\)`
+  String.raw`(?: @([1-9]\d{0,6}))?`
+export const place_link_source =
+  String.raw`\[([^[\]\n]{1,200})\]\(` + place_named_source + String.raw`\)`
+const place_named_pattern = new RegExp(`^${place_named_source}$`, 'u')
 
 // The place a link names, or null for a link that names none well: its shapes read once each
 // in sorted order, its words made one clean line.
@@ -216,6 +218,15 @@ export function place_link_comment(
     ...(board !== null && { board }),
   }
   return comment_valid(comment) ? comment : null
+}
+
+// The place a picture or drawing in an answer says it is of, named as a link names one.
+export function place_named(words: string, named: string): ShapeComment | null {
+  assert(typeof words === 'string' && typeof named === 'string', 'a picture says what it is of')
+  const match = place_named_pattern.exec(named)
+  const place = match === null ? null : place_link_comment(words, match[1]!, match[2])
+  assert(place === null || place.ids.length > 0, 'a place named holds a shape')
+  return place
 }
 
 // Where a place is, as words: the same for the same shapes and line, whatever its words.

@@ -439,6 +439,47 @@
   object-fit: contain;
 }
 
+/* A piece of the canvas, pressed to go to it: as it is, with the canvas's mark under its end. */
+.visual-place {
+  display: block;
+  width: 100%;
+  min-height: var(--control);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-s);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.visual-place__go {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 24px;
+  margin-top: 4px;
+  color: var(--lead);
+}
+.visual-place__go > small {
+  font: var(--text-small);
+}
+.visual-place__go > svg {
+  width: 20px;
+  height: 20px;
+}
+.visual-place:active > .visual-place__go {
+  color: var(--green);
+}
+@media (hover: hover) {
+  .visual-place:hover > .visual-place__go {
+    color: var(--green);
+  }
+}
+
 /* Something to choose: its own drawing in a well. Chosen, pale moss and a tick. */
 .visual-option {
   position: relative;

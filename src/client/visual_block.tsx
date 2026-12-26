@@ -19,8 +19,8 @@ import { Button } from './button'
 import { ChartPart } from './visual_chart'
 import { DrawingPart } from './visual_drawing'
 import {
-  AskPart, BoxPart, ButtonPart, CheckPart, FieldPart, GridPart, OptionPart, PicturePart, SendPart,
-  SliderPart,
+  AskPart, BoxPart, ButtonPart, CheckPart, FieldPart, GridPart, OptionPart, PicturePart, PlaceOf,
+  SendPart, SliderPart,
 } from './visual_build'
 import {
   parts, props_kept, visual_read, type PartName, type PartProps, type VisualDrawn,
@@ -169,7 +169,9 @@ const draws: { [Name in PartName]: Draw<Name> } = {
   ),
   Drawing: (props) => (
     <Headed title={props.title} note={props.note}>
-      <DrawingPart {...props} />
+      <PlaceOf alt={props.alt} of={props.of}>
+        <DrawingPart {...props} />
+      </PlaceOf>
     </Headed>
   ),
   Choice: (props, { bindings }) => <Choice {...props} path={bindings?.value} />,
