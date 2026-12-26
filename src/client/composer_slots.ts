@@ -23,6 +23,7 @@ import {
   type Send,
 } from './chat_delivery'
 import { film_carried } from './chat_film'
+import { follow_hub } from './follow_client'
 
 export type SlotView = {
   readonly draft: Draft
@@ -272,6 +273,7 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
 
   if (!quiet || !held) return slot_release(board)
 
+  let moved = false
   const homes = draft_homes(draft, joined, opening)
   if (homes.message !== null) {
     const home = slot_get(session, homes.message)
@@ -280,7 +282,10 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
       ...draft_empty, chat: draft.chat, pending: draft.pending, aside: draft.aside,
     }
 
-    if (joined && move_part(board, left, home, joined)) film_carried(session, homes.message)
+    if (joined && move_part(board, left, home, joined)) {
+      film_carried(session, homes.message)
+      moved = true
+    }
     slot_release(home)
   }
 
@@ -289,12 +294,14 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     if (home.view.draft.pending === null) {
       const next = { ...home.view.draft, pending: draft.pending, aside: draft.aside }
       const left = { ...board.view.draft, pending: null, aside: undefined }
-      move_part(board, draft_written(left) ? left : draft_empty, home, next)
+      if (move_part(board, draft_written(left) ? left : draft_empty, home, next)) moved = true
     }
     slot_release(home)
   }
 
+  const emptied = moved && board.view.draft.text === ''
   slot_release(board)
+  if (emptied) follow_hub.push_draft(session, null, '')
 }
 
 // Copy first. A quota failure must never lighten the source draft to make room

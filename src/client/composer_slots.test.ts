@@ -305,3 +305,74 @@ test('slot_text_append keeps waiting requests, words, attachments, and unreadabl
   slot_text_append(session, undefined, 'Ignored')
   expect(local.get(name)).toBe('{ broken')
 })
+
+test('a board draft given to its chats clears the follow board key', async () => {
+  const { follow_apply, follow_draft_key, follow_empty } = await import('../shared/follow_state')
+  const { follow_hub, FollowHub } = await import('./follow_client')
+  const hub = follow_hub as any
+  const held = [hub.state, new Map(hub.applied_draft_seq), hub.applied_place_seq] as const
+  const fetch_before = globalThis.fetch
+  const page = globalThis.window
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    documentElement: { dataset: {} },
+  })
+  const window = Object.assign(new EventTarget(), {
+    document, localStorage: storage, sessionStorage: storage,
+    location: { protocol: 'https:', host: 'board.example' }, setTimeout, clearTimeout,
+  })
+  let server = follow_empty()
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      server = follow_apply(server, JSON.parse(String(init.body))).state
+      return Response.json({ state: server })
+    }
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return new URL(raw, 'https://board.example').search === ''
+      ? Response.json(server)
+      : new Promise<Response>(() => {})
+  }, { preconnect: fetch_before.preconnect }) as typeof fetch
+  const until = async (done: () => boolean) => {
+    for (let turn = 0; turn < 200 && !done(); turn += 1) await Bun.sleep(2)
+  }
+  const reload = async (hub: InstanceType<typeof FollowHub>) => {
+    hub.on_draft(({ board, chat, text }, initial) => draft_remote_apply(board, chat, text, initial))
+    hub.enable(true)
+    await until(() => hub.latest() !== null)
+    board_draft_split(session, joined, moss.id)
+    hub.enable(false)
+  }
+  try {
+    follow_hub.enable(true)
+    await until(() => follow_hub.latest() !== null)
+    const board = slot_get(session, undefined)
+    slot_keep(board, { ...draft_empty, text: 'hello' })
+    follow_hub.push_draft(session, null, 'hello')
+    await until(() => server.drafts[follow_draft_key(session)]?.text === 'hello')
+    board_draft_split(session, joined, moss.id)
+    const chat = slot_get(session, moss.id)
+    expect(chat.view.draft.text).toBe('hello')
+    await until(() => server.drafts[follow_draft_key(session)]?.text === '')
+    slot_keep(chat, { ...chat.view.draft, text: '' })
+    follow_hub.push_draft(session, moss.id, '')
+    slot_release(chat)
+    await reload(new FollowHub())
+    expect(slot_get(session, moss.id).view.draft.text).toBe('')
+    slot_keep(slot_get(session, moss.id), { ...draft_empty, text: 'new words' })
+    follow_hub.push_draft(session, moss.id, 'new words')
+    await until(() => server.drafts[follow_draft_key(session, moss.id)]?.text === 'new words')
+    await reload(new FollowHub())
+    expect(slot_get(session, moss.id).view.draft.text).toBe('new words')
+  } finally {
+    follow_hub.enable(false)
+    for (let turn = 0; turn < 200 && hub.writing !== null; turn += 1) await Bun.sleep(2)
+    hub.state = held[0]
+    hub.applied_draft_seq = held[1]
+    hub.applied_place_seq = held[2]
+    globalThis.fetch = fetch_before
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+    Reflect.deleteProperty(globalThis, 'document')
+  }
+})
