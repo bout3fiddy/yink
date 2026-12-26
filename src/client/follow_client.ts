@@ -34,6 +34,7 @@ export type RemoteDraft = {
 type PlaceListener = (place: FollowPlace, initial: boolean) => void
 type ReadsListener = (reads: Readonly<Record<string, FollowReads>>) => void
 type DraftListener = (draft: RemoteDraft, initial: boolean) => void
+type LocalPageTurnListener = (session: string) => void
 
 const request_timeout_ms = 5000
 const poll_timeout_ms = chat_wait_ms + request_timeout_ms
@@ -108,6 +109,7 @@ export class FollowHub {
   private readonly place_listeners = new Set<PlaceListener>()
   private readonly reads_listeners = new Set<ReadsListener>()
   private readonly draft_listeners = new Set<DraftListener>()
+  private readonly local_page_turn_listeners = new Set<LocalPageTurnListener>()
 
   private readonly queue: FollowPatch[] = []
   private writing: { patch: FollowPatch; watch: Watch } | null = null
@@ -148,6 +150,17 @@ export class FollowHub {
     return () => {
       this.place_listeners.delete(listener)
     }
+  }
+
+  on_local_page_turn(listener: LocalPageTurnListener): () => void {
+    this.local_page_turn_listeners.add(listener)
+    return () => {
+      this.local_page_turn_listeners.delete(listener)
+    }
+  }
+
+  local_page_turned(session: string): void {
+    for (const listener of this.local_page_turn_listeners) listener(session)
   }
 
   on_reads(listener: ReadsListener): () => void {

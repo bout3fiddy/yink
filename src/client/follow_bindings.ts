@@ -55,6 +55,7 @@ export function follow_place_chosen(to: Place): void {
 }
 
 export function follow_page_turned(session: string, editor: Editor): void {
+  follow_hub.local_page_turned(session)
   if (!follow_hub.active()) return
   const page = editor.getCurrentPageId()
   if (page_id_pattern.test(page)) follow_hub.push_place({ board: session, page })

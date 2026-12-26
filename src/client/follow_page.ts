@@ -33,9 +33,13 @@ export function use_follow_page(session: string, editor: Editor | null): void {
     const latest = follow_hub.latest_place()
     if (latest !== null && latest.seq > 0) turn(latest)
     const stop = follow_hub.on_place(turn)
+    const stop_turns = follow_hub.on_local_page_turn((turned) => {
+      if (turned === session) cancel()
+    })
     return () => {
       cancel()
       stop()
+      stop_turns()
     }
   }, [session, editor])
 }
