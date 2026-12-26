@@ -119,6 +119,12 @@ export type ProjectResult =
 
 // A project moved into itself, or into a project inside it, is `inside`.
 export type ProjectMoveResult = ProjectResult | { kind: 'inside' }
+export type MemberChange<T extends BoardMember | null> =
+  | 'unavailable'
+  | 'membership_changed'
+  | 'invalid_label'
+  | 'members_full'
+  | { member: T }
 export type MoveResult =
   | { kind: 'moved'; project: BoardProject | null }
   | { kind: 'not_found' }
@@ -738,14 +744,14 @@ export class BoardRegistry {
 
   // A member added may carry on a chat another agent began, named by that agent's id; the caller
   // has checked the name.
-  change_members(
+  change_members<L extends string | null>(
     key: string,
     id: string,
-    label: string | null,
+    label: L,
     remove?: string,
     proof?: string,
     chat?: string,
-  ) {
+  ): MemberChange<L extends string ? BoardMember : BoardMember | null> {
     if (!this.find(id) || id === board_default_id) return 'unavailable'
 
     assert(label !== null || remove !== undefined, 'a membership change names an operation')
@@ -805,7 +811,7 @@ export class BoardRegistry {
     assert(!member || this.member_owner(id, member.id) === member.id, 'durable new identity')
     // Joining and ending a member need not open or close a listener.
     this.listeners_told(id)
-    return { member }
+    return { member } as MemberChange<L extends string ? BoardMember : BoardMember | null>
   }
 
   private reconcile(board: Board) {

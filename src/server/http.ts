@@ -129,7 +129,7 @@ import {
 } from './http_guest_gate'
 import { multiplayer_route } from './http_multiplayer'
 import { auto_send_path, auto_send_route } from './http_auto_send'
-import { todos_route } from './http_todos'
+import { agent_header_claimed, bound_agent, todos_route } from './http_todos'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
 import { path_todos } from '../shared/todos'
@@ -1671,6 +1671,14 @@ function route_access(
   if (request_writes(request) && !local_writer(request, url)) return foreign()
   if (request.headers.has('x-board-owner')) agent_credential(request, url, options, true)
   else if (paired !== null) device_admit(request, paired, options.registry)
+  if (request_writes(request) && registry_paths.includes(url.pathname) &&
+    agent_header_claimed(request, options.machine_key)) {
+    return refuse(
+      bound_agent(request, options.registry) === null
+        ? json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+        : json_error(403, 'person_only', 'Only the person can manage boards.'),
+    )
+  }
   assert(local === true, 'loopback owner request passed origin check')
   return null
 }

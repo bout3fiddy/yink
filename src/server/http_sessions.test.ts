@@ -265,3 +265,74 @@ test('deleting a board ends its guest room and frees only its places', async () 
     guests_reset()
   }
 })
+
+test('a claimed agent binding cannot manage the boards', async () => {
+  const key = '07'.repeat(32)
+  const local = BoardRegistry.open(registry_environment_simulated(time_real))
+  const own = local.create('Agent Board')
+  const other = local.create('Other Board')
+  if (own.kind !== 'created' || other.kind !== 'created') throw new Error('boards not created')
+  const own_id = own.session.id
+  const other_id = other.session.id
+  const added = local.change_members(key, own_id, 'Birch')
+  if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+  const owner = added.member.id
+  const token = local.credential(key, own_id, owner)
+  const agent_server = await server_start({
+    registry: local,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  const at = `http://127.0.0.1:${agent_server.port}`
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${token}`,
+    'x-board-owner': owner,
+  }
+  const submit = (route: string, body: unknown, sent = headers) =>
+    fetch(`${at}${route}?session=${own_id}`, {
+      method: 'POST',
+      headers: sent,
+      body: JSON.stringify(body),
+    })
+  try {
+    const deleted = await submit('/api/sessions/delete', { session: other_id })
+    expect(deleted.status).toBe(403)
+    expect(await deleted.json()).toMatchObject({ code: 'person_only' })
+    expect(local.find(other_id)?.name).toBe('Other Board')
+    const renamed = await submit('/api/sessions/rename', { session: other_id, name: 'Taken' })
+    expect(renamed.status).toBe(403)
+    expect(local.find(other_id)?.name).toBe('Other Board')
+    const before = local.list().length
+    const made = await submit('/api/sessions', { name: 'Agent made' })
+    expect(made.status).toBe(403)
+    expect(local.list()).toHaveLength(before)
+    const projects_before = local.projects().length
+    const project = await submit('/api/projects', { name: 'Agent project' })
+    expect(project.status).toBe(403)
+    expect(local.projects()).toHaveLength(projects_before)
+    const bare = { 'content-type': 'application/json', authorization: `Bearer ${token}` }
+    const bare_rename = await submit(
+      '/api/sessions/rename',
+      { session: other_id, name: 'Bare' },
+      bare,
+    )
+    expect(bare_rename.status).toBe(403)
+    expect(await bare_rename.json()).toMatchObject({ code: 'unauthorized_agent' })
+    expect(local.find(other_id)?.name).toBe('Other Board')
+    const owner_deleted = await fetch(`${at}/api/sessions/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: other_id }),
+    })
+    expect(owner_deleted.status).toBe(200)
+    expect(local.find(other_id)).toBeNull()
+  } finally {
+    agent_server.stop(true)
+    local.destroy()
+  }
+})
