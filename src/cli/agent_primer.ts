@@ -55,6 +55,12 @@ const capabilities_kept = [
   'see what you drew',
 ]
 
+const capabilities_wanted = (thumbs: boolean, visuals: boolean) => [
+  ...capabilities_kept,
+  ...(thumbs ? [yes_capability] : []),
+  ...(visuals ? [visual_capability] : []),
+]
+
 export function primer(
   binding_file: string,
   home: string | null = context_home(data_directory(), path.join(home_root, 'data')),
@@ -99,11 +105,7 @@ export function primer(
   if (feature_is_on('web_research', home)) {
     lines.push('  sandboxed web research: yink web-search|web-read|web-shot --json')
   }
-  const wanted = [
-    ...capabilities_kept,
-    ...(thumbs ? [yes_capability] : []),
-    ...(visuals ? [visual_capability] : []),
-  ]
+  const wanted = capabilities_wanted(thumbs, visuals)
   const kept = capabilities.filter((capability) => wanted.includes(capability.name))
   assert(kept.length === wanted.length, 'every capability named is in the directives')
   const text = [

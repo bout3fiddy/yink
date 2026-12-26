@@ -190,13 +190,15 @@ const ask_argv = (binding: string[]) => {
 // while it is off.
 type Shown = { readonly thumbs: boolean; readonly visuals: boolean }
 
-export function directives(
-  file = '<private-file>',
-  shown: Shown = { thumbs: false, visuals: false },
-) {
-  const off: string[] = []
-  if (!shown.thumbs) off.push(yes_capability)
-  if (!shown.visuals) off.push(visual_capability)
+const shown_none: Shown = { thumbs: false, visuals: false }
+
+const capabilities_shown = ({ thumbs, visuals }: Shown) =>
+  capabilities.filter(({ name }) => {
+    if (name === yes_capability) return thumbs
+    return name !== visual_capability || visuals
+  })
+
+export function directives(file = '<private-file>', shown = shown_none) {
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
   const reply = ['--message', '<reply>', '--json']
@@ -206,7 +208,7 @@ export function directives(
     default_listener: 'stream',
     protocol: whiteboard_protocol,
     instructions,
-    capabilities: capabilities.filter((one) => !off.includes(one.name)),
+    capabilities: capabilities_shown(shown),
     argv: {
       boards: argv('session-list', '--json'),
       join: argv(
