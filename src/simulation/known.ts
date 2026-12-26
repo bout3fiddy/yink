@@ -1039,3 +1039,13 @@ for (let i = unshown.length - 1; i >= 0; i--) {
   if (words.startsWith('The board takes an edit with a piece of text that has no kind') ||
       words.startsWith('An agent’s edit with rich text of no form')) unshown.splice(i, 1)
 }
+const repaired_names = known as Known[]
+for (let i = repaired_names.length - 1; i >= 0; i--) {
+  if (
+    repaired_names[i]!.words.startsWith(
+      'When somebody writes to agents while they look at a board whose name holds half a',
+    )
+  ) {
+    repaired_names.splice(i, 1)
+  }
+}

@@ -4,7 +4,7 @@
 
 import type { BoardMember } from './board_member'
 import { assert } from './assert'
-import { board_id_pattern } from './board_session'
+import { board_id_pattern, board_name_clean } from './board_session'
 
 import { crop_ref_valid, crops_valid, pictures_count_max, type CropRef } from './chat_crop'
 import { voice_ref_valid, type VoiceRef } from './chat_voice'
@@ -447,10 +447,7 @@ const request_page_name_valid = (name: unknown): name is string =>
   typeof name === 'string' && page_name_clean(name) === name
 
 const request_viewing_board_name_valid = (name: unknown): name is string =>
-  typeof name === 'string' &&
-  name.trim() !== '' &&
-  [...name].length <= 120 &&
-  !text_controls.test(name)
+  typeof name === 'string' && board_name_clean(name, 120) === name
 
 // Words alone need words. A request with a recording, a picture, a video, a selection or a
 // legacy sketch may have none. A recording, a picture or a video goes without a sketch or a
