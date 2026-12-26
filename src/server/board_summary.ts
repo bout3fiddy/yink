@@ -64,7 +64,9 @@ export function board_summary(
   const { events, messages } = board.events.chat()
   const kept = board.events.asks_kept()
   const shown = events.filter((event) => event.asked === undefined)
-  const persons = shown.filter((event) => event.agent_sent !== true)
+  const persons = shown.filter(
+    (event) => event.agent_sent !== true && event.guest_name === undefined,
+  )
   const entries = board_latest(session.id, persons, messages, joined)
   const read = chats_heard([...shown, ...messages], joined)
   const summary: BoardSummary = {

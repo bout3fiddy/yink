@@ -321,3 +321,73 @@ test('a workflow run is not the person going on from an answer', () => {
   const again = event({ claim: initial_member, state: 'working', created_at_ms: now_ms - 500 })
   expect(state([asked, flow, again])).toBe('done')
 })
+
+import { asks_now, asks_with_unread } from '../client/home_asks'
+import { BoardRegistry } from '../server/board_registry'
+import { sessions_list_response } from '../server/http_sessions'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
+
+test('an approved guest request is not an ask or latest answer of the owner', async () => {
+  const time = new VirtualTime()
+  time.wall_step(Date.UTC(2027, 0, 1) - time.now_ms())
+  const base = time.now_ms()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Board')
+  if (created.kind !== 'created') throw new Error(created.kind)
+  const session = created.session
+  const lookup = registry.board(session.id)
+  if (lookup.kind !== 'board') throw new Error(lookup.kind)
+  const room = lookup.board
+  const fern = { id: `m-${'1'.repeat(16)}-1`, label: 'Fern' }
+  const owner = room.events.queue(
+    'sketch_notify',
+    'a'.repeat(16),
+    base + 1000,
+    crypto.randomUUID(),
+    { request_id: '01900000-0001-7000-8000-000000000000', text: 'Draw', include_sketch: false },
+  )
+  if (typeof owner === 'string') throw new Error(owner)
+  room.events.poll(fern)
+  room.events.ack(owner.id, 'received', undefined, undefined, fern.id)
+  room.events.ack(
+    owner.id,
+    'updated',
+    'Drawn.\n\nAsks:\n1. Push to main?',
+    { revision: 0, now_ms: base + 2000 },
+    fern.id,
+  )
+  time.wall_step(2500)
+  const guest = room.queue_accepted_guest_draft({
+    request_id: '01900000-0002-7000-8000-000000000000',
+    text: '@Fern Draw a tree',
+    guest_name: 'Sam',
+    approval: { draft: '00000000-0000-4000-8000-00000000000a', digest: 'b'.repeat(64) },
+    shapes: [],
+  })
+  if (typeof guest === 'string') throw new Error(guest)
+  room.events.poll(fern)
+  room.events.ack(guest.id, 'received', undefined, undefined, fern.id)
+  room.events.ack(
+    guest.id,
+    'updated',
+    'Tree drawn.',
+    { revision: 0, now_ms: base + 3000 },
+    fern.id,
+  )
+  time.wall_step(2500)
+  const summary = registry.summary(session.id)
+  expect(summary).not.toBeNull()
+  expect(summary!.asks.map((ask) => ask.id)).toEqual([owner.id])
+  expect(summary!.entries.map((entry) => entry.seq)).toEqual([1])
+  expect(summary!.news.map(([seq]) => seq)).toEqual([1])
+  const waiting = asks_now(
+    asks_with_unread(summary!.asks, summary!.entries, [{ id: session.id }], () => true),
+  ).check
+  expect(waiting.map((ask) => ask.id)).toEqual([owner.id])
+  const listed = (await sessions_list_response(registry).json()) as {
+    news?: Record<string, readonly (readonly number[])[]>
+  }
+  expect(listed.news?.[session.id]?.map(([seq]) => seq)).toEqual([1])
+  registry.close()
+})
