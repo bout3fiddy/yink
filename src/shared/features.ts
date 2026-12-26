@@ -63,8 +63,9 @@ export const features = {
     places: [],
   },
   // Sandboxed read-only web research via Blood Browser (cli/web_commands.ts, cli/web_sandbox.ts).
+  // On for everyone since 2026-12-26.
   web_research: {
-    on: false,
+    on: true,
     asked: '2026-12-26',
     decide_by: '2027-01-26',
     needs: null,

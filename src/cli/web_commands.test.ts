@@ -328,17 +328,17 @@ test('blood_browser_find checks YINK_BLOOD_BROWSER and data_dir/bin', () => {
   expect(blood_browser_find(other, { PATH: '', YINK_BLOOD_BROWSER: bin }, tmp_root)).toBe(bin)
 })
 
-test('web_research flag gates commands and primer cleanly', () => {
+test('web_research flag is on by default and a local switch can hide it', () => {
   const home = path.join(tmp_root, 'home')
+  expect(command_refusal('web-search', home)).toBeNull()
+  const text = primer('a', home)
+  expect(text).toContain('yink web-search|web-read|web-shot')
+  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+
+  feature_switch(home, 'web_research', false)
   expect(command_refusal('web-search', home)).toMatchObject({
     kind: 'failure',
     code: 'feature_off',
   })
   expect(primer('a', home)).not.toContain('web-search')
-
-  feature_switch(home, 'web_research', true)
-  expect(command_refusal('web-search', home)).toBeNull()
-  const text = primer('a', home)
-  expect(text).toContain('yink web-search|web-read|web-shot')
-  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
 })
