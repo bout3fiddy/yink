@@ -7,6 +7,7 @@
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import { record_plain } from '../shared/ink_points'
+import { shape_is_guest } from '../shared/multiplayer'
 import { piece_base64_max, takes_held_max, takes_named, type TakeView } from '../shared/take'
 import type { Board } from './board'
 import type { TakeRead } from './board_takes'
@@ -193,7 +194,10 @@ function take_read(board: Board, id: string) {
   if (read === null) return null
 
   const named = new Set(read.phrases.flatMap((phrase) => phrase.ids))
-  const shapes = board.shapes().filter((shape) => named.has(shape.id)).map(record_plain)
+  const shapes = board
+    .shapes()
+    .filter((shape) => named.has(shape.id) && !shape_is_guest(shape))
+    .map(record_plain)
   assert(shapes.length <= named.size, 'only named shapes go with a take')
   assert(read.id === id, 'the take read is the take asked for')
   return { ...read, shapes }
