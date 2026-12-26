@@ -200,6 +200,7 @@ const options_by_command = {
     selector: string_option,
     limit: string_option,
     'no-js': { type: 'boolean' },
+    full: { type: 'boolean' },
     timeout: string_option,
   },
   'web-shot': {
@@ -361,6 +362,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     ...(values.stream === true && { stream: true }),
     ...(values['dry-run'] === true && { dry_run: true }),
     ...(values['no-js'] === true && { no_js: true }),
+    ...(values.full === true && { full: true }),
     ...(values['full-page'] === true && { full_page: true }),
     ...(values.loose === true && { loose: true }),
     ...(values.top === true && { top: true }),

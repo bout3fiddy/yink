@@ -14,6 +14,7 @@ import {
 } from './web_sandbox'
 import {
   ddg_markdown_parse,
+  looks_like_clipped_main,
   looks_like_spa_failure,
   web_read,
   web_search,
@@ -204,6 +205,49 @@ test('looks_like_spa_failure detects short error boundaries without flagging nor
     looks_like_spa_failure('# Something went wrong\nAn unexpected error occurred while rendering.'),
   ).toBe(true)
   expect(looks_like_spa_failure('Normal article content '.repeat(30))).toBe(false)
+})
+
+test('looks_like_clipped_main catches tiny or cookie-only --main-only results', () => {
+  expect(looks_like_clipped_main('Short snippet')).toBe(true)
+  expect(looks_like_clipped_main('Privacy Preferences. ' + 'word '.repeat(140))).toBe(true)
+  expect(looks_like_clipped_main('Full event agenda listing. '.repeat(40))).toBe(false)
+})
+
+test('web_read drops --main-only automatically when clipped, and respects --full', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'for arg in "$@"; do',
+      '  if [ "$arg" = "--main-only" ]; then',
+      '    echo "Privacy Preferences: We use cookies."',
+      '    exit 0',
+      '  fi',
+      'done',
+      'echo "# Full Agenda"',
+      'echo "Show 1, Show 2, Show 3, Show 4, Show 5 — full listing without main-only."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const auto = await web_read(base_options({ url: 'https://example.com' }))
+  expect(auto.kind).toBe('success')
+  if (auto.kind === 'success') {
+    const data = auto.data as Record<string, unknown>
+    expect(data.fallback_full).toBe(true)
+    expect(String(data.markdown)).toContain('# Full Agenda')
+  }
+
+  const explicit = await web_read(base_options({ url: 'https://example.com', full: true }))
+  expect(explicit.kind).toBe('success')
+  if (explicit.kind === 'success') {
+    const data = explicit.data as Record<string, unknown>
+    expect(data.fallback_full).toBe(false)
+    expect(String(data.markdown)).toContain('# Full Agenda')
+  }
 })
 
 test('web_read retries with --no-js when a SPA hits a client-side error boundary', async () => {

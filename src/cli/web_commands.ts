@@ -32,6 +32,7 @@ export type WebOptions = Options & {
   readonly viewport?: string
   readonly 'search-url'?: string
   readonly no_js?: boolean
+  readonly full?: boolean
   readonly full_page?: boolean
 }
 
@@ -54,6 +55,16 @@ const spa_crash_patterns = [
   /something went wrong/i,
   /unexpected (application )?error/i,
   /application error:\s*a client-side exception/i,
+] as const
+
+const cookie_banner_patterns = [
+  /privacy preferences/i,
+  /we waarderen uw privacy/i,
+  /manage consent/i,
+  /beheer (cookie )?toestemming/i,
+  /accept (all )?cookies/i,
+  /this website uses cookies/i,
+  /deze (website|site) maakt gebruik van cookies/i,
 ] as const
 
 type BrowserRun =
@@ -91,6 +102,14 @@ export function looks_like_spa_failure(markdown: string): boolean {
   if (trimmed.length >= 300) return false
   if (trimmed.length === 0) return true
   return spa_crash_patterns.some((pattern) => pattern.test(trimmed))
+}
+
+// Detects when --main-only clipped an event grid/directory down to a single card or cookie modal.
+export function looks_like_clipped_main(markdown: string): boolean {
+  const trimmed = markdown.trim()
+  if (trimmed.length < 600) return true
+  if (trimmed.length < 1_500 && cookie_banner_patterns.some((p) => p.test(trimmed))) return true
+  return false
 }
 
 // Parses DuckDuckGo rendered Markdown into structured search results, skipping DDG chrome/nav.
@@ -285,6 +304,22 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
   }
 }
 
+function read_args(
+  timeout_ms: number,
+  options: WebOptions,
+  use_main_only: boolean,
+  force_no_js: boolean,
+): string[] {
+  const args = [
+    'markdown', '--block', 'image', '--block', 'font', '--block', 'style', '--block', 'media',
+    '--timeout', String(timeout_ms),
+  ]
+  if (use_main_only) args.push('--main-only')
+  if (options.selector) args.push('--selector', options.selector)
+  if (force_no_js) args.push('--no-js')
+  return args
+}
+
 export async function web_read(options: WebOptions): Promise<Outcome> {
   const help = 'yink web-read --help'
   const checked = web_url_validate(options.url ?? '')
@@ -300,21 +335,23 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
   )
   if (!timeout.ok) return usage_fail(timeout.error, help)
 
-  const base_args = [
-    'markdown', '--main-only', '--block', 'image', '--block', 'font',
-    '--block', 'style', '--block', 'media', '--timeout', String(timeout.value),
-  ]
-  if (options.selector) base_args.push('--selector', options.selector)
-  if (options.no_js === true) base_args.push('--no-js')
-
+  const use_main = options.full !== true && options.selector === undefined
+  const force_no_js = options.no_js === true
   const scratch_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
   try {
-    let run = await run_blood_browser([...base_args, checked.url], timeout.value, scratch_dir)
+    let run = await run_blood_browser(
+      [...read_args(timeout.value, options, use_main, force_no_js), checked.url],
+      timeout.value,
+      scratch_dir,
+    )
     if (!run.ok) return run.outcome
     let fallback_no_js = false
-    if (options.no_js !== true && looks_like_spa_failure(run.stdout)) {
+    let fallback_full = false
+    if (!force_no_js && looks_like_spa_failure(run.stdout)) {
       const retry = await run_blood_browser(
-        [...base_args, '--no-js', checked.url], timeout.value, scratch_dir,
+        [...read_args(timeout.value, options, use_main, true), checked.url],
+        timeout.value,
+        scratch_dir,
       )
       const ok = retry.ok && retry.stdout.trim().length > 0 && !looks_like_spa_failure(retry.stdout)
       if (ok) {
@@ -322,18 +359,23 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
         fallback_no_js = true
       }
     }
+    if (use_main && looks_like_clipped_main(run.stdout)) {
+      const retry = await run_blood_browser(
+        [...read_args(timeout.value, options, false, force_no_js || fallback_no_js), checked.url],
+        timeout.value,
+        scratch_dir,
+      )
+      if (retry.ok && retry.stdout.trim().length > run.stdout.trim().length * 1.5) {
+        run = retry
+        fallback_full = true
+      }
+    }
     const full_chars = run.stdout.length
     const truncated = full_chars > limit.value
     const markdown = truncated ? run.stdout.slice(0, limit.value) : run.stdout
     return success('web_read', markdown, markdown, {
-      url: checked.url,
-      markdown,
-      chars: markdown.length,
-      total_chars: full_chars,
-      truncated,
-      fallback_no_js,
-      duration_ms: run.duration_ms,
-      sandbox: run.sandbox,
+      url: checked.url, markdown, chars: markdown.length, total_chars: full_chars, truncated,
+      fallback_no_js, fallback_full, duration_ms: run.duration_ms, sandbox: run.sandbox,
       untrusted_content: true,
     })
   } finally {

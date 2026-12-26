@@ -1189,10 +1189,11 @@ Search the web read-only through Blood Browser inside an OS sandbox (sandbox-exe
 bubblewrap on Linux) with a cleared environment and private/loopback hosts blocked. Defaults to
 DuckDuckGo (free, no API key). Requires the web_research feature flag.`,
   'web-read': `Usage: yink web-read --url <https://...> [--selector <css>] [--limit <chars>]
-    [--no-js] [--timeout <ms>] [--json] [--quiet]
-Fetch a public http(s) page as Markdown through a sandboxed Blood Browser. Automatically retries
-once with --no-js if a client-side SPA crashes into an error screen. Output is bounded (default
-12,000 chars, max 50,000) and marked untrusted_content: true. Requires web_research.`,
+    [--full] [--no-js] [--timeout <ms>] [--json] [--quiet]
+Fetch a public http(s) page as Markdown through a sandboxed Blood Browser. Defaults to
+--main-only and automatically drops it if output is tiny or only a cookie banner (or pass --full
+up front for event grids/directories). Also retries once with --no-js if a SPA crashes into an
+error screen. Output is bounded (default 12,000 chars, max 50,000) and marked untrusted_content.`,
   'web-shot': `Usage: yink web-shot --url <https://...> --out <path> [--full-page]
     [--viewport <WxH>] [--timeout <ms>] [--json] [--quiet]
 Capture a PNG screenshot of a public http(s) page through a sandboxed Blood Browser. The browser
