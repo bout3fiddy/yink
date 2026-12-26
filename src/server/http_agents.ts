@@ -18,6 +18,7 @@ import {
   agents_read,
   type AgentConfig,
 } from './agents_config'
+import { agent_env } from '../runtime/agent_env'
 import { ModelBook, type Listed } from './agent_models'
 import { kept_read, kept_write, type Kept } from './agents_kept'
 import {
@@ -718,6 +719,7 @@ function host_launch(
     ...[...carried, ...thinking, ...woken, ...purpose],
   ]
   assert(state !== null, 'a host is launched by a board serving agents')
+  const named = agents_configured().find((known) => known.name === agent)?.env
   const owner = grant_open({
     kind: 'worker',
     id: `launch:${agent}`,
@@ -730,7 +732,7 @@ function host_launch(
       cwd: home_root,
       detached: true,
       stdio: 'ignore',
-      env: process.env,
+      env: agent_env(process.env, named),
     })
     child.unref()
     // Detached hosts supervise themselves and outlive a board restart.

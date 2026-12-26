@@ -9,7 +9,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert } from '../shared/assert'
 import { run_sync } from '../runtime/runtime'
+import { board_env } from '../runtime/agent_env'
 import { install_home } from '../runtime/yink_env'
+import { agents_env_names } from '../server/agents_config'
 
 // The command runs from any folder, through a link; every path is relative to its folder: the
 // repository, from this file in src/cli, or an install, from the one built file in lib/ that a
@@ -225,7 +227,7 @@ export function server_spawn(port: number, directory: string): Spawned {
     cwd: home_root,
     detached: true,
     stdio: ['ignore', log, log],
-    env: { ...process.env, BOARD_DATA_DIR: directory },
+    env: { ...board_env(process.env, agents_env_names()), BOARD_DATA_DIR: directory },
   })
   fs.closeSync(log)
   let exited = false

@@ -148,6 +148,7 @@ import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
 import { listen_hosted, type HostedListener } from './whiteboard_listen'
 import { binding_headers, machine_headers } from './whiteboard_scope'
+import { agent_env_keep } from '../runtime/agent_env'
 import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
@@ -343,6 +344,8 @@ export async function agent_host_main(args: string[]): Promise<number> {
   const agent = agent_chosen(values.agent, model, values.effort ?? adopt?.effort)
 
   if (typeof agent === 'string') return refused(agent)
+
+  agent_env_keep(process.env, agent.env)
 
   const found = await board_find(data_directory())
 
