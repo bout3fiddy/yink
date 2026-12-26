@@ -274,7 +274,9 @@ export async function approved_check(world: World): Promise<void> {
     const items = here.length === 0 ? [] : (await chat_read(world.stage, board))?.items ?? []
     for (const { event, text } of here) {
       const item = items.find(({ id }) => id === event)
-      if (item === undefined || item.text === null || item.text.trim().endsWith(text)) continue
+      if (item === undefined || item.text === null) continue
+      world.comparison('guest approval')
+      if (item.text.trim().endsWith(text)) continue
       world.finding('what you approved is what runs', 'a suggestion with other words',
         'The agents were asked something else than what the person accepted.',
         `${event} on ${board}\naccepted ${JSON.stringify(text)}\nasked ${

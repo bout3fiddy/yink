@@ -77,8 +77,9 @@ function same_check(
 ): void {
   const now = drawing_of(pen)
   const named = answers.flatMap(({ json }) => Object.keys(json?.hashes ?? {}))
-  const id = [...new Set([...before.keys(), ...named])]
-    .find((one) => !Bun.deepEquals(before.get(one), now.get(one)))
+  const ids = new Set([...before.keys(), ...named])
+  if (ids.size > 0) world.comparison('Undo and Redo')
+  const id = [...ids].find((one) => !Bun.deepEquals(before.get(one), now.get(one)))
   if (id === undefined) return
   world.finding('what was drawn stays as drawn', 'done again is not as it was',
     'What an agent drew was taken back and done again, and the drawing is another one.',

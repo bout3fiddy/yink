@@ -12,6 +12,7 @@ import { every_field_steps } from './every_field'
 import { feed_steps, feeds_check } from './feeds'
 import { film_steps, films_check } from './films'
 import { file_steps, pictures_check } from './files'
+import { filing_rules } from './filing'
 import { given_up_steps } from './given_up'
 import { heard_check } from './heard'
 import { heavy_steps } from './heavy'
@@ -38,8 +39,14 @@ import {
   runs_check, runs_kept_check, workflow_rules, workflow_steps, workflows_row,
 } from './workflows'
 
-const rules = [...todo_rules, ...workflow_rules, ...settings_rules, ...signal_rules,
-  ...take_rules]
+const rules = [
+  ...filing_rules,
+  ...todo_rules,
+  ...workflow_rules,
+  ...settings_rules,
+  ...signal_rules,
+  ...take_rules,
+]
 const rows = [todos_row, workflows_row]
 
 // What anybody may do in a calm moment, of all parts of the run.

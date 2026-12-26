@@ -16,6 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { FoundIn, Share, Tried } from './reach'
+import { comparisons } from './world/comparisons'
 import { replay } from './world/options'
 
 // The runs of the gate, the most telling first: the seed, and for how many seconds the processor
@@ -108,6 +109,7 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
   return {
     red: reasons.length > 0,
     lines: [
+      ...checks_report(shares),
       ...once.length > 0
         ? ['In one run only, which does not count:', ...listed(by_run(once)), '']
         : [],
@@ -117,6 +119,24 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
       ...reasons.length > 0 ? reasons : ['Nothing new was found in more than one run.'],
     ],
   }
+}
+
+// A check seen by fewer than runs_red seeds cannot by itself turn the gate red.
+function checks_report(shares: readonly Share[]): string[] {
+  if (!shares.every((share) => share.compared !== undefined)) return []
+  const counts = comparisons.map((name) => {
+    const seeds = new Set(shares.flatMap(({ compared }) => compared?.[name] ?? []))
+    return { name, count: seeds.size }
+  })
+  const few = counts.filter(({ count }) => count < runs_red)
+  return [
+    'Seeds that made each comparison:',
+    counts.map(({ name, count }) => `${name} ${count}`).join(', '),
+    ...few.length === 0 ? [] : [
+      `Too few seeds to block a change on their own: ${few.map(({ name }) => name).join(', ')}.`,
+    ],
+    '',
+  ]
 }
 
 // What goes wrong in a run often brings more with it: each run is told in one line.

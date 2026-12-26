@@ -420,7 +420,9 @@ async function pages_same(world: World, pens: Pens, board: string): Promise<Pen 
   for (const [name, one] of told) {
     const pen = others.find((other) => other.name === name)
     // One that lost its connection meanwhile, or its right, is looked at apart.
-    if (one === hash || one === undefined || (pen !== undefined && !pen.settled)) continue
+    if (one === undefined || (pen !== undefined && !pen.settled)) continue
+    world.comparison('drawing')
+    if (one === hash) continue
     world.finding('every page shows one drawing',
       `drawings differ: ${pen === undefined ? 'the board' : pen.screen}`,
       'Two pages open on one board show different drawings, with nothing under way.',

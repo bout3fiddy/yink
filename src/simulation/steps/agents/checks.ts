@@ -166,6 +166,7 @@ function answer_check(world: World, ledger: Ledger, answer: Answer, chats: Board
     ...(chat.messages ?? []).map(({ text }) => text)]
   const asked = items.filter(({ id }) => ids.includes(id))
   const count = said.reduce((sum, text) => sum + text.split(mark.word).length - 1, 0)
+  if (said.length > 0) world.comparison('agent answer')
   const about = `${program.name} ${program.pid} said ${mark.word} (${end}) at ${at_ms} ms, for ${
     ids.join(' ')}, on ${agent.board}\n${JSON.stringify(asked).slice(0, 2500)}`
   if (count > 1) {

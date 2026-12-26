@@ -22,6 +22,9 @@ export type Left = {
 
 export type Asked = {
   readonly by: Person
+  // Even the person's program can issue a command bound to an agent's board.
+  readonly bound: boolean
+  readonly server: Program
   readonly program: Program
   readonly json: Json
   readonly url: URL
@@ -34,6 +37,8 @@ export type Rule = {
   readonly sets?: (world: World, asked: Asked) => readonly Left[]
   // Known once it is granted.
   readonly makes?: (world: World, asked: Asked, answer: Json) => readonly Left[]
+  // The actual reply, while there are still two sides to compare.
+  readonly receipt?: (world: World, asked: Asked, answer: Json) => void
 }
 
 // Things in a row, each of which is there once, in the order they were accepted in.
@@ -52,7 +57,8 @@ type Pending = {
   readonly ended: ((answer: { status: number }) => void)[]
   asked: (Asked & { readonly marks: readonly Mark[] }) | null
   status: number | null
-  answer: Json | null
+  // Undefined until a body arrives, null if the chunk is not a complete, readable JSON object.
+  answer?: Json | null
 }
 
 // These come by more ways than requests that are words: over a page's live connection, as sound.
@@ -102,7 +108,7 @@ export function watch_begin(world: World, all: readonly Rule[]): void {
     const one = watch.pending.get(about)
     if (one === undefined) return
     one.status ??= about.status
-    if (bytes.length > 0) one.answer ??= typeof bytes === 'string' ? {} : json_of(bytes) ?? {}
+    if (bytes.length > 0) one.answer ??= typeof bytes === 'string' ? null : json_of(bytes)
     judged(world, watch, rules, about, one)
   }
   mac.on_program_end = (program, ending) => {
@@ -122,19 +128,23 @@ function noted(
   world: World, watch: Watch, rules: Rules, from: Place, request: Request, about: Sent,
 ): void {
   if (request.method === 'GET' || !(about.to instanceof Program)) return
+  const server = about.to
   const program = from.owner as Program
   const by = world.person_of(program)
   if (!by_kinds.includes(by.kind)) return
   const url = new URL(request.url)
   const asked_ms = world.clock.elapsed_ms()
-  const one: Pending = { path: url.pathname, ended: [], asked: null, status: null, answer: null }
+  const one: Pending = { path: url.pathname, ended: [], asked: null, status: null }
   watch.pending.set(about, one)
   void request.clone().arrayBuffer().then((buffer) => {
     const body = new Uint8Array(buffer)
     const text = `${url} ${Buffer.from(body).toString('latin1')}`
     const marks = world.marks.in(text)
     makers_told(world, by, request.headers.get('x-board-owner'), text)
-    const asked = one.asked = { by, program, json: json_of(body) ?? {}, url, asked_ms, marks }
+    const bound = request.headers.has('x-board-owner')
+    const asked = one.asked = {
+      by, bound, server, program, json: json_of(body) ?? {}, url, asked_ms, marks,
+    }
     for (const mark of marks) {
       const times = watch.sent.get(mark) ?? { asked: 0, refused: 0 }
       watch.sent.set(mark, { ...times, asked: times.asked + 1 })
@@ -179,10 +189,11 @@ function judged(world: World, watch: Watch, rules: Rules, about: Sent, one: Pend
     if (status < 500) refused(watch, path, asked.marks)
     return void watch.pending.delete(about)
   }
-  if (answer === null) return
+  if (answer === undefined) return
   watch.pending.delete(about)
-  for (const { makes } of rules.get(path) ?? []) {
-    for (const left of makes?.(world, asked, answer) ?? []) {
+  for (const { makes, receipt } of rules.get(path) ?? []) {
+    if (answer !== null && status >= 200 && status < 300) receipt?.(world, asked, answer)
+    for (const left of makes?.(world, asked, answer ?? {}) ?? []) {
       write(world, watch, left, asked.asked_ms)({ status })
     }
   }

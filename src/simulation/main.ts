@@ -29,6 +29,7 @@ import {
 } from './reach'
 import { kits_all } from './steps/all'
 import { cut_down } from './world/cut_down'
+import { comparisons, type Comparison } from './world/comparisons'
 import type { Finding } from './world/findings'
 import {
   flag, number_after, numbers_after, steps_default, word_after,
@@ -42,6 +43,7 @@ import { git } from './yink/version'
 // Yink's texts, and how many statements they count, or none.
 type Given = { readonly texts: Texts; readonly statements: number }
 type Told = {
+  readonly compared: readonly Comparison[]
   readonly findings: readonly Finding[]
   readonly not_simulated: readonly string[]
   readonly releases_old: readonly string[]
@@ -74,11 +76,11 @@ async function worker(): Promise<void> {
   await pieces_do(async (seed: number): Promise<Told> => {
     reached.fill(0)
     const began = process.cpuUsage()
-    const { findings, not_simulated } =
+    const { findings, not_simulated, compared } =
       await run(packs, kits_all, seed, plan_make(seed, kits_all, steps_count))
     const { user, system } = process.cpuUsage(began)
     return {
-      findings, not_simulated, releases_old: packs.releases.old, reached: first(),
+      findings, not_simulated, compared, releases_old: packs.releases.old, reached: first(),
       each: !flag('each') ? null : {
         work_ms: Math.round((user + system) / 1000),
         reached: [...reached.keys()].filter((number) => reached[number]! > 0),
@@ -89,6 +91,7 @@ async function worker(): Promise<void> {
 
 // What all runs came to.
 type Sum = {
+  readonly compared: Map<Comparison, number[]>
   runs: number
   // Not told of: they took more memory than they were given.
   too_large: number
@@ -105,6 +108,7 @@ function sum_up(sum: Sum, seed: number, told: Told | null, printed: string): voi
     return
   }
   sum.runs += 1
+  for (const name of told?.compared ?? []) sum.compared.get(name)?.push(seed)
   for (const number of told?.reached ?? []) sum.reached.add(number)
   for (const name of told?.not_simulated ?? []) sum.missing.add(name)
   sum.releases_old = told?.releases_old ?? sum.releases_old
@@ -131,6 +135,7 @@ async function many(): Promise<number> {
   const endless = count === null && !flag('seeds')
   const seconds = number_after('seconds') ?? (endless ? seconds_default : null)
   const sum: Sum = {
+    compared: new Map(reach_file === null ? [] : comparisons.map((name) => [name, []])),
     runs: 0, too_large: 0, releases_old: [], reached: new Set(), found: new Map(),
     missing: new Set(), each: [],
   }
@@ -163,6 +168,8 @@ function share_made(sum: Sum, marks: Marked): Share {
     ({ seed, work_ms, reached: reached_bits(marks, reached) }))
   return {
     count: sum.runs, steps: steps_count, releases_old: sum.releases_old,
+    compared: Object.fromEntries([...sum.compared].map(([name, seeds]) =>
+      [name, seeds.sort((a, b) => a - b)])),
     not_simulated: [...sum.missing],
     // In the same order each time, whichever run ended first.
     found: [...sum.found.values()].map(({ first: { check, key, words, known }, seeds }) =>

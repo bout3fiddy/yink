@@ -183,6 +183,7 @@ async function devices_check(world: World, prng: Prng): Promise<void> {
   const other = await views_read(world, device)
   const moving = new Set(views_differ(first, await views_read(world, world.stage)).keys())
   const both = new Map([...first].filter(([view]) => other.has(view)))
+  if (both.size > 0) world.comparison('paired device')
   for (const [at, [here, there]] of views_differ(both, new Map([...other].filter(([view]) =>
     first.has(view))))) {
     const place = place_key(at)
@@ -395,6 +396,7 @@ async function restart_check(world: World, prng: Prng): Promise<boolean> {
     return true
   }
   const going_on = unfinished(before, after)
+  if (before.size > 0 && after.size > 0) world.comparison('restart')
   const asked_for = meanwhile(world, before)
   const what = how === 'power' ? 'a power cut changes'
     : how === 'the computer' ? 'a restart of the computer changes' : 'restart changes'

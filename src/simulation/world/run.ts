@@ -8,6 +8,7 @@ import { zone_enter, zone_leave } from '../outside/zone'
 import type { Prng } from '../prng'
 import type { Packs } from '../yink/install'
 import { damage_check, quiet, type Looked } from './checks'
+import type { Comparison } from './comparisons'
 import type { Effect } from './effects'
 import type { Finding } from './findings'
 import type { Step, StepDone } from './step'
@@ -41,6 +42,7 @@ export type RunResult = {
   readonly seed: number
   readonly plan: readonly StepDone[]
   readonly findings: readonly Finding[]
+  readonly compared: readonly Comparison[]
   readonly log: readonly string[]
   readonly not_simulated: readonly string[]
   readonly answers: World['answers']
@@ -240,7 +242,7 @@ export async function run(
   const { findings, log, not_simulated, clock, answers } = world
   return {
     seed, plan, findings: findings.list, log, not_simulated: [...not_simulated], answers,
-    jobs: clock.jobs_count, elapsed_ms: clock.elapsed_ms(),
+    jobs: clock.jobs_count, elapsed_ms: clock.elapsed_ms(), compared: [...world.compared],
   }
 }
 

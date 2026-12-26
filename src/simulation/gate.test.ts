@@ -61,6 +61,19 @@ test('a repeated seed counts once, even in two shares', () => {
   expect(both([first], [found('wrong field', [7, 9])]).red).toBe(true)
 })
 
+test('the gate says which comparisons have too few distinct seeds, including zero', () => {
+  const first = share(2, { compared: { drawing: [7, 9], restart: [7] } })
+  const next = share(2, { compared: { drawing: [11], restart: [7] } })
+  const result = decide([first, next], 4, reach_min)
+  expect(result.red).toBe(false)
+  expect(result.lines.join('\n')).toContain('drawing 3')
+  expect(result.lines.join('\n')).toContain('restart 1')
+  expect(result.lines.join('\n')).toContain('agent answer 0')
+  const few = result.lines.find((line) => line.startsWith('Too few seeds'))
+  expect(few).toContain('restart')
+  expect(few).not.toContain('drawing')
+})
+
 test('two objects losing the same field get one key, different fields stay separate', () => {
   const lost = (seed: number, id: string, field: string) =>
     [found(slot_kind(`record ${id} ${field}`), [seed])]

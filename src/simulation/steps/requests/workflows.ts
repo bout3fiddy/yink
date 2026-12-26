@@ -7,6 +7,7 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { clean, yours } from '../boards'
+import { record, record_check, untouched_check, Versions } from './receipts'
 import { read_once, row_made, type Asked, type Left, type Row, type Rule } from './watch'
 
 export const path_workflows = '/api/workflows'
@@ -46,7 +47,7 @@ const read: SlotRead = async (world, name) => {
   if (field === 'on') return found.schedule?.on ?? false
   if (field === 'times') return found.schedule === null ? null : times(found.schedule)
   if (field === 'thinking' || field === 'fallback') return found[field] ?? null
-  return found[field as 'name' | 'recipe' | 'done_means']
+  return found[field as 'name' | 'recipe' | 'done_means' | 'board']
 }
 
 export const workflows_row: Row = {
@@ -55,7 +56,9 @@ export const workflows_row: Row = {
     ({ id, place: '', text: `${name} ${recipe}` })) ?? [],
 }
 
-const fields = ['name', 'recipe', 'done_means', 'times', 'on', 'thinking', 'fallback'] as const
+const fields = [
+  'name', 'recipe', 'done_means', 'board', 'times', 'on', 'thinking', 'fallback',
+] as const
 const words = (text: unknown) => typeof text === 'string' ? text.trim() : unsure
 
 // One that names no agent gets the first that has the model.
@@ -70,9 +73,11 @@ const kept_of = (thinking: unknown) => {
   return { agent, model, effort }
 }
 
-function left({ json }: Asked, id: string, board?: string): Left[] {
+function values({ json, bound, url }: Asked) {
   const { name, recipe, done_means, schedule, scheduled, thinking, fallback } = json
+  const board = bound ? url.searchParams.get('session') : json.board
   const held: Partial<Record<typeof fields[number], unknown>> = {
+    ...(json.action === 'add' && typeof board === 'string' && { board }),
     ...(name !== undefined && { name: clean(name) }),
     ...(recipe !== undefined && { recipe: words(recipe) }),
     ...(done_means !== undefined && { done_means: clean(done_means) }),
@@ -89,7 +94,11 @@ function left({ json }: Asked, id: string, board?: string): Left[] {
     held.times = times(schedule)
     held.on ??= (schedule as Partial<Schedule>).on ?? true
   }
-  return Object.entries(held).map(([field, value]) =>
+  return held
+}
+
+function left(asked: Asked, id: string, board?: string): Left[] {
+  return Object.entries(values(asked)).map(([field, value]) =>
     ({ name: `workflow ${id} ${field}`, value, read, ...(board !== undefined && { board }) }))
 }
 
@@ -103,12 +112,43 @@ function sets(_: World, asked: Asked): Left[] {
 
 function makes(world: World, asked: Asked, answer: Json): Left[] {
   const workflow = answer.workflow as Workflow | undefined
-  if (asked.json.action !== 'add' || workflow === undefined) return []
+  if (asked.json.action !== 'add' || typeof workflow?.id !== 'string') return []
   row_made(world, workflows_row, workflow.id, asked)
   return left(asked, workflow.id, workflow.board)
 }
 
-export const workflow_rules: readonly Rule[] = [{ path: path_workflows, sets, makes }]
+const versions = new Versions()
+
+function kept(row: Json): Json {
+  const schedule = row.schedule as Schedule | null
+  return {
+    ...row, on: schedule?.on ?? false, times: schedule == null ? null : times(schedule),
+    thinking: row.thinking ?? null, fallback: row.fallback ?? null,
+  }
+}
+
+function receipt(world: World, asked: Asked, answer: Json): void {
+  const { action, id, key } = asked.json
+  const state = answer.state as Json
+  // Only an unbound reply lists every board. A successful change advances the version by one.
+  const before = asked.bound ? [] :
+    versions.before(asked.server, state?.version, state?.workflows, action === 'change')
+  if (action === 'play') {
+    record_check(world, 'play workflow', { workflow: id, cause: `play:${key}` }, answer.run,
+      { rows: state?.runs })
+    return
+  }
+  if (action !== 'add' && action !== 'change') return
+  const wanted = { ...values(asked), id: action === 'change' ? id : undefined }
+  const what = `${action} workflow`
+  record_check(world, what, wanted, answer.workflow, { rows: state?.workflows }, kept)
+  const was = before.find((row) => row.id === id)
+  if (was !== undefined && record(answer.workflow)) {
+    untouched_check(world, what, fields, wanted, kept(was), kept(answer.workflow))
+  }
+}
+
+export const workflow_rules: readonly Rule[] = [{ path: path_workflows, sets, makes, receipt }]
 
 const date_of = (world: World, days: number) =>
   new Date(world.mac.date_ms() + days * 24 * 3600_000).toISOString().slice(0, 10)

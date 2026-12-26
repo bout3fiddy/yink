@@ -1,0 +1,10 @@
+// Count different seeds at the comparison itself. Starting a step or entering a checker does
+// not mean it had anything to compare. Keep the vocabulary fixed so that zeroes show up too.
+export const comparisons = [
+  'accepted fields', 'returned list', 'untouched fields', 'saved fields',
+  'guest approval', 'agent answer',
+  'Undo and Redo', 'drawing', 'fresh page', 'paired device', 'restart',
+] as const
+
+export type Comparison = typeof comparisons[number]
+export type Compared = Partial<Record<Comparison, readonly number[]>>

@@ -23,6 +23,7 @@ import { Asked } from './asked'
 import { Browser, type BrowserKind } from './browser'
 import { crowded_watch } from './crowded'
 import type { Effect, Json } from './effects'
+import type { Comparison } from './comparisons'
 import { Findings, key_of, type Finding } from './findings'
 import { Kinds } from './kinds'
 import { handed_look } from './names'
@@ -98,6 +99,7 @@ export class World {
   readonly place: Install
   readonly marks: Marks
   readonly findings = new Findings()
+  readonly compared = new Set<Comparison>()
   readonly slots: Slots
   readonly log: string[] = []
   // The one whose computer it is, on the computer itself.
@@ -392,6 +394,12 @@ export class World {
   note(line: string): void {
     if (this.log.length >= log_lines_max) return
     this.log.push(`${(this.clock.elapsed_ms() / 1000).toFixed(3)}s #${this.step} ${line}`)
+  }
+
+  // An old release can be present at the start of a run or after a rollback. Like findings,
+  // count a comparison only while checking this release.
+  comparison(name: Comparison): void {
+    if (!this.compared.has(name) && !this.release_older()) this.compared.add(name)
   }
 
   // Null when it was found before. What an earlier release does wrong is noted only, but for what

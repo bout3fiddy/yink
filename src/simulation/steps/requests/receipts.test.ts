@@ -1,0 +1,82 @@
+import { expect, test } from 'bun:test'
+import type { Comparison } from '../../world/comparisons'
+import { unsure } from '../../world/slots'
+import { record_check, untouched_check, Versions } from './receipts'
+
+function observer() {
+  const keys: string[] = []
+  const compared = new Set<Comparison>()
+  return {
+    keys, compared, comparison: (name: Comparison) => compared.add(name),
+    finding: (_: string, key: string) => {
+      keys.push(key)
+      return null
+    },
+  }
+}
+
+test('a change can be wrong even when every reader sees the same record', () => {
+  const watch = observer()
+  const got = { id: 'item', value: null, association: 'old' }
+  const wanted = { value: 'new', association: null }
+  record_check(watch, 'edit', wanted, got, { rows: [got] })
+  expect(watch.keys).toEqual(['receipt: edit value', 'receipt: edit association'])
+  expect([...watch.compared]).toEqual(['accepted fields', 'returned list'])
+})
+
+test('only the fields specified by a partial edit are compared with the request', () => {
+  const watch = observer()
+  const got = { id: 'item', choice: false, other: 42, nested: { times: [1, 3] } }
+  const wanted = { choice: false, other: undefined, derived: unsure, nested: { times: [1, 3] } }
+  record_check(watch, 'edit', wanted, got)
+  expect(watch.keys).toEqual([])
+  expect([...watch.compared]).toEqual(['accepted fields'])
+  record_check(watch, 'edit', { id: 'different', choice: true }, got)
+  expect(watch.keys).toEqual(['receipt: edit id', 'receipt: edit choice'])
+})
+
+test('the record has to be present once and match the snapshot in full', () => {
+  const got = { id: 'one', name: 'new', value: 42 }
+  const other = { ...got, id: 'two' }
+  for (const rows of [undefined, [], [other], [got, got], [{ ...got, value: 2 }]]) {
+    const watch = observer()
+    record_check(watch, 'save', { name: 'new' }, got, { rows })
+    expect(watch.keys).toEqual(['receipt: save inconsistent list'])
+  }
+  const watch = observer()
+  record_check(watch, 'save', { name: 'new' }, got, { rows: [other, { ...got }] })
+  expect(watch.keys).toEqual([])
+  record_check(watch, 'save', { name: 'new' }, undefined)
+  expect(watch.keys).toEqual(['receipt: save missing record'])
+})
+
+test('a comparison without any expected fields is not counted', () => {
+  const watch = observer()
+  record_check(watch, 'save', { a: undefined, b: unsure }, { id: 'one' })
+  expect(watch.compared.size).toBe(0)
+})
+
+test('only consecutive changed versions on the same server establish the previous values', () => {
+  const history = new Versions()
+  const server = {}
+  const items = (n: number) => [{ id: 'item', n }]
+  const seen = (n: number, changed = true) => history.before(server, n, items(n), changed)
+  expect(seen(2)).toEqual([])
+  expect(seen(4)).toEqual([])
+  expect(seen(3)).toEqual([])
+  expect(seen(5)).toEqual(items(4))
+  expect(seen(5)).toEqual([])
+  expect(seen(6, false)).toEqual([])
+  expect(history.before({}, 7, items(7), true)).toEqual([])
+  expect(seen(7)).toEqual(items(6))
+})
+
+test('a patch preserves omitted fields, even when the new row and snapshot agree', () => {
+  const watch = observer()
+  const was = { id: 'row', choice: true, name: 'first', at: 1, note: 'keep', end: null }
+  const now = { ...was, choice: false, name: null, at: 2, note: null, end: 3 }
+  const patch = { choice: false, name: null, at: unsure, note: undefined }
+  untouched_check(watch, 'save', Object.keys(was), patch, was, now)
+  expect(watch.keys).toEqual(['changed too: save note', 'changed too: save end'])
+  expect([...watch.compared]).toEqual(['untouched fields'])
+})

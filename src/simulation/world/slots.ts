@@ -91,6 +91,11 @@ export class Slots {
       if (possible.length === 0) continue
       const held = await slot.read(this.world, slot.name)
       if (held === unsure) continue
+      const from_ms = Math.max(...possible.map((write) => write.from_ms))
+      if (from_ms >= this.world.older_until_ms && possible.every(({ value }) => value !== unsure) &&
+          slot.writes.some(({ outcome }) => outcome === 'done')) {
+        this.world.comparison('saved fields')
+      }
       const right = ({ value }: Write) =>
         value === unsure || alike(value, held) || Bun.deepEquals(value, held)
       if (possible.some(right)) continue
@@ -99,7 +104,6 @@ export class Slots {
       if (slot.writes.every(({ outcome }) => outcome !== 'done')) continue
       // An earlier release knows less of what is sent today, and keeps less of it. What it holds
       // may stay, as may what a later one kept before it.
-      const from_ms = Math.max(...possible.map((write) => write.from_ms))
       if (from_ms < this.world.older_until_ms) {
         const told = { value: held, from_ms, until_ms: this.world.clock.elapsed_ms() }
         slot.writes.splice(0, slot.writes.length, { ...told, outcome: 'done' },
