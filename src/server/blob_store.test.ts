@@ -54,3 +54,58 @@ test('a damaged blob index is set aside and board media is rebuilt', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a media file whose index commit was lost at power cut is kept at startup', async () => {
+  const { sqlite_open, sqlite_write } = await import('../runtime/sqlite')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lost-row-blob-'))
+  try {
+    const bytes = Buffer.from('a picture written just before the power cut')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    disk.picture_write(sha, bytes)
+
+    // A power cut loses the WAL commit while the fsynced blob and mirror survive.
+    const db = sqlite_open(path.join(root, 'blobs.sqlite'))
+    sqlite_write(db, () => {
+      db.prepare('DELETE FROM media WHERE sha256 = ?').run(sha)
+    })
+    db.close()
+
+    const reopened = disk_open(root)
+    expect(reopened.picture_hashes()).toContain(sha)
+    expect(reopened.picture_read(sha)).toEqual(new Uint8Array(bytes))
+    expect(fs.existsSync(path.join(root, 'blobs', sha))).toBe(true)
+    expect(fs.existsSync(path.join(root, 'pictures', sha))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+
+  const obsoleteRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'obsolete-row-blob-'))
+  try {
+    const bytes = Buffer.from('a picture orphaned long ago')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(obsoleteRoot)
+    disk.picture_write(sha, bytes)
+
+    const db = sqlite_open(path.join(obsoleteRoot, 'blobs.sqlite'))
+    sqlite_write(db, () => {
+      db.prepare('DELETE FROM media WHERE sha256 = ?').run(sha)
+    })
+    db.close()
+
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    for (const file of [
+      path.join(obsoleteRoot, 'blobs', sha),
+      path.join(obsoleteRoot, 'pictures', sha),
+    ]) {
+      fs.utimesSync(file, old, old)
+    }
+
+    const reopened = disk_open(obsoleteRoot)
+    expect(reopened.picture_hashes()).toEqual([])
+    expect(fs.existsSync(path.join(obsoleteRoot, 'blobs', sha))).toBe(false)
+    expect(fs.existsSync(path.join(obsoleteRoot, 'pictures', sha))).toBe(false)
+  } finally {
+    fs.rmSync(obsoleteRoot, { recursive: true, force: true })
+  }
+})

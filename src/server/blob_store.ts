@@ -6,6 +6,7 @@ import path from 'node:path'
 import { file_blob } from '../runtime/runtime'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
@@ -26,6 +27,7 @@ const blob_index_damage = Object.assign(new Error('damaged blob index'), { errno
 const verified_indexes = new Map<string, string>()
 
 const temp_prefix = '.part-'
+const obsolete_media_ms = 30 * 24 * 60 * 60 * 1000
 const active_temps = new Set<string>()
 const active_blobs = new Map<string, number>()
 const media_columns = ['session', 'kind', 'sha256', 'bytes', 'modified_ms'] as const
@@ -156,7 +158,7 @@ function blob_index_open_checked(file: string, create: boolean): Sqlite {
     if (verified_indexes.get(file) !== identity && !blob_index_intact(db)) {
       throw blob_index_damage
     }
-    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;')
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
     if (layout === 'migrate') {
       sqlite_write(db, () => {
         db.exec(
@@ -494,6 +496,7 @@ function media_rows_of(db: Sqlite, session: string): Map<string, ExistingRow> {
 
 function board_reconcile_plan(
   existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string, adopt = false,
+  fresh_wm: number | null = null,
 ): ReconcilePlan {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
   const upsert: AdoptedEntry[] = []
@@ -523,9 +526,15 @@ function board_reconcile_plan(
         stat.is_file && blob?.is_file && stat.dev === blob.dev && stat.ino === blob.ino,
       )
       if (linked && !adopt) {
-        if (row) present.add(key)
-        else unlink.push(file)
-        continue
+        if (row) {
+          present.add(key)
+          continue
+        }
+        if (time_real.now_ms() - stat.mtime_ms >= obsolete_media_ms ||
+            (fresh_wm !== null && stat.mtime_ms > fresh_wm)) {
+          unlink.push(file)
+          continue
+        }
       }
       if (!stat.is_file || stat.size === 0 || stat.size > max_bytes) {
         if (kind === 'picture') throw new StorageError('Invalid picture file.')
@@ -605,8 +614,11 @@ function board_reconcile(
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
   assert(board_id_pattern.test(session), 'reconciled media belongs to one board')
   const has_media = has_table(db, 'media')
+  const index_file = path.join(path.dirname(blobs_dir), blob_index_file)
+  const fresh_wm = blob_files.lstat_sync(`${index_file}-wal`)?.mtime_ms ??
+    blob_files.lstat_sync(index_file)?.mtime_ms ?? null
   const plan = board_reconcile_plan(
-    media_rows_of(db, session), blobs_dir, board_dir, adopt || !has_media,
+    media_rows_of(db, session), blobs_dir, board_dir, adopt || !has_media, fresh_wm,
   )
   const sealed: string[] = []
   try {
