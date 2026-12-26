@@ -229,6 +229,16 @@ export class BoardMultiplayer {
     return { ok: true, state: 'prepared', accepted: { draft: found, text: final_text.trim() } }
   }
 
+  draft_retired(draft_id: string): void {
+    assert(draft_id.length > 0, 'a retired approval names its draft')
+    const at = this.drafts.findIndex((draft) => draft.id === draft_id)
+    if (at < 0) return
+    const draft = this.drafts[at]!
+    assert(draft.state === 'accepted', 'a saved approval retires an accepted draft')
+    this.drafts.splice(at, 1)
+    this.changes_count++
+  }
+
   // Validation leaves the pending entry in place. Publish only after the
   // journal commits, so a failed enqueue needs no compensating mutation.
   draft_committed(draft_id: string): void {

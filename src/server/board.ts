@@ -193,6 +193,10 @@ export class Board {
     this.multiplayer = new BoardMultiplayer(environment.time)
     this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     events.videos_shown_by(() => this.videos_on_canvas())
+    events.retired_by((event) => {
+      const draft = event.approval?.draft
+      if (draft !== undefined) this.multiplayer.draft_retired(draft)
+    })
     this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)

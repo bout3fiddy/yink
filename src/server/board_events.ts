@@ -929,12 +929,12 @@ export class BoardEvents {
 
     const events = this.events.slice()
     let watermark = this.counts.retired_through_ms
-    let kept: readonly AskKept[] | undefined
+    let kept: readonly AskKept[] | undefined, retired: BoardEvent | undefined
 
     if (events.length === events_count_max) {
       const index = events.findIndex((item) => terminal(item.state))
       if (index < 0) return 'full'
-      const [retired] = events.splice(index, 1)
+      retired = events.splice(index, 1)[0]
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
       if (this.kept !== null && !retired.asked && retired.agent_sent !== true) {
         kept = asks_kept_add(this.kept, retired)
@@ -970,7 +970,8 @@ export class BoardEvents {
       more.forEach((png, index) => images.set(picture_key(event, index + 2), png))
     }
 
-    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images, kept)
+    const next = [...events, event]
+    this.commit(next, watermark, this.counts.answers_count, this.log, images, kept, retired)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
@@ -1297,6 +1298,7 @@ export class BoardEvents {
     log = this.log,
     images = this.images,
     kept?: readonly AskKept[],
+    retired?: BoardEvent,
   ): void {
     assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
     assert(next.length <= events_count_max, 'event history fits')
@@ -1352,6 +1354,7 @@ export class BoardEvents {
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
     if (kept !== undefined) this.kept = kept
+    if (retired !== undefined) this.retirement?.(retired)
     this.changed()
     this.observer?.(next)
     for (const hash of this.videos_released) released.add(hash)
@@ -1361,6 +1364,14 @@ export class BoardEvents {
 
   // Told the requests after each commit, once they are durable: the board event stream.
   private observer: ((events: readonly BoardEvent[]) => void) | null = null
+
+  private retirement: ((event: BoardEvent) => void) | null = null
+
+  retired_by(retire: (event: BoardEvent) => void): void {
+    assert(this.retirement === null, 'one observer of retired requests')
+    this.retirement = retire
+    assert(this.retirement !== null, 'the journal reports retired requests')
+  }
 
   observed_by(observer: (events: readonly BoardEvent[]) => void): void {
     assert(this.observer === null, 'one observer of a journal')
