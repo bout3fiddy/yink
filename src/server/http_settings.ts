@@ -10,6 +10,7 @@ import path from 'node:path'
 import package_json from '../../package.json'
 import {
   agents_chars_max,
+  file_forced,
   folder_bare,
   folder_find,
   text_write,
@@ -468,6 +469,7 @@ function words_write(file: string, text: string): void {
   assert(text.length <= agents_chars_max, 'the words kept are within their limit')
   const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`
   fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+  file_forced(temporary)
   fs.renameSync(temporary, file)
 }
 

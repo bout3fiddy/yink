@@ -13,11 +13,21 @@ export function context_home(data: string, data_own: string, home_dir = os.homed
   return home
 }
 
+export function file_forced(file: string): void {
+  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    fs.fsyncSync(descriptor)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
 export function text_write(file: string, text: string): void {
   const temporary = `${file}.${process.pid}.tmp`
   // Made anew, so that a link put under its name is not written through.
   fs.rmSync(temporary, { force: true })
   fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+  file_forced(temporary)
   fs.renameSync(temporary, file)
 }
 

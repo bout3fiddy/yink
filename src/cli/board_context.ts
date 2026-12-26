@@ -24,9 +24,9 @@ import {
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
-import { board_write, folder_check } from './context_files'
+import { board_write, folder_check, file_forced } from './context_files'
 
-export { board_write, context_home, text_write } from './context_files'
+export { board_write, context_home, file_forced, text_write } from './context_files'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -171,7 +171,10 @@ function readme_ensure(home: string): void {
 }
 
 function file_ensure(file: string, text: string): void {
-  if (!fs.existsSync(file)) fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+  if (!fs.existsSync(file)) {
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+    file_forced(file)
+  }
 }
 
 const agents_template = (board: string) => `# ${board}\n\nAbout: \n`

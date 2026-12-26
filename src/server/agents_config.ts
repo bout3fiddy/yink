@@ -18,6 +18,7 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
+import { file_forced } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
@@ -541,6 +542,7 @@ function agents_save(file: string, change: (text: string) => string | null): boo
     const mode = fs.statSync(file).mode & 0o777
     const temporary = `${file}.${process.pid}.set`
     fs.writeFileSync(temporary, changed, { mode })
+    file_forced(temporary)
     fs.renameSync(temporary, file)
     return true
   } catch {
