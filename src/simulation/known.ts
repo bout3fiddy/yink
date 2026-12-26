@@ -1030,3 +1030,12 @@ const hash_start = (key: string) => createHash('sha256')
 const told = known as Known[]
 const repaired = told.findIndex((one) => one.words.includes('fewer levels, the board ends'))
 if (repaired !== -1) told.splice(repaired, 1)
+
+// The edits with rich text of no form, which no page could then show, are repaired: their
+// entries above are taken out now, so the simulation looks for that again, unknown.
+const unshown = known as Known[]
+for (let i = unshown.length - 1; i >= 0; i--) {
+  const words = unshown[i]!.words
+  if (words.startsWith('The board takes an edit with a piece of text that has no kind') ||
+      words.startsWith('An agent’s edit with rich text of no form')) unshown.splice(i, 1)
+}

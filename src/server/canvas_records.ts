@@ -32,8 +32,20 @@ export const canvas_shape_types = [
 ] as const
 
 // Rich text is paragraphs of plain words, some of them bold. Nothing else is drawn.
-const rich_text_node_types = ['doc', 'paragraph', 'text']
+const plain_text_node_types = ['doc', 'paragraph', 'text']
 const rich_text_nodes_count_max = 8192
+
+// What tldraw's own rich text schema can draw: the nodes and marks of its default extensions.
+// tldraw's record schema checks only the root of a rich text, so these walks keep a record that
+// its editor cannot read from being written.
+const drawn_node_types = new Set([
+  'doc', 'paragraph', 'text', 'heading', 'bulletList', 'orderedList', 'listItem',
+  'taskList', 'taskItem', 'hardBreak',
+])
+const drawn_mark_types = new Set([
+  'bold', 'italic', 'strike', 'code', 'underline', 'link', 'highlight',
+])
+const drawn_nodes_count_max = 1024 * 1024
 
 // Fractional index keys in order: a0..az, then b00..bzz. Plenty for the element limit.
 export function index_key(index: number): string {
@@ -66,7 +78,7 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
     else if (record.typeName === 'binding') schema.types.binding.validate(record)
     else return false
 
-    return record_ink_problem(record) === null
+    return record_ink_problem(record) === null && record_rich_text_problem(record) === null
   } catch (error) {
     if (!quiet) console.error(error)
 
@@ -88,10 +100,84 @@ export function record_schema_problem(record: TLRecord, before?: TLRecord): stri
       schema.types[record.typeName]
     type.validate(record, before)
 
-    return record_ink_problem(record)
+    const ink = record_ink_problem(record)
+    if (ink !== null) return ink
+
+    return record_rich_text_problem(record)
   } catch (error) {
     return error_reason(error)
   }
+}
+
+// tldraw draws rich text with its own node and mark types. Its record schema checks only the
+// root, so a piece with no type, or a type nothing knows, passes validation and then throws
+// when a page renders it. Check the whole tree the way its renderer reads it: a text node's
+// content is ignored, and a falsy content or marks value is read as absent.
+function record_rich_text_problem(record: TLRecord): string | null {
+  const props = (record as { props?: unknown }).props
+  if (props === null || typeof props !== 'object') return null
+
+  const rich = (props as Json).richText
+  if (rich === undefined) return null
+
+  return rich_text_drawable(rich) ? null : 'Rich text holds a node or mark tldraw cannot draw.'
+}
+
+function rich_text_drawable(value: unknown): boolean {
+  const pending: Array<{ value: unknown; serialized: boolean }> = [
+    { value, serialized: false },
+  ]
+  let visited_count = 0
+
+  while (pending.length > 0) {
+    const entry = pending.pop()!
+    const node = entry.value as Json | null
+    visited_count += 1
+
+    if (visited_count > drawn_nodes_count_max) return false
+    if (node === null || typeof node !== 'object' || Array.isArray(node)) return false
+
+    const type = node.type
+    if (typeof type !== 'string' || !drawn_node_types.has(type)) return false
+    // The renderer serializes the root's content, and has no serializer for a document below it.
+    if (entry.serialized && type === 'doc') return false
+
+    const marks = node.marks
+    if (marks) {
+      if (!Array.isArray(marks)) return false
+      for (const mark of marks as unknown[]) {
+        if (mark === null || typeof mark !== 'object' || Array.isArray(mark)) return false
+        const mark_type = (mark as Json).type
+        if (typeof mark_type !== 'string' || !drawn_mark_types.has(mark_type)) return false
+        if (mark_type === 'link') {
+          const attrs = (mark as Json).attrs
+          const href = attrs !== null && typeof attrs === 'object'
+            ? (attrs as Json).href
+            : undefined
+          // tldraw's link renderer calls replace on a truthy href, so a number or object throws.
+          if (href && typeof href !== 'string') return false
+        }
+      }
+    }
+
+    if (type === 'text') {
+      if (typeof node.text !== 'string' || node.text === '') return false
+      continue
+    }
+
+    const content = node.content
+    if (!content) continue
+    if (!Array.isArray(content)) return false
+    // A hard break is a leaf on the page, so what it carries is parsed but never drawn. The
+    // root is the exception: the renderer serializes its content whatever its type.
+    const serialized = visited_count === 1 ||
+      (entry.serialized && type !== 'hardBreak' && type !== 'doc')
+    for (const child of content) pending.push({ value: child, serialized })
+  }
+
+  assert(visited_count <= drawn_nodes_count_max, 'the walk is bounded')
+  assert(visited_count > 0, 'the walk began at the root')
+  return true
 }
 
 // Whether these records are a canvas this board may serve, or the first reason they are not.
@@ -166,7 +252,7 @@ function rich_text_plain(value: unknown): boolean {
 
     if (node === null || typeof node !== 'object' || Array.isArray(node)) return false
 
-    if (!rich_text_node_types.includes(node.type as string)) return false
+    if (!plain_text_node_types.includes(node.type as string)) return false
 
     const marks = (node.marks ?? []) as unknown
 
