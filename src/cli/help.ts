@@ -405,6 +405,9 @@ Usage: yink <command> [options]
   feed-schema     Inspect tables, columns, row counts, and sample rows of a feed
   feed-query      Test a read-only SQL query or validate all queries in an edit file
   feed-path       Print the WAL SQLite file path for a named feed (for external writers)
+  web-search      Search the web via a sandboxed Blood Browser (feature: web_research)
+  web-read        Read a web page as Markdown via a sandboxed Blood Browser
+  web-shot        Capture a web page screenshot via a sandboxed Blood Browser
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
@@ -1180,6 +1183,21 @@ every meta.widget and meta.bind query in a whiteboard-edit payload using its met
 (default 2) plus any errors or missing-column warnings.
 
 ${feeds_help}`,
+  'web-search': `Usage: yink web-search --query <text> [--limit <1-20>] [--search-url <url>]
+    [--timeout <ms>] [--json] [--quiet]
+Search the web read-only through Blood Browser inside an OS sandbox (sandbox-exec on macOS,
+bubblewrap on Linux) with a cleared environment and private/loopback hosts blocked. Defaults to
+DuckDuckGo (free, no API key). Requires the web_research feature flag.`,
+  'web-read': `Usage: yink web-read --url <https://...> [--selector <css>] [--limit <chars>]
+    [--no-js] [--timeout <ms>] [--json] [--quiet]
+Fetch a public http(s) page as Markdown through a sandboxed Blood Browser. Automatically retries
+once with --no-js if a client-side SPA crashes into an error screen. Output is bounded (default
+12,000 chars, max 50,000) and marked untrusted_content: true. Requires web_research.`,
+  'web-shot': `Usage: yink web-shot --url <https://...> --out <path> [--full-page]
+    [--viewport <WxH>] [--timeout <ms>] [--json] [--quiet]
+Capture a PNG screenshot of a public http(s) page through a sandboxed Blood Browser. The browser
+only writes inside an ephemeral scratch folder; Yink copies the PNG to --out afterward, ready
+for yink whiteboard-picture. Requires web_research.`,
   'script-try': `Usage: yink script-try --scene <scene.json> [--edit <edit.json>]
     --shape <id> [--source <file>] [--tap <id-or-role>[@x,y]]
     [--touches <touches.json>] [--seconds <n>] --json

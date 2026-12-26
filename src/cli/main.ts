@@ -187,6 +187,29 @@ const options_by_command = {
     sample: string_option,
   },
   'feed-path': { ...options_common, feed: string_option },
+  'web-search': {
+    ...options_common,
+    query: string_option,
+    limit: string_option,
+    'search-url': string_option,
+    timeout: string_option,
+  },
+  'web-read': {
+    ...options_common,
+    url: string_option,
+    selector: string_option,
+    limit: string_option,
+    'no-js': { type: 'boolean' },
+    timeout: string_option,
+  },
+  'web-shot': {
+    ...options_common,
+    url: string_option,
+    out: string_option,
+    'full-page': { type: 'boolean' },
+    viewport: string_option,
+    timeout: string_option,
+  },
 } as const
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -337,6 +360,8 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     no_open: values['no-open'] === true,
     ...(values.stream === true && { stream: true }),
     ...(values['dry-run'] === true && { dry_run: true }),
+    ...(values['no-js'] === true && { no_js: true }),
+    ...(values['full-page'] === true && { full_page: true }),
     ...(values.loose === true && { loose: true }),
     ...(values.top === true && { top: true }),
     out: typeof values.out === 'string' ? values.out : null,
@@ -397,6 +422,13 @@ async function command_open(command: Command, options: Options): Promise<Outcome
     if (command === 'feed-schema') return feeds.feed_schema(options)
     if (command === 'feed-query') return feeds.feed_query(options)
     if (command === 'feed-path') return feeds.feed_path(options)
+  }
+
+  if (command.startsWith('web-')) {
+    const web = await import('./web_commands')
+    if (command === 'web-search') return web.web_search(options)
+    if (command === 'web-read') return web.web_read(options)
+    if (command === 'web-shot') return web.web_shot(options)
   }
 
   if (command === 'start') return start(options)
