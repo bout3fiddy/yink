@@ -119,3 +119,43 @@ test("a chosen level is let go when the replacement model does not offer it", as
   expect(thinking_wanted(session, fern.id)).toBeUndefined()
   registry.close()
 })
+
+test('a workflow run on the Scratch pad fails without a fatal launch', async () => {
+  const { agents_serve, workflow_thinking_offered } = await import('./http_agents')
+  const { claude_listed } = await import('./agent_models')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { Devices } = await import('./devices')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    undefined,
+    () => [{ name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }],
+    {
+      ask: async () => claude_listed([{ value: 'opus', supportedEffortLevels: ['low'] }]),
+      save: () => true,
+      settings: () => '',
+      thinking: () => true,
+    },
+  )
+  const workflows = registry.workflows()
+  expect(await workflow_thinking_offered('Claude', 'opus', null)).toEqual({
+    agent: 'Claude',
+    model: 'opus',
+    effort: null,
+  })
+  const added = workflows.add({
+    name: 'Scratch work',
+    board: 'default',
+    recipe: 'Do it.',
+    schedule: null,
+    thinking: { agent: 'Claude', model: 'opus', effort: null },
+  })
+  if (!added.ok || added.workflow === undefined) throw Error('the workflow is added')
+  const played = workflows.play(added.workflow.id, 'once', { kind: 'person' })
+  if (!played.ok || played.run === undefined) throw Error('play is taken')
+  const saved = workflows.read().runs.find((run) => run.id === played.run!.id)
+  expect(saved?.phase).toBe('ended')
+  expect(saved?.outcome).toMatchObject({ outcome: 'failed' })
+  registry.close()
+})

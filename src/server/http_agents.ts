@@ -666,6 +666,8 @@ export function workflow_agent_launch(
 
   if (typeof pick === 'string') return 'That model or level is no longer offered here.'
 
+  if (session === board_default_id) return 'Agents cannot be started on this board.'
+
   const launched = state.launch(
     session, agent.name, undefined, pick.model, pick.effort, undefined, request_id,
   )
