@@ -1686,7 +1686,14 @@ function route_multiplayer(
   const local = loopback_request(url, server, request, options)
   const grant = body_grant(request)
   const guest = grant?.kind === 'guest' ? guests_store().session(grant.id) : null
-  const owner = grant?.kind === 'device' || (local && relay === null && grant === undefined)
+  const agent_claimed = request.headers.has('x-board-owner')
+  if (agent_claimed && grant?.kind !== 'agent') {
+    return Promise.resolve(
+      json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+    )
+  }
+  const owner = grant?.kind === 'device'
+    || (local && relay === null && grant === undefined && !agent_claimed)
   assert(!(owner && guest !== null), 'a request is never both owner and guest')
   return multiplayer_route(request, url, {
     registry: options.registry,
