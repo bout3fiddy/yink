@@ -7,6 +7,7 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { clean, yours } from '../boards'
+import { removed_workflow } from './lists'
 import { plays_of, runs_max } from './plays'
 import { record, record_check, untouched_check, Versions } from './receipts'
 import {
@@ -136,6 +137,7 @@ function kept(row: Json): Json {
 function receipt(world: World, asked: Asked, answer: Json): void {
   const { action, id, key } = asked.json
   const state = answer.state as Json
+  if (action === 'remove' && typeof id === 'string') removed_workflow(world, id, state)
   // Only an unbound reply lists every board. A successful change advances the version by one.
   const before = asked.bound ? [] :
     versions.before(asked.server, state?.version, state?.workflows, action === 'change')

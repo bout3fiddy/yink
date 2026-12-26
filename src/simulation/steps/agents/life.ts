@@ -35,6 +35,7 @@ type Asked = { id: string; state: string; by: string; to: string; text: string |
 export type Item = {
   id: string; request_id: string | null; state: string; text: string | null; reply: string | null
   created_at_ms: number; stopped?: true; status: string | null
+  steps?: unknown[]
   claim?: { id: string; label: string }; workflow?: { id: string }
   question?: { key: string; choices: string[]; chosen?: number; detail?: string }
 }

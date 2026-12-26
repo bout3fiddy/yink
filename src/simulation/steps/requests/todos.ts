@@ -8,6 +8,7 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { boards_list, clean, yours } from '../boards'
+import { suggestion_check, suggestion_limits } from './lists'
 import { record, record_check, untouched_check, Versions } from './receipts'
 import { read_once, row_made, type Asked, type Left, type Row, type Rule } from './watch'
 
@@ -30,8 +31,12 @@ const read: SlotRead = async (world, name) => {
 
 export const todos_row: Row = {
   kind: 'to-do', order: 'newest first',
-  read: async (world) => (await listed(world) ?? []).map(({ id, title, note }) =>
-    ({ id, place: '', text: `${title} ${note}` })),
+  read: async (world) => {
+    const items = await listed(world)
+    if (!Array.isArray(items)) return []
+    suggestion_limits(world, items)
+    return items.map(({ id, title, note }) => ({ id, place: '', text: `${title} ${note}` }))
+  },
 }
 
 // Those the person wrote or took up. What an agent only suggests goes by itself after a week.
@@ -111,6 +116,7 @@ function receipt(world: World, asked: Asked, answer: Json): void {
   const { action, id } = asked.json
   const state = answer.state as Json | undefined
   const list = asked.bound ? undefined : { rows: state?.items }
+  if (list && typeof id === 'string') suggestion_check(world, action, id, answer, list.rows)
   const before = asked.bound ? [] :
     versions.before(asked.server, state?.version, state?.items, answer.changed === true)
   if (action !== 'add' && action !== 'update') return

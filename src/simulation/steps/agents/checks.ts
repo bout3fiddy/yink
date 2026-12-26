@@ -16,6 +16,7 @@ import { flows_read, type Flows, type Run } from './flows'
 import {
   answerable, asks_left, chat_read, ended, open, question_answered, requests_kept, there, type Chat,
 } from './life'
+import { result_check } from './outcomes'
 import { receivers_rest } from './receivers'
 
 // How long is waited, in all a little more than the time after which Yink itself takes an agent's
@@ -227,6 +228,8 @@ async function flows_check(world: World, ledger: Ledger, chats: Boards): Promise
   const now_ms = world.mac.date_ms()
   const causes = new Set<string>()
   for (const run of flows.runs) {
+    result_check(world, run, chats.get(run.board)?.items?.find((item) =>
+      item.request_id === run.request_id))
     const about = JSON.stringify(run).slice(0, 1500)
     const cause = `${run.workflow} ${run.cause}`
     if (causes.has(cause)) {

@@ -16,7 +16,7 @@ import { board_rests, board_some, chat_read } from './life'
 export type Run = {
   id: string; workflow: string; cause: string; board: string; phase: string; request_id: string
   started_at_ms: number; agent?: string | null
-  outcome: { outcome: string; output?: string | null } | null
+  outcome: { outcome: string; output?: string | null; steps?: unknown[] } | null
 }
 export type Flow = {
   id: string; name: string; board: string; recipe: string
