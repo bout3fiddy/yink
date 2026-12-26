@@ -3,6 +3,7 @@ import type { Comparison } from '../../world/comparisons'
 import { unsure } from '../../world/slots'
 import { Approvals, approved_words, type Draft } from './approvals'
 import { record_check, untouched_check, Versions } from './receipts'
+import { Revisions } from './revisions'
 
 function observer() {
   const keys: string[] = []
@@ -124,4 +125,44 @@ test('compare the full approved message, request and selection at handoff', () =
     'a different suggestion in chat', 'a different suggestion in agent',
     'a different selection for a suggestion',
   ])
+})
+
+const edit = {
+  request_id: 'accepted', adds: [{ id: 'shape:new-a' }], deletes: [{ id: 'shape:old' }],
+}
+const fresh = 'shape:edit-123'
+const written = {
+  session: 'board', result: 'written', sequence: 3, base_sequence: 4, reverts: null,
+  minted: [{ placeholder: 'shape:new-a', id: fresh }], hashes: { [fresh]: 'hash' },
+}
+
+test('a later replay can have a newer base, but every added record must be named once', () => {
+  const watch = observer()
+  const changes = new Revisions()
+  changes.edit(watch, 'board', edit, written)
+  changes.edit(watch, 'board', edit, { ...written, result: 'replayed', base_sequence: 13 })
+  expect(watch.keys).toEqual([])
+  changes.edit(watch, 'board', edit, { ...written, hashes: {} })
+  changes.edit(watch, 'board', edit, { ...written, minted: [] })
+  changes.edit(watch, 'board', edit, { ...written, base_sequence: 13 })
+  changes.edit(watch, 'board', { ...edit, dry_run: true }, written)
+  expect(watch.keys).toHaveLength(4)
+})
+
+test('Undo and Redo must each change the page, even if the round trip is identical', () => {
+  const watch = observer()
+  const changes = new Revisions()
+  changes.edit(watch, 'board', edit, written)
+  const revert = (n: number) => changes.revert(watch, 'board', { sequence: n, seen: n },
+    { ...written, sequence: n + 1, base_sequence: n + 2, reverts: n, minted: [] })
+  const old = new Map([['shape:old', {}]])
+  const now = new Map([[fresh, {}], ['shape:other', {}]])
+  revert(3)
+  changes.page(watch, 'board', 4, old)
+  revert(4)
+  changes.page(watch, 'board', 5, now)
+  expect(watch.keys).toEqual([])
+  changes.page(watch, 'board', 4, now)
+  changes.page(watch, 'board', 5, old)
+  expect(watch.keys).toEqual(Array(2).fill('a revert leaves the wrong records'))
 })

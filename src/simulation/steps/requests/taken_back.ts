@@ -17,6 +17,7 @@ import { command_runs } from '../agents/terminal'
 import { yours } from '../boards'
 import { agent_some } from './agents_draw'
 import { pen_open, pens_of } from './drawing'
+import { revisions } from './revisions'
 
 const document_id = 'document:document'
 // A page waits this long for the change to arrive, and says then that it did not.
@@ -57,9 +58,19 @@ async function pressed(world: World, pen: Pen, arrow: Arrow): Promise<Answer | n
   world.note(`${pen.name}: ${arrow} of ${sequence} on ${pen.board}: ${got.status} ${
     got.json?.code ?? got.json?.sequence}`)
   if (!got.ok) return got
-  const made = got.json!.sequence as number
+  const made = seen.newest.sequence + 1
   const there = () => (seen_in(pen)?.newest.sequence ?? 0) >= made
   await waited(world, () => there() || !pen.there, arrives_ms_max)
+  const newest = pen.there ? seen_in(pen)?.newest : undefined
+  if (newest?.sequence === made) {
+    world.comparison('revert target')
+    if (newest.reverts !== sequence) {
+      world.finding('what was drawn stays as drawn', 'a page took back another revision',
+        'Undo or Redo on a page took back a different revision than the one requested.',
+        `${pen.board} expected ${sequence}, saw ${JSON.stringify(newest)}`)
+    }
+    if (world.calm && pen.settled) revisions(world).page(world, pen.board, made, pen.records())
+  }
   if (world.calm && !there() && pen.there) {
     world.finding('every page shows one drawing', 'a change taken back does not arrive',
       'A page took back what an agent drew, was told that it is done, and does not show it.',

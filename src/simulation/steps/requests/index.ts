@@ -23,6 +23,7 @@ import { many_steps } from './many'
 import { names_server_steps } from './names_server'
 import { other_way_steps } from './other_ways'
 import { pages_opened, picture_steps } from './pictures'
+import { revision_rules } from './revisions'
 import { room_steps } from './rooms'
 import { again_setup, again_steps } from './sent_again'
 import { settings_rules, settings_steps } from './settings'
@@ -43,6 +44,7 @@ import {
 const rules = [
   ...approval_rules,
   ...filing_rules,
+  ...revision_rules,
   ...todo_rules,
   ...workflow_rules,
   ...settings_rules,

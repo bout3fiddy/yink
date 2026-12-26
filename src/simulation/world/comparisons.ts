@@ -3,7 +3,8 @@
 export const comparisons = [
   'accepted fields', 'returned list', 'untouched fields', 'saved fields',
   'guest approval', 'approval retry', 'approved handoff', 'agent answer',
-  'Undo and Redo', 'drawing', 'fresh page', 'paired device', 'restart',
+  'drawing IDs', 'shape fields', 'revert target', 'reverted records', 'Undo and Redo',
+  'drawing', 'fresh page', 'paired device', 'restart',
 ] as const
 
 export type Comparison = typeof comparisons[number]
