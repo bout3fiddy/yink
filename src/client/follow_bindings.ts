@@ -17,7 +17,7 @@ import {
   reads_merge_remote,
   reads_stored,
 } from './chat_state'
-import { draft_remote_apply } from './composer_slots'
+import { draft_remote_apply, slot_get, slot_phase, slot_release } from './composer_slots'
 import { follow_hub, follow_reads_changed } from './follow_client'
 import type { Place } from './home_place'
 
@@ -132,6 +132,14 @@ export function use_follow_sync(
     const stop_drafts = follow_hub.on_draft(({ board, chat, text }, initial) => {
       draft_remote_apply(board, chat, text, initial)
     })
+    const stop_own = follow_hub.on_own_draft(({ board, chat, text }) => {
+      const slot = slot_get(board, chat ?? undefined)
+      const phase = slot_phase(slot)
+      if ((phase === 'editing' || phase === 'pending') && slot.view.draft.text !== text) {
+        follow_hub.push_draft(board, chat, slot.view.draft.text)
+      }
+      slot_release(slot)
+    })
     const stop_place = follow_hub.on_place((place, initial) => {
       // An explicit URL, including Home, wins on load. A saved app icon resumes its place.
       if (initial && !home_screen_opened()) return
@@ -147,6 +155,7 @@ export function use_follow_sync(
     return () => {
       stop_reads()
       stop_drafts()
+      stop_own()
       stop_place()
     }
   }, [enabled, role, on_board, on_place])

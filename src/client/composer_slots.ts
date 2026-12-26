@@ -140,11 +140,21 @@ export function slot_store(slot: Slot, draft: Draft): void {
 }
 
 // Lenient: a change is kept for this visit even when the device cannot save it. What else it
-// changes on screen changes with it.
-export function slot_keep(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
+// changes on screen changes with it. Words changed here are also sent to the other devices,
+// unless the change itself came from one of them.
+export function slot_keep(
+  slot: Slot,
+  draft: Draft,
+  also: Partial<SlotView> = {},
+  follow = true,
+): void {
+  const before = slot.view.draft.text
   const kept = slot.chat === undefined ? draft : { ...draft, chat: slot.chat }
   const saved = save_for_visit(slot, kept)
   slot_set(slot, { ...also, draft: kept, stored: saved === 'saved' })
+  if (follow && kept.text !== before) {
+    follow_hub.push_draft(slot.session, slot.chat ?? null, kept.text)
+  }
 }
 
 // Device storage gets one bounded attempt to reclaim space in draft_stored.
@@ -182,12 +192,13 @@ export function slot_update(
   session: string,
   chat: string | undefined,
   change: (draft: Draft, phase: ReturnType<typeof slot_phase>) => Draft | null,
+  follow = true,
 ): void {
   const slot = slot_get(session, chat)
   const phase = slot_phase(slot)
   const next = phase !== 'unreadable' ? change(slot.view.draft, phase) : null
 
-  if (next !== null) slot_keep(slot, next)
+  if (next !== null) slot_keep(slot, next, {}, follow)
 
   slot_release(slot)
 }
@@ -242,8 +253,7 @@ export function draft_remote_apply(
   if (text.length > draft_length_max || (chat !== null && !member_label_valid(chat))) return
 
   slot_update(session, chat ?? undefined, (draft, phase) =>
-    phase !== 'editing' || draft.text === text ? null : { ...draft, text },
-  )
+    phase !== 'editing' || draft.text === text ? null : { ...draft, text }, false)
 }
 
 // Where each part of the board's one draft belongs, as a page kept it before each chat kept its

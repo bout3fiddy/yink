@@ -10,6 +10,7 @@ import {
   follow_drafts_max,
   follow_read_batch,
   follow_state_valid,
+  follow_writer_pattern,
   path_follow,
   type FollowDraftPatch,
   type FollowPatch,
@@ -34,6 +35,7 @@ export type RemoteDraft = {
 type PlaceListener = (place: FollowPlace, initial: boolean) => void
 type ReadsListener = (reads: Readonly<Record<string, FollowReads>>) => void
 type DraftListener = (draft: RemoteDraft, initial: boolean) => void
+type OwnDraftListener = (draft: RemoteDraft) => void
 type LocalPageTurnListener = (session: string) => void
 
 const request_timeout_ms = 5000
@@ -43,6 +45,7 @@ const poll_pause_ms = 50
 const draft_debounce_ms = 200
 const queue_max = 32
 const retired_epochs_max = 16
+const writer_key = 'tldraw-sync.follow.writer'
 
 // Until the first version arrives this is a regular background read. Only
 // questions about a known version go on the shared held connection.
@@ -67,11 +70,26 @@ export function follow_write(patch: FollowPatch): Promise<Response> {
   }, page_write)
 }
 
-function writer_create(): string {
+function writer_random(): string {
   const bytes = new Uint8Array(8)
   globalThis.crypto?.getRandomValues(bytes)
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
   return `tab_${hex || '0000000000000000'}`
+}
+
+// Drafts belong to the tab across a reload: the server's copy of this tab's own words is an
+// echo then, not another device's edit. Places still belong to this page's subscription.
+function writer_create(): string | null {
+  try {
+    const kept = window.sessionStorage.getItem(writer_key)
+    if (kept !== null && follow_writer_pattern.test(kept)) return kept
+    const writer = writer_random()
+    window.sessionStorage.setItem(writer_key, writer)
+    return writer
+  } catch {
+    // A page that cannot keep its tab's name is still a writer for this visit.
+    return null
+  }
 }
 
 function draft_key_split(key: string): { readonly board: string; readonly chat: string | null } {
@@ -97,7 +115,8 @@ function delivery(next: { seq: number; writer: string | null }, seen: number, wr
 }
 
 export class FollowHub {
-  private readonly writer = writer_create()
+  private fallback_writer: string | null = null
+  private readonly page_writer = writer_random()
   private watch: Watch | null = null
   private state: FollowState | null = null
   private applied_place_seq = 0
@@ -109,11 +128,19 @@ export class FollowHub {
   private readonly place_listeners = new Set<PlaceListener>()
   private readonly reads_listeners = new Set<ReadsListener>()
   private readonly draft_listeners = new Set<DraftListener>()
+  private readonly own_draft_listeners = new Set<OwnDraftListener>()
   private readonly local_page_turn_listeners = new Set<LocalPageTurnListener>()
 
   private readonly queue: FollowPatch[] = []
   private writing: { patch: FollowPatch; watch: Watch } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
+  private readonly failed_drafts = new Map<string, FollowDraftPatch>()
+
+  private get writer(): string {
+    const named = writer_create()
+    if (named !== null) return named
+    return (this.fallback_writer ??= writer_random())
+  }
 
   active(): boolean {
     return this.watch !== null
@@ -177,15 +204,23 @@ export class FollowHub {
     }
   }
 
+  // After a reload this tab's own earlier words are not another device's edit.
+  on_own_draft(listener: OwnDraftListener): () => void {
+    this.own_draft_listeners.add(listener)
+    return () => {
+      this.own_draft_listeners.delete(listener)
+    }
+  }
+
   push_place(patch: Omit<FollowPlacePatch, 'kind' | 'writer'>): void {
     if (!this.watch) return
     this.remote_shown = false
-    this.enqueue({ kind: 'place', ...patch, writer: this.writer })
+    this.enqueue({ kind: 'place', ...patch, writer: this.page_writer })
   }
 
   push_read(patch: Omit<FollowReadPatch, 'kind' | 'writer'>): void {
     if (!this.watch) return
-    this.enqueue({ kind: 'read', ...patch, writer: this.writer })
+    this.enqueue({ kind: 'read', ...patch, writer: this.page_writer })
   }
 
   push_draft(board: string, chat: string | null | undefined, text: string): void {
@@ -193,6 +228,7 @@ export class FollowHub {
     const key = follow_draft_key(board, chat)
     const existing = this.drafts.get(key)
     if (existing) window.clearTimeout(existing.timer)
+    this.failed_drafts.delete(key)
     const patch: FollowDraftPatch = {
       kind: 'draft',
       board,
@@ -225,6 +261,7 @@ export class FollowHub {
     if (poll.phase === 'reading' || poll.phase === 'restarting') poll.owner.abort()
     for (const draft of this.drafts.values()) window.clearTimeout(draft.timer)
     this.drafts.clear()
+    this.failed_drafts.clear()
     this.queue.length = 0
   }
 
@@ -232,6 +269,7 @@ export class FollowHub {
     // Coalesce back-to-back drafts for the same slot so rapid typing stays bounded.
     if (patch.kind === 'draft') {
       const key = follow_draft_key(patch.board, patch.chat)
+      this.failed_drafts.delete(key)
       const index = this.queue.findIndex(
         (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
       )
@@ -245,19 +283,35 @@ export class FollowHub {
   private async drain(): Promise<void> {
     while (this.watch && !this.writing && this.queue.length > 0) {
       const patch = this.queue.shift()!
-      this.writing = { patch, watch: this.watch }
+      const watch = this.watch
+      this.writing = { patch, watch }
+      let sent = false
       try {
-        await this.post(patch, this.watch)
+        sent = await this.post(patch, watch)
       } finally {
         this.writing = null
         this.place_flush()
       }
+      if (sent || patch.kind !== 'draft' || this.watch !== watch) continue
+      const key = follow_draft_key(patch.board, patch.chat)
+      const newer = this.queue.some(
+        (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
+      )
+      if (newer) continue
+      this.failed_drafts.set(key, patch)
     }
+  }
+
+  private retry_failed(): void {
+    if (this.watch === null || this.failed_drafts.size === 0) return
+    const failed = [...this.failed_drafts.values()]
+    this.failed_drafts.clear()
+    for (const patch of failed) this.enqueue(patch)
   }
 
   // One queue slot even for a long history. Publish only the final snapshot so an
   // intermediate acknowledgement cannot cause the same missing reads to be queued again.
-  private async post(patch: FollowPatch, watch: Watch): Promise<void> {
+  private async post(patch: FollowPatch, watch: Watch): Promise<boolean> {
     try {
       if (patch.kind === 'read' && patch.lanes) {
         const entries = Object.entries(patch.lanes)
@@ -265,21 +319,23 @@ export class FollowHub {
         while (entries.length - start > follow_read_batch) {
           const lanes = Object.fromEntries(entries.slice(start, start + follow_read_batch))
           const part = await follow_write({ ...patch, lanes })
-          if (!part.ok) return
+          if (!part.ok) return false
           await part.arrayBuffer()
-          if (this.watch !== watch) return
+          if (this.watch !== watch) return true
           start += follow_read_batch
         }
         if (start > 0) patch = { ...patch, lanes: Object.fromEntries(entries.slice(start)) }
       }
       const since_epoch = this.state?.epoch
       const response = await follow_write(patch)
-      if (!response.ok) return
+      if (!response.ok) return false
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
       if (watch === this.watch && follow_state_valid(state)) this.ingest(state, since_epoch)
+      return true
     } catch {
-      // Transient network errors settle on the next interaction or poll.
+      // Transient network errors are retried for drafts on the next poll or return.
+      return false
     }
   }
 
@@ -298,6 +354,7 @@ export class FollowHub {
     const began_ms = performance.now()
     void this.fetch_once(owner.signal).then((news) => {
       if (this.watch !== watch) return
+      if (news) this.retry_failed()
       const waited_ms = performance.now() - began_ms
       const restart = watch.poll.phase === 'restarting'
       const pause_ms = restart || news ? 0 : poll_retry_ms - waited_ms
@@ -372,8 +429,17 @@ export class FollowHub {
       const kind = delivery(entry, this.applied_draft_seq.get(key) ?? 0, this.writer)
       if (kind === 'stale') continue
       this.applied_draft_seq.set(key, entry.seq)
-      if (kind === 'echo') continue
       const { board, chat } = draft_key_split(key)
+      if (kind === 'echo') {
+        if (initial) {
+          for (const listener of this.own_draft_listeners) {
+            listener({ board, chat, text: entry.text })
+          }
+        }
+        continue
+      }
+      // A newer server draft supersedes a failed local write for the same chat.
+      this.failed_drafts.delete(key)
       for (const listener of this.draft_listeners) {
         listener({ board, chat, text: entry.text }, initial)
       }
@@ -384,7 +450,7 @@ export class FollowHub {
     }
     assert(this.applied_draft_seq.size <= follow_drafts_max, 'draft sequences stay bounded')
 
-    const kind = delivery(next.place, this.applied_place_seq, this.writer)
+    const kind = delivery(next.place, this.applied_place_seq, this.page_writer)
     if (kind === 'stale') return
 
     this.applied_place_seq = next.place.seq
@@ -402,7 +468,7 @@ export class FollowHub {
     if (!this.deferred || this.moving()) return
     const { place, initial } = this.deferred
     this.deferred = null
-    this.remote_shown = place.writer !== this.writer
+    this.remote_shown = place.writer !== this.page_writer
     for (const listener of this.place_listeners) listener(place, initial)
   }
 }

@@ -881,11 +881,17 @@ function use_composer(props: ComposerProps) {
   return { ...shown, at: on, film, ...acts, ...carried }
 }
 
+// Keep a local field and make sure the other devices can catch up, even when the words
+// themselves did not change because a waiting request came back or went.
+function slot_keep_synced(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
+  slot_keep(slot, draft, also, false)
+  follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
+}
+
 function composer_change(slot: Slot, text: string): void {
   if (slot.view.busy || text.length > draft_typing_length_max) return
 
-  slot_keep(slot, { ...slot.view.draft, text }, { refusal: null })
-  follow_hub.push_draft(slot.session, slot.chat ?? null, text)
+  slot_keep_synced(slot, { ...slot.view.draft, text }, { refusal: null })
 }
 
 // On a board with several agents, a name finished in the field turns the chat to that agent's:
@@ -1023,7 +1029,7 @@ function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
     if (slot.view.busy || items === null || slot.view.draft.pending?.request_id !== pending) return
 
     if (pending !== null && items.some((item) => item.request_id === pending)) {
-      slot_keep(slot, { ...slot.view.draft, pending: null, aside: undefined }, { doubt: '' })
+      slot_keep_synced(slot, { ...slot.view.draft, pending: null, aside: undefined }, { doubt: '' })
     }
   }, [items, busy, pending, slot])
 }
@@ -1173,7 +1179,7 @@ function composer_discard(flight: Flight): void {
     return slot_set(slot, { refusal: 'Send or remove the new recording first.' })
   }
 
-  slot_keep(slot, back, { doubt: '', refusal: null })
+  slot_keep_synced(slot, back, { doubt: '', refusal: null })
   thumbs_kept.forget(request.request_id)
   void media_forget(slot.session, request.request_id)
 }
@@ -1382,12 +1388,12 @@ function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcom
 
   if (outcome.ok === false) {
     const returned = { send: request, message: outcome.message }
-    slot_keep(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
+    slot_keep_synced(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
     return { kind: 'refused', message: outcome.message }
   }
 
   const sent = { send: request, receipt: outcome.receipt }
-  slot_keep(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
+  slot_keep_synced(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
   props.chat.refresh()
   return { kind: 'sent' }
 }
@@ -1461,8 +1467,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
     const { voice, strip } = current
     const next = { voice, strip, ...chat }
     const cleared = { text, selection, include_sketch: false, pending: null, ...next }
-    slot_keep(slot, cleared, { sent, doubt: '' })
-    if (sent_from_field) follow_hub.push_draft(slot.session, slot.chat ?? null, '')
+    slot_keep_synced(slot, cleared, { sent, doubt: '' })
     props.chat.refresh()
     return
   }
@@ -1477,7 +1482,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
     // It cannot come back beside what has been recorded since: it waits above the field.
     if (returned === null) return slot_set(slot, { doubt: outcome.message })
 
-    slot_keep(slot, returned, { refusal: outcome.message })
+    slot_keep_synced(slot, returned, { refusal: outcome.message })
     flight.thumbs_kept.forget(request.request_id)
     void media_forget(slot.session, request.request_id)
     return
@@ -1486,7 +1491,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   const held = { crop: undefined, crops: undefined, video: undefined }
   const text = sent_from_field ? '' : current.text
   const left = { ...current, ...held, text, selection, preview: undefined }
-  slot_keep(slot, left, { doubt: outcome.message })
+  slot_keep_synced(slot, left, { doubt: outcome.message })
 }
 
 // A request made beside the field, sent again from the chat. The field keeps its own words and
@@ -1505,11 +1510,11 @@ export function aside_settle({ slot, props }: AsideFlight, request: Send, outcom
       return slot_keep(slot, current, { doubt: outcome.message, returned: null })
     }
     const returned = { send: request, message: outcome.message }
-    return slot_keep(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
+    return slot_keep_synced(slot, yes_refused_draft(cleared, request), { doubt: '', returned })
   }
 
   const sent = { send: request, receipt: outcome.receipt }
-  slot_keep(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
+  slot_keep_synced(slot, yes_settled_draft(cleared, request), { doubt: '', sent, returned: null })
   props.chat.refresh()
 }
 

@@ -275,3 +275,78 @@ test('a take refused on Retry still waits after a reload', async () => {
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+test('an older follow copy does not replace unconfirmed words after reload', async () => {
+  const { draft_empty } = await import('./chat_delivery')
+  const { draft_remote_apply, slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { follow_apply, follow_empty } = await import('../shared/follow_state')
+  const { FollowHub } = await import('./follow_client')
+  type RemoteDraft = import('./follow_client').RemoteDraft
+  const session = 'feedfeedfeedfeed'
+  const values = new Map<string, string>()
+  const tabs = new Map<string, string>([['tldraw-sync.follow.writer', 'tab_test_writer']])
+  const storage = (kept: Map<string, string>) => ({
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+    get length() { return kept.size },
+    key: (index: number) => [...kept.keys()][index] ?? null,
+  })
+  const previous = {
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
+  }
+  const fetch_before = globalThis.fetch
+  const document = Object.assign(new EventTarget(), { hidden: false })
+  const window = Object.assign(new EventTarget(), {
+    document, localStorage: storage(values), sessionStorage: storage(tabs),
+    setTimeout, clearTimeout,
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  let server = follow_apply(follow_empty(), {
+    kind: 'draft', board: session, text: 'two', writer: 'tab_test_writer',
+  }).state
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const applied = follow_apply(server, JSON.parse(String(init.body)))
+      if (applied.changed) server = applied.state
+      return Response.json({ state: server })
+    }
+    return Response.json(server)
+  }) as typeof fetch
+  const apply = ({ board, chat, text }: RemoteDraft, initial: boolean) =>
+    draft_remote_apply(board, chat, text, initial)
+  const next = new FollowHub()
+  try {
+    const slot = slot_get(session, undefined)
+    slot_keep(slot, { ...draft_empty, text: 'one\n\ntwo' }, {}, false)
+    slot_release(slot)
+    next.on_draft(apply)
+    next.enable(true)
+    await follow_until(() => next.latest() !== null)
+    expect(slot_get(session, undefined).view.draft.text).toBe('one\n\ntwo')
+
+    server = follow_apply(server, {
+      kind: 'draft', board: session, text: 'three', writer: 'tab_other_writer',
+    }).state
+    const later = new FollowHub()
+    later.on_draft(apply)
+    later.enable(true)
+    await follow_until(() => later.latest() !== null)
+    expect(slot_get(session, undefined).view.draft.text).toBe('three')
+    later.enable(false)
+  } finally {
+    next.enable(false)
+    slot_release(slot_get(session, undefined))
+    globalThis.fetch = fetch_before
+    if (previous.window) Object.defineProperty(globalThis, 'window', previous.window)
+    else Reflect.deleteProperty(globalThis, 'window')
+    if (previous.document) Object.defineProperty(globalThis, 'document', previous.document)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+})
+
+async function follow_until(done: () => boolean) {
+  for (let turn = 0; turn < 200 && !done(); turn += 1) await Bun.sleep(2)
+}
