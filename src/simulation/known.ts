@@ -26,21 +26,11 @@ export const known: readonly Known[] = [
       'its number on the network and not its name, until the next start (told 2026-12-25).',
   },
   {
-    key: /^board fell over: (Error: (E(NOSPC|IO|DQUOT): |database or disk is|disk I)|SQLiteError)/,
+    key: new RegExp('^board fell over: (Error: (E(NOSPC|IO|DQUOT): |' +
+      'Cannot write board\\.snapshot|database or disk is|disk I)|SQLiteError)'),
     detail: /src\/server\/board\.ts copy_now/,
     words: 'When something is drawn while the disk is full or fails, the copy for release 1.13.0 ' +
       'cannot be written, and the board ends for everybody (told 2026-12-25).',
-  },
-  {
-    key: /^board fell over: Error: E(NOSPC|IO|DQUOT): /,
-    detail: /src\/server\/workflow_store\.ts save/,
-    words: 'When a workflow runs while the disk is full or fails, its note cannot be written, ' +
-      'and the board ends for everybody (told 2026-12-25).',
-  },
-  {
-    key: /^board fell over: Error: E(NOSPC|IO|DQUOT): .*\/workflows\.state(\.tmp)?'/,
-    words: 'When a workflow runs while the disk is full or fails, its note cannot be written, ' +
-      'and the board ends for everybody (told 2026-12-25).',
   },
   {
     key: new RegExp('^yink agent-host fell over: Error: (ENOENT: [^,]*, )?' +
@@ -385,12 +375,6 @@ export const known: readonly Known[] = [
       'about a thousand times a second (told 2026-12-25).',
   },
   {
-    key: /^board fell over: /,
-    detail: /src\/server\/blob_store\.ts blob_(index|board)_open/,
-    words: 'When blobs.sqlite, the list of all pictures, is damaged, no board opens, and Yink ' +
-      'falls over at each start without naming the file (told 2026-12-25).',
-  },
-  {
     key: /^by itself: \/api\/multiplayer\/chat (messages|drafts) #$/,
     words: 'What people wrote on a shared board, and what guests asked for, is gone ten minutes ' +
       'after its last page closed (told 2026-12-25).',
@@ -406,11 +390,6 @@ export const known: readonly Known[] = [
     key: /^silent: (sessions\/…\/)?board\.sqlite: \/api\/drawing\.json /,
     words: 'One wrong bit in a board’s file is not noticed: the drawing is shown otherwise, or ' +
       'its page falls over (told 2026-12-25).',
-  },
-  {
-    key: /^board (fell over|gave up): .*the page is told a level it can read at src\/server\//,
-    words: 'When an agent whose level of thinking was chosen is replaced by one with a model ' +
-      'that has fewer levels, the board ends for everybody (told 2026-12-25).',
   },
   {
     key: new RegExp('^yink agent-host fell over: AssertionError: Assertion failed: ' +
@@ -476,12 +455,6 @@ export const known: readonly Known[] = [
       'last change kept: owner name, after a power cut)$'),
     words: 'A power cut soon after the first start of this release takes the name a person had ' +
       'given themselves in 1.13.0 or before, though the board had kept it (told 2026-12-25).',
-  },
-  {
-    key: new RegExp('^board gave up: AssertionError: Assertion failed: words alone were checked ' +
-      'at the handshake server at src/server/board_events\\.ts queue$'),
-    words: 'When somebody writes to agents while they look at a board whose name holds half a ' +
-      'character, the board ends for everybody (told 2026-12-25).',
   },
   {
     key: /^(stays open|not the same again) by the key Escape: /,
@@ -611,11 +584,6 @@ export const known: readonly Known[] = [
     detail: /m-[0-9a-f]{16}-\d+ has left this chat/,
     words: 'A chat whose agent has left may call that agent by its number, not by its name ' +
       '(told 2026-12-26).',
-  },
-  {
-    key: /^a page’s error: RangeError: Unknown node type: /,
-    words: 'The board takes an edit with a piece of text that has no kind, and then no page can ' +
-      'show that board: it says “Something went wrong” (told 2026-12-26).',
   },
   {
     key: /^a page’s error: NotFoundError: .* at src\/client\/rail_drag\.ts take$/,
@@ -780,16 +748,6 @@ export const known: readonly Known[] = [
       'is answered with an error of the board (told 2026-12-26).',
   },
   {
-    // The errors are those of the library that reads such a text.
-    key: new RegExp('^(an error screen|(a page’s error|fails again and again): RangeError: ' +
-      '(Invalid (input for \\w+\\.fromJSON|text node in JSON)|Unknown node type|There is no ' +
-      'mark type|Empty text nodes are not)|not the same: .*tl-error-boundary)'),
-    detail: /(\.fromJSON|Unknown node type)|(Hide|Show) details/,
-    lasting: true,
-    words: 'An agent’s edit with rich text of no form is taken, and then every page of the ' +
-      'board shows an error in place of the drawing (told 2026-12-26).',
-  },
-  {
     key: /^told instead of words: \[object Object\] in \/api\/multiplayer\/chat messages # text$/,
     words: 'A message to the people on a board whose text is an object is kept, and shown as ' +
       '“[object Object]” (told 2026-12-26).',
@@ -876,20 +834,10 @@ export const known: readonly Known[] = [
       'browser never gives, is lost (found 2026-12-26).',
   },
   {
-    key: /^another kind: \/api\/whiteboard\/chat gauges m… (?!(model|memory|plan)\b(?!_))/,
-    words: 'What the program of an agent says of how much it has left may hold one more field of ' +
-      'any name and kind, which is kept and told to every page (small, found 2026-12-26).',
-  },
-  {
     key: /^500 GET \/api\/drawing\.json$/,
     detail: /decodePoints|fromBase64/,
     words: 'A stroke of a guest whose path is of no form makes the board answer with an error ' +
       'of its own when its drawing is asked for (found 2026-12-26).',
-  },
-  {
-    key: /^board gave up: .* a host runs for one listed board at src\/server\/http_agents\.ts /,
-    words: 'A workflow may be made for the Scratch pad. When it is to run and no agent is there, ' +
-      'the board ends with an error, for everybody (found 2026-12-26).',
   },
   {
     key: /^goes on asking: GET \/api\/status$/,
@@ -968,13 +916,6 @@ export const known: readonly Known[] = [
       'when another agent joins or leaves while it still arrives (found 2026-12-26).',
   },
   {
-    key: /^board gave up: AssertionError: .* the page is told gauges it can read at /,
-    lasting: true,
-    words: 'When the program of an agent says how much it has left with one field Yink does not ' +
-      'know, and no model, Yink stops itself as soon as somebody reads the chat, and again ' +
-      'after each start (found 2026-12-26).',
-  },
-  {
     key: /^(inner words|no answer): web-(search|read|shot)$/,
     detail: /Error: E(IO|NOSPC|DQUOT)\b.*\/yink-web-/,
     words: 'When the disk fails for a moment as a command that reads the web tidies up, what it ' +
@@ -1024,28 +965,3 @@ export const known_of = (key: string, detail: string): Known | undefined =>
 // The notes on pages go by the names of these.
 const hash_start = (key: string) => createHash('sha256')
   .update(key.replace(/\bpages\/[^/]+\.md$/, 'pages/….md')).digest('hex').slice(0, 16)
-
-// The one told of a level of thinking chosen, replaced by a model with fewer, is repaired: its
-// line above is taken out now, so the simulation looks for that again, unknown.
-const told = known as Known[]
-const repaired = told.findIndex((one) => one.words.includes('fewer levels, the board ends'))
-if (repaired !== -1) told.splice(repaired, 1)
-
-// The edits with rich text of no form, which no page could then show, are repaired: their
-// entries above are taken out now, so the simulation looks for that again, unknown.
-const unshown = known as Known[]
-for (let i = unshown.length - 1; i >= 0; i--) {
-  const words = unshown[i]!.words
-  if (words.startsWith('The board takes an edit with a piece of text that has no kind') ||
-      words.startsWith('An agent’s edit with rich text of no form')) unshown.splice(i, 1)
-}
-const repaired_names = known as Known[]
-for (let i = repaired_names.length - 1; i >= 0; i--) {
-  if (
-    repaired_names[i]!.words.startsWith(
-      'When somebody writes to agents while they look at a board whose name holds half a',
-    )
-  ) {
-    repaired_names.splice(i, 1)
-  }
-}
