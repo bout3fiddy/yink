@@ -743,3 +743,27 @@ test('a cut request takes its new turn and an old ending cannot follow it', asyn
     turn: { id: id(2), part: 'answer' },
   })
 })
+
+test('a stop learned before its request arrives is remembered, and it never runs', async () => {
+  const { BoardEvents } = await import('../server/board_events')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { initial_member } = await import('../shared/board_member')
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const { core, written } = host()
+  const binding = { session: 's', owner: initial_member.id, token: 't' }
+  const request_id = '00000000-0000-7000-8000-000000000004'
+  const request = { request_id, text: 'Delete nothing', include_sketch: false }
+  expect(events.queue('sketch_notify', 'a'.repeat(16), 1, id(1), request))
+    .toMatchObject({ state: 'queued' })
+
+  const event = events.stream_next(new Set())
+  const frame = request_line(request_frame('s', initial_member.id, event!), binding)
+  expect(events.stop(id(1), 2)).toMatchObject({ state: 'failed', stopped: true })
+  expect(core.stop(id(1))).toEqual([])
+
+  const delivered = core.request(JSON.parse(frame!))
+  expect(written(delivered)).toEqual([])
+  expect(core.claude(result('Deleted.'))).toEqual([])
+  expect(core.busy()).toBe(false)
+})

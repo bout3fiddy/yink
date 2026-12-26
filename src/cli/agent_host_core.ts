@@ -540,7 +540,7 @@ export class HostCore {
 
     const running = this.turn.requests.some(one => one.id === id)
     if (this.owned.has(id) || (!waiting && !running)) {
-      if (!this.owned.has(id) && this.kept.some((one) => one.id === id)) this.finish(id)
+      if (!this.owned.has(id)) this.finish(id)
       return []
     }
 
