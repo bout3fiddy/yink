@@ -1,0 +1,8 @@
+{
+  "runtime": "bun",
+  "setup": [
+    ["bun", "install", "--frozen-lockfile"],
+    ["git", "config", "remote.origin.url", "https://github.com/bout3fiddy/yink.git"],
+    ["bun", "src/simulation/yink/releases_fetch.ts"]
+  ]
+}
