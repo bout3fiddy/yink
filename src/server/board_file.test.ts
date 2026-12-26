@@ -910,3 +910,51 @@ test('version 3 drops only rewrite data and preserves receipt clocks and masks',
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a cut-short old file never replaces the whole copy in the board file', () => {
+  const directory = directory_temporary('cut-short')
+  try {
+    const takes = kept('takes.state', JSON.stringify({ takes: [], pad: 'p'.repeat(200) }))
+    const asks = kept('asks.state', JSON.stringify({ asks: [1] }))
+    disk_open(directory).write_atomic('asks.state', asks)
+    disk_open(directory).write_atomic('takes.state', takes)
+
+    const cut_short = takes.slice(0, takes.length - 50)
+    fs.writeFileSync(path.join(directory, 'asks.state'),
+      kept('asks.state', JSON.stringify({ asks: [2] })))
+    fs.writeFileSync(path.join(directory, 'takes.state'), cut_short)
+    disk_open(directory).write_atomic('asks.state', asks)
+    fs.writeFileSync(path.join(directory, 'takes.state'), takes)
+    expect(disk_open(directory).read('takes.state')).toEqual(takes)
+
+    fs.writeFileSync(path.join(directory, 'asks.state'),
+      kept('asks.state', JSON.stringify({ asks: [3] })))
+    fs.writeFileSync(path.join(directory, 'takes.state'),
+      kept('asks.state', JSON.stringify({ asks: [2] })))
+    disk_open(directory).write_atomic('asks.state',
+      kept('asks.state', JSON.stringify({ asks: [3] })))
+    fs.writeFileSync(path.join(directory, 'takes.state'), takes)
+    expect(disk_open(directory).read('takes.state')).toEqual(takes)
+
+    const backup = fs.readFileSync(path.join(directory, 'asks.state'))
+    fs.renameSync(path.join(directory, 'asks.state'), path.join(directory, 'asks.backup'))
+    fs.mkdirSync(path.join(directory, 'asks.state'))
+    const taken = kept('takes.state', JSON.stringify({ takes: [3] }))
+    fs.writeFileSync(path.join(directory, 'takes.state'), taken)
+    disk_open(directory).write_atomic('takes.state', taken)
+
+    const sql = sqlite_open(path.join(directory, board_file_name))
+    const stamp = sql.prepare("SELECT header FROM stamp WHERE name='asks.state'").get()
+    const kept_row = sql.prepare("SELECT bytes FROM files WHERE name='asks.state'").get()
+    sql.close()
+    expect(stamp?.header).toBe(first_line(backup))
+    expect(kept_row).toBeDefined()
+    expect(Buffer.from(kept_row!.bytes as Uint8Array)).toEqual(Buffer.from(backup))
+
+    fs.rmdirSync(path.join(directory, 'asks.state'))
+    fs.renameSync(path.join(directory, 'asks.backup'), path.join(directory, 'asks.state'))
+    expect(disk_open(directory).read('takes.state')).toEqual(taken)
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})

@@ -127,6 +127,12 @@ export function board_file_header(bytes: Uint8Array): string {
   return end < 0 ? '' : new TextDecoder().decode(bytes.subarray(0, end))
 }
 
+const import_kinds = {
+  'events.state': 'events', 'takes.state': 'takes', 'asks.state': 'asks',
+} as const
+const imported_whole = (name: HeldName, bytes: Uint8Array): boolean =>
+  envelope_decode(bytes, import_kinds[name]).ok
+
 type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
 type MirrorPriors = {
   readonly files: (Uint8Array | null)[]
@@ -276,6 +282,17 @@ class BoardFile {
       throw Error('Incomplete board file.')
     }
     return bytes
+  }
+
+  private held_whole(db: Sqlite, name: HeldName): boolean {
+    assert(db === this.db, 'whole copies live in this board')
+    assert(board_file_holds(name), 'whole copies live under a held name')
+    try {
+      return this.stored(db, name) !== null
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      return false
+    }
   }
 
   write(name: HeldName, bytes: Uint8Array, approval = false): void {
@@ -575,12 +592,18 @@ class BoardFile {
       for (const name of board_file_held) {
         if (pending.has(name)) continue
         let bytes
+        let refused = false
         try {
           bytes = this.old.read(name)
         } catch (error) {
           // Home can still use chat with an unreadable asks file. Leave that file
           // alone and the board stale, so its reader sees the original error.
           if (name === 'events.state' || !(error instanceof StorageError)) throw error
+          bytes = null
+          refused = true
+        }
+        if (refused || (bytes && !imported_whole(name, bytes))) {
+          if (this.state !== 'empty' && this.held_whole(db, name)) continue
           bytes = null
           complete = false
         }
