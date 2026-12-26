@@ -114,3 +114,42 @@ test('going from screen to screen does not put off asking after a newer build', 
     close()
   }
 })
+
+// Yink started anew 12 s after a page was opened: its line came back, the asking came too soon
+// after the opening's own, and Update showed only two minutes on (2026-12-26).
+test('a line found again soon after an opening still asks, once it may', () => {
+  const { page, close } = page_open()
+  const now = Date.now
+  const later: { run: () => void; ms: number }[] = []
+  Object.assign(window, {
+    setTimeout: (run: () => void, ms: number) => later.push({ run, ms }),
+    clearTimeout: (at: number) => void (later[at - 1] = { run: () => undefined, ms: 0 }),
+  })
+  const line = (at: string) => {
+    document.documentElement.dataset.boardLine = at
+    window.dispatchEvent(Object.assign(new Event('board-line'), { detail: { at } }))
+  }
+  const looks = () => page.asked.filter((said) => (said as { board_look?: true }).board_look)
+  try {
+    const opened = now()
+    Date.now = () => opened
+    kept_page_install()
+    Date.now = () => opened + 12_000
+    line('open')
+    line('open')
+    expect(looks().length).toBe(0)
+    const waits = later.filter((one) => one.ms === 8_000)
+    expect(waits.length).toBe(1)
+
+    // Lost again as its time comes, the line asks when it is back.
+    Date.now = () => opened + 20_000
+    line('meeting')
+    waits[0]!.run()
+    expect(looks().length).toBe(0)
+    line('open')
+    expect(looks().length).toBe(1)
+  } finally {
+    Date.now = now
+    close()
+  }
+})

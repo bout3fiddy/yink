@@ -172,9 +172,17 @@ export function kept_page_install(): void {
 
   // Opening the page asked the computer for its own already.
   looked_ms = Date.now()
+  let waiting = 0
   look = () => {
-    if (shown === null || Date.now() - looked_ms < look_every_ms) return
-    if (carrier === null && watching === 0) return
+    if (shown === null || (carrier === null && watching === 0)) return
+    window.clearTimeout(waiting)
+    // Too soon after the last, it is put off and not dropped: a computer started again may have
+    // changed since. A line lost by then asks when it is back.
+    const early_ms = Math.min(looked_ms + look_every_ms - Date.now(), look_every_ms)
+    if (early_ms > 0) {
+      waiting = window.setTimeout(() => line_lost() || look(), early_ms)
+      return
+    }
     looked_ms = Date.now()
     if (carrier) carrier.controller?.postMessage({ board_shown: shown, board_look: true })
     else {
