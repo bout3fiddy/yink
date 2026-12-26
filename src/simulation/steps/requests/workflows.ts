@@ -7,8 +7,11 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { clean, yours } from '../boards'
+import { plays_of, runs_max } from './plays'
 import { record, record_check, untouched_check, Versions } from './receipts'
-import { read_once, row_made, type Asked, type Left, type Row, type Rule } from './watch'
+import {
+  read_began_ms, read_once, row_made, type Asked, type Left, type Row, type Rule,
+} from './watch'
 
 export const path_workflows = '/api/workflows'
 type Schedule = {
@@ -20,12 +23,15 @@ type Workflow = {
   schedule: Schedule | null; thinking?: Thinking | null; fallback?: Thinking | null
 }
 type Thinking = { agent: string; model: string; effort: string | null }
-type Run = { id: string; workflow: string; board: string; cause: string; phase: string }
+type Run = {
+  id: string; workflow: string; board: string; cause: string; phase: string
+  request_id: string; outcome: unknown
+}
 type State = { workflows: Workflow[]; runs: Run[] }
 
 async function listed(world: World): Promise<State | null> {
   const state = await read_once(world, path_workflows) as State | null
-  if (state?.workflows === undefined) return null
+  if (!Array.isArray(state?.workflows) || !Array.isArray(state?.runs)) return null
   runs_counted(world, state.runs)
   return state
 }
@@ -136,6 +142,10 @@ function receipt(world: World, asked: Asked, answer: Json): void {
   if (action === 'play') {
     record_check(world, 'play workflow', { workflow: id, cause: `play:${key}` }, answer.run,
       { rows: state?.runs })
+    if (typeof id === 'string' && typeof key === 'string' &&
+        !world.slots.away && !world.release_older()) {
+      plays_of(world).accepted(world, id, key, answer.run, asked.server, world.clock.elapsed_ms())
+    }
     return
   }
   if (action !== 'add' && action !== 'change') return
@@ -236,12 +246,11 @@ export async function runs_check(world: World): Promise<void> {
 
 // Those that ended, each with its workflow, as they were told last.
 const ended = new WeakMap<World, Map<string, string>>()
-const kept_max = 64
 // Where as many as are kept were told of since the last look: older ones gave way then, also when
 // there are fewer by now.
 const crowded = new WeakSet<World>()
 export function runs_counted(world: World, runs: readonly unknown[]): void {
-  if (runs.length >= kept_max) crowded.add(world)
+  if (runs.length >= runs_max) crowded.add(world)
 }
 
 // A run that ended is told of as long as its workflow is there, and while there are not too many.
@@ -249,6 +258,10 @@ export async function runs_kept_check(world: World): Promise<void> {
   const state = await listed(world)
   if (state === null) return
   const gave_way = crowded.delete(world)
+  if (world.server && !world.release_older() && !world.slots.away && !world.steps_waiting) {
+    plays_of(world).read(world, state.workflows, state.runs, world.server,
+      read_began_ms(world, path_workflows), gave_way)
+  }
   const now = new Map(state.runs.map(({ id, workflow }) => [id, workflow]))
   for (const [id, workflow] of ended.get(world) ?? []) {
     const there = state.workflows.some((one) => one.id === workflow)

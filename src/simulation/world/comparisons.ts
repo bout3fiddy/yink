@@ -5,7 +5,8 @@ export const comparisons = [
   'guest approval', 'approval retry', 'approval after restart', 'approved handoff', 'agent answer',
   'drawing IDs', 'shape fields', 'revert target', 'reverted records', 'restored contents',
   'Undo and Redo',
-  'drawing', 'fresh page', 'paired device', 'restart',
+  'drawing', 'fresh page', 'paired device', 'restart', 'Home reads',
+  'Play retry', 'Play read back', 'Play after restart', 'final workflow result',
 ] as const
 
 export type Comparison = typeof comparisons[number]

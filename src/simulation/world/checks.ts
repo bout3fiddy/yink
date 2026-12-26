@@ -7,6 +7,7 @@ import { Calmly } from './calmly'
 import { key_of } from './findings'
 import { idle_check } from './idle'
 import { gone_with_program, place_key } from './moves'
+import { Recovery } from './recovery'
 import { remains_check } from './remains'
 import { settled, waited, type Check } from './run'
 import type { Step } from './step'
@@ -355,11 +356,12 @@ const version_told = (view: View) =>
 
 // All that the person is told is the same after the program ended and began again. Whether it did.
 async function restart_check(world: World, prng: Prng): Promise<boolean> {
-  const first = await told(world)
+  const recovery = new Recovery()
+  const first = await told(world, recovery)
   await settled(world, 1500)
   const before_ms = world.mac.date_ms()
   const { agents_did } = world
-  const before = await views_read(world, world.stage)
+  const before = await views_read(world, world.stage, recovery)
   const moving = new Set([...views_differ(first, before).keys()].map(place_key))
   // An agent at work goes on drawing, whatever becomes of the board meanwhile.
   const draws = world.work_goes_on.some((goes_on) => goes_on())
@@ -384,7 +386,7 @@ async function restart_check(world: World, prng: Prng): Promise<boolean> {
   }
   await world.stage.open('/')
   await world.roads?.linked()
-  const after = await told(world)
+  const after = await told(world, recovery)
   await settled(world, 1500)
   // What was known to be wrong with the one before is right again.
   if (wrong !== null) return true

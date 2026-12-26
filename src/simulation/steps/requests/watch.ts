@@ -247,6 +247,11 @@ export function places_end(world: World, kind: string): void {
 const together_ms = 200
 type Read = { at_ms: number; json: Promise<Json | null> }
 const read_last = new WeakMap<World, Map<string, Read>>()
+// A write may have finished while a shared read was in flight. Its promise starts with the
+// next fresh read, never with a cached one.
+export const read_began_ms = (world: World, path: string): number =>
+  read_last.get(world)?.get(path)?.at_ms ?? -1
+
 export function read_once(world: World, path: string): Promise<Json | null> {
   const all = read_last.get(world) ?? new Map<string, Read>()
   read_last.set(world, all)

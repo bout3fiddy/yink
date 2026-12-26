@@ -29,7 +29,8 @@ const run_ms_max = 10 * 60_000
 
 export async function flows_read(browser: Browser): Promise<Flows | null> {
   const { ok, json } = await browser.ask(route)
-  return ok && Array.isArray(json?.workflows) ? json as unknown as Flows : null
+  return ok && Array.isArray(json?.workflows) && Array.isArray(json?.runs)
+    ? json as unknown as Flows : null
 }
 
 // Most often in some minutes, so that it runs while the run goes on. The times of a day are in
