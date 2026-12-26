@@ -763,3 +763,54 @@ test('a recording is not sent after its chat or microphone is gone', async () =>
     auto.dispose()
   }
 })
+
+test('a stopped take goes only after the board has its first piece', async () => {
+  const board = Promise.withResolvers<boolean>()
+  const held: { id: string; board_ready: Promise<boolean> }[] = []
+  const take = {
+    phase: { get: () => 'idle' }, held: { get: () => held }, sends_itself: false,
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) held.splice(held.findIndex((one) => one.id === id), 1)
+    },
+  }
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', {
+    editor: { store: { listen: () => () => {} } }, take,
+  } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => 0,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const asides: string[] = []
+  auto.chat = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async (text) => { asides.push(text); return { kind: 'sent' } },
+  }
+  const tick = async () => { judge!(); await microtasks_drain() }
+  const add = (id: string, board_ready: Promise<boolean>) => held.push({ id, board_ready })
+  try {
+    const first = crypto.randomUUID()
+    add(first, board.promise)
+    await tick()
+    expect(asides).toEqual([])
+
+    board.resolve(true)
+    await tick()
+    expect(asides).toEqual([takes_text([first])])
+
+    const failed = crypto.randomUUID()
+    add(failed, Promise.resolve(false))
+    await tick()
+    expect(asides).toEqual([takes_text([first])])
+    expect(held.map((one) => one.id)).toContain(failed)
+
+    const last = crypto.randomUUID()
+    add(last, Promise.resolve(true))
+    await tick()
+    expect(asides).toEqual([takes_text([first]), takes_text([last])])
+  } finally {
+    board.resolve(false)
+    auto.dispose()
+  }
+})

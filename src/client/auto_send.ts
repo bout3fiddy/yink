@@ -21,7 +21,7 @@ import type { AsideOutcome } from './chat_state'
 import { capture_crop } from './crop_capture'
 import { stroke_pick } from './stroke_pick'
 import { outlines_of } from './talk_shapes'
-import type { TalkTake } from './talk_take'
+import type { TalkHeld, TalkTake } from './talk_take'
 
 const tick_ms = 100
 
@@ -483,27 +483,41 @@ export class AutoSend {
     const held = take.held.get().at(-1)
     if (on) take.start(editor)
 
-    if (held !== undefined) await this.held_go(chat, take, held.id)
+    if (held !== undefined && !(await this.held_go(chat, take, held))) {
+      if (!this.stopped.includes(held.id)) this.stopped.unshift(held.id)
+    }
   }
 
   // Refused, it waits in the chat as a stopped take does, for the Send that is there.
-  private async held_go(chat: ChatLine, take: TalkTake, id: string): Promise<void> {
-    const text = lane_addressed(takes_text([id]), chat.agents, chat.lane)
+  private async held_go(chat: ChatLine, take: TalkTake, held: TalkHeld): Promise<boolean> {
+    const sig = this.host.signal()
+    const ready = await held.board_ready
+    if (sig.aborted || !this.active) return false
+    if (ready === false || !take.held.get().some((one) => one.id === held.id)) return true
+    if (this.chat !== chat) return false
+
+    const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
     const outcome = await chat.aside(text, undefined, () => undefined)
-    if (outcome.kind !== 'refused') take.sent([id])
+    if (outcome.kind !== 'refused') take.sent([held.id])
+    return true
   }
 
   // A take the person stopped goes once, with what was drawn while it ran, unless sent already.
   private async stopped_go(chat: ChatLine, take: TalkTake): Promise<void> {
-    const id = this.stopped.shift()
+    const id = this.stopped[0]
     assert(id !== undefined, 'a take was stopped')
-    if (!take.held.get().some((held) => held.id === id)) return
+    const held = take.held.get().find((one) => one.id === id)
+    if (held === undefined) {
+      this.stopped.shift()
+      return
+    }
 
     const sig = this.host.signal()
     const sent = [...this.ink.keys()]
     this.sending = true
     try {
-      await this.held_go(chat, take, id)
+      if (!(await this.held_go(chat, take, held))) return
+      this.stopped.shift()
       if (sig.aborted || !this.active) return
       this.forget(sent)
       this.sent_ms = this.host.elapsed_ms()

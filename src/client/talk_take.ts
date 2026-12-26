@@ -95,6 +95,7 @@ export type TalkHeld = {
   readonly length_ms: number
   readonly said: readonly Said[]
   readonly mode: TalkMode
+  readonly board_ready: Promise<boolean>
 }
 
 // The shapes made or changed on the take's page since its last phrase, from the press on, and
@@ -169,6 +170,8 @@ type Run = {
   n: number
   queue: Promise<void>
   queued: number
+  readonly board_ready: Promise<boolean>
+  board_known: (ready: boolean) => void
   upload:
     | { phase: 'recording' | 'finishing' | 'stopped' | 'failed' }
     | { phase: 'closing'; length_ms: number; tail: Said | null }
@@ -484,6 +487,7 @@ export class TalkTake implements TakeShown {
     })
     try {
       const start_tick = () => rt.every(tick_ms, () => this.tick(editor, run))
+      const board = Promise.withResolvers<boolean>()
       run = {
         id: crypto.randomUUID(),
         editor,
@@ -513,6 +517,8 @@ export class TalkTake implements TakeShown {
         n: 1,
         queue: Promise.resolve(),
         queued: 0,
+        board_ready: board.promise,
+        board_known: board.resolve,
         upload: { phase: 'recording' },
       }
       this.capture.set({ phase: 'running', run })
@@ -805,6 +811,7 @@ export class TalkTake implements TakeShown {
   }
 
   private overloaded(run: Run): void {
+    run.board_known(false)
     run.upload = { phase: 'failed' }
     this.trouble.set('The computer is not keeping up. The take ended with what it has.')
   }
@@ -829,10 +836,12 @@ export class TalkTake implements TakeShown {
 
       if (run.upload.phase === 'failed') return
       if (refusal === null) {
+        run.board_known(true)
         if (body && 'length_ms' in body) run.upload = { phase: 'stopped' }
         return
       }
 
+      run.board_known(false)
       run.upload = { phase: 'failed' }
       this.trouble.set(refusal)
     })
@@ -932,7 +941,10 @@ export class TalkTake implements TakeShown {
       this.finish(run)
     }
     this.runs.set(run.id, run)
-    this.held.set([...this.held.get(), { id: run.id, length_ms, said, mode: run.mode }])
+    this.held.set([
+      ...this.held.get(),
+      { id: run.id, length_ms, said, mode: run.mode, board_ready: run.board_ready },
+    ])
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
@@ -958,6 +970,7 @@ export class TalkTake implements TakeShown {
     const run = this.runs.get(id)
     if (run !== undefined) {
       this.discarded.add(run)
+      run.board_known(false)
       run.upload = { phase: 'failed' }
     }
     this.forget([id])
