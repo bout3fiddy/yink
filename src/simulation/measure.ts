@@ -6,6 +6,8 @@
 //       breaks Yink in that many places that runs do reach, one at a time and chosen by chance, and
 //       tells how many the runs notice. `--missed` lists those they did not, `--noticed` the
 //       others. With `--rare` only breaks like real bugs are made: what comes seldom goes wrong.
+//       With `--paired` take distinct places and choose seeds without timing them. Compare runs
+//       only on the same product with the same sample ID, steps and no unfinished trials.
 //   bun src/simulation/measure.ts met --count 100 --only src/server
 //       in how many places the runs reach, breaking it would have mattered there. The others are
 //       listed by `--lines`: the runs never came into a situation in which it does.
@@ -14,6 +16,7 @@ import { prng_named } from './outside/chance'
 import { given, memory_last, pieces_do, share_out } from './processes'
 import { in_order, statements_marked } from './reach'
 import { kits_all } from './steps/all'
+import { empty_tally, outcomes, paired, sample_id, total_of, type Outcome } from './trials'
 import { flag, number_after, word_after } from './world/options'
 import { plan_make, run } from './world/run'
 import { trace_parts, traced, type Trace } from './world/trace'
@@ -127,6 +130,7 @@ type Trial = {
   readonly seeds: readonly { readonly seed: number; readonly trace: Trace }[]
   readonly keys: readonly string[]
   readonly did: readonly (keyof Trace)[]
+  readonly unfinished?: boolean
 }
 // What came of it: what the run with this seed said, or null when none noticed anything. Then
 // `did` tells where something went otherwise all the same, and `left` which runs another process
@@ -137,6 +141,7 @@ type Tried = {
   readonly seed: number
   readonly did: readonly (keyof Trace)[]
   readonly left: Trial['seeds']
+  readonly unfinished?: boolean
 }
 
 const args_all = ['--worker', '--steps', String(steps_count)]
@@ -179,37 +184,57 @@ async function comes_of_it(packs: Packs, at: number, seed: number, key: string, 
       broken[0] = broken_at
       const { findings } = await run_traced(packs, seed, shaken)
       broken[0] = -1
-      if (findings.some((one) => one.key === key)) count += 1
+      if (findings.some((one) => one.check === 'the simulation itself')) return null
+      if (findings.some((one) => one.key === key &&
+          (broken_at === -1 || one.known === null))) count += 1
     }
     return count
   }
-  return await found(at) > 0 && await found(-1) === 0
+  const changed = await found(at)
+  if (changed === null || changed === 0) return changed === null ? null : false
+  const control = await found(-1)
+  return control === null ? null : control === 0
 }
 
 async function breaks_worker(): Promise<void> {
   const packs = await packs_given()
-  await pieces_do(async ({ at, seeds, keys, did: before }: Trial, part_begins): Promise<Tried> => {
+  await pieces_do(async (trial: Trial, part_begins): Promise<Tried> => {
+    const { at, seeds, keys, did: before } = trial
+    let unfinished = trial.unfinished ?? false
     const did = new Set(before)
     const chance: string[] = []
     const { seed: first } = seeds[0]!
     for (const [count, { seed, trace: whole }] of seeds.entries()) {
       if (count > 0 && process.memoryUsage.rss() > memory_last) {
-        return { at, noticed: null, seed: first, did: [...did], left: seeds.slice(count) }
+        return {
+          at,
+          noticed: null,
+          seed: first,
+          did: [...did],
+          unfinished,
+          left: seeds.slice(count),
+        }
       }
       part_begins()
       broken[0] = at
       const { findings, trace } = await run_traced(packs, seed)
       broken[0] = -1
-      for (const { key, known, words } of findings) {
+      for (const { key, known, words, check } of findings) {
         if (known !== null || keys.includes(key) || chance.includes(key)) continue
-        if (await comes_of_it(packs, at, seed, key, part_begins)) {
+        if (check === 'the simulation itself') {
+          unfinished = true
+          continue
+        }
+        const confirmed = await comes_of_it(packs, at, seed, key, part_begins)
+        if (confirmed === null) unfinished = true
+        if (confirmed) {
           return { at, noticed: words, seed, did: [], left: [] }
         }
         chance.push(key)
       }
       for (const part of trace_parts) if (trace[part] !== whole[part]) did.add(part)
     }
-    return { at, noticed: null, seed: first, did: [...did], left: [] }
+    return { at, noticed: null, seed: first, did: [...did], unfinished, left: [] }
   })
 }
 
@@ -263,8 +288,17 @@ function like_a_bug({ breaks }: Marked, { met }: Look, at: number): boolean {
 }
 
 // Which breaks to try, chosen by chance among all in what some run reaches, each with runs in which
-// it matters. A run that takes less work is taken sooner: so there are more of them.
-function trials_made(look: Look, reachable: readonly number[]): Trial[] {
+// it matters. The usual search favours fast runs. A paired experiment ignores CPU timing.
+function trials_made(look: Look, reachable: readonly number[], marks: Marked): Trial[] {
+  if (flag('paired')) {
+    const trial = paired(reachable, look.met, from, count, tries_max)
+    const id = sample_id(marks.breaks, in_order(marks.breaks), trial, steps_count)
+    console.log(`Sample ${id} of ${trial.length} distinct breaks.`)
+    return trial.map(({ at, seeds }) => ({
+      at, seeds: seeds.map((seed) => ({ seed, trace: look.runs.get(seed)!.trace })),
+      keys: look.keys, did: [],
+    }))
+  }
   return Array.from({ length: count }, (_, piece) => {
     const prng = prng_named(from + piece, 'break')
     const at = reachable[prng.below(reachable.length)]!
@@ -278,11 +312,10 @@ function trials_made(look: Look, reachable: readonly number[]): Trial[] {
 
 // What became of one break, and of all of a kind. `unmet`: in no run did it matter. `idle`: it did,
 // but nothing that Yink told, showed or kept was another for it.
-const outcomes = ['noticed', 'missed', 'idle', 'unmet'] as const
-type Outcome = typeof outcomes[number]
 const outcome_words = {
   noticed: 'noticed', missed: 'missed though something went otherwise',
   idle: 'of no effect in the runs tried', unmet: 'in no run in a situation where it matters',
+  unfinished: 'unfinished or failed in the simulation itself',
 } as const
 
 class Tally {
@@ -292,7 +325,7 @@ class Tally {
 
   told(at: number, outcome: Outcome, seed: number | null, words: string): void {
     const { file, line, kind, text } = this.breaks[at]!
-    const one = this.kinds.get(kind) ?? { noticed: 0, missed: 0, idle: 0, unmet: 0 }
+    const one = this.kinds.get(kind) ?? empty_tally()
     this.kinds.set(kind, one)
     one[outcome] += 1
     if (!flag(outcome === 'noticed' ? 'noticed' : 'missed')) return
@@ -302,27 +335,30 @@ class Tally {
   }
 
   end(): void {
-    const all = { noticed: 0, missed: 0, idle: 0, unmet: 0 }
+    const all = total_of(this.kinds.values(), count)
     const sum = (one: Record<Outcome, number>) =>
       outcomes.reduce((total, outcome) => total + one[outcome], 0)
     for (const [kind, one] of this.kinds) {
-      for (const outcome of outcomes) all[outcome] += one[outcome]
       console.log(`${one.noticed} of ${sum(one)}  ${kind}`)
     }
-    console.log(`\n${all.noticed} of ${sum(all)} breaks noticed. Of the others:`)
+    console.log(`\n${all.noticed} of ${count} breaks noticed. Of the others:`)
     for (const one of outcomes.slice(1)) console.log(`${all[one]} ${outcome_words[one]}`)
+    console.log(`${all.unstarted} not completed before the time limit`)
   }
 }
 
 async function breaks(): Promise<void> {
+  if (tries_max < 1) throw new Error('Trying a break needs at least one run.')
   const made = await changed(true)
   const look = await looked(made, seeds_known)
+  if (look.runs.size !== seeds_known) throw new Error('Incomplete baseline for the breaks.')
   const reachable = reachable_in(made, look)
+  if (reachable.length === 0) throw new Error(`Nothing to break in ${only}.`)
   console.log(`${reachable.length} places to break in ${only}, in ${look.runs.size} runs. In ${
     reachable.filter((at) => look.met.has(at)).length} of them it matters in one of these runs.`)
   const until = Date.now() + (number_after('seconds') ?? 24 * 3600) * 1000
   const tally = new Tally(made.marks.breaks, look.given)
-  let trials = trials_made(look, reachable)
+  let trials = trials_made(look, reachable, made.marks)
   for (const { at } of trials.filter(({ seeds }) => seeds.length === 0)) {
     tally.told(at, 'unmet', null, '')
   }
@@ -338,11 +374,14 @@ async function breaks(): Promise<void> {
       told: (trial, told, printed) => {
         const { at } = trial
         if (told === null) {
-          return tally.told(at, 'noticed', null, `A run did not end. ${printed.trim()}`)
+          return tally.told(at, 'unfinished', null, `A run did not end. ${printed.trim()}`)
         }
         const { noticed, seed, did, left } = told
         if (noticed !== null) return tally.told(at, 'noticed', seed, noticed.slice(0, 160))
-        if (left.length > 0) return void next.push({ ...trial, seeds: left, did })
+        if (left.length > 0) {
+          return void next.push({ ...trial, seeds: left, did, unfinished: !!told.unfinished })
+        }
+        if (told.unfinished) return tally.told(at, 'unfinished', seed, 'The simulation failed.')
         if (did.length === 0) return tally.told(at, 'idle', seed, '')
         tally.told(at, 'missed', seed, `otherwise: ${did.join(', ')}`)
       },
