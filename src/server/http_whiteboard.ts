@@ -552,7 +552,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
     // Allowing what an agent asks to do is the person's, as starting one is: anyone who can
     // open the board may stop its work, but not let it act.
-    if (choosing && !agents_power(request, visit.local === true)) {
+    if (choosing && !agents_power(request, visit.local === true, visit.key)) {
       return body_discard(request).then(unpaired)
     }
 
@@ -749,17 +749,19 @@ async function check_route(request: Request, registry: BoardRegistry, session: s
 }
 
 function agent_route({ request, registry, session, key, action, local }: ScopedRequest) {
-  if (action === 'agent/models') return agent_models_route(request, registry, session, !!local)
+  if (action === 'agent/models') {
+    return agent_models_route(request, registry, session, !!local, key)
+  }
 
   assert(request.method === 'POST', 'an agent is started, changed or ended by a POST')
 
   if (action === 'agent/thinking') {
-    return thinking_want_route(request, registry, session, local === true)
+    return thinking_want_route(request, registry, session, local === true, key)
   }
 
   assert(action === 'agent/start' || action === 'agent/end', 'only agent routes come here')
   return action === 'agent/start'
-    ? agent_start_route(request, registry, session, local === true)
+    ? agent_start_route(request, registry, session, local === true, key)
     : agent_end_route(request, registry, session, key, local === true)
 }
 

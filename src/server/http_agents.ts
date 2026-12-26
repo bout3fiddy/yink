@@ -44,6 +44,7 @@ import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
 import { device_code_ms, device_name_length_max, devices_max, type Devices } from './devices'
 import { device_cookie_header, device_token } from './http_gate'
+import { agent_header_claimed } from './http_todos'
 
 export const starting_ms_max = 120_000
 
@@ -223,16 +224,23 @@ export function agent_started(registry: BoardRegistry, session: string): { start
   return { started: label }
 }
 
-export function agents_power(request: Request, local: boolean, relay = false): boolean {
+export function agents_power(
+  request: Request,
+  local: boolean,
+  key: string,
+  relay = false,
+): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
   const grant = body_grant(request)
   const paired = grant?.kind === 'device'
     ? grant.live
     : device_token(request, relay, device_paired) !== null
-  if (!local && !paired) {
+  const own = local && grant?.live !== false && grant?.kind !== 'agent' &&
+    grant?.kind !== 'guest' && !agent_header_claimed(request, key)
+  if (!own && !paired) {
     console.error(`pairing: ${device_named(request)}, not paired, asked for an agent`)
   }
-  return local || paired
+  return own || paired
 }
 
 // The kind of device and browser a request came from, for the log: no more than that.
@@ -319,6 +327,7 @@ export async function agent_start_route(
   registry: BoardRegistry,
   session: string,
   local: boolean,
+  key: string,
 ) {
   const body = await body_read(request, 1024)
 
@@ -328,7 +337,7 @@ export async function agent_start_route(
     return json_error(404, 'unavailable', 'Agents cannot be started on this board.')
   }
 
-  if (!agents_power(request, local)) return unpaired()
+  if (!agents_power(request, local, key)) return unpaired()
 
   const { agent: name, chat, model, effort, about: asked } = (body.value ?? {}) as StartRequest
   const agent = state.agents().find((known) => known.name === name)
@@ -391,12 +400,13 @@ export async function agent_models_route(
   registry: BoardRegistry,
   session: string,
   local: boolean,
+  key: string,
 ) {
   if (state === null || session === board_default_id || registry.find(session) === null) {
     return json_error(404, 'unavailable', 'Agents cannot be started on this board.')
   }
 
-  if (!agents_power(request, local)) return unpaired()
+  if (!agents_power(request, local, key)) return unpaired()
 
   const agents = state.agents()
   assert(agents.length <= agents_max, 'a few agents are set up')
@@ -428,7 +438,7 @@ export async function agent_end_route(
 
   if (!body.ok) return body.response
 
-  if (!agents_power(request, local)) return unpaired()
+  if (!agents_power(request, local, key)) return unpaired()
 
   const label = (body.value as { agent?: unknown } | null)?.agent
   const member = registry.members(session).find((known) => known.label === label)
@@ -813,6 +823,7 @@ export async function thinking_want_route(
   registry: BoardRegistry,
   session: string,
   local: boolean,
+  key: string,
 ) {
   const body = await body_read(request, 1024)
 
@@ -820,7 +831,7 @@ export async function thinking_want_route(
 
   if (state === null) return json_error(404, 'unavailable', 'Not here.')
 
-  if (!agents_power(request, local)) return unpaired()
+  if (!agents_power(request, local, key)) return unpaired()
 
   const { member, effort } = (body.value ?? {}) as Record<string, unknown>
   const known = registry.members(session).some((one) => one.id === member)
