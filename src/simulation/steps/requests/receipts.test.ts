@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { Comparison } from '../../world/comparisons'
 import { unsure } from '../../world/slots'
+import { Approvals, approved_words, type Draft } from './approvals'
 import { record_check, untouched_check, Versions } from './receipts'
 
 function observer() {
@@ -79,4 +80,48 @@ test('a patch preserves omitted fields, even when the new row and snapshot agree
   untouched_check(watch, 'save', Object.keys(was), patch, was, now)
   expect(watch.keys).toEqual(['changed too: save note', 'changed too: save end'])
   expect([...watch.compared]).toEqual(['untouched fields'])
+})
+
+const draft: Draft = {
+  id: 'one', bundle_hash: 'revision', state: 'pending', agent: 'Robin',
+  guest_name: 'Guest', shape_ids: ['shape:a'], text: 'first',
+}
+const accept = {
+  action: 'accept', draft_id: draft.id, bundle_hash: draft.bundle_hash, edited_text: ' final ',
+}
+const receipt = { status: 'accepted', event_id: 'event', request_id: 'request' }
+
+test('one draft can be accepted again only for the same edit and receipt', () => {
+  const watch = observer()
+  const log = new Approvals()
+  log.saw('board', draft)
+  log.decided(watch, 'board', accept, receipt)
+  log.decided(watch, 'board', { ...accept, edited_text: 'final' }, receipt)
+  expect(watch.keys).toEqual([])
+  expect([...watch.compared]).toEqual(['approval retry'])
+  log.decided(watch, 'board', { ...accept, edited_text: 'second' }, receipt)
+  log.decided(watch, 'board', accept, { ...receipt, request_id: 'other' })
+  expect(watch.keys).toHaveLength(2)
+  expect(log.accepted.size).toBe(1)
+  expect([...log.accepted.values()][0]?.text).toBe('@Robin final')
+})
+
+test('compare the full approved message, request and selection at handoff', () => {
+  const watch = observer()
+  const log = new Approvals()
+  log.saw('board', draft)
+  log.decided(watch, 'board', accept, receipt)
+  const approved = [...log.accepted.values()][0]!
+  const exact = {
+    text: '@Robin final', guest_name: 'Guest', request_id: 'request',
+    selected_shapes: [{ id: 'shape:a' }],
+  }
+  approved_words(watch, approved, exact, 'agent')
+  expect(watch.keys).toEqual([])
+  approved_words(watch, approved, { ...exact, text: '@Finch final' }, 'chat')
+  approved_words(watch, approved, { ...exact, request_id: 'other', selected_shapes: [] }, 'agent')
+  expect(watch.keys).toEqual([
+    'a different suggestion in chat', 'a different suggestion in agent',
+    'a different selection for a suggestion',
+  ])
 })

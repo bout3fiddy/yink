@@ -4,6 +4,7 @@
 import type { Kit } from '../../world/run'
 import type { Step } from '../../world/step'
 import { agents_draw_steps } from './agents_draw'
+import { approval_rules } from './approvals'
 import { between_steps } from './between'
 import { claim_steps } from './claims'
 import { cut_short_steps } from './cut_short'
@@ -40,6 +41,7 @@ import {
 } from './workflows'
 
 const rules = [
+  ...approval_rules,
   ...filing_rules,
   ...todo_rules,
   ...workflow_rules,

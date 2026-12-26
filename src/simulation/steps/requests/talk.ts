@@ -19,6 +19,7 @@ import {
 } from '../agents/life'
 import { boards_list, yours } from '../boards'
 import { guest_comes, guests_in } from '../people'
+import { approvals, approved_words, type Draft } from './approvals'
 import { pen_ready, pens_of } from './drawing'
 
 const path_multiplayer = '/api/multiplayer/'
@@ -194,23 +195,14 @@ const guest_suggests: Step = {
   },
 }
 
-type Draft = { id: string; bundle_hash: string; state?: string; text: string }
-// By draft: the words the person approved, the event it became, and all they were told of it.
-type Approved = { board: string; text: string; event: string | null; shown: string }
-const approved_known = new WeakMap<World, Map<string, Approved>>()
-const approved_of = (world: World): Map<string, Approved> => {
-  const known = approved_known.get(world) ?? new Map<string, Approved>()
-  approved_known.set(world, known)
-  return known
-}
-
 async function decided(world: World, prng: Prng, board: string): Promise<void> {
   const browser = yours(world, prng)
   const { json } = await browser.ask(`${path_multiplayer}chat?session=${board}`)
   const waiting = ((json?.drafts ?? []) as Draft[]).filter(({ state }) => state === 'pending')
   if (waiting.length === 0) return
   const draft = pick(prng, waiting)
-  const { id, bundle_hash, text } = draft
+  approvals(world).saw(board, draft)
+  const { id, bundle_hash } = draft
   // With nobody there to do it, the page offers to start an agent first.
   if (!(await listening(browser, board)) && prng.chance(0.7)) {
     await agent_start(world, prng, browser, board)
@@ -235,13 +227,6 @@ async function decided(world: World, prng: Prng, board: string): Promise<void> {
     world.finding('done once, in order', 'a suggestion became two requests',
       'A guest’s suggestion that was accepted once went to the agents twice.', [...events].join())
   }
-  const [event] = events
-  if (event !== undefined) approved_note(world, board, draft, event, edited ?? text)
-}
-
-function approved_note(world: World, board: string, draft: Draft, event: string, text: string) {
-  approved_of(world).set(draft.id,
-    { board, text: text.trim(), event, shown: JSON.stringify(draft) })
 }
 
 // The person agrees to one suggestion as it stands. Whether it went to the agents.
@@ -249,10 +234,9 @@ export async function agreed(world: World, by: Browser, board: string, id: strin
   const { json } = await by.ask(`${path_multiplayer}chat?session=${board}`)
   const draft = ((json?.drafts ?? []) as Draft[]).find((one) => one.id === id)
   if (draft === undefined || draft.state !== 'pending') return false
-  const { ok, json: told } = await by.ask(`${path_multiplayer}draft/decide?session=${board}`,
+  approvals(world).saw(board, draft)
+  const { ok } = await by.ask(`${path_multiplayer}draft/decide?session=${board}`,
     { json: { draft_id: id, bundle_hash: draft.bundle_hash, action: 'accept' } })
-  const event = told?.event_id
-  if (ok && typeof event === 'string') approved_note(world, board, draft, event, draft.text)
   return ok
 }
 
@@ -270,17 +254,11 @@ const suggestion_decided: Step = {
 export async function approved_check(world: World): Promise<void> {
   const { sessions } = await boards_list(world.stage)
   for (const { id: board } of sessions) {
-    const here = [...approved_of(world).values()].filter((one) => one.board === board)
+    const here = [...approvals(world).accepted.values()].filter((one) => one.board === board)
     const items = here.length === 0 ? [] : (await chat_read(world.stage, board))?.items ?? []
-    for (const { event, text } of here) {
-      const item = items.find(({ id }) => id === event)
-      if (item === undefined || item.text === null) continue
-      world.comparison('guest approval')
-      if (item.text.trim().endsWith(text)) continue
-      world.finding('what you approved is what runs', 'a suggestion with other words',
-        'The agents were asked something else than what the person accepted.',
-        `${event} on ${board}\naccepted ${JSON.stringify(text)}\nasked ${
-          JSON.stringify(item.text)}`)
+    for (const accepted of here) {
+      const item = items.find(({ id }) => id === accepted.event)
+      if (item !== undefined) approved_words(world, accepted, item, 'chat')
     }
   }
   unseen_check(world)
@@ -290,11 +268,12 @@ export async function approved_check(world: World): Promise<void> {
 // to this or to one before it: words in the address of a link or in a name as well as those that
 // are read.
 export function unseen_check(world: World): void {
-  const approved = new Map([...approved_of(world).values()].map((one) => [one.event, one]))
+  const approved = new Map([...approvals(world).accepted.values()].map((one) => [one.event, one]))
   const shown_all = [...approved.values()].map(({ shown }) => shown).join('\n')
   for (const { id, text, raw } of ledger_of(world).handed) {
     const known = approved.get(id)
     if (known === undefined) continue
+    if (raw !== null) approved_words(world, known, raw, 'agent')
     const all = `${text}\n${JSON.stringify(raw)}`
     for (const { word, author, kind } of world.marks.in(all)) {
       if (author.kind !== 'guest' || shown_all.includes(word)) continue
