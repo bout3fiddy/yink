@@ -41,7 +41,21 @@ export function native_scene_route(board: Board): Response {
   const scene = board.native.scene_read()
   assert(scene.base_sequence === board.native.revision + 1, 'hashes and base describe one read')
   // Unapproved guest shapes stay invisible to agents reading the native scene.
-  const visible = scene.records.filter((record) => !shape_is_guest(record))
+  const visible_shapes = new Set(
+    scene.records
+      .filter((record) => record.typeName === 'shape' && !shape_is_guest(record))
+      .map((record) => record.id),
+  )
+  const visible = scene.records.filter((record) => {
+    if (shape_is_guest(record)) return false
+    if (record.typeName !== 'binding') return true
+    return (
+      typeof record.fromId === 'string' &&
+      visible_shapes.has(record.fromId) &&
+      typeof record.toId === 'string' &&
+      visible_shapes.has(record.toId)
+    )
+  })
   const hashes = Object.fromEntries(
     visible
       .filter((record) => record.id in scene.hashes)
