@@ -1658,11 +1658,12 @@ function route_access(
     }
   }
 
-  const revoked_guest = multiplayer && !mac && paired === null &&
+  const revoked_guest = !mac && paired === null &&
     guest_credential_present(request, relay !== null) &&
     !(url.pathname === features_path && request.method === 'GET') &&
     !knock_open_paths.has(url.pathname) &&
-    (url.pathname.startsWith('/api/') || url.pathname === path_sync)
+    (url.pathname.startsWith('/api/') || url.pathname === path_sync) &&
+    (multiplayer || !feature_closed(url.pathname, settings_home()))
   if (revoked_guest) return refuse(json_error(401, 'guest_ended', 'Your guest session ended.'))
 
   if (!local) return gate(request, url, options, relay, paired)

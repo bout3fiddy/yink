@@ -405,3 +405,56 @@ test('an agent cannot approve a guest draft with its own binding credential', as
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a guest credential cannot become the loopback owner when multiplayer is off', async () => {
+  const { feature_switch } = await import('../cli/features_kept')
+  const { guest_header } = await import('../shared/multiplayer')
+  const { guest_cookie_legacy_header, guests_reset, guests_store } = await import(
+    './http_guest_gate'
+  )
+  const { settings_serve } = await import('./http_settings')
+  const home = fs.mkdtempSync(path.join(directory, 'guest-off-'))
+  settings_serve(home)
+  guests_reset()
+  feature_switch(home, 'multiplayer', true)
+  try {
+    const guests = guests_store()
+    const { code } = guests.invite_create(board_default_id)
+    const knock = guests.knock(code, 'Sam', [], null)
+    if (typeof knock === 'string') throw new Error(knock)
+    const admitted = guests.admit(board_default_id, knock.id)
+    if (typeof admitted === 'string') throw new Error(admitted)
+    const polled = guests.knock_poll(knock.id, knock.secret)
+    if (polled?.state !== 'admitted') throw new Error('guest not admitted')
+    const cookie = guest_cookie_legacy_header(polled.token, false).split(';')[0]!
+    const credentials: Record<string, string>[] = [{ cookie }, { [guest_header]: polled.token }]
+    expect((await fetch(`${origin}/api/multiplayer/me`, { headers: credentials[0] })).status).toBe(
+      200,
+    )
+
+    feature_switch(home, 'multiplayer', false)
+    for (let waited = 0; waited < 200 && guests.authenticate(polled.token) !== null; waited++) {
+      await Bun.sleep(10)
+    }
+    expect(guests.authenticate(polled.token)).toBeNull()
+    const flagged = await fetch(`${origin}/api/multiplayer/me`, { headers: credentials[0] })
+    expect(flagged.status).toBe(404)
+
+    for (const headers of credentials) {
+      const read = await fetch(`${origin}/api/sessions`, { headers })
+      expect(read.status).toBe(401)
+      const write = await fetch(`${origin}/api/sessions`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'written by revoked guest' }),
+      })
+      expect(write.status).toBe(401)
+    }
+    expect((await fetch(`${origin}/api/sessions`)).status).toBe(200)
+  } finally {
+    feature_switch(home, 'multiplayer', true)
+    guests_reset()
+    settings_serve(null)
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
