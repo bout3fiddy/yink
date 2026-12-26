@@ -1,5 +1,6 @@
 // A drawing an agent composes from plain marks: lines, arrows, areas, boxes, circles and words,
-// in units of its own that stretch to the answer's width. Words keep the reader's size.
+// in units of its own that stretch to the answer's width. Words keep the reader's
+// size, and shrink a little with a drawing that has less room than it was drawn for.
 
 import { useId } from 'react'
 import type { Mark, PartProps } from './visual_catalog'
@@ -95,6 +96,7 @@ function MarkView({ mark, k, head }: { mark: Mark; k: number; head: string }) {
 }
 
 const stretch_max = 1.6
+const words_least = 0.85
 
 export function DrawingPart({ alt, width, height, marks }: PartProps<'Drawing'>) {
   const { ref, w } = use_width<HTMLDivElement>()
@@ -117,9 +119,11 @@ export function DrawingPart({ alt, width, height, marks }: PartProps<'Drawing'>)
               <path className="visual-head" d="M1 1L9 5L1 9" />
             </marker>
           </defs>
-          {marks.map((mark, index) => (
-            <MarkView key={index} mark={mark} k={k} head={head} />
-          ))}
+          <g style={{ fontSize: `${Math.min(1, Math.max(words_least, k))}em` }}>
+            {marks.map((mark, index) => (
+              <MarkView key={index} mark={mark} k={k} head={head} />
+            ))}
+          </g>
         </svg>
       )}
     </div>

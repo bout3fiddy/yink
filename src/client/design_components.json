@@ -1407,6 +1407,12 @@
       "draws": ["VisualBlock"]
     },
     {
+      "name": "VisualBuild",
+      "paper": "Ca7U",
+      "file": "visual_build.tsx",
+      "draws": ["OptionPart", "SliderPart", "FieldPart", "SendPart"]
+    },
+    {
       "name": "VoiceBars",
       "paper": "CaU",
       "file": "talk_board.tsx",

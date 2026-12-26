@@ -334,7 +334,7 @@ test('web_research flag is on by default and a local switch can hide it', () => 
   expect(command_refusal('web-search', home)).toBeNull()
   const text = primer('a', home)
   expect(text).toContain('yink web-search|web-read|web-shot')
-  const lesson = visual_instructions.join(' ').length
+  const lesson = visual_instructions(false).join(' ').length
   expect(text.length - 1 - lesson).toBeLessThanOrEqual(primer_chars_max)
 
   feature_switch(home, 'web_research', false)

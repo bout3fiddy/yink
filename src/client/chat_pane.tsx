@@ -48,6 +48,7 @@ import {
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText, YesRows } from './chat_message'
+import { DrawnReplies, type DrawnReply } from './drawn_reply'
 import { yes_only, yes_thread, type YesThread } from './chat_yes'
 import { YesTold, YesWaiting } from './yes_rows'
 import { use_features } from './features_data'
@@ -189,7 +190,8 @@ function Conversation(props: ChatProps) {
   const carry = carry_here(props, room)
   const size = entries.length * 100_000 + growth
   const yes_on = use_features()?.yes_thumbs === true
-  const yes = yes_on ? yes_thread(entries, named, lane_names(room)) : null
+  const builds = use_features()?.chat_builds === true
+  const yes = yes_on ? yes_thread(entries, named, lane_names(room), builds) : null
   const follow = use_follow(size, lane, last?.type === 'answer', carry !== null)
   use_read_away(follow.scroller)
   const root = use_keyboard_inset()
@@ -821,6 +823,8 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
 
 // The questions an answer ends with: with thumbs to press while they wait, else as told.
 function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps) {
+  if (yes?.open?.key === answer.key && yes.open.drawn) return null
+
   const read = yes === null || answer.writing ? null : answer_yes(answer.text)
 
   if (yes === null || read === null) return null
@@ -840,6 +844,23 @@ function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_pr
   return <YesTold asks={read.asks} picks={told?.picks ?? null} when={when} />
 }
 
+// What a visual in an answer may do: the same questions, asked and told by its own parts.
+function drawn_of(
+  answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps,
+): DrawnReply {
+  const { text, key } = answer
+  const told = yes?.told.get(key)
+  const waits = yes?.open?.key === key && yes.open.drawn !== undefined
+  return {
+    text,
+    key,
+    session: composer_props.session,
+    at: answer.writing === true ? 'writing' : waits ? 'waits' : told?.drawn ? 'told' : 'closed',
+    told: told?.drawn ? { ...told.drawn, when: `You, ${receipt_words(told.by)}` } : null,
+    send: waits ? composer.say : null,
+  }
+}
+
 function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
   const day = day_of(entry.at_ms)
   const new_day = before === undefined || day_of(before.at_ms) !== day
@@ -856,6 +877,7 @@ function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
         <AskedLine asked={entry} agents={props.named} time_of={time_of} />
       ) : (
         <YesRows.Provider value={{ text: entry.text, rows: yes_rows(entry, yes, props) }}>
+          <DrawnReplies.Provider value={drawn_of(entry, yes, props)}>
           <AnswerMessage
             answer={entry}
             agents={props.named}
@@ -863,6 +885,7 @@ function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
             stop={props.stop}
             {...(props.actions && { actions: props.actions })}
           />
+          </DrawnReplies.Provider>
         </YesRows.Provider>
       )}
     </>

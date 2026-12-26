@@ -208,11 +208,11 @@
   display: block;
   max-width: 100%;
   overflow: visible;
+  font: var(--text-small);
 }
 
 .visual-drawing text {
   fill: var(--ink);
-  font: var(--text-small);
 }
 
 .visual-drawing text[data-said='true'] {
@@ -266,6 +266,12 @@
   margin: -10px 0;
 }
 
+.visual-choice__label {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-label);
+}
+
 .visual-choice > .button {
   position: relative;
 }
@@ -282,4 +288,315 @@
   height: var(--stroke-firm);
   background: var(--green);
   content: '';
+}
+
+/* The parts a visual is built of (visual_build.tsx). Room holds them together; a ground is a
+   well or a tone's wash, never an outline. */
+.visual-box {
+  --room: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--room);
+  min-width: 0;
+}
+
+.visual-box[data-gap='none'],
+.visual-grid[data-gap='none'] {
+  --room: 0px;
+}
+.visual-box[data-gap='small'],
+.visual-grid[data-gap='small'] {
+  --room: 6px;
+}
+.visual-box[data-gap='large'],
+.visual-grid[data-gap='large'] {
+  --room: 24px;
+}
+
+.visual-box[data-direction='across'] {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+.visual-box[data-align='start'] {
+  align-items: flex-start;
+}
+.visual-box[data-align='center'] {
+  align-items: center;
+}
+.visual-box[data-align='end'] {
+  align-items: flex-end;
+}
+.visual-box[data-align='spread'] {
+  justify-content: space-between;
+}
+
+.visual-box[data-ground] {
+  padding: 14px 16px;
+  border-radius: var(--corner-m);
+}
+.visual-box[data-ground='well'] {
+  background: var(--blotter);
+}
+.visual-box[data-ground='tone'] {
+  background: color-mix(in srgb, var(--visual-tone) 12%, var(--sheet));
+}
+
+/* In a line, a part that is drawn to a width takes what is left; words keep their own. */
+.visual-box[data-direction='across'] > .visual-box[data-grow='true'],
+.visual-box[data-direction='across'] > .visual-headed,
+.visual-box[data-direction='across'] > .visual-drawing,
+.visual-box[data-direction='across'] > .visual-chart,
+.visual-box[data-direction='across'] > .visual-meter,
+.visual-box[data-direction='across'] > .visual-field,
+.visual-box[data-direction='across'] > .visual-slider,
+.visual-box[data-direction='across'] > .visual-grid,
+.visual-box[data-direction='across'] > .visual-option {
+  flex: 1 1 160px;
+}
+
+/* As many columns as asked, while each has 132 to be read in. */
+.visual-grid {
+  --room: 12px;
+  --across: 1;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      min(100%, max(132px, (100% - (var(--across) - 1) * var(--room)) / var(--across) - 1px)),
+      1fr
+    )
+  );
+  gap: var(--room);
+  min-width: 0;
+}
+.visual-grid[data-columns='2'] {
+  --across: 2;
+}
+.visual-grid[data-columns='3'] {
+  --across: 3;
+}
+.visual-grid[data-columns='4'] {
+  --across: 4;
+}
+.visual-grid > * {
+  min-width: 0;
+}
+
+.visual-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.visual-text[data-tone] {
+  color: var(--visual-tone);
+}
+.visual-text[data-tone='quiet'] {
+  color: var(--lead);
+}
+.visual-text[data-role='title'] {
+  font: var(--text-heading);
+}
+.visual-text[data-role='heading'] {
+  font: var(--text-label);
+}
+.visual-text[data-role='small'] {
+  font: var(--text-small);
+}
+.visual-text[data-role='figure'] {
+  font: var(--text-title);
+  font-variant-numeric: tabular-nums;
+}
+.visual-text[data-role='code'] {
+  font: var(--text-code);
+  white-space: pre-wrap;
+}
+.visual-text[data-align='center'] {
+  text-align: center;
+}
+.visual-text[data-align='end'] {
+  text-align: right;
+}
+
+.visual-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--visual-tone);
+}
+
+.visual-rule {
+  width: 100%;
+  height: var(--stroke-hair);
+  margin: 0;
+  border: 0;
+  background: var(--rule);
+}
+
+.visual-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: var(--corner-s);
+  object-fit: contain;
+}
+
+/* Something to choose: its own drawing in a well. Chosen, pale moss and a tick. */
+.visual-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--corner-m);
+  background: var(--blotter);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--quick) var(--ease);
+}
+.visual-option[aria-checked='true'] {
+  background: var(--moss);
+}
+/* The tick has the corner: only what stands first keeps clear of it. */
+.visual-option > :first-child {
+  margin-right: 24px;
+}
+.visual-option__tick {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  color: var(--green);
+}
+
+/* A row's own room is taken off its sides: its words line up with what is over them. */
+.visual-check {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+}
+.visual-check__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  white-space: normal;
+}
+.visual-check__words > small {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.visual-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.visual-field > label,
+.visual-slider > label {
+  color: var(--ink);
+  font: var(--text-label);
+}
+.visual-field__well {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control);
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--corner-m);
+  background: var(--blotter);
+  color: var(--ink);
+  font: var(--text-yours);
+  resize: none;
+}
+.visual-field__well::placeholder {
+  color: var(--lead);
+}
+
+.visual-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.visual-slider > output {
+  color: var(--green);
+  font: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.visual-slider > input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.visual-slider > input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--corner-hair);
+  background: linear-gradient(
+    to right,
+    var(--green) calc(14px + var(--share) * (100% - 28px)),
+    var(--blotter) 0
+  );
+}
+.visual-slider > input::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -12px;
+  appearance: none;
+  border: var(--stroke-firm) solid var(--green);
+  border-radius: 50%;
+  background: var(--sheet);
+}
+
+.visual-button {
+  align-self: flex-start;
+}
+
+/* What the visual asks, and over Send the very words it would send, in the person's own face. */
+.visual-send {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.visual-send__ask {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-waits);
+}
+.visual-send__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+.visual-send__says {
+  flex: 1 1 120px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-yours);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.visual-send__says[data-ready='false'] {
+  color: var(--lead);
+}
+.visual-send__told {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--green);
+  font: var(--text-yours);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }

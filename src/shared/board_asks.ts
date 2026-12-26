@@ -9,7 +9,8 @@ import { assert } from './assert'
 import { title_length_max, title_valid } from './agent_marks'
 import { member_id_valid, member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
-import { answer_yes, yes_asks_max, yes_text_valid } from './answer_yes'
+import { yes_asks_max, yes_text_valid } from './answer_yes'
+import { answer_asks } from './drawn_asks'
 import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
@@ -168,13 +169,13 @@ const kept_state = (kept: AskKept, tracked_from_ms: number): AskState =>
 
 function ask_yes(event: BoardEvent): { yes?: AskYes } {
   assert(event_state_terminal(event.state), 'an answer asks once it is whole')
-  const asks = event.state === 'updated' ? answer_yes(event.message ?? '')?.asks : undefined
+  const asks = event.state === 'updated' ? answer_asks(event.message ?? '') : null
 
-  if (asks === undefined) return {}
+  if (asks === null) return {}
 
   const [first] = asks
   assert(first !== undefined, 'an answer that asks has a question')
-  const plain = asks.length === 1 && first.choices === undefined
+  const plain = asks.length === 1 && first.choices === undefined && !first.free
   return { yes: { text: first.text, count: asks.length, plain } }
 }
 

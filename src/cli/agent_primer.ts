@@ -11,7 +11,7 @@ import { feature_is_on } from './features_kept'
 import { edit_essentials } from './help'
 import { visual_instructions } from './visual_lesson'
 import {
-  directives, visual_capability, working_rules, yes_capability,
+  answers_shown, capabilities_answer, directives, working_rules,
 } from './whiteboard_directives'
 
 // The primer's own words are held to a budget, so that what an agent reads before its first
@@ -55,20 +55,13 @@ const capabilities_kept = [
   'see what you drew',
 ]
 
-const capabilities_wanted = (thumbs: boolean, visuals: boolean) => [
-  ...capabilities_kept,
-  ...(thumbs ? [yes_capability] : []),
-  ...(visuals ? [visual_capability] : []),
-]
-
 export function primer(
   binding_file: string,
   home: string | null = context_home(data_directory(), path.join(home_root, 'data')),
 ): string {
   assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')
-  const thumbs = feature_is_on('yes_thumbs', home)
-  const visuals = feature_is_on('chat_visuals', home)
-  const outcome = directives(binding_word, { thumbs, visuals })
+  const shown = answers_shown(home)
+  const outcome = directives(binding_word, shown)
   assert(outcome.kind === 'success', 'the directives are made')
   const { argv, capabilities } = outcome.data as {
     argv: Record<string, string[]>
@@ -105,7 +98,7 @@ export function primer(
   if (feature_is_on('web_research', home)) {
     lines.push('  sandboxed web research: yink web-search|web-read|web-shot --json')
   }
-  const wanted = capabilities_wanted(thumbs, visuals)
+  const wanted = [...capabilities_kept, ...capabilities_answer(shown)]
   const kept = capabilities.filter((capability) => wanted.includes(capability.name))
   assert(kept.length === wanted.length, 'every capability named is in the directives')
   const text = [
@@ -127,7 +120,7 @@ export function primer(
     "each shape's box, {id, type, x, y, w, h} in page units: check words and overlaps there.",
   ].join('\n')
   // The visuals keep a budget of their own (visual_lesson.ts), apart from the primer's.
-  const lesson = visuals ? visual_instructions.join(' ').length : 0
+  const lesson = shown.visuals ? visual_instructions(shown.builds).join(' ').length : 0
   assert(text.length - binding_file.length - lesson <= primer_chars_max, 'the primer stays short')
   return text
 }

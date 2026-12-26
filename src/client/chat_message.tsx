@@ -32,6 +32,7 @@ import {
 } from './chat_markup'
 import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { InlineList, keys_kept, LeafView, Places } from './chat_inline'
+import { DrawnReplies } from './drawn_reply'
 import { motion_ms } from './motion'
 import { use_place_press } from './place_context'
 import { AnswerFile } from './answer_file'
@@ -60,8 +61,10 @@ export function AnswerText({ text }: { text: string }) {
   const read = said ? words : `${words}\n\n${asks_listed(yes.asks)}`
   const blocks = useMemo(() => (read.trim() === '' ? [] : markup_blocks(read)), [read])
   const listed = pinned !== null && pinned.inline !== true
+  const drawn = useContext(DrawnReplies)
   return (
     <Places.Provider value={pinned?.comments ?? []}>
+      <DrawnReplies.Provider value={drawn?.text === text ? drawn : null}>
       <div className="chat-text">
         {blocks.map((block, index) => (
           <BlockView key={index} block={block} />
@@ -69,6 +72,7 @@ export function AnswerText({ text }: { text: string }) {
         {listed && <SlipComments comments={pinned.comments} />}
         {rows}
       </div>
+      </DrawnReplies.Provider>
     </Places.Provider>
   )
 }
@@ -189,14 +193,16 @@ function BlockView({ block }: { block: Block }) {
 
 // A visual the agent composed. Switched off, or not one that reads, it is the code it was sent as.
 function Visual({ text }: { text: string }) {
-  const on = use_features()?.chat_visuals === true
+  const features = use_features()
+  const on = features?.chat_visuals === true
+  const builds = features?.chat_builds === true
   const code = <CodeBlock language="json" text={text} />
 
   if (!on) return code
 
   return (
     <Suspense fallback={null}>
-      <VisualBlock text={text} broken={code} />
+      <VisualBlock text={text} builds={builds} broken={code} />
     </Suspense>
   )
 }

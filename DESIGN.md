@@ -363,7 +363,15 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   straight in the answer with no box or fill, its parts 24 apart. A chart is the canvas's own
   plot; of a few columns each keeps its name, in two lines where one is too narrow. A drawing
   stretches to the answer's width while its words keep their size. A choice changes that screen
-  alone, and nothing in a visual sends or approves. One that does not read shows as code.
+  alone. One that does not read shows as code.
+- **A visual an agent builds** (`chat_builds`, off): boxes, a grid, words by role, icons, rules and
+  pictures, laid out as the question needs. Yink gives them their look and the agent none of its
+  own: a ground is a well or a tone's wash, never an outline. Something to choose is a well that
+  turns pale moss with a tick; every control says what it is of. What is set is kept on that device
+  and tells nobody. Only a question reaches the agent, in the serif of whatever waits on a person:
+  thumbs for a yes or no, or a send with the very words it would say above or beside it, in the
+  person's own face, or what is still to be set. One press answers the visual, and what was said
+  then stands there in evergreen. A half-written one grows by its whole parts.
 - **Dials** (`DialsWidget`, on the canvas): what is left or in use, a figure inside three quarters of
   a ring. A few whole things, such as machines, are steps of the ring. A bound stone is a
   flat cell with square corners, as every panel of a dashboard is: no pill, no lift. The one where

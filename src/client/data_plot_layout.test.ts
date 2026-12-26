@@ -48,6 +48,8 @@ test('a domain holds every value, and one value or none still has a span', () =>
 test('ticks stay inside the plot, with room between them and round values', () => {
   const ticks = ticks_of([0, 40], [200, 0], 'linear', 'count', 34)
   expect(ticks.map((tick) => tick.text)).toEqual(['0', '10', '20', '30', '40'])
+  const dollars = ticks_of([0, 15], [200, 0], 'linear', 'usd', 34)
+  expect(dollars.map((tick) => tick.text)).toEqual(['$0', '$5', '$10', '$15'])
   const bent = ticks_of([0, 2600], [0, 300], 'sqrt', 'count', 40)
   bent.slice(1).forEach((tick, index) => {
     expect(tick.at - bent[index]!.at).toBeGreaterThanOrEqual(40)

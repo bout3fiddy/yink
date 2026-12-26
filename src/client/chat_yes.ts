@@ -15,6 +15,9 @@ import {
   type YesAsk,
   type YesPicks,
 } from '../shared/answer_yes'
+import {
+  drawn_asks, drawn_replied, type DrawnAsk, type DrawnReplied,
+} from '../shared/drawn_asks'
 import type { AgentMessage, AskedItem, ChatItem } from '../shared/board_chat'
 import {
   chat_named,
@@ -34,8 +37,18 @@ import {
   type Mine,
 } from './chat_thread'
 
-export type YesOpen = { readonly key: string; readonly asks: readonly YesAsk[] }
-export type YesTold = { readonly picks: YesPicks; readonly by: Mine }
+export type YesOpen = {
+  readonly key: string
+  readonly asks: readonly YesAsk[]
+
+  // Asked by a visual in the answer, which shows its own questions and what they were told.
+  readonly drawn?: readonly DrawnAsk[]
+}
+export type YesTold = {
+  readonly picks: YesPicks
+  readonly by: Mine
+  readonly drawn?: DrawnReplied
+}
 
 export type YesThread = {
   // The one answer whose questions wait: nothing was said to its agent since.
@@ -48,8 +61,11 @@ export type YesThread = {
   readonly rest: ReadonlyMap<string, string>
 }
 
-const answer_open = (entry: Answer): YesOpen | null => {
+const answer_open = (entry: Answer, builds: boolean): YesOpen | null => {
   if (entry.writing === true || entry.failed) return null
+
+  const drawn = builds ? drawn_asks(entry.text) : []
+  if (drawn.length > 0) return { key: entry.key, asks: drawn, drawn }
 
   const asks = answer_yes(entry.text)?.asks
   return asks === undefined ? null : { key: entry.key, asks }
@@ -61,13 +77,14 @@ export function yes_thread(
   entries: readonly Entry[],
   names: readonly string[],
   lane_names: readonly string[],
+  builds = true,
 ): YesThread {
   const told = new Map<string, YesTold>()
   const rest = new Map<string, string>()
   let open: YesOpen | null = null
 
   for (const entry of entries) {
-    if (entry.type === 'answer') open = answer_open(entry) ?? open
+    if (entry.type === 'answer') open = answer_open(entry, builds) ?? open
 
     if (
       entry.type !== 'mine' ||
@@ -79,7 +96,13 @@ export function yes_thread(
     }
 
     const words = entry.text === null ? '' : lane_words(entry.text, names, lane_names)
-    const replied = open === null ? null : yes_replied(open.asks, words)
+    const drawn = open?.drawn ? drawn_replied(open.drawn, words) : null
+    const replied = open === null || open.drawn ? null : yes_replied(open.asks, words)
+
+    if (open !== null && drawn !== null) {
+      told.set(open.key, { picks: yes_picks_none(open.asks), by: entry, drawn })
+      rest.set(entry.key, '')
+    }
 
     if (open !== null && replied !== null) {
       told.set(open.key, { picks: replied.picks, by: entry })

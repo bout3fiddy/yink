@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom'
 import { answer_yes, yes_repeats } from '../shared/answer_yes'
 import { AnswerText, SlipText, YesRows } from './chat_message'
 import { yes_chat } from './chat_yes'
+import { DrawnReplies, type DrawnReply } from './drawn_reply'
 import { YesTold, YesWaiting } from './yes_rows'
 import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
@@ -82,6 +83,7 @@ function AskPanel(props: Props) {
   const reply = flags?.ask_reply === true
   const thumbs = reply && flags.yes_thumbs
   const [yes_at, yes_at_set] = useState<HTMLElement | null>(null)
+  const [say, say_set] = useState<DrawnSay | null>(null)
 
   if (shown === null) return null
 
@@ -108,7 +110,9 @@ function AskPanel(props: Props) {
         foot={
           reply ? (
             <div className="ask-sheet__foot" data-reply="true">
-              {ask && <Reply key={lane} {...props} {...{ yes_at }} ask={one} first={first} />}
+              {ask && (
+                <Reply key={lane} {...props} {...{ yes_at, say_set }} ask={one} first={first} />
+              )}
             </div>
           ) : (
             <Foot {...props} ask={one} page={page} />
@@ -126,7 +130,9 @@ function AskPanel(props: Props) {
             <PlaceGo.Provider value={go}>
               {item !== null && at_work && <Drafted item={item} />}
               <YesRows.Provider value={thumbs ? yes_place(item?.reply, yes_at_set) : null}>
-                {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
+                <DrawnReplies.Provider value={drawn_place(one, item?.reply, say)}>
+                  {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
+                </DrawnReplies.Provider>
               </YesRows.Provider>
             </PlaceGo.Provider>
           </div>
@@ -151,6 +157,20 @@ function yes_place(text: string | null | undefined, at: (element: HTMLElement | 
     </div>
   )
   return { text, rows }
+}
+
+// What a visual of the answer may do in the sheet: send its reply by the field under it, while
+// that field's chat still waits for one.
+type DrawnSay = { readonly key: string; readonly send: NonNullable<DrawnReply['send']> }
+
+function drawn_place(
+  ask: Ask, text: string | null | undefined, say: DrawnSay | null,
+): DrawnReply | null {
+  if (!text) return null
+
+  const key = answer_key(ask)
+  const send = say?.key === key ? say.send : null
+  return { text, key, session: ask.board, at: send ? 'waits' : 'closed', told: null, send }
 }
 
 type Shown = { ask: Ask; read: SheetItem | null | undefined }
@@ -551,9 +571,12 @@ function Words(props: FootProps) {
 // turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
 // no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
 // board of several, there is no telling which, and the chat is the place for it.
-type ReplyProps = Props & { ask: Ask; first?: ChatResponse; yes_at: HTMLElement | null }
+type ReplyProps = Props & { ask: Ask; first?: ChatResponse } & {
+  yes_at: HTMLElement | null
+  say_set: (say: DrawnSay | null) => void
+}
 
-function Reply({ ask, asks, onOpen, first, yes_at }: ReplyProps) {
+function Reply({ ask, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
   const { who } = ask
   useState(() => who !== null && chat_lane_keep(ask.board, who))
   const linked = use_linked(ask.board)
@@ -562,6 +585,7 @@ function Reply({ ask, asks, onOpen, first, yes_at }: ReplyProps) {
   const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
   const to = talk.lane ?? only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
+  use_say(talk, ask, say_set)
 
   if (talk.chat.items === null) return null
 
@@ -586,6 +610,7 @@ function Reply({ ask, asks, onOpen, first, yes_at }: ReplyProps) {
     <>
       {yes_at !== null &&
         waits &&
+        open.drawn === undefined &&
         createPortal(
           <YesWaiting session={ask.board} open={open} send={composer.yes} />,
           yes_at,
@@ -600,6 +625,24 @@ function Reply({ ask, asks, onOpen, first, yes_at }: ReplyProps) {
       />
     </>
   )
+}
+
+// Lends the answer above the field its Send, while its visual's questions wait.
+function use_say(
+  { chat, composer, lane }: ReturnType<typeof use_board_chat>,
+  ask: Ask,
+  say_set: (say: DrawnSay | null) => void,
+) {
+  const builds = use_features()?.chat_builds === true
+  const latest = useRef(composer.say)
+  latest.current = composer.say
+  const key = answer_key(ask)
+  const open = builds && chat.items !== null ? yes_chat(chat, composer.locals, lane).open : null
+  const waits = open?.key === key && open.drawn !== undefined
+  useEffect(() => {
+    say_set(waits ? { key, send: (question, said) => latest.current(question, said) } : null)
+    return () => say_set(null)
+  }, [waits, key, say_set])
 }
 
 const no_canvas = () => undefined

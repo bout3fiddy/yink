@@ -31,8 +31,12 @@ test('what is not a visual is refused', () => {
   expect(read({ root: 'b', elements: { a: words } }).ok).toBe(false)
   expect(read({ root: 'toString', elements: { a: words } }).ok).toBe(false)
   expect(one({ type: 'Script', props: {} }).ok).toBe(false)
-  expect(one({ type: 'Words', props: { text: 'x', onClick: 'y' } }).ok).toBe(false)
   expect(one({ type: 'Number', props: { label: 'x', value: 1e300 } }).ok).toBe(false)
+})
+
+// A prop no part has is left aside: nothing reads it, and the rest of the visual stands.
+test('a prop that means nothing is left aside', () => {
+  expect(one({ type: 'Words', props: { text: 'x', onClick: 'y' } }).ok).toBe(true)
 })
 
 test('a loop, a part placed twice, too many and too deep are refused', () => {
@@ -47,7 +51,7 @@ test('a loop, a part placed twice, too many and too deep are refused', () => {
   )
   expect(read({ root: 'p0', elements: many }).ok).toBe(false)
   const deep = Object.fromEntries(
-    Array.from({ length: 12 }, (_, i) => [`d${i}`, i < 11 ? holds(`d${i + 1}`) : words]),
+    Array.from({ length: 16 }, (_, i) => [`d${i}`, i < 15 ? holds(`d${i + 1}`) : words]),
   )
   expect(read({ root: 'd0', elements: deep }).ok).toBe(false)
 })
@@ -74,4 +78,59 @@ test('a chart gives every series a value for each place', () => {
   expect(chart({ x: ['a'] }).ok).toBe(false)
   expect(chart({ form: 'scatter' }).ok).toBe(false)
   expect(chart({ series: [{ name: 's', values: [1, -2] }] }).ok).toBe(false)
+})
+
+const build = (elements: object, rest: object = {}) =>
+  visual_read(JSON.stringify({ root: 'a', elements, ...rest }), { builds: true })
+const box = (...children: string[]) => ({ type: 'Box', props: {}, children })
+const send = { type: 'Send', props: { ask: 'Which one?', says: '${/pick}, ${/n} of them' } }
+
+test('smaller parts read only where they are switched on', () => {
+  expect(one({ type: 'Box' }).ok).toBe(false)
+  expect(build({ a: { type: 'Box' } }).ok).toBe(true)
+})
+
+test('what is set starts as it is shown, and a Send knows what it waits for', () => {
+  const read = build({
+    a: box('b', 'c', 'd', 'e'),
+    b: { type: 'Slider', props: { label: 'How many', bind: '/n', min: 2, max: 9 } },
+    c: { type: 'Field', props: { label: 'Note', bind: '/note', optional: true } },
+    d: send,
+    e: { ...send, props: { ...send.props, says: 'None' } },
+  })
+  expect(read).toMatchObject({ ok: true, spec: { state: { n: 2 } } })
+  if (!read.ok) throw new Error(read.problem)
+  expect([...read.optional]).toEqual(['/note'])
+  expect(read.labels.get('/n')).toBe('How many')
+  // Two that answer one question show it once.
+  expect([...read.heads]).toEqual(['d'])
+})
+
+test('nothing pressed stands inside something pressed, and no place is unsafe', () => {
+  const option = { type: 'Option', props: { bind: '/pick', value: 'x' }, children: ['b'] }
+  expect(build({ a: option, b: { type: 'Text', props: { text: 'x' } } }).ok).toBe(true)
+  expect(build({ a: option, b: box('c'), c: send }).ok).toBe(false)
+  for (const place of ['/__proto__/x', 'pick', '/a/../b', '']) {
+    expect(build({ a: { ...option, props: { bind: place, value: 'x' }, children: [] } }).ok).toBe(
+      false,
+    )
+    expect(build({ a: { type: 'Button', props: { label: 'x', set: { [place]: 1 } } } }).ok).toBe(
+      false,
+    )
+  }
+})
+
+test('one being written shows its whole parts, and nothing of what is cut off', () => {
+  const text = JSON.stringify({
+    root: 'a', state: { pick: 'x' },
+    elements: { a: box('b', 'c'), b: { type: 'Text', props: { text: 'One {"' } }, c: send },
+  })
+  const keys = (length: number) => {
+    const read = visual_read(text.slice(0, length), { builds: true, writing: true })
+    return read.ok ? Object.keys(read.spec.elements).sort().join('') : null
+  }
+  const seen = Array.from({ length: text.length + 1 }, (_, at) => keys(at))
+  expect(seen.filter((one, at) => one !== seen[at - 1])).toEqual([null, 'a', 'ab', 'abc'])
+  // Whole and refused, it is refused however it was sent.
+  expect(visual_read(text.slice(0, -4), { builds: true }).ok).toBe(false)
 })

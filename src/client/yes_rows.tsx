@@ -78,7 +78,7 @@ export function YesWaiting({ session, open, send }: WaitingProps) {
 
 type LineProps = { ask: YesAsk; pick: number | null; press: (choice: number) => void }
 
-function YesLine({ ask, pick, press }: LineProps) {
+export function YesLine({ ask, pick, press }: LineProps) {
   if (ask.choices === undefined) {
     return (
       <div className="yes__line">

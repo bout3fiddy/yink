@@ -74,6 +74,18 @@ export const features = {
     commands: [],
     places: [],
   },
+  // Visuals built of smaller parts, with things to set and a Send (client/visual_build.tsx).
+  // Agents are then told to build what explains best, and to ask in the visual, in place of
+  // questions listed under an answer. Off, one already sent shows as its code.
+  chat_builds: {
+    on: false,
+    asked: '2026-12-26',
+    decide_by: '2027-01-26',
+    needs: 'chat_visuals',
+    routes: [],
+    commands: [],
+    places: [],
+  },
   // Sandboxed read-only web research via Blood Browser (cli/web_commands.ts, cli/web_sandbox.ts).
   // On for everyone since 2026-12-26.
   web_research: {

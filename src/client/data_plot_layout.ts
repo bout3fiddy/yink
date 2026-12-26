@@ -171,7 +171,9 @@ export function ticks_of(
     if (last && Math.abs(at - last.at) < room) continue
     ticks.push({ at, value, text: value_text(value, unit) })
   }
-  return ticks
+  // On a scale of whole dollars none bears cents: $0, $5, $10.
+  if (unit !== 'usd' || !ticks.every(({ value }) => Number.isInteger(value))) return ticks
+  return ticks.map((tick) => ({ ...tick, text: `$${tick.value}` }))
 }
 
 const meets = (a: Box, b: Box) =>

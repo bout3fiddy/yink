@@ -21,7 +21,7 @@ afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
 })
 
-const lesson = visual_instructions.join(' ').length
+const lesson = visual_instructions(false).join(' ').length
 
 test('agents learn sketches by default and a local switch can still hide them', () => {
   expect(features_switched(home)).toEqual({})
@@ -46,6 +46,16 @@ test('agents are told of visuals only where the chat draws them', () => {
   expect(primer('a', home)).toContain('```visual')
   feature_switch(home, 'chat_visuals', false)
   expect(primer('a', home)).not.toContain('```visual')
+})
+
+// Switched on, an agent builds what it shows and asks in it: it is told of no list to ask by.
+test('agents are taught to build only once that is switched on', () => {
+  expect(primer('a', home)).not.toContain('Send {ask,says')
+  feature_switch(home, 'chat_builds', true)
+  expect(primer('a', home)).toContain('Send {ask,says')
+  expect(primer('a', home)).not.toContain('"Asks:"')
+  feature_switch(home, 'chat_visuals', false)
+  expect(primer('a', home)).not.toContain('Send {ask,says')
 })
 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {

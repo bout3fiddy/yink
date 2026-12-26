@@ -33,7 +33,7 @@ test('every to-do command asks for what to do, not only a title', () => {
 
 // What an agent reads before its first stroke stays within its budget, the binding apart.
 test('the primer’s own words stay within their budget', () => {
-  const lesson = visual_instructions.join(' ').length
+  const lesson = visual_instructions(false).join(' ').length
   expect(primer(binding).length - binding.length - lesson).toBeLessThanOrEqual(primer_chars_max)
 })
 

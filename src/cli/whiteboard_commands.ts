@@ -3,7 +3,7 @@ import { membership_command } from './whiteboard_members'
 import fs from 'node:fs'
 import path from 'node:path'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
-import { directives } from './whiteboard_directives'
+import { answers_shown, directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { selection_delivery_valid } from '../shared/chat_selection'
 import { asker_valid, guest_valid } from '../shared/request_stream'
@@ -33,7 +33,6 @@ import {
 import { api_request, type ApiAnswer } from './board_client'
 import { browser_open, data_directory, home_root } from './board_process'
 import { context_home } from './context_files'
-import { feature_is_on } from './features_kept'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
@@ -149,10 +148,7 @@ export async function whiteboard(command: string, options: Options): Promise<Out
       }
 
       const home = context_home(data_directory(), path.join(home_root, 'data'))
-      return directives(options.binding, {
-        thumbs: feature_is_on('yes_thumbs', home),
-        visuals: feature_is_on('chat_visuals', home),
-      })
+      return directives(options.binding, answers_shown(home))
     }
 
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)

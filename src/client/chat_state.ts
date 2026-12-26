@@ -56,6 +56,7 @@ import {
   type Reads,
 } from './chat_lanes'
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
+import { drawn_reply } from '../shared/drawn_asks'
 import { yes_chat, yes_held, yes_held_lines, type YesOpen } from './chat_yes'
 import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
 import { takes_named } from '../shared/take'
@@ -873,10 +874,24 @@ function use_composer(props: ComposerProps) {
   ) => (view.readable ? composer_aside(flight, ...args) : aside_unreadable)
   const yes = (open: YesOpen, picks: YesPicks) =>
     view.readable ? composer_yes(flight, open, picks) : aside_unreadable
+  const say = (ask: string, said: string) =>
+    view.readable ? composer_reply(flight, drawn_reply(ask, said)) : aside_unreadable
   const returned_set = (returned: SlotView['returned']) => slot_set(slot, { returned })
   const locals = composer_locals(view.sent, view.draft.pending, view.busy, view.doubt)
   const { readable, stored, busy, refusal, returned } = view
-  const acts = { send, send_led, retry, discard, without, change, carry, aside, yes, returned_set }
+  const acts = {
+    send,
+    send_led,
+    retry,
+    discard,
+    without,
+    change,
+    carry,
+    aside,
+    yes,
+    say,
+    returned_set,
+  }
   const shown = { ...view.draft, readable, stored, busy, refusal, locals, returned, thumbs }
   return { ...shown, at: on, film, ...acts, ...carried }
 }
@@ -1264,9 +1279,12 @@ function yes_open({ props, slot }: Pick<Flight, 'props' | 'slot'>): YesOpen | nu
 
 // Yes to all an answer asks, sent beside the field: what is being written there stays.
 // Refused, the field says why, and the thumb is there to press again.
-async function composer_yes(flight: Flight, open: YesOpen, picks: YesPicks) {
+const composer_yes = (flight: Flight, open: YesOpen, picks: YesPicks) =>
+  composer_reply(flight, yes_reply(open.asks, picks))
+
+// An answer's questions answered beside the field, by thumbs or by a visual in it.
+async function composer_reply(flight: Flight, reply: string): Promise<AsideOutcome> {
   const { agents } = flight.props.chat
-  const reply = yes_reply(open.asks, picks)
   const text = lane_addressed(reply, agents, flight.props.lane)
   const yes_lines = reply === '' ? null : { at: text.length - reply.length, text: reply }
   const outcome = await composer_aside(
@@ -1542,7 +1560,12 @@ export async function yes_from_afar(
   const slot = slot_get(session, composer_chat(lane, members))
   const { open } = yes_chat(chat, composer_locals(slot.view.sent, null, false, ''), lane)
 
-  if (open?.key !== answer || open.asks.length !== 1 || open.asks[0]!.choices !== undefined) {
+  if (
+    open?.key !== answer ||
+    open.asks.length !== 1 ||
+    open.asks[0]!.choices !== undefined ||
+    open.drawn?.[0]?.free
+  ) {
     slot_release(slot)
     return yes_refused('This was answered already.')
   }

@@ -30,6 +30,8 @@ const apart = new Set([
   // Where the walk round an answer's places is: a place, pressed to read its line.
   'place-walk__here',
   'media__tile',
+  // A drawing or words of an agent's own, pressed to choose them (visual_build.tsx).
+  'visual-option',
   'pages__item',
   'pages__front',
   'talk-card__fold',

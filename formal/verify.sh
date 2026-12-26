@@ -562,6 +562,13 @@ mutate Thumbs DropHeld Honest
 mutate Thumbs YesToRest Honest
 mutate Thumbs FreshRetry Once
 
+check DrawnReply DrawnReply pass
+mutate DrawnReply SendBlank Honest
+mutate DrawnReply SendLater Honest
+mutate DrawnReply TypedTakes Apart
+mutate DrawnReply FreshRetry Once
+mutate DrawnReply KeepOpen Honest
+
 check UpdateDot UpdateDot pass
 mutate UpdateDot KeepOld Owned
 mutate UpdateDot BothAsk Shared

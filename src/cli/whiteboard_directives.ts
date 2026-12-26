@@ -1,3 +1,4 @@
+import { feature_is_on } from './features_kept'
 import { visual_instructions } from './visual_lesson'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { success } from './output'
@@ -38,6 +39,7 @@ const instructions = [
 
 export const yes_capability = 'ask for a yes'
 export const visual_capability = 'show a visual in an answer'
+export const build_capability = 'build what you show or ask in an answer'
 
 // What an agent can do on the canvas beyond answering, each with the argv that does it. An
 // agent learns the board from this list: a capability left out of it goes unused.
@@ -80,7 +82,8 @@ const capabilities = [
       'one not answered is no yes. Eight at most.',
     ].join(' '),
   },
-  { name: visual_capability, argv: 'answer', how: visual_instructions.join(' ') },
+  { name: visual_capability, argv: 'answer', how: visual_instructions(false).join(' ') },
+  { name: build_capability, argv: 'answer', how: visual_instructions(true).join(' ') },
   {
     name: 'hear a voice message',
     argv: 'voice',
@@ -187,16 +190,33 @@ const ask_argv = (binding: string[]) => {
 
 // Substitute whole arguments. Board content is never executable. What the chat can show of an
 // answer: thumbs to say yes with, and visuals (shared/features.ts). An agent is told of neither
-// while it is off.
-type Shown = { readonly thumbs: boolean; readonly visuals: boolean }
+// while it is off. One that builds its visuals asks in them, and is told no other way to ask.
+export type Shown = {
+  readonly thumbs: boolean
+  readonly visuals: boolean
+  readonly builds: boolean
+}
 
-const shown_none: Shown = { thumbs: false, visuals: false }
+const shown_none: Shown = { thumbs: false, visuals: false, builds: false }
 
-const capabilities_shown = ({ thumbs, visuals }: Shown) =>
-  capabilities.filter(({ name }) => {
-    if (name === yes_capability) return thumbs
-    return name !== visual_capability || visuals
-  })
+// A reply made in a visual goes the way a thumb's does, so there is none while thumbs are off.
+export function answers_shown(home: string | null): Shown {
+  const thumbs = feature_is_on('yes_thumbs', home)
+  const visuals = feature_is_on('chat_visuals', home)
+  return { thumbs, visuals, builds: thumbs && feature_is_on('chat_builds', home) }
+}
+
+export const capabilities_answer = ({ thumbs, visuals, builds }: Shown): readonly string[] => [
+  ...(thumbs && !builds ? [yes_capability] : []),
+  ...(visuals && !builds ? [visual_capability] : []),
+  ...(builds ? [build_capability] : []),
+]
+
+const capabilities_shown = (shown: Shown) => {
+  const of_answers = [yes_capability, visual_capability, build_capability]
+  const told = capabilities_answer(shown)
+  return capabilities.filter(({ name }) => !of_answers.includes(name) || told.includes(name))
+}
 
 export function directives(file = '<private-file>', shown = shown_none) {
   const binding = ['--binding', file]

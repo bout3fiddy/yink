@@ -22,6 +22,7 @@ const waits = new Set([
   '.ask-sheet__question',
   '.board-home__about',
   '.yes__line > p',
+  '.visual-send__ask',
 ])
 
 type Declaration = { sheet: string; selector: string; property: string; value: string }
