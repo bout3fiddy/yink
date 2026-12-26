@@ -8,6 +8,7 @@ export const comparisons = [
   'drawing', 'fresh page', 'paired device', 'restart', 'Home reads',
   'Play retry', 'Play read back', 'Play after restart', 'final workflow result',
   'workflow and chat', 'deleted workflow', 'suggestion limits', 'kept suggestion', 'to-do removed',
+  'lost Play reply', 'stale instructions', 'prompt limit', 'to-do round trip',
 ] as const
 
 export type Comparison = typeof comparisons[number]

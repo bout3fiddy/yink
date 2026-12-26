@@ -99,7 +99,7 @@ export const settings_rules: readonly Rule[] = [
 ]
 
 // Settings are changed on a paired device; any other page only reads them.
-function changer(world: World, prng: Prng): Browser | null {
+export function changer(world: World, prng: Prng): Browser | null {
   if (!world.calm && prng.chance(0.15)) return yours(world, prng)
   const there = [...world.paired].filter(({ program }) => !program.gone)
   return there.length === 0 ? null : pick(prng, there)

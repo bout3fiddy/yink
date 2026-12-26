@@ -31,6 +31,8 @@ export type Kit = {
   // What it does first, once the board runs.
   readonly begin?: (world: World, looked: Looked) => Promise<void>
   readonly steps?: readonly Step[]
+  // An optional choice for the last quiet step, when looking for histories still untested.
+  readonly explore?: Step
   // What each change is to leave behind.
   readonly effects?: readonly Effect[]
   readonly checks?: readonly Check[]
@@ -203,6 +205,7 @@ export async function run(
   const looked_at: Looked = {
     checks: taken.flatMap((kit) => kit.checks ?? []),
     calm_steps: steps_of(taken).filter(({ calm }) => calm),
+    explore: taken.find((kit) => kit.explore)?.explore,
   }
   try {
     for (const { setup } of taken) setup?.(world)

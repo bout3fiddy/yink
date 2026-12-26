@@ -132,6 +132,7 @@ function checks_report(shares: readonly Share[]): string[] {
   return [
     'Seeds that made each comparison:',
     counts.map(({ name, count }) => `${name} ${count}`).join(', '),
+    'Lost Play reply, stale instructions, prompt limit and to-do round trip require --explore.',
     ...few.length === 0 ? [] : [
       `Too few seeds to block a change on their own: ${few.map(({ name }) => name).join(', ')}.`,
     ],

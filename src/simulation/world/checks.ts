@@ -32,7 +32,10 @@ const devices_chance = 0.25
 const calmly_chance = 0.35
 
 // What a quiet time is used for: what must hold, and what must work.
-export type Looked = { readonly checks: readonly Check[]; readonly calm_steps: readonly Step[] }
+export type Looked = {
+  readonly checks: readonly Check[]; readonly calm_steps: readonly Step[]
+  readonly explore?: Step | undefined
+}
 
 export async function quiet(world: World, prng: Prng, looked: Looked): Promise<void> {
   world.quiet = true
@@ -76,7 +79,7 @@ async function quiet_time(world: World, prng: Prng, looked: Looked): Promise<voi
   if (prng.chance(idle_chance) && ended) await idle_check(world, prng)
   if (prng.chance(devices_chance)) await devices_check(world, prng)
   await held_check(world, prng, checks)
-  if (ended) await calm(world, prng, looked.calm_steps)
+  if (ended) await calm(world, prng, looked.calm_steps, calm_steps_count, looked.explore)
   else world.note(`${world.steps_waiting} steps still wait`)
   if (await restart_check(world, prng)) await held_check(world, prng, checks)
 }
@@ -99,6 +102,7 @@ export async function calm(
   prng: Prng,
   steps: readonly Step[],
   steps_count = calm_steps_count,
+  explore?: Step,
 ): Promise<void> {
   if (steps.length === 0) return
   world.calm = true
@@ -127,7 +131,7 @@ export async function calm(
   }
   for (let count = 0; count < steps_count; count += 1) {
     if (count > 0 && world.clock.jobs_count > world.jobs_most) break
-    const step = pick_weighted(prng, often)
+    const step = count === steps_count - 1 && explore ? explore : pick_weighted(prng, often)
     for (const one of others_first(world, prng, steps, step)) await done(one)
     await done(step)
   }

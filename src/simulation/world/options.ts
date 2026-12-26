@@ -4,6 +4,9 @@ import { assert } from '../../shared/assert'
 
 export const flag = (name: string): boolean => process.argv.includes(`--${name}`)
 
+// Keep the generator the same in worker processes and in printed replay commands.
+export const exploration = flag('explore') ? ['--explore'] : []
+
 export function word_after(name: string): string | null {
   const at = process.argv.indexOf(`--${name}`)
   return at < 0 ? null : process.argv[at + 1] ?? ''

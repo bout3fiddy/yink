@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { given, pieces_do, share_out } from './processes'
 import { kits_all } from './steps/all'
 import { observe, type Observed } from './world/observed'
-import { flag, number_after, steps_default, word_after } from './world/options'
+import { exploration, flag, number_after, steps_default, word_after } from './world/options'
 import { plan_make, run } from './world/run'
 import { packs_of, texts_make, type Packs, type Texts } from './yink/install'
 import { git, root } from './yink/version'
@@ -98,7 +98,7 @@ async function compare() {
   const results = new Map<number, Result>()
   const seeds = Array.from({ length: count }, (_, index) => from + index)
   await share_out<number, Result>({
-    file: import.meta.path, args: ['--worker', '--steps', String(steps)],
+    file: import.meta.path, args: ['--worker', '--steps', String(steps), ...exploration],
     pieces: seeds, count: Math.min(count, number_after('workers') ?? 1), work_ms_max: 90_000,
     given: { before, now } satisfies Pair,
     told: (seed, result) => results.set(seed, result ?? { failed: 'worker did not finish' }),

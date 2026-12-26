@@ -6,6 +6,7 @@
 //   bun run simulate --seeds 5,8,13           these
 //   bun run simulate --seed 22                one run, with all that happened in it
 //   bun run simulate --seed 22 --cut          the same, cut down to the steps each finding needs
+//   bun run simulate --explore --seed 22      steer one quiet action toward an untried transition
 //
 // `--steps` sets how many steps a run has, `--workers` how many processes work, and `--detail` says
 // more of each finding. `--reach <file>` writes what the runs found and which statements of Yink
@@ -32,7 +33,7 @@ import { cut_down } from './world/cut_down'
 import { comparisons, type Comparison } from './world/comparisons'
 import type { Finding } from './world/findings'
 import {
-  flag, number_after, numbers_after, steps_default, word_after,
+  exploration, flag, number_after, numbers_after, steps_default, word_after,
 } from './world/options'
 import { plan_make, run } from './world/run'
 import { packs_make, packs_of, texts_make, type Texts } from './yink/install'
@@ -143,7 +144,8 @@ async function many(): Promise<number> {
   await packer_stop()
   await share_out<number, Told>({
     file: import.meta.path, pieces: seeds_wanted(count, from),
-    args: ['--worker', '--steps', String(steps_count), ...flag('each') ? ['--each'] : []],
+    args: ['--worker', '--steps', String(steps_count), ...exploration,
+      ...flag('each') ? ['--each'] : []],
     count: number_after('workers') ?? workers_default, work_ms_max: run_ms_max,
     given: { texts, statements: marks?.statements.length ?? 0 } satisfies Given,
     told: (seed, told, printed) => sum_up(sum, seed, told, printed),
@@ -192,7 +194,7 @@ function lines_json(found: readonly Found[]): string[] {
   return found.map(({ first, seeds }) => JSON.stringify({
     key: cut_to(first.key), words: cut_to(first.words), commit,
     replay: ['bun src/simulation/main.ts', `--seeds ${Math.min(...seeds)}`, ...same,
-      '--workers 1 --json', `--only ${short(first)}`].join(' '),
+      ...exploration, '--workers 1 --json', `--only ${short(first)}`].join(' '),
   }))
 }
 
@@ -206,7 +208,8 @@ const hung = (printed: string): Finding => ({
 
 function report(sum: Sum, all: readonly Found[], fresh: Found[]): string[] {
   fresh.sort((a, b) => b.seeds.size - a.seeds.size)
-  const steps = steps_count === steps_default ? '' : ` --steps ${steps_count}`
+  const steps = (steps_count === steps_default ? '' : ` --steps ${steps_count}`) +
+    (flag('explore') ? ' --explore' : '')
   return [
     ...fresh.flatMap(({ first, seeds }) => {
       const some = [...seeds].sort((a, b) => a - b).slice(0, 5).join(', ')

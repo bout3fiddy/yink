@@ -84,6 +84,8 @@ test('the gate says which comparisons have too few distinct seeds, including zer
   expect(result.lines.join('\n')).toContain('drawing 3')
   expect(result.lines.join('\n')).toContain('restart 1')
   expect(result.lines.join('\n')).toContain('agent answer 0')
+  expect(result.lines.join('\n')).toContain('prompt limit 0')
+  expect(result.lines.join('\n')).toContain('require --explore')
   const few = result.lines.find((line) => line.startsWith('Too few seeds'))
     ?.split(': ')[1]?.slice(0, -1).split(', ')
   expect(few).toContain('restart')
