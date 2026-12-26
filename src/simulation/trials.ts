@@ -26,11 +26,22 @@ export function paired(
   if (count > reachable.length) throw new Error(`Only ${reachable.length} distinct places to try.`)
   const left = [...reachable]
   const places = prng_named(from, 'places')
-  return Array.from({ length: count }, (_, n) => {
+  const sites = Array.from({ length: count }, () => {
     const index = places.below(left.length)
     const at = left[index]!
     left[index] = left[left.length - 1]!
     left.pop()
+    return at
+  })
+  return seeds_for(sites, met, from, tries)
+}
+
+// Hold the ordered sites fixed when comparing generators. Each may reach a different set of
+// cases. Sample both from their own unbroken runs, with the same cap and independent draw.
+export function seeds_for(
+  sites: readonly number[], met: Places, from: number, tries: number,
+): Sample[] {
+  return sites.map((at, n) => {
     const all = [...new Set(met.get(at) ?? [])].sort((a, b) => a - b)
     const seeds = shuffled(prng_named(from + n, 'runs'), all).slice(0, tries)
     return { at, seeds }

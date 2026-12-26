@@ -11,6 +11,9 @@
 //       Use `--plan-out tmp/sample.json` on the first harness to save a paired sample. On another
 //       harness use `--plan-in tmp/sample.json` instead of any selection or step options.
 //       `--missed` gives the seed and first step boundary showing each observed difference.
+//       To compare generators, use `--sites-from tmp/sample.json --tries 3 --explore` with
+//       the original try limit. Keep every site and the same pool, draw the activating seeds
+//       anew, even for sites with none before. `--plan-out` can save this second plan too.
 //   bun src/simulation/measure.ts met --count 100 --only src/server
 //       in how many places the runs reach, breaking it would have mattered there. The others are
 //       listed by `--lines`: the runs never came into a situation in which it does.
@@ -21,9 +24,9 @@ import { given, memory_last, pieces_do, share_out } from './processes'
 import { in_order, statements_marked } from './reach'
 import { kits_all } from './steps/all'
 import {
-  empty_tally, freeze, outcomes, paired, read_plan, replayed, total_of, type Outcome,
+  empty_tally, freeze, outcomes, paired, read_plan, replayed, seeds_for, total_of, type Outcome,
 } from './trials'
-import { flag, number_after, word_after } from './world/options'
+import { exploration, flag, number_after, word_after } from './world/options'
 import { plan_make, run } from './world/run'
 import { differences, traced, type Difference, type Trace } from './world/trace'
 import type { World } from './world/world'
@@ -36,6 +39,7 @@ import { broken, met, reached, reached_size } from './yink/pack'
 const what = process.argv[2]
 const seeds_known = 60
 const plan_out = word_after('plan-out')
+const sites_from = word_after('sites-from')
 const plan = supplied_plan()
 const steps_count = plan?.steps ?? number_after('steps') ?? 80
 const count = plan?.choices.length ?? number_after('count') ?? 200
@@ -46,13 +50,17 @@ const only = word_after('only') ?? 'src/'
 const work_ms_max = 90_000
 
 function supplied_plan() {
-  const file = word_after('plan-in')
+  const file = sites_from ?? word_after('plan-in')
   if (file === null && plan_out === null) return null
   if (what !== 'breaks' || flag('worker') || file === '' || plan_out === '') {
     throw new Error('Mutation plans need the breaks command and a file name.')
   }
   if (file === null) return null
-  if (['plan-out', 'steps', 'from', 'count', 'tries', 'only', 'rare'].some(flag)) {
+  if (sites_from !== null && (flag('plan-in') || !flag('tries'))) {
+    throw new Error('Use --sites-from with --tries and without --plan-in.')
+  }
+  if (['steps', 'from', 'count', 'only', 'rare'].some(flag) ||
+      (sites_from === null && (flag('plan-out') || flag('tries')))) {
     throw new Error('The saved plan already chooses the places, steps and runs.')
   }
   return read_plan(readFileSync(file, 'utf8'), seeds_known)
@@ -104,7 +112,8 @@ async function reach(): Promise<void> {
   const lost: number[] = []
   const seeds = Array.from({ length: count }, (_, at) => from + at)
   await share_out<number, number[]>({
-    file: import.meta.path, args: ['reach', '--worker', '--steps', String(steps_count)],
+    file: import.meta.path, args: ['reach', '--worker', '--steps', String(steps_count),
+      ...exploration],
     pieces: seeds, count: workers_count, work_ms_max, given,
     told: (seed, told) => {
       if (told === null) lost.push(seed)
@@ -165,7 +174,8 @@ type Tried = {
   readonly unfinished?: boolean
 }
 
-const args_all = ['--worker', '--steps', String(steps_count), ...flag('missed') ? ['--missed'] : []]
+const args_all = ['--worker', '--steps', String(steps_count), ...exploration,
+  ...flag('missed') ? ['--missed'] : []]
 
 // `shaken`: how often chance was asked once more before the run, so that all its messages take
 // other times and it goes another course, with the same steps.
@@ -317,9 +327,11 @@ function trials_made(
   saved: ReturnType<typeof replayed> | null,
 ): Trial[] {
   if (saved !== null || plan_out !== null || flag('paired')) {
-    const trial = saved ?? paired(reachable, look.met, from, count, tries_max)
+    const redraw = saved !== null && sites_from !== null
+    const trial = redraw ? seeds_for(saved.map(({ at }) => at), look.met, from, tries_max)
+      : saved ?? paired(reachable, look.met, from, count, tries_max)
     const sample =
-      plan ??
+      (redraw ? null : plan) ??
       freeze(
         marks.breaks,
         in_order(marks.breaks),
@@ -331,7 +343,9 @@ function trials_made(
       )
     if (plan_out !== null) writeFileSync(plan_out, JSON.stringify(sample), { flag: 'wx' })
     console.log(`Sample ${sample.id} of ${trial.length} distinct breaks.`)
-    if (saved !== null) {
+    if (redraw) {
+      console.log(`Sites from ${plan!.id}, up to ${tries_max} activating seeds per site.`)
+    } else if (saved !== null) {
       const lost = saved.reduce(
         (n, { at, seeds }) => n + seeds.filter((seed) => !look.met.get(at)?.includes(seed)).length,
         0,

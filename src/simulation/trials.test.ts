@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { empty_tally, freeze, paired, read_plan, replayed, sample_id, total_of } from './trials'
+import {
+  empty_tally, freeze, paired, read_plan, replayed, sample_id, seeds_for, total_of,
+} from './trials'
 import { differences, type Difference } from './world/trace'
 import { marked, type Break } from './yink/instrument'
 
@@ -14,6 +16,20 @@ test('paired trials use distinct places and do not depend on worker completion o
   expect(places).toEqual([1, 2, 3, 4])
   expect(() => paired(places, new Map(), 37, 5, 2)).toThrow()
   expect(paired([1], new Map(), 37, 1, 2)).toEqual([{ at: 1, seeds: [] }])
+})
+
+test('changing the generator keeps all sites and redraws only from newly eligible runs', () => {
+  const met = new Map([[1, [9, 8, 7]], [2, [8]]])
+  const first = paired([1, 2, 3], met, 7, 3, 2)
+  const sites = first.map(({ at }) => at)
+  expect(seeds_for(sites, met, 7, 2)).toEqual(first)
+  met.delete(2)
+  met.set(3, [9, 9])
+  const next = seeds_for(sites, met, 7, 2)
+  expect(next.map(({ at }) => at)).toEqual(sites)
+  expect(next.find(({ at }) => at === 1)).toEqual(first.find(({ at }) => at === 1))
+  expect(next.find(({ at }) => at === 2)?.seeds).toEqual([])
+  expect(next.find(({ at }) => at === 3)?.seeds).toEqual([9])
 })
 
 test('two packs can number the same break differently, but another seed changes the sample', () => {
