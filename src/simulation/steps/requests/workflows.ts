@@ -7,7 +7,12 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { clean, yours } from '../boards'
-import { read_once, row_made, type Asked, type Left, type Row, type Rule } from './watch'
+import { removed_workflow } from './lists'
+import { plays_of, runs_max } from './plays'
+import { record, record_check, untouched_check, Versions } from './receipts'
+import {
+  read_began_ms, read_once, row_made, type Asked, type Left, type Row, type Rule,
+} from './watch'
 
 export const path_workflows = '/api/workflows'
 type Schedule = {
@@ -19,12 +24,15 @@ type Workflow = {
   schedule: Schedule | null; thinking?: Thinking | null; fallback?: Thinking | null
 }
 type Thinking = { agent: string; model: string; effort: string | null }
-type Run = { id: string; workflow: string; board: string; cause: string; phase: string }
+type Run = {
+  id: string; workflow: string; board: string; cause: string; phase: string
+  request_id: string; outcome: unknown
+}
 type State = { workflows: Workflow[]; runs: Run[] }
 
 async function listed(world: World): Promise<State | null> {
   const state = await read_once(world, path_workflows) as State | null
-  if (state?.workflows === undefined) return null
+  if (!Array.isArray(state?.workflows) || !Array.isArray(state?.runs)) return null
   runs_counted(world, state.runs)
   return state
 }
@@ -46,7 +54,7 @@ const read: SlotRead = async (world, name) => {
   if (field === 'on') return found.schedule?.on ?? false
   if (field === 'times') return found.schedule === null ? null : times(found.schedule)
   if (field === 'thinking' || field === 'fallback') return found[field] ?? null
-  return found[field as 'name' | 'recipe' | 'done_means']
+  return found[field as 'name' | 'recipe' | 'done_means' | 'board']
 }
 
 export const workflows_row: Row = {
@@ -55,7 +63,9 @@ export const workflows_row: Row = {
     ({ id, place: '', text: `${name} ${recipe}` })) ?? [],
 }
 
-const fields = ['name', 'recipe', 'done_means', 'times', 'on', 'thinking', 'fallback'] as const
+const fields = [
+  'name', 'recipe', 'done_means', 'board', 'times', 'on', 'thinking', 'fallback',
+] as const
 const words = (text: unknown) => typeof text === 'string' ? text.trim() : unsure
 
 // One that names no agent gets the first that has the model.
@@ -70,9 +80,11 @@ const kept_of = (thinking: unknown) => {
   return { agent, model, effort }
 }
 
-function left({ json }: Asked, id: string, board?: string): Left[] {
+function values({ json, bound, url }: Asked) {
   const { name, recipe, done_means, schedule, scheduled, thinking, fallback } = json
+  const board = bound ? url.searchParams.get('session') : json.board
   const held: Partial<Record<typeof fields[number], unknown>> = {
+    ...(json.action === 'add' && typeof board === 'string' && { board }),
     ...(name !== undefined && { name: clean(name) }),
     ...(recipe !== undefined && { recipe: words(recipe) }),
     ...(done_means !== undefined && { done_means: clean(done_means) }),
@@ -89,7 +101,11 @@ function left({ json }: Asked, id: string, board?: string): Left[] {
     held.times = times(schedule)
     held.on ??= (schedule as Partial<Schedule>).on ?? true
   }
-  return Object.entries(held).map(([field, value]) =>
+  return held
+}
+
+function left(asked: Asked, id: string, board?: string): Left[] {
+  return Object.entries(values(asked)).map(([field, value]) =>
     ({ name: `workflow ${id} ${field}`, value, read, ...(board !== undefined && { board }) }))
 }
 
@@ -102,13 +118,59 @@ function sets(_: World, asked: Asked): Left[] {
 }
 
 function makes(world: World, asked: Asked, answer: Json): Left[] {
+  // The promise of a Play includes the workflow itself. Register its board with the ordinary
+  // write ledger so omitting both workflow and run is not mistaken for a deletion. A real
+  // removal, including a deletion whose acknowledgement was lost, already updates that ledger.
+  const { action, id } = asked.json
+  const run = answer.run
+  if (action === 'play' && typeof id === 'string' && record(run) &&
+      run.workflow === id && typeof run.board === 'string') {
+    return [{ name: `workflow ${id} board`, value: run.board, board: run.board, read }]
+  }
   const workflow = answer.workflow as Workflow | undefined
-  if (asked.json.action !== 'add' || workflow === undefined) return []
+  if (action !== 'add' || typeof workflow?.id !== 'string') return []
   row_made(world, workflows_row, workflow.id, asked)
   return left(asked, workflow.id, workflow.board)
 }
 
-export const workflow_rules: readonly Rule[] = [{ path: path_workflows, sets, makes }]
+const versions = new Versions()
+
+function kept(row: Json): Json {
+  const schedule = row.schedule as Schedule | null
+  return {
+    ...row, on: schedule?.on ?? false, times: schedule == null ? null : times(schedule),
+    thinking: row.thinking ?? null, fallback: row.fallback ?? null,
+  }
+}
+
+function receipt(world: World, asked: Asked, answer: Json): void {
+  const { action, id, key } = asked.json
+  const state = answer.state as Json
+  if (Array.isArray(state?.runs)) runs_counted(world, state.runs)
+  if (action === 'remove' && typeof id === 'string') removed_workflow(world, id, state)
+  // Only an unbound reply lists every board. A successful change advances the version by one.
+  const before = asked.bound ? [] :
+    versions.before(asked.server, state?.version, state?.workflows, action === 'change')
+  if (action === 'play') {
+    record_check(world, 'play workflow', { workflow: id, cause: `play:${key}` }, answer.run,
+      { rows: state?.runs })
+    if (typeof id === 'string' && typeof key === 'string' &&
+        !world.slots.away && !world.release_older()) {
+      plays_of(world).accepted(world, id, key, answer.run, asked.server, world.clock.elapsed_ms())
+    }
+    return
+  }
+  if (action !== 'add' && action !== 'change') return
+  const wanted = { ...values(asked), id: action === 'change' ? id : undefined }
+  const what = `${action} workflow`
+  record_check(world, what, wanted, answer.workflow, { rows: state?.workflows }, kept)
+  const was = before.find((row) => row.id === id)
+  if (was !== undefined && record(answer.workflow)) {
+    untouched_check(world, what, fields, wanted, kept(was), kept(answer.workflow))
+  }
+}
+
+export const workflow_rules: readonly Rule[] = [{ path: path_workflows, sets, makes, receipt }]
 
 const date_of = (world: World, days: number) =>
   new Date(world.mac.date_ms() + days * 24 * 3600_000).toISOString().slice(0, 10)
@@ -196,12 +258,11 @@ export async function runs_check(world: World): Promise<void> {
 
 // Those that ended, each with its workflow, as they were told last.
 const ended = new WeakMap<World, Map<string, string>>()
-const kept_max = 64
 // Where as many as are kept were told of since the last look: older ones gave way then, also when
 // there are fewer by now.
 const crowded = new WeakSet<World>()
 export function runs_counted(world: World, runs: readonly unknown[]): void {
-  if (runs.length >= kept_max) crowded.add(world)
+  if (runs.length >= runs_max) crowded.add(world)
 }
 
 // A run that ended is told of as long as its workflow is there, and while there are not too many.
@@ -209,6 +270,10 @@ export async function runs_kept_check(world: World): Promise<void> {
   const state = await listed(world)
   if (state === null) return
   const gave_way = crowded.delete(world)
+  if (world.server && !world.release_older() && !world.slots.away && !world.steps_waiting) {
+    plays_of(world).read(world, state.workflows, state.runs, world.server,
+      read_began_ms(world, path_workflows), gave_way)
+  }
   const now = new Map(state.runs.map(({ id, workflow }) => [id, workflow]))
   for (const [id, workflow] of ended.get(world) ?? []) {
     const there = state.workflows.some((one) => one.id === workflow)

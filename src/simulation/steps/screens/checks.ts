@@ -203,6 +203,7 @@ async function same_check(world: World, page: Page, fresh: Page): Promise<void> 
   for (let at = 0; at < looks_max; at += 1) {
     if (page.program.gone || fresh.program.gone) return
     found = differences(shown_read(page), shown_read(fresh))
+    world.comparison('fresh page')
     if (found.length === 0) return
     await settled(world, patience_ms / looks_max)
   }

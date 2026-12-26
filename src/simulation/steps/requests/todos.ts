@@ -8,13 +8,15 @@ import { unsure, type SlotRead } from '../../world/slots'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import { boards_list, clean, yours } from '../boards'
+import { suggestion_check, suggestion_limits } from './lists'
+import { record, record_check, untouched_check, Versions } from './receipts'
 import { read_once, row_made, type Asked, type Left, type Row, type Rule } from './watch'
 
 export const path_todos = '/api/todos'
-const fields = ['title', 'note', 'status', 'due_date'] as const
+const fields = ['title', 'note', 'status', 'due_date', 'project', 'key'] as const
 type Todo = {
   id: string; title: string; note: string | null; status: 'suggested' | 'open' | 'done'
-  due_date: string | null; project: string | null; board: string | null
+  due_date: string | null; project: string | null; board: string | null; key: string | null
 }
 
 const listed = async (world: World) =>
@@ -29,8 +31,12 @@ const read: SlotRead = async (world, name) => {
 
 export const todos_row: Row = {
   kind: 'to-do', order: 'newest first',
-  read: async (world) => (await listed(world) ?? []).map(({ id, title, note }) =>
-    ({ id, place: '', text: `${title} ${note}` })),
+  read: async (world) => {
+    const items = await listed(world)
+    if (!Array.isArray(items)) return []
+    suggestion_limits(world, items)
+    return items.map(({ id, title, note }) => ({ id, place: '', text: `${title} ${note}` }))
+  },
 }
 
 // Those the person wrote or took up. What an agent only suggests goes by itself after a week.
@@ -52,14 +58,32 @@ const keyed_of = (world: World): Map<unknown, unknown> => {
 // As Yink keeps words of several lines, and a day.
 const note_kept = (note: unknown) => typeof note !== 'string' ? null
   : note.replace(/\r\n?/g, '\n').trim() || null
-const day_kept = (day: unknown) => day === '' ? null : day
+const cleared = (value: unknown) => value === '' ? null : value
+
+// What a new item, a repeated add and a partial edit promise, independent of the returned item.
+// An agent's project comes from its board. An explicit empty project moves a personal item out.
+function values({ json, bound }: Asked, repeated = false) {
+  const { action, title, note, due_date, status, project, key } = json
+  if (action === 'update') return {
+    title: title === undefined ? undefined : clean(title),
+    note: note === undefined ? undefined : note_kept(note),
+    due_date: cleared(due_date), status, project: cleared(project),
+  }
+  const none = repeated ? undefined : null
+  return {
+    title: clean(title), note: note_kept(note) ?? none, due_date: cleared(due_date) ?? none,
+    status: 'open', key: typeof key === 'string' ? key.trim().toLowerCase() : null,
+    project: bound ? undefined : cleared(project) ?? null,
+  }
+}
 
 const left = (id: unknown, held: Partial<Record<typeof fields[number], unknown>>): Left[] =>
   Object.entries(held).filter(([, value]) => value !== undefined)
     .map(([field, value]) => ({ name: `to-do ${id} ${field}`, value, read }))
 
-function sets(world: World, { by, json }: Asked): Left[] {
-  const { action, title, note, due_date, status, key } = json
+function sets(world: World, asked: Asked): Left[] {
+  const { by, json } = asked
+  const { action, status, key } = json
   if (action === 'add' && keyed_of(world).has(key)) {
     const same = keyed_of(world).get(key)
     return fields.map((field) => ({ name: `to-do ${same} ${field}`, value: unsure, read }))
@@ -72,29 +96,40 @@ function sets(world: World, { by, json }: Asked): Left[] {
   if (action === 'keep') taken_of(world).add(id)
   if (action === 'update' && status !== undefined) taken_of(world).add(id)
   if (action !== 'update' || !taken_of(world).has(id)) return []
-  return left(id, {
-    title: title === undefined ? undefined : clean(title),
-    note: note === undefined ? undefined : note_kept(note),
-    due_date: due_date === undefined ? undefined : day_kept(due_date), status,
-  })
+  return left(id, values(asked))
 }
 
 // One added with the key of one that is there is that one, with what was left out kept.
 function makes(world: World, asked: Asked, answer: Json): Left[] {
-  const { action, title, note, due_date, key } = asked.json
+  const { action, key } = asked.json
   const item = answer.item as Todo | undefined
-  if (action !== 'add' || item === undefined) return []
+  if (action !== 'add' || typeof item?.id !== 'string') return []
   if (typeof key === 'string') keyed_of(world).set(key, item.id)
   taken_of(world).add(item.id)
   if (answer.deduped !== true) row_made(world, todos_row, item.id, asked)
-  const none = answer.deduped === true ? undefined : null
-  return left(item.id, {
-    title: clean(title), note: note_kept(note) ?? none, due_date: day_kept(due_date) ?? none,
-    status: 'open',
-  })
+  return left(item.id, values(asked, answer.deduped === true))
 }
 
-export const todo_rules: readonly Rule[] = [{ path: path_todos, sets, makes }]
+const versions = new Versions()
+
+function receipt(world: World, asked: Asked, answer: Json): void {
+  const { action, id } = asked.json
+  const state = answer.state as Json | undefined
+  const list = asked.bound ? undefined : { rows: state?.items }
+  if (list && typeof id === 'string') suggestion_check(world, action, id, answer, list.rows)
+  const before = asked.bound ? [] :
+    versions.before(asked.server, state?.version, state?.items, answer.changed === true)
+  if (action !== 'add' && action !== 'update') return
+  const wanted = values(asked, answer.deduped === true)
+  const item = answer.item
+  const what = `${action} to-do`
+  record_check(world, what, { ...wanted, id: action === 'update' ? id : undefined }, item, list)
+  if (!record(item)) return
+  const was = before.find((row) => row.id === item.id)
+  if (was !== undefined) untouched_check(world, what, fields, wanted, was, item)
+}
+
+export const todo_rules: readonly Rule[] = [{ path: path_todos, sets, makes, receipt }]
 
 function day(world: World, prng: Prng): string {
   const day_ms = 24 * 3600_000

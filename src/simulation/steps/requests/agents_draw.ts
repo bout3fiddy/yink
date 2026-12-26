@@ -7,6 +7,7 @@ import type { Json } from '../../agents/commands'
 import type { Controls } from '../../agents/edit_kinds'
 import { ledger_of, type Agent } from '../../agents/ledger'
 import { pick, pick_weighted } from '../../outside/chance'
+import { rich } from '../../pen/drawing'
 import { kind_make, kinds } from '../../pen/kinds'
 import type { Prng } from '../../prng'
 import type { Step } from '../../world/step'
@@ -58,7 +59,7 @@ const works: Step = {
 
 type Scene = {
   base_sequence: number
-  records: { id: string; typeName: string; type?: string; meta?: unknown }[]
+  records: (Json & { id: string; typeName: string; type?: string; meta?: unknown })[]
   view_controls: Controls
   path: string
 }
@@ -176,10 +177,17 @@ async function edit_there(
     .map(({ placeholder, id }) => [placeholder, id]))
   const named = (value: unknown) => [...minted].reduce((text, [from, to]) =>
     text.replaceAll(`"${from}"`, `"${to}"`), JSON.stringify(value))
-  const wrong = adds.filter(({ id, type, meta }) => {
+  const wrong = adds.filter(({ id, type, meta, parentId, x, y, isLocked, props }) => {
     const now = scene.records.find((one) => one.id === minted.get(id))
-    return now === undefined || now.type !== type ||
-      !Bun.deepEquals(now.meta, JSON.parse(named(meta)))
+    if (now === undefined) return true
+    world.comparison('shape fields')
+    const { text, ...given } = props as Json
+    if (typeof text === 'string') given.richText = rich(text)
+    const parent = minted.get(String(parentId)) ?? parentId
+    return now.type !== type || now.parentId !== parent || now.x !== x || now.y !== y ||
+      now.isLocked !== (isLocked ?? false) || !Bun.deepEquals(now.meta, JSON.parse(named(meta))) ||
+      Object.entries(given).some(([key, value]) =>
+        !Bun.deepEquals((now.props as Json)?.[key], value))
   })
   const { controls } = scene.view_controls
   const same = chosen === undefined || Bun.deepEquals(controls, chosen)

@@ -4,6 +4,7 @@
 
 import type { Answer, Browser } from './browser'
 import { names_look } from './names'
+import { needed, type Recovery } from './recovery'
 import { whole_check } from './whole'
 import type { Recorded, World } from './world'
 
@@ -77,23 +78,36 @@ export const said_of = ({ json, text }: Answer): unknown => !text.includes(unope
 
 // Asks each address, about each of a few boards. What does not answer soon, waits to be told of
 // something, and is not a view.
-export async function views_read(world: World, browser: Browser): Promise<View> {
+export async function views_read(
+  world: World, browser: Browser, recovery?: Recovery,
+): Promise<View> {
+  const { server } = world
+  const well = () => world.serving() && !world.slots.away && !world.disturbed &&
+    !world.release_older() && world.server === server && world.steps_waiting === 0
+  const check = recovery && browser === world.stage && well() ? recovery : null
+  const seen = check ? new Map<string, Answer | null>() : null
   const begun = { last: world.asked.at(-1), date_ms: world.mac.date_ms() }
   const { json } = await browser.ask('/api/sessions')
   const boards = ((json?.sessions ?? []) as { id: string }[]).slice(0, boards_max)
   const view = new Map<string, unknown>()
   const { closed, boardless, answers, first } = learnt(world)
   const read = async (address: string) => {
-    const patience_ms = answers.has(address) ? again_ms_max : answer_ms_max
+    const patience_ms = answers.has(address) || check?.needs_time(address)
+      ? again_ms_max : answer_ms_max
     const late = new Promise<null>((done) => void world.clock.after(patience_ms, null,
       () => done(null)))
     const answer = await Promise.race([browser.ask(address), late])
     if (answer?.ok) answers.add(address)
     return answer
   }
-  for (const address of addresses(world)) {
-    if (closed.has(address)) continue
+  const paths = addresses(world)
+  // An endpoint can disappear from the product or say it no longer accepts GET. Keep asking
+  // for the ones a person still needs. Leave all other discovery and caching alone.
+  for (const address of check ? new Set([...paths, ...needed]) : paths) {
+    const required = seen && needed.includes(address)
+    if (!required && closed.has(address)) continue
     const plain = await read(address)
+    if (required) seen.set(address, plain)
     if (plain?.status === 405) closed.add(address)
     if (plain?.ok && plain.json !== null) {
       view.set(address, said_of(plain))
@@ -112,6 +126,7 @@ export async function views_read(world: World, browser: Browser): Promise<View> 
       if (answer === null || answer.status === 405 || answer.status === 404) break
     }
   }
+  if (check && seen && well()) check.check(world, seen)
   begun_of.set(view, begun)
   return view
 }
@@ -201,10 +216,10 @@ export function views_differ(before: View, after: View): Map<string, [unknown, u
 const latest_asks_max = 20
 
 // All that the person is told.
-export async function told(world: World): Promise<View> {
+export async function told(world: World, recovery?: Recovery): Promise<View> {
   const { json } = await world.stage.ask('/api/sessions')
   const boards = ((json?.sessions ?? []) as unknown[]).length
   const asks = Math.min(latest_asks_max, 2 + Math.ceil(boards / 2))
   for (let count = 0; count < asks; count += 1) await world.stage.ask('/api/latest')
-  return views_read(world, world.stage)
+  return views_read(world, world.stage, recovery)
 }

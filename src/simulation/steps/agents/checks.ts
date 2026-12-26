@@ -14,12 +14,11 @@ import {
 } from './causes'
 import { flows_read, type Flows, type Run } from './flows'
 import {
-  answerable, asks_left, chat_read, ended, open, question_answered, there, type Chat,
+  answerable, asks_left, chat_read, ended, open, question_answered, requests_kept, there, type Chat,
 } from './life'
+import { result_check } from './outcomes'
 import { receivers_rest } from './receivers'
 
-// As many requests as a board keeps: it lets the oldest go for new ones.
-const requests_kept = 64
 // How long is waited, in all a little more than the time after which Yink itself takes an agent's
 // program that says nothing for stuck.
 const waits_ms = [500, 3000, 20_000, 60_000, 180_000, 660_000, 300_000, 120_000]
@@ -166,6 +165,7 @@ function answer_check(world: World, ledger: Ledger, answer: Answer, chats: Board
     ...(chat.messages ?? []).map(({ text }) => text)]
   const asked = items.filter(({ id }) => ids.includes(id))
   const count = said.reduce((sum, text) => sum + text.split(mark.word).length - 1, 0)
+  if (said.length > 0) world.comparison('agent answer')
   const about = `${program.name} ${program.pid} said ${mark.word} (${end}) at ${at_ms} ms, for ${
     ids.join(' ')}, on ${agent.board}\n${JSON.stringify(asked).slice(0, 2500)}`
   if (count > 1) {
@@ -228,6 +228,8 @@ async function flows_check(world: World, ledger: Ledger, chats: Boards): Promise
   const now_ms = world.mac.date_ms()
   const causes = new Set<string>()
   for (const run of flows.runs) {
+    result_check(world, run, chats.get(run.board)?.items?.find((item) =>
+      item.request_id === run.request_id))
     const about = JSON.stringify(run).slice(0, 1500)
     const cause = `${run.workflow} ${run.cause}`
     if (causes.has(cause)) {

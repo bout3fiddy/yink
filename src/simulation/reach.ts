@@ -2,12 +2,14 @@
 // of the runs, and their files are put together afterwards (gate.ts).
 
 import { assert } from '../shared/assert'
+import type { Compared } from './world/comparisons'
 import type { Line, Marked } from './yink/instrument'
 import { reached } from './yink/pack'
 
 // What some of the runs came to, as one computer writes it.
 export type Share = {
   readonly count: number
+  readonly compared?: Compared
   readonly steps: number
   readonly found: readonly FoundIn[]
   readonly not_simulated: readonly string[]

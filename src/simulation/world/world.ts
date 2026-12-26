@@ -23,6 +23,7 @@ import { Asked } from './asked'
 import { Browser, type BrowserKind } from './browser'
 import { crowded_watch } from './crowded'
 import type { Effect, Json } from './effects'
+import type { Comparison } from './comparisons'
 import { Findings, key_of, type Finding } from './findings'
 import { Kinds } from './kinds'
 import { handed_look } from './names'
@@ -77,10 +78,10 @@ export type Recorded = {
 
 type Sighting = { reader: Person; mark: Mark; at_ms: number; where: string }
 
-export function json_of(body: Uint8Array | null): Json | null {
+export function json_of(body: Uint8Array | null, limit = body_read_max): Json | null {
   // Spaces and the sign of UTF-8 may stand before it: Yink reads it all the same.
   const start = body?.find((byte) => ![0x20, 0x0a, 0x0d, 0x09, 0xef, 0xbb, 0xbf].includes(byte))
-  if (body === null || body.length > body_read_max || start !== 0x7b) return null
+  if (body === null || body.length > limit || start !== 0x7b) return null
   try {
     return JSON.parse(new TextDecoder().decode(body)) as Json
   } catch {
@@ -98,6 +99,7 @@ export class World {
   readonly place: Install
   readonly marks: Marks
   readonly findings = new Findings()
+  readonly compared = new Set<Comparison>()
   readonly slots: Slots
   readonly log: string[] = []
   // The one whose computer it is, on the computer itself.
@@ -392,6 +394,12 @@ export class World {
   note(line: string): void {
     if (this.log.length >= log_lines_max) return
     this.log.push(`${(this.clock.elapsed_ms() / 1000).toFixed(3)}s #${this.step} ${line}`)
+  }
+
+  // An old release can be present at the start of a run or after a rollback. Like findings,
+  // count a comparison only while checking this release.
+  comparison(name: Comparison): void {
+    if (!this.compared.has(name) && !this.release_older()) this.compared.add(name)
   }
 
   // Null when it was found before. What an earlier release does wrong is noted only, but for what

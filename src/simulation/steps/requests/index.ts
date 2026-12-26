@@ -4,6 +4,7 @@
 import type { Kit } from '../../world/run'
 import type { Step } from '../../world/step'
 import { agents_draw_steps } from './agents_draw'
+import { approval_rules } from './approvals'
 import { between_steps } from './between'
 import { claim_steps } from './claims'
 import { cut_short_steps } from './cut_short'
@@ -12,6 +13,7 @@ import { every_field_steps } from './every_field'
 import { feed_steps, feeds_check } from './feeds'
 import { film_steps, films_check } from './films'
 import { file_steps, pictures_check } from './files'
+import { filing_rules } from './filing'
 import { given_up_steps } from './given_up'
 import { heard_check } from './heard'
 import { heavy_steps } from './heavy'
@@ -21,6 +23,7 @@ import { many_steps } from './many'
 import { names_server_steps } from './names_server'
 import { other_way_steps } from './other_ways'
 import { pages_opened, picture_steps } from './pictures'
+import { revision_rules } from './revisions'
 import { room_steps } from './rooms'
 import { again_setup, again_steps } from './sent_again'
 import { settings_rules, settings_steps } from './settings'
@@ -38,8 +41,16 @@ import {
   runs_check, runs_kept_check, workflow_rules, workflow_steps, workflows_row,
 } from './workflows'
 
-const rules = [...todo_rules, ...workflow_rules, ...settings_rules, ...signal_rules,
-  ...take_rules]
+const rules = [
+  ...approval_rules,
+  ...filing_rules,
+  ...revision_rules,
+  ...todo_rules,
+  ...workflow_rules,
+  ...settings_rules,
+  ...signal_rules,
+  ...take_rules,
+]
 const rows = [todos_row, workflows_row]
 
 // What anybody may do in a calm moment, of all parts of the run.

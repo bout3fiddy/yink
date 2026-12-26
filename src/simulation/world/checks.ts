@@ -7,6 +7,7 @@ import { Calmly } from './calmly'
 import { key_of } from './findings'
 import { idle_check } from './idle'
 import { gone_with_program, place_key } from './moves'
+import { Recovery } from './recovery'
 import { remains_check } from './remains'
 import { settled, waited, type Check } from './run'
 import type { Step } from './step'
@@ -31,7 +32,10 @@ const devices_chance = 0.25
 const calmly_chance = 0.35
 
 // What a quiet time is used for: what must hold, and what must work.
-export type Looked = { readonly checks: readonly Check[]; readonly calm_steps: readonly Step[] }
+export type Looked = {
+  readonly checks: readonly Check[]; readonly calm_steps: readonly Step[]
+  readonly explore?: Step | undefined
+}
 
 export async function quiet(world: World, prng: Prng, looked: Looked): Promise<void> {
   world.quiet = true
@@ -75,7 +79,7 @@ async function quiet_time(world: World, prng: Prng, looked: Looked): Promise<voi
   if (prng.chance(idle_chance) && ended) await idle_check(world, prng)
   if (prng.chance(devices_chance)) await devices_check(world, prng)
   await held_check(world, prng, checks)
-  if (ended) await calm(world, prng, looked.calm_steps)
+  if (ended) await calm(world, prng, looked.calm_steps, calm_steps_count, looked.explore)
   else world.note(`${world.steps_waiting} steps still wait`)
   if (await restart_check(world, prng)) await held_check(world, prng, checks)
 }
@@ -98,6 +102,7 @@ export async function calm(
   prng: Prng,
   steps: readonly Step[],
   steps_count = calm_steps_count,
+  explore?: Step,
 ): Promise<void> {
   if (steps.length === 0) return
   world.calm = true
@@ -126,7 +131,7 @@ export async function calm(
   }
   for (let count = 0; count < steps_count; count += 1) {
     if (count > 0 && world.clock.jobs_count > world.jobs_most) break
-    const step = pick_weighted(prng, often)
+    const step = count === steps_count - 1 && explore ? explore : pick_weighted(prng, often)
     for (const one of others_first(world, prng, steps, step)) await done(one)
     await done(step)
   }
@@ -183,6 +188,7 @@ async function devices_check(world: World, prng: Prng): Promise<void> {
   const other = await views_read(world, device)
   const moving = new Set(views_differ(first, await views_read(world, world.stage)).keys())
   const both = new Map([...first].filter(([view]) => other.has(view)))
+  if (both.size > 0) world.comparison('paired device')
   for (const [at, [here, there]] of views_differ(both, new Map([...other].filter(([view]) =>
     first.has(view))))) {
     const place = place_key(at)
@@ -354,11 +360,12 @@ const version_told = (view: View) =>
 
 // All that the person is told is the same after the program ended and began again. Whether it did.
 async function restart_check(world: World, prng: Prng): Promise<boolean> {
-  const first = await told(world)
+  const recovery = new Recovery()
+  const first = await told(world, recovery)
   await settled(world, 1500)
   const before_ms = world.mac.date_ms()
   const { agents_did } = world
-  const before = await views_read(world, world.stage)
+  const before = await views_read(world, world.stage, recovery)
   const moving = new Set([...views_differ(first, before).keys()].map(place_key))
   // An agent at work goes on drawing, whatever becomes of the board meanwhile.
   const draws = world.work_goes_on.some((goes_on) => goes_on())
@@ -383,7 +390,7 @@ async function restart_check(world: World, prng: Prng): Promise<boolean> {
   }
   await world.stage.open('/')
   await world.roads?.linked()
-  const after = await told(world)
+  const after = await told(world, recovery)
   await settled(world, 1500)
   // What was known to be wrong with the one before is right again.
   if (wrong !== null) return true
@@ -395,6 +402,7 @@ async function restart_check(world: World, prng: Prng): Promise<boolean> {
     return true
   }
   const going_on = unfinished(before, after)
+  if (before.size > 0 && after.size > 0) world.comparison('restart')
   const asked_for = meanwhile(world, before)
   const what = how === 'power' ? 'a power cut changes'
     : how === 'the computer' ? 'a restart of the computer changes' : 'restart changes'

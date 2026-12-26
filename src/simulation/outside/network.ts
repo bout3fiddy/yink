@@ -399,6 +399,8 @@ export class Network {
   // whoever looks on. A request and its answer come with the same `about`.
   on_request: ((from: Place, request: Request, about: Sent) => void) | null = null
   on_sent: ((to: Place, about: Sent, bytes: string | Uint8Array) => void) | null = null
+  // The HTTP body ended normally, including an empty reply. A broken stream never gets here.
+  on_sent_end: ((about: Sent) => void) | null = null
   // What is said on a live connection by whoever opened it.
   on_told: ((from: Place, to: Place, bytes: string | Uint8Array, url: string) => void) | null =
     null
