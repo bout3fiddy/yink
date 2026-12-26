@@ -5,7 +5,13 @@ import { assert } from './assert'
 
 export const agents_shown_max = 32
 
-const wordlike = /[\p{L}\p{N}_]/u
+const wordlike = /[\p{L}\p{N}\p{M}_]/u
+
+const prefix_cut = (text: string, lowered: string): number => {
+  let cut = 0
+  while (cut < text.length && text.slice(0, cut).toLowerCase().length < lowered.length) cut += 1
+  return cut
+}
 
 // The agent a message names, as the board spells it.
 export function addressed_to(text: string | undefined, names: readonly string[]): string | null {
@@ -15,12 +21,13 @@ export function addressed_to(text: string | undefined, names: readonly string[])
 
   if (!said.startsWith('@')) return null
 
-  const rest = said.slice(1).toLowerCase()
+  const rest = said.slice(1)
   let found: string | null = null
 
   for (const name of names) {
-    const after = rest.charAt(name.length)
-    const whole = rest.startsWith(name.toLowerCase()) && !wordlike.test(after)
+    const lower = name.toLowerCase()
+    const cut = prefix_cut(rest, lower)
+    const whole = rest.slice(0, cut).toLowerCase() === lower && !wordlike.test(rest.charAt(cut))
 
     // Of two names where one begins the other, the longer is the one written out.
     if (whole && name.length > (found?.length ?? 0)) found = name
@@ -47,7 +54,9 @@ export function address_set(text: string, names: readonly string[], name: string
   assert(name === null || names.includes(name), 'only an agent of this board is named')
   const held = addressed_to(text, names)
   const typing = address_matches(text, names).length > 0 || text === '@'
-  const said = held !== null ? text.trimStart().slice(held.length + 1) : typing ? '' : text
+  const rest = text.trimStart().slice(1)
+  const cut = held === null ? 0 : prefix_cut(rest, held.toLowerCase())
+  const said = held !== null ? rest.slice(cut) : typing ? '' : text
   const words = said.trimStart()
   assert(words.length <= text.length, 'addressing adds no words')
   return name === null ? words : `@${name} ${words}`

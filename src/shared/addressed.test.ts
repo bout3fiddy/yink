@@ -33,3 +33,13 @@ test('choosing a name addresses the message and keeps its words', () => {
   expect(address_set('@acme usd why?', names, null)).toBe('why?')
   expect(address_set('plain', names, null)).toBe('plain')
 })
+
+test('a Unicode agent name is matched whole, never as a shorter name', () => {
+  const unicode = ['İ', 'İstanbul']
+  expect(addressed_to('@İstanbul please review', unicode)).toBe('İstanbul')
+  expect(addressed_to('@İ please review', unicode)).toBe('İ')
+  expect(addressed_to('@İstan', unicode)).toBeNull()
+  expect(address_matches('@İstan', unicode)).toEqual(['İstanbul'])
+  expect(address_set('@İstanbul why?', unicode, 'İ')).toBe('@İ why?')
+  expect(addressed_to('@İx please', ['I'])).toBeNull()
+})
