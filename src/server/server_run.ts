@@ -34,7 +34,7 @@ import { direct_log_keep } from './direct_log'
 import { tally_keep } from './direct_tally'
 import { TelemetryStore } from './telemetry_store'
 import { SqliteFeedStore } from './sqlite_feed'
-import { VoiceKeep } from './voice_keep'
+import { VoiceKeep, voice_keep_current, voice_keep_install } from './voice_keep'
 import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
@@ -232,18 +232,18 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     on_fatal,
   }
   let server
-
+  const prior_keep = voice_keep_current()
   try {
     server = await server_start({ ...shared, port: options.port })
   } catch (error) {
     shared.feeds.close()
     file.close()
+    if (voice_keep_current() === shared.voice_keep) voice_keep_install(prior_keep)
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
     void wake.close().catch(on_fatal)
     registry.close()
     return { kind: 'port_busy' }
   }
-
   // Agents asleep have no process: the board keeps them on and starts one when it is asked.
   // Opened once the server listens so recovery wakes reach a live port and port_busy spawns none.
   new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()

@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { time_real } from '../shared/time'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { BoardRegistry } from './board_registry'
+import { multiplayer_route, type MultiplayerContext } from './http_multiplayer'
+import { pairing_create } from './pairing'
+
+const machine_key = '07'.repeat(32)
+let registry: BoardRegistry
+beforeEach(() => {
+  registry = BoardRegistry.open(registry_environment_simulated(time_real))
+})
+afterEach(() => {
+  registry.destroy()
+})
+async function decide(id: string, body: unknown): Promise<Response> {
+  const url = new URL(`http://board.test/api/multiplayer/draft/decide?session=${id}`)
+  const text = JSON.stringify(body)
+  const request = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+    body: text,
+  })
+  const ctx: MultiplayerContext = {
+    registry,
+    home: null,
+    owner: true,
+    guest: null,
+    secure: false,
+    pairing: pairing_create('127.0.0.1', 5173),
+  }
+  return multiplayer_route(request, url, ctx)
+}
+test('an approved guest draft never falls through to another agent', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const birch = registry.change_members(machine_key, id, 'Birch')
+  const cedar = registry.change_members(machine_key, id, 'Cedar')
+  if (typeof birch === 'string' || birch.member === null) throw new Error('member add failed')
+  if (typeof cedar === 'string' || cedar.member === null) throw new Error('member add failed')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: 'guest-sam',
+    guest_name: 'Sam',
+    agent: 'Birch',
+    text: 'Please review this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const proof = registry.membership_revision(machine_key, id)
+  expect(registry.change_members(machine_key, id, null, birch.member.id, proof)).toEqual({
+    member: null,
+  })
+  const body = { draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept' }
+  const refused = await decide(id, body)
+  expect(refused.status).toBe(409)
+  expect(lookup.board.events.chat().events).toHaveLength(0)
+  expect(lookup.board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+  const again = registry.change_members(machine_key, id, 'Birch')
+  if (typeof again === 'string') throw new Error('member add failed')
+  const accepted = await decide(id, body)
+  expect(accepted.status).toBe(200)
+  expect(lookup.board.events.chat().events.map((event) => event.text)).toEqual([
+    '@Birch Please review this',
+  ])
+})

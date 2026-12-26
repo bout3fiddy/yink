@@ -295,6 +295,10 @@ function guest_feature_watch(time: Time): () => void {
   return () => grant_end(grant)
 }
 
+function keeper_restore(installed: VoiceKeep | undefined, prior: VoiceKeep | null): void {
+  if (installed && voice_keep_current() === installed) voice_keep_install(prior)
+}
+
 export async function server_start(options: ServerOptions): Promise<Server<SocketData>> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
@@ -304,7 +308,8 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
   const work = options.work ?? new HttpWork()
   const answer = answer_create(options, page, fronted, guard, work)
   const prior_keep = voice_keep_current()
-  if (options.voice_keep) voice_keep_install(options.voice_keep)
+  const installed_keep = options.voice_keep
+  if (installed_keep) voice_keep_install(installed_keep)
 
   const server = await serve<SocketData>({
     port: options.port,
@@ -349,7 +354,7 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
         ),
     },
   }).catch((error: unknown) => {
-    voice_keep_install(prior_keep)
+    keeper_restore(installed_keep, prior_keep)
     throw error
   })
   const stop_watch = guest_feature_watch(registry.clock())
@@ -358,6 +363,7 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
   server.stop = (close_active?: boolean) => {
     stop_watch()
     unlisten()
+    keeper_restore(installed_keep, prior_keep)
     return stop(close_active)
   }
   return server

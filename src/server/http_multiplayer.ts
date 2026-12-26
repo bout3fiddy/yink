@@ -4,6 +4,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
+import { addressed_to } from '../shared/addressed'
 import { request_text_valid } from '../shared/whiteboard'
 import {
   board_draw_path,
@@ -534,6 +535,15 @@ function queue_accepted_draft(
   const composed = `${prefix}${approved_text}`
   if (!request_text_valid(composed)) {
     return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
+  }
+  if (draft.agent !== null) {
+    const labels = registry.members(board.session).map((member) => member.label)
+    const named = addressed_to(composed, labels)
+    if (named === null || named.toLowerCase() !== draft.agent.toLowerCase()) {
+      return json_error(
+        409, 'agent_gone', 'This draft can no longer be sent to the agent it names.',
+      )
+    }
   }
   const request_id = request_id_v7(now_ms)
   const shared = registry.managed(board.session)
