@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
-import { empty_tally, paired, sample_id, total_of } from './trials'
+import { empty_tally, freeze, paired, read_plan, replayed, sample_id, total_of } from './trials'
 import { differences, type Difference } from './world/trace'
-import type { Break } from './yink/instrument'
+import { marked, type Break } from './yink/instrument'
 
 test('paired trials use distinct places and do not depend on worker completion order', () => {
   const places = [1, 2, 3, 4]
@@ -24,6 +24,45 @@ test('two packs can number the same break differently, but another seed changes 
   expect(sample_id([a, b], [0, 1], [{ at: 0, seeds: [5] }], 80)).not.toBe(id)
   expect(sample_id([a, b], [0, 1], [{ at: 0, seeds: [3] }], 30)).not.toBe(id)
   expect(sample_id([a, a], [0, 1], [{ at: 1, seeds: [3] }], 80)).not.toBe(id)
+})
+
+test('a change outside the chosen sites also changes the product identifier', () => {
+  const product = (files: string[], value = 1) => {
+    const marks = marked(true, (file) => file.startsWith('app/'))
+    for (const file of files) marks.instrument(file, file === 'app/a' ? 'save()' : `send(${value})`)
+    return marks.source_id()
+  }
+  const one = product(['app/a', 'app/b'])
+  expect(product(['app/b', 'simulation', 'app/a'])).toBe(one)
+  expect(product(['app/a', 'app/b'], 2)).not.toBe(one)
+})
+
+test('a saved plan keeps the original choices and empty trials when file numbers move', () => {
+  const a: Break = { file: 'a', line: 12, kind: 'statement left out', text: 'save()', statement: 1 }
+  const b: Break = { ...a, file: 'b' }
+  const first = [{ at: 0, seeds: [8, 4] }, { at: 1, seeds: [] }]
+  const plan = freeze([a, b], [0, 1], first, 'one', 4, 80, 5)
+  const saved = read_plan(JSON.stringify(plan), 5)
+  const replay = replayed(saved, [b, a], [1, 0], 'one')
+  expect(replay).toEqual([{ at: 1, seeds: [8, 4] }, { at: 0, seeds: [] }])
+  expect(sample_id([b, a], [1, 0], replay, saved.steps)).toBe(plan.id)
+  expect(() => replayed(saved, [a, b], [0, 1], 'two')).toThrow()
+  expect(() => replayed(saved, [b, a], [0, 1], 'one')).toThrow()
+  expect(() => replayed(saved, [a], [0], 'one')).toThrow()
+  expect(() => replayed({ ...saved, steps: 81 }, [a, b], [0, 1], 'one')).toThrow()
+})
+
+test('a plan rejects repeated places, repeated runs and seeds outside its control pool', () => {
+  const plan = { format: 1, source: 'one', id: 'id', from: 4, steps: 80, pool: 5 }
+  const choose = { position: 0, seeds: [4] }
+  const load = (choices: unknown[]) => read_plan(JSON.stringify({ ...plan, choices }), 5)
+  expect(() => load([choose, choose])).toThrow()
+  expect(() => load([])).toThrow()
+  expect(() => load([null])).toThrow()
+  for (const seeds of [[5, 5], [3], [9], [4.5], ['4'], null]) {
+    expect(() => load([{ position: 0, seeds }])).toThrow()
+  }
+  expect(() => read_plan(JSON.stringify({ ...plan, choices: [choose] }), 6)).toThrow()
 })
 
 test('timeouts and trials left at the deadline stay in the denominator', () => {

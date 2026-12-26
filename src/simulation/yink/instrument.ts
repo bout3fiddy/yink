@@ -32,6 +32,8 @@ export type Break = Line & {
 
 export type Marked = {
   readonly instrument: Instrument
+  // Only for comparing mutation experiments on the same product, after packing all files.
+  readonly source_id: () => string
   // By number: `__reached[n]` counts how often a statement ran.
   readonly statements: Line[]
   // By number, from 1. What `probes_make` gives breaks the one whose number it is told.
@@ -190,7 +192,12 @@ export function marked(breaking: boolean, wanted: (file: string) => boolean): Ma
     made.set(file, { source, text })
     return text
   }
-  return { instrument, statements, breaks }
+  const source_id = () => {
+    const files = [...made.keys()].sort().map((file) =>
+      [file, Bun.hash(made.get(file)!.source).toString(36)])
+    return Bun.hash(JSON.stringify(files)).toString(36)
+  }
+  return { instrument, statements, breaks, source_id }
 }
 
 function edited(source: string, edits: Edit[]): string {

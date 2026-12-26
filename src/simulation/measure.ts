@@ -8,16 +8,21 @@
 //       others. With `--rare` only breaks like real bugs are made: what comes seldom goes wrong.
 //       With `--paired` take distinct places and choose seeds without timing them. Compare runs
 //       only on the same product with the same sample ID, steps and no unfinished trials.
+//       Use `--plan-out tmp/sample.json` on the first harness to save a paired sample. On another
+//       harness use `--plan-in tmp/sample.json` instead of any selection or step options.
 //       `--missed` gives the seed and first step boundary showing each observed difference.
 //   bun src/simulation/measure.ts met --count 100 --only src/server
 //       in how many places the runs reach, breaking it would have mattered there. The others are
 //       listed by `--lines`: the runs never came into a situation in which it does.
 
+import { readFileSync, writeFileSync } from 'node:fs'
 import { prng_named } from './outside/chance'
 import { given, memory_last, pieces_do, share_out } from './processes'
 import { in_order, statements_marked } from './reach'
 import { kits_all } from './steps/all'
-import { empty_tally, outcomes, paired, sample_id, total_of, type Outcome } from './trials'
+import {
+  empty_tally, freeze, outcomes, paired, read_plan, replayed, total_of, type Outcome,
+} from './trials'
 import { flag, number_after, word_after } from './world/options'
 import { plan_make, run } from './world/run'
 import { differences, traced, type Difference, type Trace } from './world/trace'
@@ -28,15 +33,30 @@ import {
 } from './yink/instrument'
 import { broken, met, reached, reached_size } from './yink/pack'
 
-const steps_count = number_after('steps') ?? 80
-const count = number_after('count') ?? 200
-const workers_count = number_after('workers') ?? 4
-const from = number_after('from') ?? 1
+const what = process.argv[2]
 const seeds_known = 60
+const plan_out = word_after('plan-out')
+const plan = supplied_plan()
+const steps_count = plan?.steps ?? number_after('steps') ?? 80
+const count = plan?.choices.length ?? number_after('count') ?? 200
+const workers_count = number_after('workers') ?? 4
+const from = plan?.from ?? number_after('from') ?? 1
 const tries_max = number_after('tries') ?? 12
 const only = word_after('only') ?? 'src/'
 const work_ms_max = 90_000
-const what = process.argv[2]
+
+function supplied_plan() {
+  const file = word_after('plan-in')
+  if (file === null && plan_out === null) return null
+  if (what !== 'breaks' || flag('worker') || file === '' || plan_out === '') {
+    throw new Error('Mutation plans need the breaks command and a file name.')
+  }
+  if (file === null) return null
+  if (['plan-out', 'steps', 'from', 'count', 'tries', 'only', 'rare'].some(flag)) {
+    throw new Error('The saved plan already chooses the places, steps and runs.')
+  }
+  return read_plan(readFileSync(file, 'utf8'), seeds_known)
+}
 
 // Yink with what counts and breaks it, as one process makes it for all: a number means the same
 // statement in each of them.
@@ -290,22 +310,49 @@ function like_a_bug({ breaks }: Marked, { met }: Look, at: number): boolean {
 
 // Which breaks to try, chosen by chance among all in what some run reaches, each with runs in which
 // it matters. The usual search favours fast runs. A paired experiment ignores CPU timing.
-function trials_made(look: Look, reachable: readonly number[], marks: Marked): Trial[] {
-  if (flag('paired')) {
-    const trial = paired(reachable, look.met, from, count, tries_max)
-    const id = sample_id(marks.breaks, in_order(marks.breaks), trial, steps_count)
-    console.log(`Sample ${id} of ${trial.length} distinct breaks.`)
+function trials_made(
+  look: Look,
+  reachable: readonly number[],
+  marks: Marked,
+  saved: ReturnType<typeof replayed> | null,
+): Trial[] {
+  if (saved !== null || plan_out !== null || flag('paired')) {
+    const trial = saved ?? paired(reachable, look.met, from, count, tries_max)
+    const sample =
+      plan ??
+      freeze(
+        marks.breaks,
+        in_order(marks.breaks),
+        trial,
+        marks.source_id(),
+        from,
+        steps_count,
+        seeds_known,
+      )
+    if (plan_out !== null) writeFileSync(plan_out, JSON.stringify(sample), { flag: 'wx' })
+    console.log(`Sample ${sample.id} of ${trial.length} distinct breaks.`)
+    if (saved !== null) {
+      const lost = saved.reduce(
+        (n, { at, seeds }) => n + seeds.filter((seed) => !look.met.get(at)?.includes(seed)).length,
+        0,
+      )
+      console.log(`${lost} saved seed and break pairs no longer activated. Trying them all.`)
+    }
     return trial.map(({ at, seeds }) => ({
-      at, seeds: seeds.map((seed) => ({ seed, trace: look.runs.get(seed)!.trace })),
-      keys: look.keys, did: [],
+      at,
+      seeds: seeds.map((seed) => ({ seed, trace: look.runs.get(seed)!.trace })),
+      keys: look.keys,
+      did: [],
     }))
   }
   return Array.from({ length: count }, (_, piece) => {
     const prng = prng_named(from + piece, 'break')
     const at = reachable[prng.below(reachable.length)]!
-    const seeds = [...look.met.get(at) ?? []].sort((a, b) => a - b)
+    const seeds = [...(look.met.get(at) ?? [])]
+      .sort((a, b) => a - b)
       .map((seed) => ({ seed, by: prng.fraction() ** look.runs.get(seed)!.work_ms }))
-      .sort((a, b) => b.by - a.by).slice(0, tries_max)
+      .sort((a, b) => b.by - a.by)
+      .slice(0, tries_max)
       .map(({ seed }) => ({ seed, trace: look.runs.get(seed)!.trace }))
     return { at, seeds, keys: look.keys, did: [] }
   })
@@ -349,17 +396,19 @@ class Tally {
 }
 
 async function breaks(): Promise<void> {
-  if (tries_max < 1) throw new Error('Trying a break needs at least one run.')
+  if (tries_max < 1 || count < 1) throw new Error('Need at least one break and one run.')
   const made = await changed(true)
+  const { marks } = made
+  const saved = plan && replayed(plan, marks.breaks, in_order(marks.breaks), marks.source_id())
   const look = await looked(made, seeds_known)
   if (look.runs.size !== seeds_known) throw new Error('Incomplete baseline for the breaks.')
   const reachable = reachable_in(made, look)
-  if (reachable.length === 0) throw new Error(`Nothing to break in ${only}.`)
+  if (reachable.length === 0 && !saved) throw new Error(`Nothing to break in ${only}.`)
   console.log(`${reachable.length} places to break in ${only}, in ${look.runs.size} runs. In ${
     reachable.filter((at) => look.met.has(at)).length} of them it matters in one of these runs.`)
   const until = Date.now() + (number_after('seconds') ?? 24 * 3600) * 1000
   const tally = new Tally(made.marks.breaks, look.given)
-  let trials = trials_made(look, reachable, made.marks)
+  let trials = trials_made(look, reachable, marks, saved)
   for (const { at } of trials.filter(({ seeds }) => seeds.length === 0)) {
     tally.told(at, 'unmet', null, '')
   }
