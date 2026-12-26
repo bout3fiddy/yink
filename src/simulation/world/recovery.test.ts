@@ -23,7 +23,7 @@ function trial() {
     recovery.check(world, seen)
     return world.not_simulated.has('unverified read of /api/todos')
   }
-  return { check, keys }
+  return { check, keys, recovery }
 }
 
 test('recovery requires a successful read, even with no previous records', () => {
@@ -54,4 +54,16 @@ test('a disabled feature owes no read and breaks the sequence of refusals', () =
   check(503)
   check(200)
   expect(keys).toEqual([])
+})
+
+test('a slow first read gets a full retry, a missing observation never counts as a timeout', () => {
+  const { check, keys, recovery } = trial()
+  check(null)
+  expect(recovery.needs_time('/api/todos')).toBe(true)
+  expect(recovery.needs_time('/api/sessions')).toBe(false)
+  expect(keys).toEqual([])
+  check(null)
+  expect(keys).toEqual(['read times out: /api/todos'])
+  check(200)
+  expect(recovery.needs_time('/api/todos')).toBe(false)
 })

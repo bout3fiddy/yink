@@ -92,7 +92,8 @@ export async function views_read(
   const view = new Map<string, unknown>()
   const { closed, boardless, answers, first } = learnt(world)
   const read = async (address: string) => {
-    const patience_ms = answers.has(address) ? again_ms_max : answer_ms_max
+    const patience_ms = answers.has(address) || check?.needs_time(address)
+      ? again_ms_max : answer_ms_max
     const late = new Promise<null>((done) => void world.clock.after(patience_ms, null,
       () => done(null)))
     const answer = await Promise.race([browser.ask(address), late])

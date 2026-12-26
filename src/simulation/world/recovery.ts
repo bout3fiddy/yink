@@ -32,6 +32,13 @@ const switched = new Set(['workflows', 'todos', 'follow'])
 // single interruption do not establish that a feature is broken.
 export class Recovery {
   private readonly refused = new Map<string, number>()
+  private readonly timed_out = new Set<string>()
+
+  // The short timeout used to discover views is insufficient to judge a read. Give a
+  // previously slow one the full wait used for known views on the next sweep.
+  needs_time(path: string): boolean {
+    return this.timed_out.has(path)
+  }
 
   check(world: Observer, seen: ReadonlyMap<string, Seen | null>): void {
     const flags = seen.get('/api/features')
@@ -41,14 +48,25 @@ export class Recovery {
       const missing = `unverified read of ${path}`
       if (switched.has(name) && on?.[name] !== true) {
         this.refused.delete(path)
+        this.timed_out.delete(path)
         if (on?.[name] !== false) world.not_simulated.add(missing)
         continue
       }
       const answer = seen.get(path)
       if (!answer) {
+        // Null means the timer fired. No entry means there was no observation.
+        if (answer === null && this.timed_out.has(path)) {
+          world.not_simulated.delete(missing)
+          world.comparison('Home reads')
+          world.finding('the board comes back', `read times out: ${path}`,
+            `Home got no answer from ${path}, even after a second, longer wait.`)
+          continue
+        }
+        if (answer === null) this.timed_out.add(path)
         world.not_simulated.add(missing)
         continue
       }
+      this.timed_out.delete(path)
       const { status, ok, json } = answer
       const first = this.refused.get(path)
       if (!ok && first === undefined) {

@@ -118,8 +118,17 @@ function sets(_: World, asked: Asked): Left[] {
 }
 
 function makes(world: World, asked: Asked, answer: Json): Left[] {
+  // The promise of a Play includes the workflow itself. Register its board with the ordinary
+  // write ledger so omitting both workflow and run is not mistaken for a deletion. A real
+  // removal, including a deletion whose acknowledgement was lost, already updates that ledger.
+  const { action, id } = asked.json
+  const run = answer.run
+  if (action === 'play' && typeof id === 'string' && record(run) &&
+      run.workflow === id && typeof run.board === 'string') {
+    return [{ name: `workflow ${id} board`, value: run.board, board: run.board, read }]
+  }
   const workflow = answer.workflow as Workflow | undefined
-  if (asked.json.action !== 'add' || typeof workflow?.id !== 'string') return []
+  if (action !== 'add' || typeof workflow?.id !== 'string') return []
   row_made(world, workflows_row, workflow.id, asked)
   return left(asked, workflow.id, workflow.board)
 }
@@ -137,6 +146,7 @@ function kept(row: Json): Json {
 function receipt(world: World, asked: Asked, answer: Json): void {
   const { action, id, key } = asked.json
   const state = answer.state as Json
+  if (Array.isArray(state?.runs)) runs_counted(world, state.runs)
   if (action === 'remove' && typeof id === 'string') removed_workflow(world, id, state)
   // Only an unbound reply lists every board. A successful change advances the version by one.
   const before = asked.bound ? [] :
