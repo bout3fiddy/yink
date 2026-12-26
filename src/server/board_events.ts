@@ -75,6 +75,9 @@ const delivery = (event: BoardEvent) => {
   return event.state === 'queued' ? 'exposed' : 'claimed'
 }
 
+const person_ask = (event: BoardEvent) =>
+  event.asked === undefined && event.agent_sent !== true && event.guest_name === undefined
+
 const review = (checked_ms: number | null | undefined, checked: boolean) => {
   if ((checked_ms !== null && checked_ms !== undefined) === checked) return 'unchanged'
   return checked ? 'check' : 'uncheck'
@@ -936,7 +939,7 @@ export class BoardEvents {
       if (index < 0) return 'full'
       retired = events.splice(index, 1)[0]
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
-      if (this.kept !== null && !retired.asked && retired.agent_sent !== true) {
+      if (this.kept !== null && person_ask(retired)) {
         kept = asks_kept_add(this.kept, retired)
       }
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))

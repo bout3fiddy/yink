@@ -69,7 +69,14 @@ export function yes_thread(
   for (const entry of entries) {
     if (entry.type === 'answer') open = answer_open(entry) ?? open
 
-    if (entry.type !== 'mine' || entry.workflow !== undefined || entry.agent_sent === true) continue
+    if (
+      entry.type !== 'mine' ||
+      entry.workflow !== undefined ||
+      entry.agent_sent === true ||
+      entry.guest_name !== undefined
+    ) {
+      continue
+    }
 
     const words = entry.text === null ? '' : lane_words(entry.text, names, lane_names)
     const replied = open === null ? null : yes_replied(open.asks, words)
@@ -105,6 +112,10 @@ export function yes_chat(chat: YesChat, locals: readonly Local[], lane: string |
 
 // Whether a message was thumbs alone and nothing is wrong with it: the thumbs then say it all.
 export function yes_only(mine: Mine, rest: string | undefined): boolean {
+  if (mine.workflow !== undefined || mine.agent_sent === true || mine.guest_name !== undefined) {
+    return false
+  }
+
   const carried =
     mine.include_sketch ||
     mine.selected_count !== undefined ||

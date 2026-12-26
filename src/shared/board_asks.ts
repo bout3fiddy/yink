@@ -95,7 +95,10 @@ export function ask_title(event: Pick<BoardEvent, 'title' | 'heard' | 'text'>): 
 }
 
 export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from_ms): AskState {
-  assert(event.asked === undefined && event.agent_sent !== true, 'only the person asks')
+  assert(
+    event.asked === undefined && event.agent_sent !== true && event.guest_name === undefined,
+    'only the person asks',
+  )
 
   if (!event_state_terminal(event.state)) {
     return event.question !== undefined && event.question.chosen === undefined
@@ -129,7 +132,10 @@ export type AskKept = {
 export const asks_kept_max = 4096
 
 export function ask_kept(event: BoardEvent): AskKept {
-  assert(event.asked === undefined && event.agent_sent !== true, 'only the person asks')
+  assert(
+    event.asked === undefined && event.agent_sent !== true && event.guest_name === undefined,
+    'only the person asks',
+  )
   assert(event_state_terminal(event.state), 'an ask is kept once it has ended')
   const kept: AskKept = {
     ...ask_named(event),
@@ -207,7 +213,8 @@ export function board_asks(
   assert(board_id_pattern.test(board), 'asks are of a board')
   assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   const persons = events.filter(
-    (event) => event.asked === undefined && event.agent_sent !== true,
+    (event) =>
+      event.asked === undefined && event.agent_sent !== true && event.guest_name === undefined,
   )
   const held = new Set(persons.map((event) => event.id))
   const answers = new Map(answers_latest(persons, [], joined).map((one) => [one.request!.id, one]))
@@ -309,7 +316,8 @@ export function asks_by_day(
 export function ask_times(events: readonly BoardEvent[], kept: readonly AskKept[]): number[] {
   assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   const persons = events.filter(
-    (event) => event.asked === undefined && event.agent_sent !== true,
+    (event) =>
+      event.asked === undefined && event.agent_sent !== true && event.guest_name === undefined,
   )
   const held = new Set(persons.map((event) => event.id))
   const times = [

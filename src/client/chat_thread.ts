@@ -43,6 +43,8 @@ export type Mine = {
   readonly workflow?: WorkflowMark;
 
   readonly agent_sent?: true;
+
+  readonly guest_name?: string;
   readonly include_sketch: boolean;
   readonly cropped?: true;
 
@@ -319,6 +321,7 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     text: retired ? (item.text ?? "Interpret my sketch") : item.text,
     ...(item.workflow && { workflow: item.workflow }),
     ...(item.agent_sent && { agent_sent: true }),
+    ...(item.guest_name !== undefined && { guest_name: item.guest_name }),
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
     ...(item.pictures_count !== undefined && {
