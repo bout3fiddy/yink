@@ -8,6 +8,7 @@
 //       others. With `--rare` only breaks like real bugs are made: what comes seldom goes wrong.
 //       With `--paired` take distinct places and choose seeds without timing them. Compare runs
 //       only on the same product with the same sample ID, steps and no unfinished trials.
+//       `--missed` gives the seed and first step boundary showing each observed difference.
 //   bun src/simulation/measure.ts met --count 100 --only src/server
 //       in how many places the runs reach, breaking it would have mattered there. The others are
 //       listed by `--lines`: the runs never came into a situation in which it does.
@@ -19,7 +20,7 @@ import { kits_all } from './steps/all'
 import { empty_tally, outcomes, paired, sample_id, total_of, type Outcome } from './trials'
 import { flag, number_after, word_after } from './world/options'
 import { plan_make, run } from './world/run'
-import { trace_parts, traced, type Trace } from './world/trace'
+import { differences, traced, type Difference, type Trace } from './world/trace'
 import type { World } from './world/world'
 import { packs_of, texts_make, type Packs, type Texts } from './yink/install'
 import {
@@ -129,7 +130,7 @@ type Trial = {
   readonly at: number
   readonly seeds: readonly { readonly seed: number; readonly trace: Trace }[]
   readonly keys: readonly string[]
-  readonly did: readonly (keyof Trace)[]
+  readonly did: readonly Difference[]
   readonly unfinished?: boolean
 }
 // What came of it: what the run with this seed said, or null when none noticed anything. Then
@@ -139,19 +140,19 @@ type Tried = {
   readonly at: number
   readonly noticed: string | null
   readonly seed: number
-  readonly did: readonly (keyof Trace)[]
+  readonly did: readonly Difference[]
   readonly left: Trial['seeds']
   readonly unfinished?: boolean
 }
 
-const args_all = ['--worker', '--steps', String(steps_count)]
+const args_all = ['--worker', '--steps', String(steps_count), ...flag('missed') ? ['--missed'] : []]
 
 // `shaken`: how often chance was asked once more before the run, so that all its messages take
 // other times and it goes another course, with the same steps.
 async function run_traced(packs: Packs, seed: number, shaken = 0) {
   let trace: (() => Trace) | null = null
   const { findings } = await run_one(packs, seed, (world) => {
-    trace = traced(world)
+    trace = traced(world, shaken === 0 && flag('missed'))
     for (let count = 0; count < shaken; count += 1) world.network.prng.fraction()
   })
   return { findings, trace: trace!() as Trace }
@@ -201,7 +202,7 @@ async function breaks_worker(): Promise<void> {
   await pieces_do(async (trial: Trial, part_begins): Promise<Tried> => {
     const { at, seeds, keys, did: before } = trial
     let unfinished = trial.unfinished ?? false
-    const did = new Set(before)
+    const did = [...before]
     const chance: string[] = []
     const { seed: first } = seeds[0]!
     for (const [count, { seed, trace: whole }] of seeds.entries()) {
@@ -210,7 +211,7 @@ async function breaks_worker(): Promise<void> {
           at,
           noticed: null,
           seed: first,
-          did: [...did],
+          did,
           unfinished,
           left: seeds.slice(count),
         }
@@ -232,9 +233,9 @@ async function breaks_worker(): Promise<void> {
         }
         chance.push(key)
       }
-      for (const part of trace_parts) if (trace[part] !== whole[part]) did.add(part)
+      differences(did, seed, whole, trace)
     }
-    return { at, noticed: null, seed: first, did: [...did], unfinished, left: [] }
+    return { at, noticed: null, seed: did[0]?.seed ?? first, did, unfinished, left: [] }
   })
 }
 
@@ -383,7 +384,11 @@ async function breaks(): Promise<void> {
         }
         if (told.unfinished) return tally.told(at, 'unfinished', seed, 'The simulation failed.')
         if (did.length === 0) return tally.told(at, 'idle', seed, '')
-        tally.told(at, 'missed', seed, `otherwise: ${did.join(', ')}`)
+        const where = did.map(({ part, seed: run, before_step }) => {
+          const when = before_step === null ? 'at the end' : `before step ${before_step}`
+          return `${part} in seed ${run} ${when}`
+        })
+        tally.told(at, 'missed', seed, `otherwise: ${where.join(', ')}`)
       },
     })
     trials = next

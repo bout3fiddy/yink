@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { empty_tally, paired, sample_id, total_of } from './trials'
+import { differences, type Difference } from './world/trace'
 import type { Break } from './yink/instrument'
 
 test('paired trials use distinct places and do not depend on worker completion order', () => {
@@ -34,4 +35,23 @@ test('timeouts and trials left at the deadline stay in the denominator', () => {
     noticed: 2, missed: 1, idle: 1, unmet: 1, unfinished: 1, unstarted: 2,
   })
   expect(() => total_of(kinds, 5)).toThrow()
+})
+
+test('a missed change names the seed that showed it and the earliest differing snapshot', () => {
+  const first = { told: 'one', shown: 'one' }
+  const next = { told: 'two', shown: 'two' }
+  const original = { ...next, kept: 'same', steps: [first, next] }
+  const seen: Difference[] = []
+  differences(seen, 1, original, original)
+  expect(seen).toEqual([])
+  const changed = { ...next, told: 'other' }
+  differences(seen, 2, original, { ...original, ...changed, steps: [first, changed] })
+  differences(seen, 3, original, {
+    ...original, told: 'other', shown: 'different', kept: 'missing', steps: [first],
+  })
+  expect(seen).toEqual([
+    { part: 'told', seed: 2, before_step: 2 },
+    { part: 'shown', seed: 3, before_step: 2 },
+    { part: 'kept', seed: 3, before_step: null },
+  ])
 })
