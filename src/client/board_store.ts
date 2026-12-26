@@ -33,7 +33,9 @@ import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { kept_json, kept_read, kept_write } from './kept'
 import { page_generation } from './page_generation'
-import { pending_from_json, strokes_hold, strokes_take, type Pending } from './page_hold'
+import {
+  pending_from_json, strokes_hold, strokes_restore, strokes_take, type Pending,
+} from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
@@ -160,8 +162,89 @@ function board_uri(role: Role, session: string, renders: boolean) {
 }
 
 // One board session's room. The sync library adds its own `sessionId` for this connection.
+type Saved = { key: string; name: string; pending: Pending | null; primed: boolean }
+type SaveRef = { current: Saved | null }
+
+function take_saved(held: SaveRef, screen: 'draw' | 'guest', session: string): Saved {
+  const key = screen === 'draw' ? session : `guest:${session}`
+  const name = `strokes.${key}`
+  const prior = held.current
+  if (prior?.key === key) return prior
+  const pending = strokes_take(key) ?? kept_read(name, (t) => pending_from_json(kept_json(t)))
+  const saved = { key, name, pending, primed: false }
+  held.current = saved
+  return saved
+}
+
+function restore_saved(socket: TLPersistentClientSocket<object, object>, saved: Saved): void {
+  if (saved.pending?.store === undefined) return
+  const stop = socket.onReceiveMessage((message) => {
+    if ((message as { type?: unknown }).type !== 'connect') return
+    const restored = strokes_restore(saved.pending!)
+    if (restored === null) return
+    stop()
+    saved.primed = restored
+  })
+}
+
+function push_stream<T extends object>(socket: T, stream: string | undefined, saved: Saved): T {
+  if (stream !== undefined) {
+    Object.defineProperty(socket, 'pushStoreId', { configurable: true, value: stream })
+    restore_saved(socket as TLPersistentClientSocket<object, object>, saved)
+  }
+  return socket
+}
+
+function use_connect(
+  uri: string, renders: boolean, loading: BoardLoading, saved: SaveRef,
+  screen: 'draw' | 'guest', session: string, schema: ReturnType<typeof useTLSchemaFromUtils>,
+  socket: { current: StagedSocket | null },
+) {
+  return useMemo(() => {
+    // As the sync library builds its own connection, with its two names for this page.
+    return (query: { sessionId: string; storeId: string }) => {
+      const address = new URL(uri)
+      address.searchParams.set('sessionId', query.sessionId)
+      address.searchParams.set('storeId', query.storeId)
+      const held = take_saved(saved, screen, session)
+      const stream = held.pending?.store
+
+      // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
+      if (renders) {
+        const direct = push_stream(
+          watched(new ClientWebSocketAdapter(() => road_socket(address.href))),
+          stream, held,
+        ) as Socket & { pushStoreId?: string }
+        return direct
+      }
+
+      // Only an empty page asks for the drawing in parts: its first connection.
+      const first = first_address(address, screen, session)
+      let phase: 'first' | 'reconnect' = 'first'
+      const plain = new ClientWebSocketAdapter(async () => {
+        const href = phase === 'first' ? first.href : address.href
+        phase = 'reconnect'
+        return road_socket(href)
+      })
+
+      const join = screen === 'draw' && gzip && sdk.getTlsyncProtocolVersion
+        ? new SyncJoin(
+          first, schema.serialize(), sdk.getTlsyncProtocolVersion(), stream ?? uniqueId(),
+        )
+        : undefined
+      const staged = push_stream(
+        watched(new StagedSocket(plain, after_paint, loading.whole, join)), stream, held,
+      )
+      socket.current = staged
+      loading.finish = () => staged.finish()
+      return staged
+    }
+  }, [uri, renders, loading, session, screen, schema])
+}
+
 export function use_board_store(screen: 'draw' | 'guest', session: string) {
   const renders = screen === 'draw' && local_editor
+  const saved = useRef<Saved | null>(null)
   const uri = board_uri('draw', session, renders)
   // With a current user the canvas would write a record of them on every opening.
   const { reads, asset_store } = use_canvas_media(session)
@@ -177,36 +260,7 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
     }),
     [uri],
   )
-  const connect = useMemo(() => {
-    // As the sync library builds its own connection, with its two names for this page.
-    return (query: { sessionId: string; storeId: string }) => {
-      const address = new URL(uri)
-      address.searchParams.set('sessionId', query.sessionId)
-      address.searchParams.set('storeId', query.storeId)
-
-      // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
-      if (renders) {
-        return watched(new ClientWebSocketAdapter(() => road_socket(address.href)))
-      }
-
-      // Only an empty page asks for the drawing in parts: its first connection.
-      const first = first_address(address, screen, session)
-      let phase: 'first' | 'reconnect' = 'first'
-      const plain = new ClientWebSocketAdapter(async () => {
-        const href = phase === 'first' ? first.href : address.href
-        phase = 'reconnect'
-        return road_socket(href)
-      })
-
-      const join = screen === 'draw' && gzip && sdk.getTlsyncProtocolVersion
-        ? new SyncJoin(first, schema.serialize(), sdk.getTlsyncProtocolVersion(), uniqueId())
-        : undefined
-      const staged = watched(new StagedSocket(plain, after_paint, loading.whole, join))
-      socket.current = staged
-      loading.finish = () => staged.finish()
-      return staged
-    }
-  }, [uri, renders, loading, session, screen, schema])
+  const connect = use_connect(uri, renders, loading, saved, screen, session, schema, socket)
   // The board speaks to the local editor over this connection only to ask it to render something.
   const heard = useMemo(
     () => (data: unknown) => (renders ? render_heard(session, data) : undefined),
@@ -225,8 +279,10 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   useLayoutEffect(() => {
     if (store) prepare_page(store, screen, session)
   }, [store, screen, session])
-  useEffect(() => (store ? store_watched(store, socket.current, session, screen) : undefined),
-    [store, session, screen])
+  useEffect(() => {
+    if (!store) return undefined
+    return store_watched(store, socket.current, take_saved(saved, screen, session))
+  }, [store, session, screen])
   return board
 }
 
@@ -259,17 +315,12 @@ function put_pending(store: TLStore, pending: Pending): void {
     return
   }
 }
-function store_watched(
-  store: TLStore, socket: StagedSocket | null, session: string, screen: 'draw' | 'guest',
-) {
+function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
-  const key = screen === 'draw' ? session : `guest:${session}`
-  const name = `strokes.${key}`
-  const saved = strokes_take(key) ?? kept_read(name, (t) => pending_from_json(kept_json(t)))
-  kept_write(name, '')
-  if (saved !== null) put_pending(store, saved)
-  return strokes_hold(key, (run) => store.listen(run), (p) =>
-    kept_write(name, p === null ? '' : JSON.stringify(p)))
+  kept_write(saved.name, '')
+  if (saved.pending !== null && !saved.primed) put_pending(store, saved.pending)
+  return strokes_hold(saved.key, (run) => store.listen(run), (p) =>
+    kept_write(saved.name, p === null ? '' : JSON.stringify(p)))
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.

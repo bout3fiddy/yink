@@ -20,22 +20,45 @@ export function page_held(): boolean {
 
 export type RecordLike = { id: string; typeName: string; [key: string]: unknown }
 type Pair = [RecordLike, RecordLike]
-export type Pending = { added: RecordLike[]; updated: Pair[]; removed: RecordLike[] }
+export type PendingPush = { clock: number; diff: Record<string, unknown> }
+export type Pending = {
+  added: RecordLike[]; updated: Pair[]; removed: RecordLike[]
+  store?: string; pushes?: PendingPush[]
+}
 type Client = {
   speculativeChanges?: { added?: unknown; updated?: unknown; removed?: unknown }
-  pendingPushRequests?: unknown[]; unsentChanges?: { nextDiff?: unknown }
+  pendingPushRequests?: { clientClock?: unknown; diff?: unknown }[]
+  unsentChanges?: { nextDiff?: unknown }
+  pushStoreId?: string
   isConnectedToRoom?: boolean; socket?: { onReceiveMessage?: (run: () => void) => () => void }
 }
-const kept = new Map<string, Pending>(), unacked = new Set<string>()
+const kept = new Map<string, Pending>()
 const current = (): Client | null => (globalThis as { tlsync?: Client | null }).tlsync ?? null
 const is_record = (v: unknown): v is RecordLike =>
   v !== null && typeof v === 'object' && !Array.isArray(v) &&
-  typeof (v as RecordLike).id === 'string' && typeof (v as RecordLike).typeName === 'string'
+  typeof (v as RecordLike).id === 'string' && (v as RecordLike).id !== '__proto__' &&
+  typeof (v as RecordLike).typeName === 'string'
 const records = (g: unknown): RecordLike[] =>
   g !== null && typeof g === 'object' ? Object.values(g).filter(is_record) : []
 const pairs = (g: unknown): Pair[] =>
   g !== null && typeof g === 'object' ? Object.values(g).flatMap((x) =>
     Array.isArray(x) && is_record(x[0]) && is_record(x[1]) ? [[x[0], x[1]] as Pair] : []) : []
+const plain = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v)
+const network_diff = (v: unknown): v is Record<string, unknown> => plain(v) &&
+  Object.entries(v).every(([id, op]) => Array.isArray(op) && (
+    op[0] === 'put' ? op.length === 2 && is_record(op[1]) && op[1].id === id :
+    op[0] === 'patch' ? op.length === 2 && plain(op[1]) :
+    op[0] === 'remove' && op.length === 1))
+const push_store = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-zA-Z0-9_-]{21}$/.test(v)
+const push_clock = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+function pushes_read(value: unknown): PendingPush[] {
+  return (Array.isArray(value) ? value : []).flatMap((p) =>
+    plain(p) && push_clock(p.clock) && network_diff(p.diff)
+      ? [{ clock: p.clock, diff: p.diff }] : [])
+}
 function unsent(client: Client | null): boolean {
   const d = client?.speculativeChanges; if (d === undefined) return true
   return [d.added, d.updated, d.removed].some(
@@ -45,13 +68,18 @@ export const strokes_unsent = (): boolean => unsent(current())
 function watch(session: string, client: Client | null): void {
   const d = client?.speculativeChanges; if (d === undefined) return
   const added = records(d.added), updated = pairs(d.updated), removed = records(d.removed)
-  if (added.length + updated.length + removed.length > 0) {
-    return void (unacked.add(session), kept.set(session, { added, updated, removed }))
-  }
   const busy = (client?.pendingPushRequests?.length ?? 0) > 0 ||
     client?.unsentChanges?.nextDiff != null
-  if (busy || (client?.isConnectedToRoom === false && unacked.has(session))) return
-  unacked.delete(session); kept.delete(session)
+  if (added.length + updated.length + removed.length === 0 && !busy) {
+    return void kept.delete(session)
+  }
+  const store = push_store(client?.pushStoreId) ? client.pushStoreId : undefined
+  const pushes = pushes_read((client?.pendingPushRequests ?? []).map((p) =>
+    ({ clock: p?.clientClock, diff: p?.diff })))
+  kept.set(session, {
+    added, updated, removed,
+    ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
+  })
 }
 export function strokes_hold(
   session: string, listen?: (run: () => void) => () => void,
@@ -76,11 +104,29 @@ export function strokes_take(session: string): Pending | null {
   const p = kept.get(session) ?? null
   strokes_dropped(session); return p
 }
-export function strokes_dropped(session: string): void {
-  kept.delete(session); unacked.delete(session)
-}
+export function strokes_dropped(session: string): void { kept.delete(session) }
 export function pending_from_json(value: unknown): Pending | null {
   if (value === null || typeof value !== 'object') return null
-  const v = value as Partial<Pending>
-  return { added: records(v.added), updated: pairs(v.updated), removed: records(v.removed) }
+  const v = value as Partial<Pending>, store = push_store(v.store) ? v.store : undefined
+  const pushes = pushes_read(v.pushes)
+  return {
+    added: records(v.added), updated: pairs(v.updated), removed: records(v.removed),
+    ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
+  }
+}
+
+export function strokes_restore(pending: Pending): boolean | null {
+  const client = current()
+  if (!client || !push_store(pending.store) || client.pushStoreId !== pending.store) return false
+  const by = <T extends { id: string }>(rows: T[]) =>
+    Object.fromEntries(rows.map((r) => [r.id, r]))
+  client.speculativeChanges = {
+    added: by(pending.added),
+    updated: Object.fromEntries(pending.updated.map((pair) => [pair[1].id, pair])),
+    removed: by(pending.removed),
+  }
+  client.pendingPushRequests = (pending.pushes ?? []).map((p) => ({
+    type: 'push', clientClock: p.clock, diff: p.diff,
+  }))
+  return true
 }
