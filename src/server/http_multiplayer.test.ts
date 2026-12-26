@@ -121,3 +121,39 @@ test('an approved draft stays deliverable on a board with one linked agent', asy
   expect(accepted.status).toBe(200)
   expect(lookup.board.events.poll().map((event) => event.text)).toEqual(['Please review this'])
 })
+
+async function post_chat(id: string, body: string): Promise<Response | undefined> {
+  const url = new URL(`http://board.test/api/multiplayer/chat?session=${id}`)
+  const request = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+    body,
+  })
+  const ctx: MultiplayerContext = {
+    registry,
+    home: null,
+    owner: true,
+    guest: null,
+    secure: false,
+    pairing: pairing_create('127.0.0.1', 5173),
+  }
+  try {
+    return await multiplayer_route(request, url, ctx)
+  } catch {
+    return undefined
+  }
+}
+
+test('a non-string chat text is refused with 400 invalid_text', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const refused = await post_chat(id, '{"text":{"toString":null}}')
+  expect(refused?.status).toBe(400)
+  const body = refused === undefined ? {} : await refused.json()
+  expect((body as { code?: string }).code).toBe('invalid_text')
+  const posted = await post_chat(id, '{"text":"hello"}')
+  expect(posted?.status).toBe(200)
+  const empty = await post_chat(id, '{"text":""}')
+  expect(empty?.status).toBe(400)
+})

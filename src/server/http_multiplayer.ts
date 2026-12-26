@@ -350,7 +350,12 @@ async function people_chat_route(
   const kind = ctx.guest !== null ? 'guest' : 'owner'
   const author_id = ctx.guest?.id ?? null
   const author_name = ctx.guest?.name ?? (profile_name_read(ctx.home, ctx.home_file) || 'Owner')
-  const text_raw = String(text ?? '')
+  let text_raw = ''
+  try {
+    text_raw = String(text ?? '')
+  } catch {
+    text_raw = ''
+  }
   const posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw)
   if (posted === null) return json_error(400, 'invalid_text', 'Write a plain non-empty message.')
 
