@@ -4,10 +4,39 @@
 
 import type { Json } from '../../world/effects'
 import { unsure } from '../../world/slots'
-import type { World } from '../../world/world'
+import { json_of, type World } from '../../world/world'
 
 export type Observer = Pick<World, 'finding' | 'comparison'>
 const rule = 'a receipt matches the change'
+
+// A workflow list can be 2 MiB and its changed record is sent alongside it. Read only replies
+// to observed writes this far. A chunk can end in the middle of a character or JSON token.
+export const receipt_bytes_max = 4 * 1024 * 1024
+export class ReceiptBody {
+  private readonly chunks: Uint8Array[] = []
+  private size = 0
+
+  add(chunk: Uint8Array): void {
+    this.size += chunk.length
+    if (this.size <= receipt_bytes_max) this.chunks.push(chunk)
+    else this.chunks.length = 0
+  }
+
+  read(world: Pick<World, 'finding' | 'not_simulated'>, path: string): Json | null {
+    if (this.size > receipt_bytes_max) {
+      world.not_simulated.add(`large receipt for ${path}`)
+      return null
+    }
+    const body = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks)
+    const got = json_of(body, receipt_bytes_max)
+    if (got === null) {
+      world.finding(rule, `missing receipt: ${path}`,
+        `Yink accepted a write at ${path} without returning a readable result.`,
+        `The complete answer had ${this.size} bytes.`)
+    }
+    return got
+  }
+}
 
 export const record = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

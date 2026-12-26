@@ -358,8 +358,10 @@ export class Exchange {
 
   // Brings an answer back: whole when it is ready at once, in pieces when it is still being made.
   private carry_back(answer: Response, about: Sent, listener: Listener): void {
-    if (answer.body === null) this.made = 'whole'
-    else {
+    if (answer.body === null) {
+      this.made = 'whole'
+      this.network.on_sent_end?.(about)
+    } else {
       this.reader = answer.body.getReader()
       void this.read(about, listener)
     }
@@ -397,6 +399,7 @@ export class Exchange {
       this.made = 'broken'
     }
     network.clock.cancel(this.silent)
+    if (this.made === 'whole') network.on_sent_end?.(about)
     bring()
   }
 

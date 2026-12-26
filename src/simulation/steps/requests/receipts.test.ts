@@ -2,20 +2,47 @@ import { expect, test } from 'bun:test'
 import type { Comparison } from '../../world/comparisons'
 import { unsure } from '../../world/slots'
 import { Approvals, approved_words, type Draft } from './approvals'
-import { record_check, untouched_check, Versions } from './receipts'
+import { ReceiptBody, receipt_bytes_max, record_check, untouched_check, Versions } from './receipts'
 import { Revisions } from './revisions'
 
 function observer() {
   const keys: string[] = []
   const compared = new Set<Comparison>()
   return {
-    keys, compared, comparison: (name: Comparison) => compared.add(name),
+    keys, compared, not_simulated: new Set<string>(),
+    comparison: (name: Comparison) => compared.add(name),
     finding: (_: string, key: string) => {
       keys.push(key)
       return null
     },
   }
 }
+
+test('a complete write response can span chunks, even in the middle of a character', () => {
+  const watch = observer()
+  const reply = new ReceiptBody()
+  const wanted = { name: '手', list: 'a'.repeat(110_000) }
+  const body = Buffer.from(JSON.stringify(wanted))
+  const cut = body.indexOf('手') + 1
+  reply.add(body.subarray(0, cut))
+  reply.add(body.subarray(cut))
+  expect(reply.read(watch, '/write')).toEqual(wanted)
+  expect(watch.keys).toEqual([])
+})
+
+test('empty or invalid completed receipts fail and a size limit is reported separately', () => {
+  const watch = observer()
+  for (const text of ['', 'null', '[]', '{']) {
+    const reply = new ReceiptBody()
+    reply.add(Buffer.from(text))
+    expect(reply.read(watch, '/write')).toBeNull()
+  }
+  const large = new ReceiptBody()
+  large.add(new Uint8Array(receipt_bytes_max + 1))
+  expect(large.read(watch, '/write')).toBeNull()
+  expect(watch.keys).toEqual(Array(4).fill('missing receipt: /write'))
+  expect([...watch.not_simulated]).toEqual(['large receipt for /write'])
+})
 
 test('a change can be wrong even when every reader sees the same record', () => {
   const watch = observer()

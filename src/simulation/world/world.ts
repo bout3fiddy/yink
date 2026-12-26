@@ -78,10 +78,10 @@ export type Recorded = {
 
 type Sighting = { reader: Person; mark: Mark; at_ms: number; where: string }
 
-export function json_of(body: Uint8Array | null): Json | null {
+export function json_of(body: Uint8Array | null, limit = body_read_max): Json | null {
   // Spaces and the sign of UTF-8 may stand before it: Yink reads it all the same.
   const start = body?.find((byte) => ![0x20, 0x0a, 0x0d, 0x09, 0xef, 0xbb, 0xbf].includes(byte))
-  if (body === null || body.length > body_read_max || start !== 0x7b) return null
+  if (body === null || body.length > limit || start !== 0x7b) return null
   try {
     return JSON.parse(new TextDecoder().decode(body)) as Json
   } catch {
