@@ -252,6 +252,7 @@ export class Flick {
   }
 
   go_home() {
+    if (this.finger !== -1) this.pulled = true
     this.settle()
     this.x.to = 0
     this.run()

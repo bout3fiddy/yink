@@ -161,3 +161,68 @@ test('a press dropped while the button is off cannot record after it returns', a
     }
   }
 })
+
+test('an abandoned press cannot tap when the button returns', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { VoiceButton } = await import('./chat_voice')
+  const prior: [string, PropertyDescriptor | undefined][] = []
+  const write = (name: string, value: unknown) => {
+    prior.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  }
+  write('document', doc)
+  write('getComputedStyle', () => ({ getPropertyValue: () => '0ms' }))
+  write('window', Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }))
+  write('navigator', { vibrate() {} })
+  write('requestAnimationFrame', () => 0)
+  write('cancelAnimationFrame', () => {})
+  write('IS_REACT_ACT_ENVIRONMENT', true)
+  const state = { on: true, sounding: false, presses: 0 }
+  const voice = {
+    get holdable() { return state.on },
+    get blocked() { return !state.on },
+    get sounding() { return state.sounding },
+    raw: false, phase: 'idle', open: false, flicks: true, locked: false, away: false,
+    pill: { current: null }, primed: {}, sounds: () => state.sounding,
+    hold() {}, lock() {}, release() {}, away_set() {}, discard() {},
+    press: () => { state.presses += 1 },
+  }
+  let button: { props: Record<string, (event: never) => void> } | null = null
+  function Harness() {
+    button = VoiceButton({ voice: voice as never }) as never
+    return null
+  }
+  const root = createRoot(new StubNode() as unknown as Element)
+  const render = () => act(async () => {
+    root.render(createElement(Harness))
+    await Promise.resolve()
+  })
+  const fire = (kind: string, pointerId: number) => {
+    button!.props[`onPointer${kind}`]?.({
+      type: `pointer${kind}`, pointerId, clientX: 300, clientY: 0, timeStamp: 40,
+      button: 0, isPrimary: true, currentTarget: new StubNode(),
+    } as never)
+  }
+  try {
+    await render()
+    fire('Down', 1)
+    state.on = false
+    await render()
+    state.on = true
+    await render()
+    fire('Up', 1)
+    button!.props.onClick!({ detail: 1 } as never)
+    expect(state.presses).toBe(0)
+    fire('Down', 2)
+    fire('Up', 2)
+    button!.props.onClick!({ detail: 1 } as never)
+    expect(state.presses).toBe(1)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [name, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
