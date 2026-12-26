@@ -878,13 +878,13 @@ function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
       ) : (
         <YesRows.Provider value={{ text: entry.text, rows: yes_rows(entry, yes, props) }}>
           <DrawnReplies.Provider value={drawn_of(entry, yes, props)}>
-          <AnswerMessage
-            answer={entry}
-            agents={props.named}
-            onOpenCanvas={props.onOpenCanvas}
-            stop={props.stop}
-            {...(props.actions && { actions: props.actions })}
-          />
+            <AnswerMessage
+              answer={entry}
+              agents={props.named}
+              onOpenCanvas={props.onOpenCanvas}
+              stop={props.stop}
+              {...(props.actions && { actions: props.actions })}
+            />
           </DrawnReplies.Provider>
         </YesRows.Provider>
       )}

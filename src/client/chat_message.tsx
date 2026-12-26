@@ -65,13 +65,13 @@ export function AnswerText({ text }: { text: string }) {
   return (
     <Places.Provider value={pinned?.comments ?? []}>
       <DrawnReplies.Provider value={drawn?.text === text ? drawn : null}>
-      <div className="chat-text">
-        {blocks.map((block, index) => (
-          <BlockView key={index} block={block} />
-        ))}
-        {listed && <SlipComments comments={pinned.comments} />}
-        {rows}
-      </div>
+        <div className="chat-text">
+          {blocks.map((block, index) => (
+            <BlockView key={index} block={block} />
+          ))}
+          {listed && <SlipComments comments={pinned.comments} />}
+          {rows}
+        </div>
       </DrawnReplies.Provider>
     </Places.Provider>
   )

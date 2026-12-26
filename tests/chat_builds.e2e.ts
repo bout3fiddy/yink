@@ -83,7 +83,7 @@ async function shot(page: Page, name: string) {
 }
 
 test('an agent builds an answer the person sets and sends', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, bound, cli }) => {
+  await board_pad(browser, async ({ ipad, bound, cli, origin }) => {
     const polled = async () => {
       let event: { id: string; text?: string } | undefined
       await expect
@@ -119,6 +119,10 @@ test('an agent builds an answer the person sets and sends', async ({ browser }) 
     await expect(seen.getByText('Still needs a choice')).toBeVisible()
     expect(await layout_faults(ipad)).toEqual([])
     await shot(ipad, '1-waits')
+    // A switch's words line up with the label of the field under it.
+    const left_of = async (words: string) => (await seen.getByText(words).boundingBox())!.x
+    const apart = (await left_of('Adds $10 a night')) - (await left_of('Anything else'))
+    expect(Math.abs(apart)).toBeLessThan(1)
 
     // What is set counts at once, and is here after a reload.
     await seen.getByRole('radio', { name: 'Coast' }).click()
@@ -147,8 +151,25 @@ test('an agent builds an answer the person sets and sends', async ({ browser }) 
     expect((await polled()).text).toBe('Which trip shall I book? Coast, 5 nights. A sea view')
     await shot(ipad, '4-sent')
 
+    // Still being written, a visual shows its whole parts so far, and nothing to send yet.
+    const { id } = await polled()
+    const half = `Booked.\n\n${fenced(trip)}`
+    const so_far = half.slice(0, half.indexOf('"hills_name"', half.indexOf('"hills_name"') + 1))
+    expect(bound('ack', '--event', id, '--state', 'received').status).toBe('success')
+    const draft = bound('ack', '--event', id, '--state', 'working', '--draft', so_far)
+    expect(draft).toMatchObject({ status: 'success' })
+    const written = ipad.locator('.chat__answer[data-writing="true"] .visual')
+    await expect(written.getByRole('radio', { name: 'Hills' })).toBeVisible({
+      timeout: navigation_ms,
+    })
+    await expect(written.getByText('$90 a night, by train')).toBeVisible()
+    await expect(written.getByRole('button', { name: /^Send/ })).toHaveCount(0)
+    await expect(ipad.locator('.chat__answer[data-writing="true"] .chat-code')).toHaveCount(0)
+    await shot(ipad, '4-writing')
+
     // A yes or no is a visual too, and a message in other words lets it go.
-    await answer(`Booked, and written down.\n\n${fenced(push)}`)
+    const booked = `Booked, and written down.\n\n${fenced(push)}`
+    bound('ack', '--event', id, '--state', 'updated', '--message', booked)
     await expect(seen).toHaveCount(2, { timeout: navigation_ms })
     await seen.last().getByRole('button', { name: 'Yes: Push this to main?' }).click()
     expect((await polled()).text).toBe('Push this to main? Yes')
@@ -157,5 +178,27 @@ test('an agent builds an answer the person sets and sends', async ({ browser }) 
     await chat_send(ipad, 'Leave it for today')
     await expect(seen.last().getByRole('button')).toHaveCount(0)
     await shot(ipad, '5-asked')
+
+    // On Home a lone yes or no has its thumb on its line; more is set and sent in its sheet.
+    await answer(`Ready.\n\n${fenced(push)}`)
+    await ipad.goto(`${origin}/`)
+    const home = ipad.getByRole('main', { name: 'Home' })
+    const thumb = home.getByRole('button', { name: 'Yes: Push this to main?' })
+    await expect(thumb).toBeVisible({ timeout: navigation_ms })
+    expect(await layout_faults(ipad)).toEqual([])
+    await shot(ipad, '6-home')
+    await thumb.click()
+    expect((await polled()).text).toBe('Push this to main? Yes')
+    await answer(`Title: A weekend away\n\nTwo fit the dates.\n\n${fenced(trip)}`)
+    await home.getByRole('button', { name: /Which trip shall I book/ }).click({
+      timeout: navigation_ms,
+    })
+    await seen.getByRole('radio', { name: 'Hills' }).click({ timeout: navigation_ms })
+    expect(await layout_faults(ipad)).toEqual([])
+    await shot(ipad, '7-sheet')
+    await send.click()
+    expect((await polled()).text).toBe('Which trip shall I book? Hills, 3 nights.')
+    await expect(send).toHaveCount(0)
+    await shot(ipad, '8-sheet-sent')
   })
 })

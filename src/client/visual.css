@@ -473,7 +473,7 @@
 }
 
 /* A row's own room is taken off its sides: its words line up with what is over them. */
-.visual-check {
+.button.visual-check[data-kind] {
   width: calc(100% + 24px);
   margin: 0 -12px;
 }
