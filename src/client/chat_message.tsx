@@ -8,6 +8,8 @@ import { answer_pinned } from '../shared/agent_marks'
 import { answer_yes, yes_repeats, type YesAsk } from '../shared/answer_yes'
 import {
   createContext,
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -37,6 +39,9 @@ import { TalkSlip } from './talk_card'
 import { text_copy } from './text_copy'
 import './chat_message.css'
 import { Button } from './button'
+import { use_features } from './features_data'
+
+const VisualBlock = lazy(() => import('./visual_block'))
 
 // An answer that pins comments to shapes reads as its words, then the comments as the
 // numbered list they are on the canvas. One that links its places in its sentences reads as
@@ -168,6 +173,8 @@ function BlockView({ block }: { block: Block }) {
     case 'list':
       return <ListView ordered={block.ordered} items={block.items} />
     case 'code':
+      if (block.language === 'visual') return <Visual text={block.text} />
+
       return <CodeBlock language={block.language} text={block.text} />
     case 'table':
       return <TableBlock block={block} />
@@ -176,6 +183,20 @@ function BlockView({ block }: { block: Block }) {
     default:
       return unreachable(block)
   }
+}
+
+// A visual the agent composed. Switched off, or not one that reads, it is the code it was sent as.
+function Visual({ text }: { text: string }) {
+  const on = use_features()?.chat_visuals === true
+  const code = <CodeBlock language="json" text={text} />
+
+  if (!on) return code
+
+  return (
+    <Suspense fallback={null}>
+      <VisualBlock text={text} broken={code} />
+    </Suspense>
+  )
 }
 
 // A cell of few words keeps to one line; a longer one wraps, never to a sliver.

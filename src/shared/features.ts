@@ -62,6 +62,17 @@ export const features = {
     commands: [],
     places: [],
   },
+  // A prototype: visuals an agent composes in its answer, from a fixed set of Yink's own parts
+  // (client/visual_catalog.ts), drawn by json-render. Off, one shows as the code it was sent as.
+  chat_visuals: {
+    on: false,
+    asked: '2026-12-26',
+    decide_by: '2027-01-26',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: [],
+  },
   // Sandboxed read-only web research via Blood Browser (cli/web_commands.ts, cli/web_sandbox.ts).
   // On for everyone since 2026-12-26.
   web_research: {

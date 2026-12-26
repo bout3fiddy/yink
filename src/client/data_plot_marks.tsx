@@ -45,6 +45,8 @@ export type Frame = {
   readonly w: number
   readonly h: number
   readonly active: Readout | null
+  // The words under a line's places, where they are names and not numbers: 0 is the first.
+  readonly x_names?: readonly string[]
 }
 
 const tones = new Set(['rose', 'green', 'ink', 'quiet', 'blue', 'amber'])
@@ -106,27 +108,46 @@ export function Axes(props: {
   )
 }
 
+// Names along the foot, as many as stand clear of one another, counted back from the last.
+function names_ticks(names: readonly string[], x: (v: number) => number): Tick[] {
+  const room = Math.max(...names.map(word_w)) + 12
+  const apart = names.length > 1 ? Math.abs(x(1) - x(0)) : room
+  const every = Math.max(1, Math.ceil(room / Math.max(1, apart)))
+  return names.flatMap((text, value) =>
+    (names.length - 1 - value) % every === 0 ? [{ value, text, at: x(value) }] : [],
+  )
+}
+
 function plane(frame: Frame, right: number) {
   const { meta, rows, w, h } = frame
   const x_scale = meta.x_scale ?? 'linear'
   const y_scale = meta.y_scale ?? 'linear'
   const y_domain = domain_of(numbers(rows, 'y'), y_scale)
-  const x_domain = domain_of(numbers(rows, 'x'), x_scale)
+  const x_names = frame.x_names
+  const x_domain =
+    x_names && x_names.length > 1
+      ? ([0, x_names.length - 1] as const)
+      : domain_of(numbers(rows, 'x'), x_scale)
   const top = head_room(meta)
   const foot = h - axis_h - (meta.x_label ? label_h - 4 : 0)
   const y_ticks = ticks_of(y_domain, [foot, top], y_scale, meta.y_unit ?? 'count', tick_room)
   const left = tick_width(y_ticks)
   const box = { x: left, y: top, w: Math.max(40, w - left - right), h: Math.max(20, foot - top) }
   const across = [box.x, box.x + box.w] as const
+  const x = scale_to(x_domain, across, x_scale)
   return {
     box,
-    x: scale_to(x_domain, across, x_scale),
+    x,
     y: scale_to(y_domain, [foot, top], y_scale),
     axes: (
       <Axes
         box={box}
         meta={meta}
-        x={ticks_of(x_domain, across, x_scale, meta.x_unit ?? 'count', 56)}
+        x={
+          x_names
+            ? names_ticks(x_names, x)
+            : ticks_of(x_domain, across, x_scale, meta.x_unit ?? 'count', 56)
+        }
         y={y_ticks}
       />
     ),

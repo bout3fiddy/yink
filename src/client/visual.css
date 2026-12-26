@@ -1,0 +1,285 @@
+/* A visual in an answer (visual_block.tsx): Yink's own parts, composed by an agent. No box and no
+   fill round it: space and level lines hold it, as they do a table. Colour is by tone alone. */
+
+.visual,
+.visual-column,
+.visual-headed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.visual {
+  padding: 6px 0;
+}
+
+.visual-column {
+  gap: 24px;
+}
+
+.visual-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+  min-width: 0;
+}
+
+/* Beside one another while each has room to be read, then one under another. */
+.visual-row > * {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.visual-row > .visual-number {
+  flex-basis: 96px;
+}
+
+.visual-headed {
+  gap: 14px;
+  margin: 0;
+}
+
+.visual-headed > figcaption > h4 {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.visual-headed > figcaption > p {
+  margin: 2px 0 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.visual-words {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.visual-words[data-quiet='true'] {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.visual [data-tone] {
+  --visual-tone: var(--ink);
+}
+.visual [data-tone='quiet'] {
+  --visual-tone: color-mix(in srgb, var(--ink) 28%, var(--sheet));
+}
+.visual [data-tone='green'] {
+  --visual-tone: var(--green);
+}
+.visual [data-tone='blue'] {
+  --visual-tone: var(--guest);
+}
+.visual [data-tone='amber'] {
+  --visual-tone: var(--amber);
+}
+.visual [data-tone='rose'] {
+  --visual-tone: var(--rose);
+}
+
+.visual-number {
+  display: flex;
+  flex-direction: column;
+}
+
+.visual-number > span,
+.visual-number > small {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.visual-number > strong {
+  color: var(--visual-tone);
+  font: var(--text-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.visual-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  font: var(--text-body);
+}
+
+.visual-meter > b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.visual-meter > i {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: var(--corner-hair);
+  background: var(--blotter);
+}
+
+.visual-meter > i > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--corner-hair);
+  background: var(--visual-tone);
+}
+
+.visual-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visual-steps > li {
+  --step: var(--ink-quiet);
+  position: relative;
+  padding: 0 0 20px 24px;
+  font: var(--text-body);
+}
+
+.visual-steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.visual-steps > li[data-state='done'] {
+  --step: var(--green);
+}
+.visual-steps > li[data-state='now'] {
+  --step: var(--sprout);
+}
+.visual-steps > li[data-state='failed'] {
+  --step: var(--rose);
+}
+
+.visual-steps > li::before {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: var(--stroke-firm) solid var(--step);
+  border-radius: 50%;
+  background: var(--step);
+  content: '';
+}
+
+.visual-steps > li[data-state='next']::before,
+.visual-steps > li[data-state='now']::before {
+  background: var(--sheet);
+}
+
+.visual-steps > li:not(:last-child)::after {
+  position: absolute;
+  top: 22px;
+  bottom: -2px;
+  left: 5px;
+  width: var(--stroke-firm);
+  background: var(--rule);
+  content: '';
+}
+
+.visual-steps strong {
+  font-weight: 600;
+}
+
+.visual-steps > li[data-state='next'] strong {
+  color: var(--lead);
+}
+
+.visual-steps p {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.visual-chart {
+  height: auto;
+}
+
+.visual-chart > .dp-legend {
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  color: var(--lead);
+}
+
+.visual-drawing svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.visual-drawing text {
+  fill: var(--ink);
+  font: var(--text-small);
+}
+
+.visual-drawing text[data-said='true'] {
+  fill: var(--visual-tone);
+}
+
+.visual-drawing text[data-tone='quiet'] {
+  fill: var(--lead);
+}
+
+.visual-drawing text[data-strong='true'] {
+  font-weight: 600;
+}
+
+.visual-line,
+.visual-head {
+  fill: none;
+  stroke: var(--visual-tone);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.visual-head {
+  stroke: context-stroke;
+}
+
+.visual-area {
+  fill: color-mix(in srgb, var(--visual-tone) 16%, var(--sheet));
+}
+
+.visual-shape {
+  fill: var(--sheet);
+  stroke: var(--visual-tone);
+  stroke-width: 1.5;
+}
+
+.visual-shape[data-filled='true'] {
+  fill: color-mix(in srgb, var(--visual-tone) 16%, var(--sheet));
+}
+
+.visual-line[data-dashed='true'],
+.visual-shape[data-dashed='true'] {
+  stroke-dasharray: 2 6;
+}
+
+.visual-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin: -10px 0;
+}
+
+.visual-choice > .button {
+  position: relative;
+}
+
+.visual-choice > .button[aria-checked='true'] {
+  color: var(--green);
+}
+
+.visual-choice > .button[aria-checked='true']::after {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  height: var(--stroke-firm);
+  background: var(--green);
+  content: '';
+}
