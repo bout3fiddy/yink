@@ -1,3 +1,4 @@
+import { visual_instructions } from './visual_lesson'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { success } from './output'
 
@@ -36,6 +37,7 @@ const instructions = [
 ]
 
 export const yes_capability = 'ask for a yes'
+export const visual_capability = 'show a visual in an answer'
 
 // What an agent can do on the canvas beyond answering, each with the argv that does it. An
 // agent learns the board from this list: a capability left out of it goes unused.
@@ -78,6 +80,7 @@ const capabilities = [
       'one not answered is no yes. Eight at most.',
     ].join(' '),
   },
+  { name: visual_capability, argv: 'answer', how: visual_instructions.join(' ') },
   {
     name: 'hear a voice message',
     argv: 'voice',
@@ -182,9 +185,18 @@ const ask_argv = (binding: string[]) => {
   return argv('whiteboard-ask', ...binding, ...words, ...once, '--json')
 }
 
-// Substitute whole arguments. Board content is never executable. `thumbs`: whether the person
-// has thumbs to say yes with (shared/features.ts); an agent asks for none while they are off.
-export function directives(file = '<private-file>', thumbs = false) {
+// Substitute whole arguments. Board content is never executable. What the chat can show of an
+// answer: thumbs to say yes with, and visuals (shared/features.ts). An agent is told of neither
+// while it is off.
+type Shown = { readonly thumbs: boolean; readonly visuals: boolean }
+
+export function directives(
+  file = '<private-file>',
+  shown: Shown = { thumbs: false, visuals: false },
+) {
+  const off: string[] = []
+  if (!shown.thumbs) off.push(yes_capability)
+  if (!shown.visuals) off.push(visual_capability)
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
   const reply = ['--message', '<reply>', '--json']
@@ -194,7 +206,7 @@ export function directives(file = '<private-file>', thumbs = false) {
     default_listener: 'stream',
     protocol: whiteboard_protocol,
     instructions,
-    capabilities: capabilities.filter((one) => thumbs || one.name !== yes_capability),
+    capabilities: capabilities.filter((one) => !off.includes(one.name)),
     argv: {
       boards: argv('session-list', '--json'),
       join: argv(

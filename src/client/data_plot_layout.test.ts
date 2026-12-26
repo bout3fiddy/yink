@@ -11,6 +11,8 @@ import {
   series_of,
   ticks_of,
   value_text,
+  name_lines,
+  word_w,
 } from './data_plot_layout'
 
 const same = (v: number) => v
@@ -130,4 +132,14 @@ test('stretches of time share a row only when one ends before the next begins', 
   ]
   expect(rows_packed(spans, 2)).toEqual([0, 1, 1, 0])
   expect(rows_packed([], 2)).toEqual([])
+})
+
+test('a column keeps its name: in two lines where one is too narrow, then cut', () => {
+  expect(name_lines('Client', 80)).toEqual(['Client'])
+  expect(name_lines('Command line', 80)).toEqual(['Command', 'line'])
+  expect(name_lines('Agents and hosts too', 80)).toEqual(['Agents and', 'hosts too'])
+  expect(name_lines('Internationalisation', 80)).toEqual(['Internatio…'])
+  for (const line of name_lines('One very long name of many words', 60)) {
+    expect(word_w(line)).toBeLessThanOrEqual(60)
+  }
 })

@@ -79,6 +79,7 @@ corresponding check at that level. Some paths have several entries.
 | Tab reads | TabSession | hung_reconnect direct faults real_setup | Two generations and two replies. Read cancellation during wake, spare poll capacity, revocation and stale replies. No throughput model. |
 | Export jobs | RenderJobs | pages render | One lane, two pages and two content revisions. Completion after edit, switch, close or private view. No pixel or time bound. |
 | Prefetch | PageArrival | staged_open board_open board_script paired_open | Two pages. Select while loading, interrupted transfer, store confirmation, reconnect, revocation and scripts spanning pages. No real record graph. |
+| Visuals in an answer | — | chat_visuals | Nothing in one is kept, sent or shared, so there is no transition to model: a choice changes one screen until it is reloaded. [visual_catalog.test.ts](../src/client/visual_catalog.test.ts) refuses loops, actions, unsafe state paths and excess size. The journey checks the switch, a choice, each size and one that does not read. |
 | Downloadable files | — | board_files | The browser journey checks visibility, feature switching and downloads. |
 | Public site | — | showcase site | Public pages and presentation use browser coverage. |
 

@@ -1,5 +1,4 @@
-// An agent composes a visual in its answer (`chat_visuals`, off until the person says it is
-// finished). Switched off it is the code it was sent as; on, it is drawn from Yink's parts at
+// An agent composes a visual in its answer (`chat_visuals`, on by default). Switched off it is the code it was sent as; on, it is drawn from Yink's parts at
 // every size, a choice in it changes only this screen, and one that does not read stays code.
 //
 // Run: bun run build && npx playwright test tests/chat_visuals.e2e.ts --project chromium
@@ -165,6 +164,9 @@ test('an agent composes a visual in its answer', async ({ browser }) => {
     await chat_open(ipad)
 
     // Switched off, it is the code it was sent as.
+    expect(cli('feature-off', '--name', 'chat_visuals')).toMatchObject({ code: 'feature_off' })
+    await ipad.reload()
+    await chat_open(ipad)
     await answer('How did the models do this week?', `Heron did the most, and got faster.\n\n${fenced(share)}`)
     await expect(messages(ipad).locator('.chat-code')).toHaveCount(1, { timeout: navigation_ms })
     await expect(seen).toHaveCount(0)

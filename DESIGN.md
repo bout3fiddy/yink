@@ -358,6 +358,12 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   Words stay in ink and lead, on faint level rules with no box or frame. A mouse at rest or a
   tap reads the nearest mark; a drag still moves the paper. A dashboard opens on its home view,
   which fits one screen and answers what to do next; the rest is a word away in its bar.
+- **A visual in an answer** (`VisualBlock`): parts an agent composes where seeing beats reading:
+  figures, a meter, steps, a table, a chart, a drawing, and a choice between them. It stands
+  straight in the answer with no box or fill, its parts 24 apart. A chart is the canvas's own
+  plot; of a few columns each keeps its name, in two lines where one is too narrow. A drawing
+  stretches to the answer's width while its words keep their size. A choice changes that screen
+  alone, and nothing in a visual sends or approves. One that does not read shows as code.
 - **Dials** (`DialsWidget`, on the canvas): what is left or in use, a figure inside three quarters of
   a ring. A few whole things, such as machines, are steps of the ring. A bound stone is a
   flat cell with square corners, as every panel of a dashboard is: no pill, no lift. The one where

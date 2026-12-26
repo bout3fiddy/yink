@@ -149,7 +149,10 @@ export async function whiteboard(command: string, options: Options): Promise<Out
       }
 
       const home = context_home(data_directory(), path.join(home_root, 'data'))
-      return directives(options.binding, feature_is_on('yes_thumbs', home))
+      return directives(options.binding, {
+        thumbs: feature_is_on('yes_thumbs', home),
+        visuals: feature_is_on('chat_visuals', home),
+      })
     }
 
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)

@@ -62,10 +62,11 @@ export const features = {
     commands: [],
     places: [],
   },
-  // A prototype: visuals an agent composes in its answer, from a fixed set of Yink's own parts
-  // (client/visual_catalog.ts), drawn by json-render. Off, one shows as the code it was sent as.
+  // Visuals an agent composes in its answer from Yink's own parts (client/visual_catalog.ts),
+  // drawn by json-render. Off, agents are not told of them, and one already sent shows as the
+  // code it was sent as. On for everyone since 2026-12-26.
   chat_visuals: {
-    on: false,
+    on: true,
     asked: '2026-12-26',
     decide_by: '2027-01-26',
     needs: null,

@@ -1401,6 +1401,12 @@
       "draws": ["CanvasVideoViewer"]
     },
     {
+      "name": "VisualBlock",
+      "paper": "Ca7T",
+      "file": "visual_block.tsx",
+      "draws": ["VisualBlock"]
+    },
+    {
       "name": "VoiceBars",
       "paper": "CaU",
       "file": "talk_board.tsx",

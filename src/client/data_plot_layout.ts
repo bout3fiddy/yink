@@ -19,6 +19,20 @@ const label_h = 18
 const hour_ms = 3_600_000
 
 export const word_w = (text: string) => Math.ceil(text.length * letter_px)
+// A name in lines no wider than its room: broken between words, and a word too long for a line
+// of its own cut with an ellipsis. Two lines at most, so the last says when more was left out.
+export function name_lines(name: string, room: number): string[] {
+  assert(room > 0, 'a name has room')
+  const most = Math.max(2, Math.floor(room / letter_px))
+  const cut = (text: string) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
+  const words = name.split(' ')
+  let first = words.shift() ?? ''
+  while (words.length > 0 && `${first} ${words[0]}`.length <= most) first += ` ${words.shift()}`
+  const lines = words.length === 0 ? [cut(first)] : [cut(first), cut(words.join(' '))]
+  assert(lines.length <= 2, 'a name stands in two lines')
+  return lines
+}
+
 export const cell_num = (row: SqlRow, key: string): number | null => {
   const value = row[key]
   if (value === null || value === undefined || value === '') return null

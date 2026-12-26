@@ -43,8 +43,8 @@ export function ChartPart(props: PartProps<'Chart'>) {
     () => ({ kind: 'plot', feed: 'answer', form, x_label, y_label, y_unit: unit }),
     [form, x_label, y_label, unit],
   )
-  const x_names =
-    form === 'line' && x.some((one) => typeof one === 'string') ? x.map(String) : undefined
+  const named = form !== 'scatter' && x.some((one) => typeof one === 'string')
+  const x_names = named ? x.map(String) : undefined
   const draw = (active: Readout | null): Drawn =>
     forms_plain[form]({ meta, rows, w, h: chart_h, active, x_names })
   const still = w > 0 ? draw(null) : null

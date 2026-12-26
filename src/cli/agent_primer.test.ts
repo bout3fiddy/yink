@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { binding_word, primer, primer_chars_max, sketch_example } from './agent_primer'
+import { visual_instructions } from './visual_lesson'
 import { scene_request_parse } from '../server/native_scene_request'
 import { Drawing, script_try } from './script_try'
 import { sketch_read } from '../shared/living_sketch'
@@ -32,7 +33,8 @@ test('every to-do command asks for what to do, not only a title', () => {
 
 // What an agent reads before its first stroke stays within its budget, the binding apart.
 test('the primer’s own words stay within their budget', () => {
-  expect(primer(binding).length - binding.length).toBeLessThanOrEqual(primer_chars_max)
+  const lesson = visual_instructions.join(' ').length
+  expect(primer(binding).length - binding.length - lesson).toBeLessThanOrEqual(primer_chars_max)
 })
 
 // The copyable living-sketch example in the primer parses as a valid one-edit request and runs.

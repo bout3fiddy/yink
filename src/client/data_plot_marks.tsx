@@ -10,6 +10,7 @@ import {
   cell_text,
   domain_of,
   ends_apart,
+  name_lines,
   names_place,
   nearest,
   path_of,
@@ -45,7 +46,8 @@ export type Frame = {
   readonly w: number
   readonly h: number
   readonly active: Readout | null
-  // The words under a line's places, where they are names and not numbers: 0 is the first.
+  // The words under a plot's places, where they are names and not numbers: 0 is the first. Given
+  // for a few columns, each keeps its name, in two lines where one is too narrow.
   readonly x_names?: readonly string[]
 }
 
@@ -55,6 +57,7 @@ export const tone_of = (row: SqlRow) =>
 const axis_h = 26
 const label_h = 22
 const tick_room = 34
+const tick_line = 16
 const dot_r = 5
 const dot_grows = 11
 const dot_reach = 28
@@ -388,15 +391,20 @@ function columns_draw(frame: Frame): Drawn {
   const domain = [0, Math.max(1e-9, ...totals)] as const
   const unit = meta.y_unit ?? 'count'
   const top = head_room(meta) + 12
-  const foot = h - axis_h
-  const y = scale_to(domain, [foot, top], 'linear')
   const few = names.length <= columns_told_max
+  const lines =
+    few && frame.x_names
+      ? names.map((name) => name_lines(name, w / Math.max(1, names.length) - 4))
+      : names.map((name) => [name])
+  const foot = h - axis_h - (lines.some((each) => each.length > 1) ? tick_line : 0)
+  const y = scale_to(domain, [foot, top], 'linear')
   const y_ticks = few ? [] : ticks_of(domain, [foot, top], 'linear', unit, tick_room)
   const left = few ? 0 : tick_width(y_ticks)
   const box = { x: left, y: top, w: Math.max(40, w - left - (few ? 0 : 4)), h: foot - top }
   const slot_w = box.w / Math.max(1, names.length)
   const bar_w = Math.max(3, Math.min(column_w_max, slot_w * 0.7))
-  const every = Math.max(1, Math.ceil((Math.max(0, ...names.map(word_w)) + 8) / slot_w))
+  const widest = Math.max(0, ...names.map(word_w))
+  const every = few && frame.x_names ? 1 : Math.max(1, Math.ceil((widest + 8) / slot_w))
   const middle = (index: number) => box.x + (index + 0.5) * slot_w
   const read = (index: number) => {
     const each = slots.get(names[index] ?? '')
@@ -427,7 +435,11 @@ function columns_draw(frame: Frame): Drawn {
             )}
             {(names.length - 1 - index) % every === 0 && (
               <text className="dp-tick" x={middle(index)} y={foot + 19} textAnchor="middle">
-                {name}
+                {lines[index]!.map((line, at) => (
+                  <tspan key={at} x={middle(index)} dy={at * tick_line}>
+                    {line}
+                  </tspan>
+                ))}
               </text>
             )}
           </g>

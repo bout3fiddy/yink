@@ -1,6 +1,7 @@
 // This computer's switches on disk, and the command line's side of a flag: what the list shows
 // and the one refusal of every command of a feature switched off.
 
+import { visual_instructions } from './visual_lesson'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,11 +21,13 @@ afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
 })
 
+const lesson = visual_instructions.join(' ').length
+
 test('agents learn sketches by default and a local switch can still hide them', () => {
   expect(features_switched(home)).toEqual({})
   const text = primer('a', home)
   expect(text).toContain('meta.sketch')
-  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+  expect(text.length - 1 - lesson).toBeLessThanOrEqual(primer_chars_max)
   feature_switch(home, 'sketches', false)
   expect(primer('a', home)).not.toContain('meta.sketch')
   feature_switch(home, 'sketches', true)
@@ -34,9 +37,15 @@ test('agents learn sketches by default and a local switch can still hide them', 
 test('agents ask for a thumb by default and a local switch can still stop it', () => {
   const text = primer('a', home)
   expect(text).toContain('Asks:')
-  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+  expect(text.length - 1 - lesson).toBeLessThanOrEqual(primer_chars_max)
   feature_switch(home, 'yes_thumbs', false)
   expect(primer('a', home)).not.toContain('Asks:')
+})
+
+test('agents are told of visuals only where the chat draws them', () => {
+  expect(primer('a', home)).toContain('```visual')
+  feature_switch(home, 'chat_visuals', false)
+  expect(primer('a', home)).not.toContain('```visual')
 })
 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {
