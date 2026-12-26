@@ -1,5 +1,5 @@
 // The simulated disk answers as the real one does: the same random calls are made on both, and
-// every answer, every error's code and all that is left on the disk must be the same.
+// every answer, every error that is asked for and all that is left on the disk must be the same.
 
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -27,7 +27,11 @@ function simulated(): Api {
   return new FilesApi(files, caller, clock, () => 'abcdef', () => 0, owner).api as unknown as Api
 }
 
-const names = ['a', 'b', 'c', 'd/a', 'd/b', 'd', 'd/e', 'd/e/f', 'l', 'a/x', 'none/a', 'd/', '..']
+// The simulated disk is that of macOS 27. What comes of a name that ends with a slash, and of the
+// folder above, is not the same on every other.
+const newest = Number(os.release().split('.')[0]) >= 27
+const names = ['a', 'b', 'c', 'd/a', 'd/b', 'd', 'd/e', 'd/e/f', 'l', 'a/x', 'none/a',
+  ...newest ? ['d/', '..'] : []]
 const flags = ['r', 'r+', 'w', 'wx', 'a', 'ax', 'w+']
 
 // What comes before the folder both work in, which is not the same on the two disks.
@@ -37,7 +41,7 @@ const within = (file: string, at: (name: string) => string) =>
 // One call, by name, with what it is given. `fds` are the files held open on that disk.
 type Call = (api: Api, at: (name: string) => string, fds: number[]) => unknown
 
-function call_random(prng: Prng): Call {
+function call_random(prng: Prng): { call: Call; loose: boolean } {
   const one = pick(prng, names)
   const two = pick(prng, names)
   const text = 'x'.repeat(prng.below(20)) + prng.below(100)
@@ -88,15 +92,23 @@ function call_random(prng: Prng): Call {
     (api, _at, fds) => fds[slot] !== undefined && api.fstatSync(fds[slot]).size,
     (api, _at, fds) => fds[slot] !== undefined && api.ftruncateSync(fds[slot], size),
   ]
-  return pick(prng, list)
+  const call = pick(prng, list)
+  // Of two things wrong with a call, these name one or the other, and about the folder above each
+  // macOS names another one.
+  const loose = /linkSync|mkdirSync|renameSync/.test(call.toString()) || [one, two].includes('..')
+  return { call, loose }
 }
+
+// What Yink asks for by name. How the others are called is not the same on every macOS.
+const asked_for = ['ENOENT', 'EEXIST', 'ENOTEMPTY']
 
 function answer(run: () => unknown): unknown {
   try {
     return run() ?? null
   } catch (error) {
-    // Bun's own removal says EFAULT where Node's says ENOTDIR.
-    return `error ${(error as NodeJS.ErrnoException).code}`.replace('EFAULT', 'ENOTDIR')
+    const { code } = error as NodeJS.ErrnoException
+    if (code === undefined) throw error
+    return asked_for.includes(code) ? `error ${code}` : 'error'
   }
 }
 
@@ -121,14 +133,12 @@ test.skipIf(process.platform !== 'darwin')('the simulated disk answers as the re
       const fds: { real: number[]; own: number[] } = { real: [], own: [] }
       const told: string[] = []
       for (let count = 0; count < calls; count += 1) {
-        const call = call_random(prng)
+        const { call, loose } = call_random(prng)
         const real = answer(() => call(fs, (name) => `${folder}/w/${name}`, fds.real))
         const same = answer(() => call(own, (name) => `/top/w/${name}`, fds.own))
         told.push(`${call.toString().replace(/\s+/g, ' ')} -> ${JSON.stringify(real)}`)
-        // Of two things wrong with a call, these name one or the other. Nobody asks which.
-        const loose = /linkSync|mkdirSync|renameSync/.test(call.toString()) &&
-          [real, same].every((one) => typeof one === 'string' && one.startsWith('error E'))
-        if (!loose && !Bun.deepEquals(same, real)) {
+        const wrong = [real, same].every((one) => String(one).startsWith('error'))
+        if (!(loose && wrong) && !Bun.deepEquals(same, real)) {
           const last = told.slice(-3).join('\n')
           throw new Error(`Round ${round}, call ${count}: ${JSON.stringify(same)}, not as\n${last}`)
         }

@@ -263,9 +263,7 @@ export class FilesApi {
     const astray = this.files.followed
     let { node } = found
     if (node === null) {
-      if (!(flags & constants.O_CREAT) || file.endsWith('/')) {
-        throw file_error('ENOENT', 'open', file)
-      }
+      if (!(flags & constants.O_CREAT) || found.held) throw file_error('ENOENT', 'open', file)
       this.writable(found.folder, 'open', file)
       const mode = mode_of(mode_given, 0o666) & ~this.caller.umask
       node = this.change('create', file, true, () => {

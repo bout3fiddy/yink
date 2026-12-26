@@ -162,7 +162,8 @@ export class FileNode {
   }
 }
 
-export type Found = { folder: FileNode; name: string; node: FileNode | null }
+// `held` when the path, or a link it led along, ends with a slash: only a folder may stand there.
+export type Found = { folder: FileNode; name: string; node: FileNode | null; held: boolean }
 
 export class Files {
   readonly root: FileNode
@@ -209,11 +210,11 @@ export class Files {
       const node = this.by_ino.get(Number(pieces[2]))
       const gone = Number(pieces[1]) !== device_number || node === undefined || node.nlink === 0
       if (gone) throw file_error('ENOENT', syscall, file)
-      if (pieces.length === 3) return { folder: node.parent ?? node, name: node.name, node }
+      if (pieces.length === 3) return { folder: node.parent ?? node, name: node.name, node, held }
       folder = node
       first = 3
     }
-    if (pieces.length === 0) return { folder, name: '', node: folder }
+    if (pieces.length === 0) return { folder, name: '', node: folder, held }
 
     for (let at = first; ; at += 1) {
       const name = pieces[at]!
@@ -238,7 +239,7 @@ export class Files {
         if (held && node !== null && node.kind !== 'folder') {
           throw file_error('ENOTDIR', syscall, file)
         }
-        return { folder, name, node }
+        return { folder, name, node, held }
       }
       if (node === null) throw this.quiet ? absent : file_error('ENOENT', syscall, file)
       folder = node
