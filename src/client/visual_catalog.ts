@@ -12,7 +12,7 @@ import { picture_hash_pattern } from '../shared/board_picture'
 import { drawn_ask_valid, drawn_says_max } from '../shared/drawn_asks'
 import { visual_drafted } from './visual_draft'
 import { place_put, place_read, place_safe, props_filled } from './visual_live'
-import { visual_icon_names } from './visual_icon_names'
+import { visual_icon_names } from '../shared/visual_icon_names'
 
 // Zod compiles its checks with `new Function` where it may. Nothing here needs that speed.
 z.config({ jitless: true })

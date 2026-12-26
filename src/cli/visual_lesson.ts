@@ -1,6 +1,6 @@
 // What an agent is told of visuals, by a host's primer and by whiteboard-directives alike.
 
-import { visual_icon_names } from '../client/visual_icon_names'
+import { visual_icon_names } from '../shared/visual_icon_names'
 
 // A visual composed in an answer, drawn in the chat from the parts of client/visual_catalog.ts.
 // visual_lesson.test.ts reads the example with the chat's own reader.

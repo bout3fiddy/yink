@@ -7,7 +7,7 @@ import {
   icon_search, icon_settings, icon_tablet, icon_thumb,
 } from './icons'
 import type { ReactNode } from 'react'
-import type { VisualIcon } from './visual_icon_names'
+import type { VisualIcon } from '../shared/visual_icon_names'
 
 const icons: Readonly<Record<VisualIcon, ReactNode>> = {
   agent: icon_agent, board: icon_boards, check: icon_done, computer: icon_computer,
