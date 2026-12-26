@@ -56,7 +56,7 @@ afterEach(() => {
   fs.rmSync(tmp_root, { recursive: true, force: true })
 })
 
-test('web_url_validate allows public http/https and rejects private, loopback, file, and creds', () => {
+test('web_url_validate allows public URLs and rejects private, loopback, file, and creds', () => {
   expect(web_url_validate('https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API')).toEqual({
     ok: true,
     url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API',
@@ -91,7 +91,7 @@ test('web_url_validate allows public http/https and rejects private, loopback, f
   expect(is_private_ip('1.1.1.1')).toBe(false)
 })
 
-test('macOS sandbox_plan uses sandbox-exec with cleared env and denies user homes and writes', () => {
+test('macOS sandbox_plan uses sandbox-exec with cleared env and denies homes and writes', () => {
   const plan = sandbox_plan({
     platform: 'darwin',
     binary_path: '/opt/bin/blood-browser',
@@ -120,7 +120,7 @@ test('macOS sandbox_plan uses sandbox-exec with cleared env and denies user home
   expect(profile).toContain('(deny network-outbound (remote ip "localhost:*"))')
 })
 
-test('Linux sandbox_plan uses bubblewrap with cleared env and rewrites scratch paths into /tmp/work', () => {
+test('Linux sandbox_plan uses bwrap with cleared env and maps scratch into /tmp/work', () => {
   const scratch = '/tmp/yink-web-abc'
   const plan = sandbox_plan({
     platform: 'linux',
@@ -175,10 +175,10 @@ test('ddg_markdown_parse extracts organic results and drops DuckDuckGo internal 
   const sample = [
     '## [DuckDuckGo](https://duckduckgo.com/)',
     '1. [Mozilla](https://duckduckgo.com/?q=mdn)',
-    '## [RTCIceCandidate - Web APIs | MDN](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate)',
+    '## [RTCIceCandidate - MDN](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate)',
     'The **RTCIceCandidate** interface represents a candidate ICE configuration.',
     '',
-    '## [WebRTC connectivity - MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Connectivity)',
+    '## [WebRTC connectivity - MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API)',
     'ICE candidates and peer connection negotiation.',
     '## [Local](http://127.0.0.1/secret)',
   ].join('\n')
@@ -186,13 +186,13 @@ test('ddg_markdown_parse extracts organic results and drops DuckDuckGo internal 
   const hits = ddg_markdown_parse(sample, 5)
   expect(hits).toEqual([
     {
-      title: 'RTCIceCandidate - Web APIs | MDN',
+      title: 'RTCIceCandidate - MDN',
       url: 'https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate',
       snippet: 'The RTCIceCandidate interface represents a candidate ICE configuration.',
     },
     {
       title: 'WebRTC connectivity - MDN',
-      url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Connectivity',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API',
       snippet: 'ICE candidates and peer connection negotiation.',
     },
   ])
@@ -280,14 +280,16 @@ test('blood_browser_find checks YINK_BLOOD_BROWSER and data_dir/bin', () => {
   fs.writeFileSync(bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
 
   expect(blood_browser_find(path.join(tmp_root, 'data'), { PATH: '' }, tmp_root)).toBe(bin)
-  expect(
-    blood_browser_find(path.join(tmp_root, 'other'), { PATH: '', YINK_BLOOD_BROWSER: bin }, tmp_root),
-  ).toBe(bin)
+  const other = path.join(tmp_root, 'other')
+  expect(blood_browser_find(other, { PATH: '', YINK_BLOOD_BROWSER: bin }, tmp_root)).toBe(bin)
 })
 
 test('web_research flag gates commands and primer cleanly', () => {
   const home = path.join(tmp_root, 'home')
-  expect(command_refusal('web-search', home)).toMatchObject({ kind: 'failure', code: 'feature_off' })
+  expect(command_refusal('web-search', home)).toMatchObject({
+    kind: 'failure',
+    code: 'feature_off',
+  })
   expect(primer('a', home)).not.toContain('web-search')
 
   feature_switch(home, 'web_research', true)

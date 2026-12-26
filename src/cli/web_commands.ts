@@ -1,7 +1,7 @@
 // Read-only sandboxed web research commands powered by blood-browser:
 //   yink web-search --query <text> [--limit <n>] [--search-url <url>] [--timeout <ms>] [--json]
-//   yink web-read --url <url> [--selector <css>] [--limit <chars>] [--no-js] [--timeout <ms>] [--json]
-//   yink web-shot --url <url> --out <path> [--full-page] [--viewport <WxH>] [--timeout <ms>] [--json]
+//   yink web-read --url <url> [--selector <css>] [--limit <chars>] [--no-js] [--timeout <ms>]
+//   yink web-shot --url <url> --out <path> [--full-page] [--viewport <WxH>] [--timeout <ms>]
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,6 +20,7 @@ import {
   web_timeout_ms_max,
   web_url_validate,
   type SandboxKind,
+  type SpawnSpec,
 } from './web_sandbox'
 
 export type WebOptions = Options & {
@@ -80,14 +81,16 @@ function parse_int_in_range(
   return { ok: true, value: n }
 }
 
+function usage_fail(message: string, help_command: string): Outcome {
+  return failure('usage_error', message, { action: 'fix_usage', command: help_command })
+}
+
 // Detects client-side SPA crash screens or near-empty JS renders so web-read can retry --no-js.
 export function looks_like_spa_failure(markdown: string): boolean {
   const trimmed = markdown.trim()
-  if (trimmed.length < 300) {
-    if (trimmed.length === 0) return true
-    if (spa_crash_patterns.some((pattern) => pattern.test(trimmed))) return true
-  }
-  return false
+  if (trimmed.length >= 300) return false
+  if (trimmed.length === 0) return true
+  return spa_crash_patterns.some((pattern) => pattern.test(trimmed))
 }
 
 // Parses DuckDuckGo rendered Markdown into structured search results, skipping DDG chrome/nav.
@@ -105,12 +108,7 @@ export function ddg_markdown_parse(markdown: string, limit: number): SearchHit[]
     if (title === '' || seen.has(raw_url)) continue
     const validated = web_url_validate(raw_url)
     if (!validated.ok) continue
-    let host = ''
-    try {
-      host = new URL(validated.url).hostname.toLowerCase()
-    } catch {
-      continue
-    }
+    const host = new URL(validated.url).hostname.toLowerCase()
     if (host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com')) continue
 
     const snippet_parts: string[] = []
@@ -123,15 +121,75 @@ export function ddg_markdown_parse(markdown: string, limit: number): SearchHit[]
       if (next.startsWith('#') || /^\d+\.\s+\[/.test(next)) break
       snippet_parts.push(next.replace(/\*\*/g, ''))
     }
-
     seen.add(raw_url)
-    hits.push({
-      title,
-      url: validated.url,
-      snippet: snippet_parts.join(' ').slice(0, 320),
-    })
+    hits.push({ title, url: validated.url, snippet: snippet_parts.join(' ').slice(0, 320) })
   }
   return hits
+}
+
+function spawn_sandboxed(spec: SpawnSpec, timeout_ms: number): Promise<BrowserRun> {
+  const started = Date.now()
+  return new Promise<BrowserRun>((resolve) => {
+    const child = spawn(spec.command, [...spec.args], {
+      env: spec.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout_bytes = 0
+    let stderr_bytes = 0
+    const stdout_chunks: Buffer[] = []
+    const stderr_chunks: Buffer[] = []
+    let timed_out = false
+
+    const timer = setTimeout(() => {
+      timed_out = true
+      child.kill('SIGKILL')
+    }, timeout_ms + 2_000)
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (stdout_bytes >= stdout_bytes_max) return
+      const keep = chunk.subarray(0, stdout_bytes_max - stdout_bytes)
+      stdout_chunks.push(keep)
+      stdout_bytes += keep.length
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderr_bytes >= stderr_bytes_max) return
+      const keep = chunk.subarray(0, stderr_bytes_max - stderr_bytes)
+      stderr_chunks.push(keep)
+      stderr_bytes += keep.length
+    })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      const outcome = failure('browser_spawn_failed', `Could not start browser: ${err.message}.`, {
+        action: 'ask_human',
+        message: 'Check that blood-browser and the OS sandbox are installed and runnable.',
+      })
+      resolve({ ok: false, outcome })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      const duration_ms = Date.now() - started
+      const stdout = Buffer.concat(stdout_chunks).toString('utf8')
+      const stderr = Buffer.concat(stderr_chunks).toString('utf8').trim()
+      if (timed_out || code === 5) {
+        const outcome = failure('web_timeout', `Page timed out after ${timeout_ms} ms.`, {
+          action: 'retry',
+          command: 'yink web-read --help',
+        })
+        resolve({ ok: false, outcome })
+        return
+      }
+      if (code !== 0) {
+        const detail = stderr === '' ? `blood-browser exited with code ${code ?? '?'}.` : stderr
+        const outcome = failure('web_failed', detail, {
+          action: 'retry',
+          command: 'yink web-read --help',
+        })
+        resolve({ ok: false, outcome })
+        return
+      }
+      resolve({ ok: true, stdout, stderr, duration_ms, sandbox: spec.sandbox })
+    })
+  })
 }
 
 async function run_blood_browser(
@@ -152,10 +210,8 @@ async function run_blood_browser(
       ),
     }
   }
-
   const platform = platform_current()
   const real_scratch = fs.realpathSync(scratch_dir)
-  const allow_unsandboxed = process.env.YINK_WEB_UNSANDBOXED === '1'
   const plan = sandbox_plan({
     platform,
     binary_path,
@@ -164,154 +220,50 @@ async function run_blood_browser(
     home_dir: os.homedir(),
     bwrap_path: platform === 'linux' ? executable_find('bwrap') : null,
     sandbox_exec_path: platform === 'darwin' ? executable_find('/usr/bin/sandbox-exec') : null,
-    allow_unsandboxed,
+    allow_unsandboxed: process.env.YINK_WEB_UNSANDBOXED === '1',
   })
   if (!plan.ok) {
-    return {
-      ok: false,
-      outcome: failure(plan.code, plan.message, { action: 'ask_human', message: plan.message }),
-    }
+    const outcome = failure(plan.code, plan.message, {
+      action: 'ask_human',
+      message: plan.message,
+    })
+    return { ok: false, outcome }
   }
-
   if (plan.spec.sandbox === 'sandbox-exec' && plan.spec.profile_path !== undefined) {
     const profile = darwin_sandbox_profile(path.dirname(binary_path), real_scratch, os.homedir())
     fs.writeFileSync(plan.spec.profile_path, profile, { encoding: 'utf8', mode: 0o600 })
   }
-
-  const started = Date.now()
-  return await new Promise<BrowserRun>((resolve) => {
-    const child = spawn(plan.spec.command, [...plan.spec.args], {
-      env: plan.spec.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-
-    let stdout_bytes = 0
-    let stderr_bytes = 0
-    const stdout_chunks: Buffer[] = []
-    const stderr_chunks: Buffer[] = []
-    let timed_out = false
-
-    const timer = setTimeout(() => {
-      timed_out = true
-      child.kill('SIGKILL')
-    }, timeout_ms + 2_000)
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (stdout_bytes >= stdout_bytes_max) return
-      const keep = chunk.subarray(0, stdout_bytes_max - stdout_bytes)
-      stdout_chunks.push(keep)
-      stdout_bytes += keep.length
-    })
-
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr_bytes >= stderr_bytes_max) return
-      const keep = chunk.subarray(0, stderr_bytes_max - stderr_bytes)
-      stderr_chunks.push(keep)
-      stderr_bytes += keep.length
-    })
-
-    child.on('error', (err) => {
-      clearTimeout(timer)
-      resolve({
-        ok: false,
-        outcome: failure('browser_spawn_failed', `Could not start blood-browser: ${err.message}.`, {
-          action: 'ask_human',
-          message: 'Check that blood-browser and the OS sandbox are installed and runnable.',
-        }),
-      })
-    })
-
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      const duration_ms = Date.now() - started
-      const stdout = Buffer.concat(stdout_chunks).toString('utf8')
-      const stderr = Buffer.concat(stderr_chunks).toString('utf8').trim()
-      if (timed_out || code === 5) {
-        resolve({
-          ok: false,
-          outcome: failure(
-            'web_timeout',
-            `Page timed out after ${timeout_ms} ms.`,
-            { action: 'retry', command: 'yink web-read --help' },
-          ),
-        })
-        return
-      }
-      if (code !== 0) {
-        const detail = stderr === '' ? `blood-browser exited with code ${code ?? 'unknown'}.` : stderr
-        resolve({
-          ok: false,
-          outcome: failure('web_failed', detail, {
-            action: 'retry',
-            command: 'yink web-read --help',
-          }),
-        })
-        return
-      }
-      resolve({ ok: true, stdout, stderr, duration_ms, sandbox: plan.spec.sandbox })
-    })
-  })
+  return spawn_sandboxed(plan.spec, timeout_ms)
 }
 
 export async function web_search(options: WebOptions): Promise<Outcome> {
+  const help = 'yink web-search --help'
   const query = options.query?.trim() ?? ''
   if (query === '' || query.length > 500) {
-    return failure('usage_error', '--query takes 1 to 500 characters.', {
-      action: 'fix_usage',
-      command: 'yink web-search --help',
-    })
+    return usage_fail('--query takes 1 to 500 characters.', help)
   }
   const limit = parse_int_in_range(
-    options.limit,
-    '--limit',
-    search_limit_default,
-    1,
-    search_limit_max,
+    options.limit, '--limit', search_limit_default, 1, search_limit_max,
   )
-  if (!limit.ok) {
-    return failure('usage_error', limit.error, {
-      action: 'fix_usage',
-      command: 'yink web-search --help',
-    })
-  }
+  if (!limit.ok) return usage_fail(limit.error, help)
   const timeout = parse_int_in_range(
-    options.timeout,
-    '--timeout',
-    web_timeout_ms_default,
-    1_000,
-    web_timeout_ms_max,
+    options.timeout, '--timeout', web_timeout_ms_default, 1_000, web_timeout_ms_max,
   )
-  if (!timeout.ok) {
-    return failure('usage_error', timeout.error, {
-      action: 'fix_usage',
-      command: 'yink web-search --help',
-    })
-  }
+  if (!timeout.ok) return usage_fail(timeout.error, help)
 
   const base = options['search-url']?.trim() || search_url_default
   const target = web_url_validate(`${base}${encodeURIComponent(query)}`)
   if (!target.ok) {
-    return failure('invalid_url', target.error, {
-      action: 'fix_usage',
-      command: 'yink web-search --help',
-    })
+    return failure('invalid_url', target.error, { action: 'fix_usage', command: help })
   }
 
   const scratch_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
   try {
-    const run = await run_blood_browser(
-      [
-        'markdown',
-        '--block', 'image',
-        '--block', 'font',
-        '--block', 'style',
-        '--block', 'media',
-        '--timeout', String(timeout.value),
-        target.url,
-      ],
-      timeout.value,
-      scratch_dir,
-    )
+    const args = [
+      'markdown', '--block', 'image', '--block', 'font', '--block', 'style', '--block', 'media',
+      '--timeout', String(timeout.value), target.url,
+    ]
+    const run = await run_blood_browser(args, timeout.value, scratch_dir)
     if (!run.ok) return run.outcome
     const results = ddg_markdown_parse(run.stdout, limit.value)
     const lines = results.map((hit, idx) => `${idx + 1}. ${hit.title} — ${hit.url}`)
@@ -320,67 +272,37 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
         ? `No results parsed for "${query}" (${run.duration_ms} ms, sandbox=${run.sandbox}).`
         : [`${results.length} results for "${query}" (${run.duration_ms} ms):`, ...lines].join('\n')
     const quiet = results.map((hit) => hit.url).join('\n')
-    return success(
-      'web_search',
-      human,
-      quiet,
-      {
-        query,
-        search_url: target.url,
-        results,
-        duration_ms: run.duration_ms,
-        sandbox: run.sandbox,
-        untrusted_content: true,
-      },
-    )
+    return success('web_search', human, quiet, {
+      query,
+      search_url: target.url,
+      results,
+      duration_ms: run.duration_ms,
+      sandbox: run.sandbox,
+      untrusted_content: true,
+    })
   } finally {
     fs.rmSync(scratch_dir, { recursive: true, force: true })
   }
 }
 
 export async function web_read(options: WebOptions): Promise<Outcome> {
+  const help = 'yink web-read --help'
   const checked = web_url_validate(options.url ?? '')
   if (!checked.ok) {
-    return failure('invalid_url', checked.error, {
-      action: 'fix_usage',
-      command: 'yink web-read --help',
-    })
+    return failure('invalid_url', checked.error, { action: 'fix_usage', command: help })
   }
   const limit = parse_int_in_range(
-    options.limit,
-    '--limit',
-    read_chars_default,
-    200,
-    read_chars_max,
+    options.limit, '--limit', read_chars_default, 200, read_chars_max,
   )
-  if (!limit.ok) {
-    return failure('usage_error', limit.error, {
-      action: 'fix_usage',
-      command: 'yink web-read --help',
-    })
-  }
+  if (!limit.ok) return usage_fail(limit.error, help)
   const timeout = parse_int_in_range(
-    options.timeout,
-    '--timeout',
-    web_timeout_ms_default,
-    1_000,
-    web_timeout_ms_max,
+    options.timeout, '--timeout', web_timeout_ms_default, 1_000, web_timeout_ms_max,
   )
-  if (!timeout.ok) {
-    return failure('usage_error', timeout.error, {
-      action: 'fix_usage',
-      command: 'yink web-read --help',
-    })
-  }
+  if (!timeout.ok) return usage_fail(timeout.error, help)
 
   const base_args = [
-    'markdown',
-    '--main-only',
-    '--block', 'image',
-    '--block', 'font',
-    '--block', 'style',
-    '--block', 'media',
-    '--timeout', String(timeout.value),
+    'markdown', '--main-only', '--block', 'image', '--block', 'font',
+    '--block', 'style', '--block', 'media', '--timeout', String(timeout.value),
   ]
   if (options.selector) base_args.push('--selector', options.selector)
   if (options.no_js === true) base_args.push('--no-js')
@@ -389,78 +311,52 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
   try {
     let run = await run_blood_browser([...base_args, checked.url], timeout.value, scratch_dir)
     if (!run.ok) return run.outcome
-
     let fallback_no_js = false
     if (options.no_js !== true && looks_like_spa_failure(run.stdout)) {
       const retry = await run_blood_browser(
-        [...base_args, '--no-js', checked.url],
-        timeout.value,
-        scratch_dir,
+        [...base_args, '--no-js', checked.url], timeout.value, scratch_dir,
       )
-      const retry_clean = retry.ok && retry.stdout.trim().length > 0 && !looks_like_spa_failure(retry.stdout)
-      if (retry_clean) {
+      const ok = retry.ok && retry.stdout.trim().length > 0 && !looks_like_spa_failure(retry.stdout)
+      if (ok) {
         run = retry
         fallback_no_js = true
       }
     }
-
     const full_chars = run.stdout.length
     const truncated = full_chars > limit.value
     const markdown = truncated ? run.stdout.slice(0, limit.value) : run.stdout
-    return success(
-      'web_read',
+    return success('web_read', markdown, markdown, {
+      url: checked.url,
       markdown,
-      markdown,
-      {
-        url: checked.url,
-        markdown,
-        chars: markdown.length,
-        total_chars: full_chars,
-        truncated,
-        fallback_no_js,
-        duration_ms: run.duration_ms,
-        sandbox: run.sandbox,
-        untrusted_content: true,
-      },
-    )
+      chars: markdown.length,
+      total_chars: full_chars,
+      truncated,
+      fallback_no_js,
+      duration_ms: run.duration_ms,
+      sandbox: run.sandbox,
+      untrusted_content: true,
+    })
   } finally {
     fs.rmSync(scratch_dir, { recursive: true, force: true })
   }
 }
 
 export async function web_shot(options: WebOptions): Promise<Outcome> {
+  const help = 'yink web-shot --help'
   const checked = web_url_validate(options.url ?? '')
   if (!checked.ok) {
-    return failure('invalid_url', checked.error, {
-      action: 'fix_usage',
-      command: 'yink web-shot --help',
-    })
+    return failure('invalid_url', checked.error, { action: 'fix_usage', command: help })
   }
   if (options.out === null || options.out.trim() === '') {
-    return failure('usage_error', '--out <path> is required.', {
-      action: 'fix_usage',
-      command: 'yink web-shot --help',
-    })
+    return usage_fail('--out <path> is required.', help)
   }
   const timeout = parse_int_in_range(
-    options.timeout,
-    '--timeout',
-    web_timeout_ms_default,
-    1_000,
-    web_timeout_ms_max,
+    options.timeout, '--timeout', web_timeout_ms_default, 1_000, web_timeout_ms_max,
   )
-  if (!timeout.ok) {
-    return failure('usage_error', timeout.error, {
-      action: 'fix_usage',
-      command: 'yink web-shot --help',
-    })
-  }
+  if (!timeout.ok) return usage_fail(timeout.error, help)
   const viewport = options.viewport?.trim()
   if (viewport !== undefined && !viewport_pattern.test(viewport)) {
-    return failure('usage_error', '--viewport must look like WIDTHxHEIGHT, e.g. 1280x720.', {
-      action: 'fix_usage',
-      command: 'yink web-shot --help',
-    })
+    return usage_fail('--viewport must look like WIDTHxHEIGHT, e.g. 1280x720.', help)
   }
 
   const dest = path.resolve(options.out)
@@ -475,28 +371,18 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
 
     const run = await run_blood_browser(args, timeout.value, real_scratch)
     if (!run.ok) return run.outcome
-
     if (!fs.existsSync(staged)) {
       return failure('web_failed', 'blood-browser did not write a screenshot file.', {
-        action: 'retry',
-        command: 'yink web-shot --help',
+        action: 'retry', command: help,
       })
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true })
     fs.copyFileSync(staged, dest)
     const bytes = fs.statSync(dest).size
-    return success(
-      'web_shot',
-      `Saved ${dest} (${bytes} bytes, ${run.duration_ms} ms, sandbox=${run.sandbox}).`,
-      dest,
-      {
-        url: checked.url,
-        file: dest,
-        bytes,
-        duration_ms: run.duration_ms,
-        sandbox: run.sandbox,
-      },
-    )
+    const human = `Saved ${dest} (${bytes} bytes, ${run.duration_ms} ms, sandbox=${run.sandbox}).`
+    return success('web_shot', human, dest, {
+      url: checked.url, file: dest, bytes, duration_ms: run.duration_ms, sandbox: run.sandbox,
+    })
   } finally {
     fs.rmSync(scratch_dir, { recursive: true, force: true })
   }

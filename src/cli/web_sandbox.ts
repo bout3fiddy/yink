@@ -103,9 +103,7 @@ function is_private_ipv6(ip: string): boolean {
   const lower = ip.toLowerCase()
   if (lower === '::' || lower === '::1') return true
   if (lower.startsWith('fc') || lower.startsWith('fd')) return true // ULA fc00::/7
-  if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
-    return true // Link-local fe80::/10
-  }
+  if (/^fe[89ab]/.test(lower)) return true // Link-local fe80::/10
   if (lower.startsWith('::ffff:')) {
     const mapped = lower.slice('::ffff:'.length)
     if (net.isIP(mapped) === 4) return is_private_ipv4(mapped)
@@ -114,9 +112,9 @@ function is_private_ipv6(ip: string): boolean {
     if (hex_parts.length === 2) {
       const hi = Number.parseInt(hex_parts[0]!, 16)
       const lo = Number.parseInt(hex_parts[1]!, 16)
-      if (Number.isInteger(hi) && Number.isInteger(lo) && hi >= 0 && hi <= 0xffff && lo >= 0 && lo <= 0xffff) {
-        const ipv4 = `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
-        return is_private_ipv4(ipv4)
+      const valid = Number.isInteger(hi) && Number.isInteger(lo) && hi >= 0 && lo >= 0
+      if (valid && hi <= 0xffff && lo <= 0xffff) {
+        return is_private_ipv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`)
       }
     }
   }
@@ -142,13 +140,16 @@ export function darwin_sandbox_profile(
     deny_roots.push(home_dir)
   }
   const deny_lines = deny_roots.map((root) => `  (subpath ${seatbelt_quote(root)})`).join('\n')
+  const allow_read =
+    `(allow file-read* (subpath ${seatbelt_quote(binary_dir)}) ` +
+    `(subpath ${seatbelt_quote(scratch_dir)}))`
   return [
     '(version 1)',
     '(allow default)',
     '(deny file-read*',
     deny_lines,
     ')',
-    `(allow file-read* (subpath ${seatbelt_quote(binary_dir)}) (subpath ${seatbelt_quote(scratch_dir)}))`,
+    allow_read,
     '(deny file-write*)',
     `(allow file-write* (literal "/dev/null") (subpath ${seatbelt_quote(scratch_dir)}))`,
     '(deny network-outbound (remote ip "localhost:*"))',
@@ -164,115 +165,87 @@ export function clean_env(scratch_dir: string): Record<string, string> {
   }
 }
 
+function linux_bwrap_args(ctx: SandboxContext): string[] {
+  const binary_dir = path.dirname(ctx.binary_path)
+  const binary_name = path.basename(ctx.binary_path)
+  const container_work = '/tmp/work'
+  const container_bin_dir = '/opt/blood-browser'
+  const container_bin = `${container_bin_dir}/${binary_name}`
+  // Rewrite scratch_dir file arguments (such as screenshot -o paths) into /tmp/work.
+  const mapped_args = ctx.binary_args.map((arg) =>
+    arg.startsWith(ctx.scratch_dir)
+      ? container_work + arg.slice(ctx.scratch_dir.length)
+      : arg,
+  )
+  return [
+    '--unshare-ipc', '--unshare-pid', '--unshare-uts',
+    '--die-with-parent', '--new-session', '--clearenv',
+    '--setenv', 'PATH', '/usr/bin:/bin',
+    '--setenv', 'HOME', container_work,
+    '--setenv', 'TMPDIR', container_work,
+    '--setenv', 'LANG', 'C.UTF-8',
+    '--ro-bind', '/usr', '/usr',
+    '--ro-bind-try', '/lib', '/lib',
+    '--ro-bind-try', '/lib64', '/lib64',
+    '--ro-bind-try', '/etc/ssl', '/etc/ssl',
+    '--ro-bind-try', '/etc/ca-certificates', '/etc/ca-certificates',
+    '--ro-bind-try', '/etc/pki', '/etc/pki',
+    '--ro-bind-try', '/etc/resolv.conf', '/etc/resolv.conf',
+    '--ro-bind-try', '/etc/hosts', '/etc/hosts',
+    '--ro-bind-try', '/etc/nsswitch.conf', '/etc/nsswitch.conf',
+    '--ro-bind-try', '/etc/fonts', '/etc/fonts',
+    '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+    '--bind', ctx.scratch_dir, container_work,
+    '--ro-bind', binary_dir, container_bin_dir,
+    container_bin,
+    ...mapped_args,
+  ]
+}
+
 // Builds the OS-specific sandboxed invocation. Fails closed on Linux/macOS when the OS sandbox
 // tool is missing unless allow_unsandboxed is explicitly enabled.
 export function sandbox_plan(ctx: SandboxContext): SandboxPlan {
   assert(path.isAbsolute(ctx.binary_path), 'binary_path is absolute')
   assert(path.isAbsolute(ctx.scratch_dir), 'scratch_dir is absolute')
   const env = clean_env(ctx.scratch_dir)
-  const binary_dir = path.dirname(ctx.binary_path)
-  const binary_name = path.basename(ctx.binary_path)
 
-  if (ctx.platform === 'darwin') {
-    if (ctx.sandbox_exec_path !== null) {
-      const profile_path = path.join(ctx.scratch_dir, 'blood-browser.sb')
-      return {
-        ok: true,
-        spec: {
-          command: ctx.sandbox_exec_path,
-          args: ['-f', profile_path, ctx.binary_path, ...ctx.binary_args],
-          env,
-          sandbox: 'sandbox-exec',
-          profile_path,
-        },
-      }
-    }
-    if (!ctx.allow_unsandboxed) {
-      return {
-        ok: false,
-        code: 'sandbox_unavailable',
-        message: 'macOS sandbox-exec was not found; refusing to run blood-browser unsandboxed.',
-      }
-    }
-  } else if (ctx.platform === 'linux') {
-    if (ctx.bwrap_path !== null) {
-      const container_work = '/tmp/work'
-      const container_bin_dir = '/opt/blood-browser'
-      const container_bin = `${container_bin_dir}/${binary_name}`
-      // Rewrite any scratch_dir file arguments (such as screenshot -o paths) into /tmp/work.
-      const mapped_args = ctx.binary_args.map((arg) =>
-        arg.startsWith(ctx.scratch_dir)
-          ? container_work + arg.slice(ctx.scratch_dir.length)
-          : arg,
-      )
-      const bwrap_args: string[] = [
-        '--unshare-ipc',
-        '--unshare-pid',
-        '--unshare-uts',
-        '--die-with-parent',
-        '--new-session',
-        '--clearenv',
-        '--setenv', 'PATH', '/usr/bin:/bin',
-        '--setenv', 'HOME', container_work,
-        '--setenv', 'TMPDIR', container_work,
-        '--setenv', 'LANG', 'C.UTF-8',
-        '--ro-bind', '/usr', '/usr',
-        '--ro-bind-try', '/lib', '/lib',
-        '--ro-bind-try', '/lib64', '/lib64',
-        '--ro-bind-try', '/etc/ssl', '/etc/ssl',
-        '--ro-bind-try', '/etc/ca-certificates', '/etc/ca-certificates',
-        '--ro-bind-try', '/etc/pki', '/etc/pki',
-        '--ro-bind-try', '/etc/resolv.conf', '/etc/resolv.conf',
-        '--ro-bind-try', '/etc/hosts', '/etc/hosts',
-        '--ro-bind-try', '/etc/nsswitch.conf', '/etc/nsswitch.conf',
-        '--ro-bind-try', '/etc/fonts', '/etc/fonts',
-        '--proc', '/proc',
-        '--dev', '/dev',
-        '--tmpfs', '/tmp',
-        '--bind', ctx.scratch_dir, container_work,
-        '--ro-bind', binary_dir, container_bin_dir,
-        container_bin,
-        ...mapped_args,
-      ]
-      return {
-        ok: true,
-        spec: {
-          command: ctx.bwrap_path,
-          args: bwrap_args,
-          env,
-          sandbox: 'bwrap',
-        },
-      }
-    }
-    if (!ctx.allow_unsandboxed) {
-      return {
-        ok: false,
-        code: 'sandbox_unavailable',
-        message:
-          'Linux bubblewrap (bwrap) was not found. Install bubblewrap (e.g. apt install bubblewrap) ' +
-          'or set YINK_WEB_UNSANDBOXED=1 to run without an OS sandbox.',
-      }
-    }
-  } else if (!ctx.allow_unsandboxed) {
+  if (ctx.platform === 'darwin' && ctx.sandbox_exec_path !== null) {
+    const profile_path = path.join(ctx.scratch_dir, 'blood-browser.sb')
     return {
-      ok: false,
-      code: 'sandbox_unavailable',
-      message: `No OS sandbox is configured for platform "${ctx.platform}".`,
+      ok: true,
+      spec: {
+        command: ctx.sandbox_exec_path,
+        args: ['-f', profile_path, ctx.binary_path, ...ctx.binary_args],
+        env,
+        sandbox: 'sandbox-exec',
+        profile_path,
+      },
     }
   }
-
+  if (ctx.platform === 'linux' && ctx.bwrap_path !== null) {
+    return {
+      ok: true,
+      spec: { command: ctx.bwrap_path, args: linux_bwrap_args(ctx), env, sandbox: 'bwrap' },
+    }
+  }
+  if (!ctx.allow_unsandboxed) {
+    const message =
+      ctx.platform === 'linux'
+        ? 'Linux bubblewrap (bwrap) was not found. Install bubblewrap ' +
+          '(e.g. apt install bubblewrap) or set YINK_WEB_UNSANDBOXED=1.'
+        : `No OS sandbox is available for platform "${ctx.platform}".`
+    return { ok: false, code: 'sandbox_unavailable', message }
+  }
   return {
     ok: true,
-    spec: {
-      command: ctx.binary_path,
-      args: [...ctx.binary_args],
-      env,
-      sandbox: 'none',
-    },
+    spec: { command: ctx.binary_path, args: [...ctx.binary_args], env, sandbox: 'none' },
   }
 }
 
-export function executable_find(name: string, env_path: string = process.env.PATH ?? ''): string | null {
+export function executable_find(
+  name: string,
+  env_path: string = process.env.PATH ?? '',
+): string | null {
   if (path.isAbsolute(name)) {
     return is_executable(name) ? name : null
   }
@@ -294,10 +267,7 @@ function is_executable(file_path: string): boolean {
 }
 
 // Finds the blood-browser binary across macOS and Linux:
-// 1. YINK_BLOOD_BROWSER env var
-// 2. blood-browser on PATH
-// 3. <data_dir>/bin/blood-browser
-// 4. Cached npx package under ~/.npm/_npx
+// 1. YINK_BLOOD_BROWSER env var  2. PATH  3. <data_dir>/bin  4. ~/.npm/_npx cache
 export function blood_browser_find(
   data_dir: string,
   env: NodeJS.ProcessEnv = process.env,
