@@ -1,4 +1,4 @@
-// An agent builds its answer from small parts (`chat_builds`, off by default): things to choose,
+// An agent builds its answer from small parts (`chat_builds`, on by default): things to choose,
 // set and send. Off, it is the code it was sent as. On, what is set stays through a reload, Send
 // says what it will send, one press answers, and the answer shows what it was told.
 //
@@ -105,6 +105,9 @@ test('an agent builds an answer the person sets and sends', async ({ browser }) 
     await chat_open(ipad)
 
     // Switched off, it is the code it was sent as.
+    expect(cli('feature-off', '--name', 'chat_builds')).toMatchObject({ code: 'feature_off' })
+    await ipad.reload()
+    await chat_open(ipad)
     await chat_send(ipad, 'Plan the weekend')
     await answer(`Title: A weekend away\n\nTwo fit the dates.\n\n${fenced(trip)}`)
     await expect(messages(ipad).locator('.chat-code')).toHaveCount(1, { timeout: navigation_ms })

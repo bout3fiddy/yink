@@ -76,9 +76,10 @@ export const features = {
   },
   // Visuals built of smaller parts, with things to set and a Send (client/visual_build.tsx).
   // Agents are then told to build what explains best, and to ask in the visual, in place of
-  // questions listed under an answer. Off, one already sent shows as its code.
+  // questions listed under an answer. Off, one already sent shows as its code. On for everyone
+  // since 2026-12-26.
   chat_builds: {
-    on: false,
+    on: true,
     asked: '2026-12-26',
     decide_by: '2027-01-26',
     needs: 'chat_visuals',

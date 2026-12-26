@@ -21,7 +21,7 @@ afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
 })
 
-const lesson = visual_instructions(false).join(' ').length
+const lesson = visual_instructions(true).join(' ').length
 
 test('agents learn sketches by default and a local switch can still hide them', () => {
   expect(features_switched(home)).toEqual({})
@@ -35,11 +35,13 @@ test('agents learn sketches by default and a local switch can still hide them', 
 })
 
 test('agents ask for a thumb by default and a local switch can still stop it', () => {
-  const text = primer('a', home)
-  expect(text).toContain('Asks:')
-  expect(text.length - 1 - lesson).toBeLessThanOrEqual(primer_chars_max)
+  expect(primer('a', home)).toContain('Ask {ask}')
+  feature_switch(home, 'chat_builds', false)
+  expect(primer('a', home)).toContain('Asks:')
   feature_switch(home, 'yes_thumbs', false)
   expect(primer('a', home)).not.toContain('Asks:')
+  feature_switch(home, 'chat_builds', true)
+  expect(primer('a', home)).not.toContain('Ask {ask}')
 })
 
 test('agents are told of visuals only where the chat draws them', () => {
@@ -48,12 +50,13 @@ test('agents are told of visuals only where the chat draws them', () => {
   expect(primer('a', home)).not.toContain('```visual')
 })
 
-// Switched on, an agent builds what it shows and asks in it: it is told of no list to ask by.
-test('agents are taught to build only once that is switched on', () => {
-  expect(primer('a', home)).not.toContain('Send {ask,says')
-  feature_switch(home, 'chat_builds', true)
+// An agent builds what it shows and asks in it: it is told of no list to ask by.
+test('agents are taught to build by default and a local switch can still stop it', () => {
   expect(primer('a', home)).toContain('Send {ask,says')
   expect(primer('a', home)).not.toContain('"Asks:"')
+  feature_switch(home, 'chat_builds', false)
+  expect(primer('a', home)).not.toContain('Send {ask,says')
+  feature_switch(home, 'chat_builds', true)
   feature_switch(home, 'chat_visuals', false)
   expect(primer('a', home)).not.toContain('Send {ask,says')
 })

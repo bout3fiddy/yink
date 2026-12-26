@@ -364,7 +364,7 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   plot; of a few columns each keeps its name, in two lines where one is too narrow. A drawing
   stretches to the answer's width while its words keep their size. A choice changes that screen
   alone. One that does not read shows as code.
-- **A visual an agent builds** (`chat_builds`, off): boxes, a grid, words by role, icons, rules and
+- **A visual an agent builds** (`chat_builds`): boxes, a grid, words by role, icons, rules and
   pictures, laid out as the question needs. Yink gives them their look and the agent none of its
   own: a ground is a well or a tone's wash, never an outline. Something to choose is a well that
   turns pale moss with a tick; every control says what it is of. What is set is kept on that device
