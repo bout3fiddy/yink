@@ -88,3 +88,38 @@ test('a socket that opens after its guest was removed closes before any message'
   guest_socket_track(guest_id, { close: (code) => closed.push(code) })
   expect(closed).toEqual([4002])
 })
+
+import { guest_cookie_header, guest_from_request } from './http_guest_gate'
+
+function guest_token(guests: Guests, board: string): { id: string; token: string } {
+  const invite = guests.invite_create(board)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
+  if (typeof knock === 'string') throw Error(knock)
+  const guest = guests.admit(board, knock.id)
+  if (typeof guest === 'string') throw Error(guest)
+  const polled = guests.knock_poll(knock.id, knock.secret)
+  if (polled?.state !== 'admitted') throw Error('admission')
+  return { id: guest.id, token: polled.token }
+}
+
+test('a browser keeps the guest session of every board it joins', () => {
+  const guests = guests_reset(new Guests(new VirtualTime()))
+  const other = '0123456789abcdef'
+  const a = guest_token(guests, board_default_id)
+  const b = guest_token(guests, other)
+  const cookieA = guest_cookie_header(a.token, board_default_id, false).split(';')[0]!
+  const cookieB = guest_cookie_header(b.token, other, false).split(';')[0]!
+  const both = `${cookieA}; ${cookieB}`
+  const read = (board: string, cookie: string) =>
+    guest_from_request(
+      new Request(`http://board/api/multiplayer/chat?session=${board}`, {
+        headers: { cookie },
+      }),
+      false,
+    )
+
+  expect(read(board_default_id, both)?.id).toBe(a.id)
+  expect(read(other, both)?.id).toBe(b.id)
+  expect(read(other, cookieA)).toBeNull()
+  expect(read(board_default_id, cookieB)).toBeNull()
+})

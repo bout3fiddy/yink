@@ -81,14 +81,15 @@ async function json_post<T>(
   }
 }
 
-export function multiplayer_me(gone: AbortSignal) {
+export function multiplayer_me(gone: AbortSignal, board: string | null = null) {
   // A paired page may still be opening its direct line. Only a plain HTTP page
   // needs to give this background slot back to other readers on a deadline.
   const signal = location.protocol === 'http:' ? signal_within(15_000, gone) : gone
-  return poll_fetch(`${path_multiplayer}/me`, { cache: 'no-store', signal })
+  const query = board === null ? '' : `?session=${board}`
+  return poll_fetch(`${path_multiplayer}/me${query}`, { cache: 'no-store', signal })
 }
 
-export function use_multiplayer_me(enabled: boolean): MeState {
+export function use_multiplayer_me(enabled: boolean, board: string | null = null): MeState {
   const [state, set_state] = useState<MeState | null>(null)
 
   useEffect(() => {
@@ -103,8 +104,12 @@ export function use_multiplayer_me(enabled: boolean): MeState {
     }
     const load = async () => {
       try {
-        const res = await multiplayer_me(gone.signal)
+        const res = await multiplayer_me(gone.signal, board)
         if (res.status === 401) return finish({ kind: 'revoked' })
+        if (res.status === 403) {
+          const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+          return finish({ kind: data?.code === 'guest_forbidden' ? 'revoked' : 'none' })
+        }
         if (!res.ok) return finish({ kind: 'none' })
         const data = (await res.json()) as Record<string, unknown>
         if (data.role === 'guest' && data.guest) {
@@ -122,7 +127,7 @@ export function use_multiplayer_me(enabled: boolean): MeState {
     }
     void load()
     return () => gone.abort()
-  }, [enabled])
+  }, [enabled, board])
 
   return state ?? (enabled ? { kind: 'loading' } : { kind: 'none' })
 }

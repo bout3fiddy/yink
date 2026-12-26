@@ -119,6 +119,7 @@ import {
   type GuestStamp,
 } from '../shared/multiplayer'
 import {
+  guest_board_from_request,
   guest_credential_present,
   guest_from_request,
   guest_grant,
@@ -1615,8 +1616,10 @@ function route_access(
   const mac = local && relay === null && key !== undefined && authorized(request, key)
   const paired = mac ? null : device_token(request, relay !== null, device_paired)
   const multiplayer = !feature_closed(path_multiplayer, settings_home())
-  const guest = multiplayer && !mac && paired === null
-    ? guest_from_request(request, relay !== null)
+  const knock = multiplayer && guest_knock_allowed(request, url)
+  const board = guest_board_from_request(request)
+  const guest = multiplayer && !mac && paired === null && !knock
+    ? guest_from_request(request, relay !== null, board)
     : null
 
   const refuse = (response: Response) => gate_refuse(request, relay, response)
@@ -1629,12 +1632,20 @@ function route_access(
       if (!valid) return foreign()
     }
     const still = () =>
-      guest_from_request(request, relay !== null)?.id === guest.id
+      guest_from_request(request, relay !== null, board)?.id === guest.id
     body_admit(request, still, guest_grant(guest.id))
     if (!guest_route_allowed(request.method, url, guest.board)) {
       return refuse(json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'))
     }
     return null
+  }
+
+  const api = url.pathname.startsWith('/api/') || url.pathname === path_sync
+  if (api && multiplayer && !mac && paired === null && !knock && guest === null) {
+    const other = guest_from_request(request, relay !== null, null)
+    if (other !== null) {
+      return refuse(json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'))
+    }
   }
 
   const revoked_guest = multiplayer && !mac && paired === null &&

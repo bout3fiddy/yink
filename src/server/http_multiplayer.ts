@@ -20,7 +20,11 @@ import type { Board } from './board'
 import { approval_digest } from './board_events'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, body_revoked, json_error, lookup_error } from './http_body'
-import { guest_cookie_header, guests_store } from './http_guest_gate'
+import {
+  guest_cookie_header,
+  guest_cookie_legacy_header,
+  guests_store,
+} from './http_guest_gate'
 import { guest_public, type GuestSession } from './guests'
 import { json_no_store } from './http_sessions'
 import { pairing_guest, type Pairing } from './pairing'
@@ -147,16 +151,18 @@ async function knock_poll_route(request: Request, ctx: MultiplayerContext): Prom
 
   const board_url = board_draw_path(polled.guest.board)
   assert(board_url.startsWith('/'), 'board path is absolute')
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  headers.append('set-cookie', guest_cookie_legacy_header(polled.token, ctx.secure))
+  headers.append(
+    'set-cookie',
+    guest_cookie_header(polled.token, polled.guest.board, ctx.secure),
+  )
   return new Response(
     JSON.stringify({ state: 'admitted', guest: guest_public(polled.guest), board_url }),
-    {
-      status: 200,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'cache-control': 'no-store',
-        'set-cookie': guest_cookie_header(polled.token, ctx.secure),
-      },
-    },
+    { status: 200, headers },
   )
 }
 

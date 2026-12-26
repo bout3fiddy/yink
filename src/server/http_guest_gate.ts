@@ -3,13 +3,13 @@
 // a Kick or End Room closes every connection immediately.
 
 import { assert } from '../shared/assert'
+import { board_id_pattern, board_page_parse } from '../shared/board_session'
 import {
   guest_cookie_plain,
   guest_cookie_secure,
   guest_header,
   guest_ttl_ms,
 } from '../shared/multiplayer'
-import { cookie_read } from '../shared/relay_frames'
 import { grant_end, grant_open, grant_own, type Grant } from './grant'
 import { Guests, type GuestSession } from './guests'
 
@@ -90,24 +90,77 @@ export function guest_grant(guest_id: string): Grant {
   return grant
 }
 
+export const guest_board_from_request = (request: Request): string | null => {
+  const url = new URL(request.url)
+  const page = board_page_parse(url.pathname)
+  if (page !== null) return page.id
+  const session = url.searchParams.get('session')
+  return session !== null && board_id_pattern.test(session) ? session : null
+}
+
+const guest_cookie_name = (board: string, secure: boolean): string => {
+  assert(board_id_pattern.test(board), 'a guest cookie names one valid board')
+  return `${secure ? guest_cookie_secure : guest_cookie_plain}-${board}`
+}
+
+const guest_cookie_read = (header: string | null, name: string): string | null => {
+  assert(name.length > 0, 'a guest cookie has a name')
+  if (header === null || header.length > 16 * 1024) return null
+  const found = header
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${name}=`))
+    .map((part) => part.slice(name.length + 1))
+  if (found.length !== 1 || !token_pattern.test(found[0]!)) return null
+  return found[0]!
+}
+
+const guest_cookie_names = (header: string | null, relay: boolean): string[] => {
+  if (header === null || header.length > 16 * 1024) return []
+  const bases = relay ? [guest_cookie_secure] : [guest_cookie_secure, guest_cookie_plain]
+  const names = new Set<string>()
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=')
+    if (at < 0) continue
+    const name = part.slice(0, at).trim()
+    for (const base of bases) {
+      if (name !== base && !name.startsWith(`${base}-`)) continue
+      const suffix = name.slice(base.length)
+      if (suffix === '') names.add(name)
+      else if (suffix.startsWith('-') && board_id_pattern.test(suffix.slice(1))) names.add(name)
+    }
+  }
+  return [...names]
+}
+
 // Extract the guest token from the request's guest cookie or header, and authenticate it.
 // Over the handshake server only the __Host- guest cookie is read.
 export function guest_from_request(
   request: Request,
   relay: boolean,
+  board: string | null = guest_board_from_request(request),
 ): GuestSession | null {
   assert(typeof relay === 'boolean', 'relay flag is boolean')
+  assert(board === null || board_id_pattern.test(board), 'a request names a valid board')
   const cookies = request.headers.get('cookie')
+  const names = guest_cookie_names(cookies, relay)
+  const preferred = board === null
+    ? []
+    : [guest_cookie_name(board, true), ...(relay ? [] : [guest_cookie_name(board, false)])]
+  const ordered = [
+    ...preferred.filter((name) => names.includes(name)),
+    ...names.filter((name) => !preferred.includes(name)),
+  ]
   const candidates = [
     request.headers.get(guest_header),
-    cookie_read(cookies, guest_cookie_secure),
-    relay ? null : cookie_read(cookies, guest_cookie_plain),
+    ...ordered.map((name) => guest_cookie_read(cookies, name)),
   ]
 
   for (const token of candidates) {
     if (token === null) continue
     const session = active_guests.authenticate(token)
-    if (session !== null) return session
+    if (session === null || (board !== null && session.board !== board)) continue
+    return session
   }
   return null
 }
@@ -119,24 +172,30 @@ export function guest_credential_present(request: Request, relay: boolean): bool
   const cookies = request.headers.get('cookie')
   const present =
     request.headers.has(guest_header) ||
-    cookie_read(cookies, guest_cookie_secure) !== null ||
-    (!relay && cookie_read(cookies, guest_cookie_plain) !== null)
+    guest_cookie_names(cookies, relay).some((name) => guest_cookie_read(cookies, name) !== null)
   assert(typeof present === 'boolean', 'credential presence is boolean')
   return present
 }
 
-export function guest_cookie_header(token: string, secure: boolean): string {
+const guest_cookie_line = (name: string, token: string, secure: boolean): string => {
   assert(token_pattern.test(token), 'guest cookie carries a 256-bit token')
-  const name = secure ? guest_cookie_secure : guest_cookie_plain
   const age_s = Math.floor(guest_ttl_ms / 1000)
   assert(!name.startsWith('__Host-') || secure, 'a __Host- guest cookie requires https')
   const secure_attr = secure ? '; Secure' : ''
   return `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age_s}${secure_attr}`
 }
 
-export function guest_cookie_clear(secure: boolean): string {
+export function guest_cookie_header(token: string, board: string, secure: boolean): string {
+  return guest_cookie_line(guest_cookie_name(board, secure), token, secure)
+}
+
+export function guest_cookie_legacy_header(token: string, secure: boolean): string {
+  return guest_cookie_line(secure ? guest_cookie_secure : guest_cookie_plain, token, secure)
+}
+
+export function guest_cookie_clear(board: string, secure: boolean): string {
   assert(typeof secure === 'boolean', 'cookie clearing knows secure flag')
-  const name = secure ? guest_cookie_secure : guest_cookie_plain
+  const name = guest_cookie_name(board, secure)
   assert(name.length > 0, 'cookie has a name')
   return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`
 }

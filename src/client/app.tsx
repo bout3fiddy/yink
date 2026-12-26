@@ -380,7 +380,8 @@ function use_guest_screen(flags: ReturnType<typeof use_features>) {
   const raw_code = guest_code_from_url()
   const hinted = raw_code !== null || guest_mode_hint()
   const mp_on = flags?.multiplayer === true
-  const me = use_multiplayer_me(mp_on && raw_code === null)
+  const board = board_page_parse(window.location.pathname)?.id ?? null
+  const me = use_multiplayer_me(mp_on && raw_code === null, board)
 
   if (flags === null && hinted) return <Notice text="Opening the shared board" />
   if (!mp_on) return null
