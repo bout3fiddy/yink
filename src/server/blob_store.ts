@@ -7,7 +7,7 @@ import { file_blob } from '../runtime/runtime'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
-import { board_id_pattern } from '../shared/board_session'
+import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
 import {
   blob_files, directory_sync, file_head, file_sha256_sync, file_stage_bytes_async,
@@ -21,6 +21,9 @@ export const blob_index_file = 'blobs.sqlite'
 export const blob_index_version = 1
 export const blob_sha_pattern = /^[a-f0-9]{64}$/
 export const blob_link_prefix = '.link-'
+
+const blob_index_damage = Object.assign(new Error('damaged blob index'), { errno: 26 })
+const verified_indexes = new Map<string, string>()
 
 const temp_prefix = '.part-'
 const active_temps = new Set<string>()
@@ -120,19 +123,39 @@ function blob_index_layout(db: Sqlite): 'empty' | 'migrate' | 'current' {
   return version === 0 ? 'migrate' : 'current'
 }
 
-export function blob_index_open(file: string, create = false): Sqlite {
+function sqlite_damage(error: unknown): boolean {
+  const sqlite = error as { code?: unknown; errno?: unknown; errcode?: unknown } | null
+  if (sqlite?.code === 'SQLITE_CORRUPT' || sqlite?.code === 'SQLITE_NOTADB') return true
+  return [sqlite?.errno, sqlite?.errcode].some((value) =>
+    typeof value === 'number' && ((value & 0xff) === 11 || (value & 0xff) === 26))
+}
+
+function blob_index_intact(db: Sqlite): boolean {
+  return db.prepare('PRAGMA quick_check(1)').get()?.quick_check === 'ok'
+}
+
+function blob_index_open_checked(file: string, create: boolean): Sqlite {
   assert(path.isAbsolute(file), 'blob index lives at an absolute path')
-  for (const suffix of ['', '-journal', '-wal', '-shm']) {
-    const part = blob_files.lstat_sync(file + suffix)
-    if (part && (!part.is_file || part.nlink !== 1)) {
-      throw new StorageError('Invalid blob index.')
-    }
-  }
+  assert(create || blob_files.lstat_sync(file) !== null, 'only an existing index is checked')
   if (create && !blob_files.lstat_sync(file)) blob_files.create_sync(file)
   const db = sqlite_open(file)
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000;')
-    const layout = blob_index_layout(db)
+    const stat = blob_files.lstat_sync(file)
+    assert(stat?.is_file === true, 'an opened blob index has a file')
+    assert(stat.size >= 0, 'an opened index has a size')
+    const identity = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtime_ms}`
+    let layout: ReturnType<typeof blob_index_layout>
+    try {
+      layout = blob_index_layout(db)
+    } catch (error) {
+      if (!(error instanceof StorageError) || blob_index_intact(db)) throw error
+      throw blob_index_damage
+    }
+    assert(layout === 'empty' || layout === 'migrate' || layout === 'current', 'a known layout')
+    if (verified_indexes.get(file) !== identity && !blob_index_intact(db)) {
+      throw blob_index_damage
+    }
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;')
     if (layout === 'migrate') {
       sqlite_write(db, () => {
@@ -141,10 +164,87 @@ export function blob_index_open(file: string, create = false): Sqlite {
         )
       })
     }
-    assert(blob_files.lstat_sync(file)?.is_file === true, 'opened blob index is a regular file')
+    verified_indexes.set(file, identity)
     return db
   } catch (error) {
     db.close()
+    throw error
+  }
+}
+
+function blob_index_set_aside(file: string): void {
+  assert(path.isAbsolute(file), 'a damaged blob index is kept by its full path')
+  const kept = `${file}.damaged-${random_hex()}`
+  for (const suffix of ['-journal', '-wal', '-shm', '']) {
+    const part = file + suffix
+    if (blob_files.lstat_sync(part)) blob_files.rename_sync(part, kept + suffix)
+  }
+  directory_sync(path.dirname(file))
+}
+
+function blob_index_locations(root: string): { directory: string; session: string }[] {
+  assert(path.isAbsolute(root), 'board media is found under an absolute root')
+  const locations = [{ directory: root, session: board_default_id }]
+  const parent = path.join(root, 'sessions')
+  if (!blob_files.lstat_sync(parent)?.is_dir) return locations
+  for (const name of blob_files.readdir_sync(parent).sort()) {
+    const directory = path.join(parent, name)
+    if (name !== board_default_id && board_id_pattern.test(name) &&
+        blob_files.lstat_sync(directory)?.is_dir) {
+      locations.push({ directory, session: name })
+    }
+  }
+  assert(
+    locations.every((location) => board_id_pattern.test(location.session)),
+    'every board has a well-formed session',
+  )
+  return locations
+}
+
+function blob_index_rebuild(db: Sqlite, root: string): void {
+  assert(path.isAbsolute(root), 'rebuilt board media lives under an absolute root')
+  const blobs_dir = path.join(root, blob_directory)
+  db.exec(media_schema)
+  assert(has_table(db, 'media'), 'the rebuilt index holds media')
+  for (const { directory, session } of blob_index_locations(root)) {
+    board_reconcile(db, blobs_dir, directory, session, true)
+  }
+}
+
+export function blob_index_open(file: string, create = false): Sqlite {
+  assert(path.isAbsolute(file), 'blob index lives at an absolute path')
+  for (const suffix of ['', '-journal', '-wal', '-shm']) {
+    const part = blob_files.lstat_sync(file + suffix)
+    if (part && (!part.is_file || part.nlink !== 1)) {
+      throw new StorageError('Invalid blob index.')
+    }
+  }
+  const stat = blob_files.lstat_sync(file)
+  const existed = stat !== null
+  const damaged = stat !== null && stat.size > 0 &&
+    Buffer.from(file_head(file, 16)).toString('latin1') !== 'SQLite format 3\0'
+  try {
+    if (damaged) throw blob_index_damage
+    return blob_index_open_checked(file, create)
+  } catch (error) {
+    if (!existed || !sqlite_damage(error)) throw error
+  }
+
+  assert(existed, 'only an existing blob index is kept aside')
+  blob_index_set_aside(file)
+  blob_files.create_sync(file)
+  assert(blob_files.lstat_sync(file) !== null, 'a fresh blob index replaces the damaged one')
+  let db: Sqlite | undefined
+  try {
+    db = blob_index_open_checked(file, false)
+    if (path.basename(file) === blob_index_file) blob_index_rebuild(db, path.dirname(file))
+    return db
+  } catch (error) {
+    db?.close()
+    for (const suffix of ['', '-journal', '-wal', '-shm']) blob_files.rm_sync(file + suffix)
+    assert(blob_files.lstat_sync(file) === null, 'the failed rebuilt index is removed')
+    verified_indexes.delete(file)
+    directory_sync(path.dirname(file))
     throw error
   }
 }
@@ -187,6 +287,8 @@ export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): v
   }
   const file = path.join(blobs_dir, sha256)
   if (active_blobs.has(file)) return
+  const stat = blob_files.lstat_sync(file)
+  if (stat?.is_file && stat.nlink > 1) return
   blob_files.rm_sync(file)
 }
 
@@ -217,6 +319,8 @@ export function blob_sweep_all(
     if (media_q?.get(name) || notes_q?.get(name) ||
         also_media_q?.get(name) || also_notes_q?.get(name)) continue
     if (active_blobs.has(file)) continue
+    const stat = blob_files.lstat_sync(file)
+    if (stat?.is_file && stat.nlink > 1) continue
     blob_files.rm_sync(file)
   }
   assert(blob_files.lstat_sync(blobs_dir)?.is_dir === true, 'swept the blobs directory itself')
@@ -389,7 +493,7 @@ function media_rows_of(db: Sqlite, session: string): Map<string, ExistingRow> {
 }
 
 function board_reconcile_plan(
-  existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string,
+  existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string, adopt = false,
 ): ReconcilePlan {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
   const upsert: AdoptedEntry[] = []
@@ -418,7 +522,7 @@ function board_reconcile_plan(
       const linked = Boolean(
         stat.is_file && blob?.is_file && stat.dev === blob.dev && stat.ino === blob.ino,
       )
-      if (linked) {
+      if (linked && !adopt) {
         if (row) present.add(key)
         else unlink.push(file)
         continue
@@ -496,12 +600,14 @@ function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
 }
 
 function board_reconcile(
-  db: Sqlite, blobs_dir: string, board_dir: string, session: string,
+  db: Sqlite, blobs_dir: string, board_dir: string, session: string, adopt = false,
 ): void {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
   assert(board_id_pattern.test(session), 'reconciled media belongs to one board')
   const has_media = has_table(db, 'media')
-  const plan = board_reconcile_plan(media_rows_of(db, session), blobs_dir, board_dir)
+  const plan = board_reconcile_plan(
+    media_rows_of(db, session), blobs_dir, board_dir, adopt || !has_media,
+  )
   const sealed: string[] = []
   try {
     for (const entry of plan.upsert) {
@@ -532,7 +638,7 @@ function board_reconcile(
     for (const sha256 of sealed) blob_sweep_one(db, blobs_dir, sha256)
     throw error
   }
-  board_reconcile_finish(blobs_dir, plan)
+  if (!adopt) board_reconcile_finish(blobs_dir, plan)
 }
 
 function video_partials(vid_dir: string): VideoFile[] {
