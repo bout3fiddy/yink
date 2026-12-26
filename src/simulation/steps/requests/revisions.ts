@@ -6,7 +6,10 @@ import type { World } from '../../world/world'
 import { fields_check, record, type Observer } from './receipts'
 import type { Rule } from './watch'
 
-type Changes = { added: string[]; removed: string[] }
+type Changes = {
+  added: string[]; removed: string[]
+  saved?: Map<string, unknown>; restore?: Map<string, unknown>
+}
 const check = 'what was drawn stays as drawn'
 const revisions_max = 64
 
@@ -74,22 +77,41 @@ export class Revisions {
     }, answer)
     const target = this.changes.get(`${board} ${sequence}`)
     if (target === undefined || typeof answer.sequence !== 'number') return
-    this.keep(`${board} ${answer.sequence}`, { added: target.removed, removed: target.added })
+    this.keep(`${board} ${answer.sequence}`, {
+      added: target.removed, removed: target.added, ...(target.saved && { restore: target.saved }),
+    })
   }
 
   // Read the actual page after each press. An Undo and Redo that both did nothing could otherwise
   // pass a round trip. A disjoint edit meanwhile must not be attributed to this press.
-  page(world: Observer, board: string, sequence: number, records: ReadonlyMap<string, unknown>) {
+  page(
+    world: Observer, board: string, sequence: number, before: ReadonlyMap<string, unknown>,
+    records: ReadonlyMap<string, unknown>, touched: (id: string) => boolean,
+  ): void {
     const expected = this.changes.get(`${board} ${sequence}`)
     if (expected === undefined) return
-    const { added, removed } = expected
+    // The marker and records arrive together. A local change can be pending on a different
+    // record in the same page. Exclude only ambiguous records, and require the starting state.
+    const added = expected.added.filter((id) => !before.has(id) && !touched(id))
+    const removed = expected.removed.filter((id) => before.has(id) && !touched(id))
     if (added.length + removed.length === 0) return
+    expected.saved = new Map(removed.map((id) => [id, before.get(id)]))
     world.comparison('reverted records')
     const wrong = added.find((id) => !records.has(id)) ?? removed.find((id) => records.has(id))
-    if (wrong === undefined) return
-    world.finding(check, 'a revert leaves the wrong records',
-      'After Undo or Redo the page has the wrong set of records.',
-      `${board} at ${sequence}, ${wrong} is ${records.has(wrong) ? 'present' : 'absent'}`)
+    if (wrong !== undefined) {
+      world.finding(check, 'a revert leaves the wrong records',
+        'After Undo or Redo the page has the wrong set of records.',
+        `${board} at ${sequence}, ${wrong} is ${records.has(wrong) ? 'present' : 'absent'}`)
+    }
+    for (const id of added) {
+      if (!expected.restore?.has(id) || !records.has(id)) continue
+      world.comparison('restored contents')
+      if (Bun.deepEquals(expected.restore.get(id), records.get(id))) continue
+      world.finding(check, 'a revert restores another record',
+        'After Undo and Redo the same record came back with different contents.',
+        `${board} at ${sequence}, ${id} was ${JSON.stringify(expected.restore.get(id))}, ` +
+        `now ${JSON.stringify(records.get(id))}`)
+    }
   }
 }
 

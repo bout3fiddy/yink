@@ -14,12 +14,10 @@ import {
 } from './causes'
 import { flows_read, type Flows, type Run } from './flows'
 import {
-  answerable, asks_left, chat_read, ended, open, question_answered, there, type Chat,
+  answerable, asks_left, chat_read, ended, open, question_answered, requests_kept, there, type Chat,
 } from './life'
 import { receivers_rest } from './receivers'
 
-// As many requests as a board keeps: it lets the oldest go for new ones.
-const requests_kept = 64
 // How long is waited, in all a little more than the time after which Yink itself takes an agent's
 // program that says nothing for stuck.
 const waits_ms = [500, 3000, 20_000, 60_000, 180_000, 660_000, 300_000, 120_000]

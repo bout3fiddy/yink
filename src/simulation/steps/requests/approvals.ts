@@ -12,6 +12,7 @@ export type Draft = Pick<GuestDraftView,
 type Accepted = {
   board: string; event: string; request_id: string; text: string
   guest: string; ids: readonly string[]; shown: string
+  asked: Json; server: object; retried: boolean
 }
 type Receipt = { event: string; request_id: string; bundle: unknown; edit: string | null }
 const check = 'what you approved is what runs'
@@ -26,7 +27,7 @@ export class Approvals {
   }
 
   // Observe the server even when the network then loses its reply.
-  decided(world: Observer, board: string, asked: Json, answer: Json): void {
+  decided(world: Observer, board: string, asked: Json, answer: Json, server: object): void {
     if (asked.action !== 'accept' || typeof asked.draft_id !== 'string') return
     const { event_id: event, request_id } = answer
     const key = `${board} ${asked.draft_id}`
@@ -56,6 +57,7 @@ export class Approvals {
     this.accepted.set(key, {
       board, event, request_id, text: to + (edit ?? draft.text.trim()),
       guest: draft.guest_name, ids: draft.shape_ids, shown: JSON.stringify(draft),
+      asked, server, retried: false,
     })
   }
 }
@@ -69,11 +71,28 @@ export function approvals(world: World): Approvals {
 
 export const approval_rules: readonly Rule[] = [{
   path: '/api/multiplayer/draft/decide',
-  receipt: (world, { url, json }, answer) => {
+  receipt: (world, { url, json, server }, answer) => {
     const board = url.searchParams.get('session')
-    if (board !== null) approvals(world).decided(world, board, json, answer)
+    if (board !== null) approvals(world).decided(world, board, json, answer, server)
   },
 }]
+
+// A tablet can miss the response to Accept and retry after the computer starts up again.
+// Only retry a request that the new server still lists. Older requests can be retired.
+export async function retry_after_restart(world: World, accepted: Accepted): Promise<void> {
+  const { board, server, asked, event, request_id } = accepted
+  if (accepted.retried || server === world.server || !world.serving() || world.release_older())
+    return
+  accepted.retried = true
+  const path = `/api/multiplayer/draft/decide?session=${board}`
+  const answer = await world.stage.ask(path, { json: asked })
+  if (answer.status === 0 || answer.status >= 500) return
+  world.comparison('approval after restart')
+  if (answer.ok && answer.json?.event_id === event && answer.json.request_id === request_id) return
+  world.finding(check, 'an approval receipt changed on restart',
+    'After a restart the same approval did not give back the original request.',
+    `${event} on ${board} request ${request_id}, got ${answer.status} ${answer.text.slice(0, 500)}`)
+}
 
 export function approved_words(
   world: Observer, accepted: Accepted, item: Json, where: 'chat' | 'agent',

@@ -52,6 +52,7 @@ async function pressed(world: World, pen: Pen, arrow: Arrow): Promise<Answer | n
   const seen = seen_in(pen)
   const sequence = seen?.next[arrow] ?? null
   if (seen === null || sequence === null) return null
+  const before = pen.records()
   const got = await pen.browser.ask(
     `${whiteboard_path}${native_route_revert}?${board_query(pen.board)}`,
     { json: { sequence, seen: seen.newest.sequence } })
@@ -69,7 +70,8 @@ async function pressed(world: World, pen: Pen, arrow: Arrow): Promise<Answer | n
         'Undo or Redo on a page took back a different revision than the one requested.',
         `${pen.board} expected ${sequence}, saw ${JSON.stringify(newest)}`)
     }
-    if (world.calm && pen.settled) revisions(world).page(world, pen.board, made, pen.records())
+    revisions(world).page(world, pen.board, made, before, pen.records(), (id) =>
+      pen.ledger.known(id) || (!world.calm && world.boards_paged.has(pen.board)))
   }
   if (world.calm && !there() && pen.there) {
     world.finding('every page shows one drawing', 'a change taken back does not arrive',

@@ -15,11 +15,18 @@ import { settled } from '../../world/run'
 import type { Step } from '../../world/step'
 import type { World } from '../../world/world'
 import {
-  agent_start, board_some, chat_read, clock_wrong, request_noted, staffed, whiteboard,
+  agent_start,
+  board_some,
+  chat_read,
+  clock_wrong,
+  request_noted,
+  requests_kept,
+  staffed,
+  whiteboard,
 } from '../agents/life'
 import { boards_list, yours } from '../boards'
 import { guest_comes, guests_in } from '../people'
-import { approvals, approved_words, type Draft } from './approvals'
+import { approvals, approved_words, retry_after_restart, type Draft } from './approvals'
 import { pen_ready, pens_of } from './drawing'
 
 const path_multiplayer = '/api/multiplayer/'
@@ -255,10 +262,19 @@ export async function approved_check(world: World): Promise<void> {
   const { sessions } = await boards_list(world.stage)
   for (const { id: board } of sessions) {
     const here = [...approvals(world).accepted.values()].filter((one) => one.board === board)
-    const items = here.length === 0 ? [] : (await chat_read(world.stage, board))?.items ?? []
+    if (here.length === 0) continue
+    const chat = await chat_read(world.stage, board)
+    if (chat?.items == null) continue
     for (const accepted of here) {
-      const item = items.find(({ id }) => id === accepted.event)
-      if (item !== undefined) approved_words(world, accepted, item, 'chat')
+      const item = chat.items.find(({ id }) => id === accepted.event)
+      if (item !== undefined) {
+        approved_words(world, accepted, item, 'chat')
+        await retry_after_restart(world, accepted)
+      } else if (chat.items.length + (chat.asked?.length ?? 0) < requests_kept) {
+        world.finding('what was saved stays saved', 'an approved request is gone',
+          'A request accepted from a guest is missing from the chat.',
+          `${accepted.event} on ${board} request ${accepted.request_id}`)
+      }
     }
   }
   unseen_check(world)

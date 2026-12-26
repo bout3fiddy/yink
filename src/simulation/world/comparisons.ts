@@ -2,8 +2,9 @@
 // not mean it had anything to compare. Keep the vocabulary fixed so that zeroes show up too.
 export const comparisons = [
   'accepted fields', 'returned list', 'untouched fields', 'saved fields',
-  'guest approval', 'approval retry', 'approved handoff', 'agent answer',
-  'drawing IDs', 'shape fields', 'revert target', 'reverted records', 'Undo and Redo',
+  'guest approval', 'approval retry', 'approval after restart', 'approved handoff', 'agent answer',
+  'drawing IDs', 'shape fields', 'revert target', 'reverted records', 'restored contents',
+  'Undo and Redo',
   'drawing', 'fresh page', 'paired device', 'restart',
 ] as const
 

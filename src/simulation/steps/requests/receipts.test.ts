@@ -96,12 +96,12 @@ test('one draft can be accepted again only for the same edit and receipt', () =>
   const watch = observer()
   const log = new Approvals()
   log.saw('board', draft)
-  log.decided(watch, 'board', accept, receipt)
-  log.decided(watch, 'board', { ...accept, edited_text: 'final' }, receipt)
+  log.decided(watch, 'board', accept, receipt, {})
+  log.decided(watch, 'board', { ...accept, edited_text: 'final' }, receipt, {})
   expect(watch.keys).toEqual([])
   expect([...watch.compared]).toEqual(['approval retry'])
-  log.decided(watch, 'board', { ...accept, edited_text: 'second' }, receipt)
-  log.decided(watch, 'board', accept, { ...receipt, request_id: 'other' })
+  log.decided(watch, 'board', { ...accept, edited_text: 'second' }, receipt, {})
+  log.decided(watch, 'board', accept, { ...receipt, request_id: 'other' }, {})
   expect(watch.keys).toHaveLength(2)
   expect(log.accepted.size).toBe(1)
   expect([...log.accepted.values()][0]?.text).toBe('@Robin final')
@@ -111,7 +111,7 @@ test('compare the full approved message, request and selection at handoff', () =
   const watch = observer()
   const log = new Approvals()
   log.saw('board', draft)
-  log.decided(watch, 'board', accept, receipt)
+  log.decided(watch, 'board', accept, receipt, {})
   const approved = [...log.accepted.values()][0]!
   const exact = {
     text: '@Robin final', guest_name: 'Guest', request_id: 'request',
@@ -158,11 +158,19 @@ test('Undo and Redo must each change the page, even if the round trip is identic
   const old = new Map([['shape:old', {}]])
   const now = new Map([[fresh, {}], ['shape:other', {}]])
   revert(3)
-  changes.page(watch, 'board', 4, old)
+  const untouched = () => false
+  changes.page(watch, 'board', 4, now, old, untouched)
   revert(4)
-  changes.page(watch, 'board', 5, now)
+  changes.page(watch, 'board', 5, old, now, untouched)
   expect(watch.keys).toEqual([])
-  changes.page(watch, 'board', 4, now)
-  changes.page(watch, 'board', 5, old)
-  expect(watch.keys).toEqual(Array(2).fill('a revert leaves the wrong records'))
+  const changed = new Map([[fresh, { value: 'different' }]])
+  changes.page(watch, 'board', 5, old, changed, (id) => id === fresh)
+  expect(watch.keys).toEqual([])
+  changes.page(watch, 'board', 4, now, now, untouched)
+  changes.page(watch, 'board', 5, old, old, untouched)
+  changes.page(watch, 'board', 5, old, changed, untouched)
+  expect(watch.keys).toEqual([
+    'a revert leaves the wrong records', 'a revert leaves the wrong records',
+    'a revert restores another record',
+  ])
 })
