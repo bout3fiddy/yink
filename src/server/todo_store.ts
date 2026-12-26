@@ -1,6 +1,7 @@
 // One shared to-do store on the host: kept in memory and persisted atomically to a single
 // bounded file (`todos.state`) on change, modeled on FollowStore. Loaded lazily on first use
-// so startup does no extra I/O when `todos` is off, and a damaged file starts fresh.
+// so startup does no extra I/O when `todos` is off, and a damaged file is kept for
+// inspection instead of being replaced.
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -53,16 +54,17 @@ function state_read(disk: Disk): StateRead {
     return { state: todos_empty(), recovered: true, present: true }
   }
   const decoded = envelope_decode(bytes, 'todos')
-  if (!decoded.ok) return { state: todos_empty(), recovered: true, present: true }
+  if (!decoded.ok) throw new StorageError(`Damaged ${file_name}: ${decoded.reason}.`)
+  let parsed: unknown
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
-    const parsed: unknown = JSON.parse(text)
-    return todos_state_valid(parsed)
-      ? { state: parsed, recovered: false, present: true }
-      : { state: todos_empty(), recovered: true, present: true }
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload))
   } catch {
-    return { state: todos_empty(), recovered: true, present: true }
+    throw new StorageError(`${file_name} is not JSON.`)
   }
+  if (!todos_state_valid(parsed)) {
+    throw new StorageError(`${file_name} holds what it may not.`)
+  }
+  return { state: parsed, recovered: false, present: true }
 }
 
 export class TodoStore {
