@@ -786,8 +786,14 @@ export async function thinking_report_route(
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
   const board = state.at_work.get(session) ?? new Map<string, AtWork>()
   const was = board.get(member)
-  // A level chosen is let go once the agent works at it.
-  const kept = was?.wanted?.effort === effort_at(agent, model, effort) ? undefined : was?.wanted
+  // A level chosen is let go once the agent works at it, or when the offer of the model
+  // reported is not known or does not include it: it goes with a level it offers, or none.
+  const hold = was?.wanted
+  const levels = hold === undefined
+    ? null
+    : state.models.levels(agent, typeof model === 'string' ? model : undefined)
+  const kept = hold !== undefined && hold.effort !== effort_at(agent, model, effort) &&
+    levels !== null && levels.efforts.includes(hold.effort) ? hold : undefined
   board.set(member, {
     agent: agent.name,
     ...(model !== undefined && { model: model as string }),
@@ -888,7 +894,8 @@ export function thinking_shown(
     shown[member] = {
       efforts: levels.efforts,
       ...(at !== undefined && levels.efforts.includes(at) && { effort: at }),
-      ...(work.wanted && { wanted: work.wanted.effort }),
+      ...(work.wanted && levels.efforts.includes(work.wanted.effort) &&
+        { wanted: work.wanted.effort }),
     }
     assert(thinking_shown_valid(shown[member]), 'the page is told a level it can read')
   }

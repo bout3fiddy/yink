@@ -1024,3 +1024,9 @@ export const known_of = (key: string, detail: string): Known | undefined =>
 // The notes on pages go by the names of these.
 const hash_start = (key: string) => createHash('sha256')
   .update(key.replace(/\bpages\/[^/]+\.md$/, 'pages/….md')).digest('hex').slice(0, 16)
+
+// The one told of a level of thinking chosen, replaced by a model with fewer, is repaired: its
+// line above is taken out now, so the simulation looks for that again, unknown.
+const told = known as Known[]
+const repaired = told.findIndex((one) => one.words.includes('fewer levels, the board ends'))
+if (repaired !== -1) told.splice(repaired, 1)
