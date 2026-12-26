@@ -78,3 +78,76 @@ test('a recording being saved for another chat lets this chat send', async () =>
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+import { late_text } from './voice_record'
+
+test('a recording that cannot start says so and can be pressed again', () => {
+  const page = `
+process.on('unhandledRejection', () => {})
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { ChatProps } from './chat_pane'
+import { AssertionError } from '../shared/assert'
+import { chat_scope } from './chat_scope'
+import { use_voice } from './chat_voice'
+${StubNode.toString()}
+${StubDoc.toString()}
+${browser_install.toString()}
+const session = 'abcdabcdabcdabcd'
+const { doc } = browser_install()
+let refuse = true
+const stream_of = () => {
+  const track = Object.assign(new EventTarget(), {
+    readyState: 'live', muted: false, getSettings: () => ({}), stop() { this.readyState = 'ended' },
+  })
+  return { getTracks: () => [track], getAudioTracks: () => [track] }
+}
+class Context {
+  createAnalyser = () => ({
+    fftSize: 0, connect() {}, getFloatTimeDomainData: (wave: Float32Array) => wave.fill(0.5),
+  })
+  createMediaStreamSource() {
+    if (refuse) throw new DOMException('Different sample rates', 'NotSupportedError')
+    return { connect() {} }
+  }
+  createMediaStreamDestination() { return {} }; async resume() {}; async close() {}
+}
+class Recorder {
+  static isTypeSupported() { return true }
+  state = 'inactive'
+  start() { this.state = 'recording' }; stop() { this.state = 'inactive'; this.onstop?.() }
+}
+Object.assign(window, { AudioContext: Context }); globalThis.MediaRecorder = Recorder
+Object.defineProperty(navigator, 'mediaDevices', {
+  value: { getUserMedia: async () => stream_of() }, configurable: true,
+})
+const scope = chat_scope(session); let voice: ReturnType<typeof use_voice> | null = null
+function Page() {
+  const props = {
+    composer: { at: 'a', voice: undefined, pending: null, readable: true, busy: false, send() {} },
+    composer_props: { session, linked: true, online: true },
+  }
+  voice = use_voice(props as unknown as ChatProps, scope)
+  return null
+}
+const root = createRoot(doc.createElement('DIV') as unknown as Element)
+const press = () => act(async () => {
+  voice!.press()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+await act(async () => { root.render(createElement(Page)) })
+await press()
+const failed = { phase: voice!.phase, caption: voice!.caption }; refuse = false
+await press(); const again = voice!.phase
+await act(async () => { voice!.discard() })
+scope.record = () => Promise.reject(new AssertionError('test'))
+await press()
+console.log(JSON.stringify({ failed, again, assertion: voice!.phase })); process.exit(0)
+`
+  const run = Bun.spawnSync([process.execPath, '-e', page], {
+    cwd: import.meta.dir, stdout: 'pipe', stderr: 'pipe', timeout: 15_000,
+  })
+  expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1) ?? '')).toEqual({
+    failed: { phase: 'idle', caption: late_text }, again: 'recording', assertion: 'idle',
+  })
+}, 20_000)

@@ -28,6 +28,7 @@ import { slot_get, slot_release } from './composer_slots'
 import { use_queue_words } from './voice_queue'
 import {
   formats,
+  late_text,
   microphone_permission_read,
   silent_text,
   voice_ability,
@@ -149,10 +150,11 @@ async function recording_start(
     if (owner.get() !== mine) return begun.cancel()
     owner.set({ phase: 'recording', raw, held: begun, session, chat })
   } catch (error) {
-    if (error instanceof AssertionError || !(error instanceof VoiceError)) throw error
-    if (owner.get() !== mine) return
-    owner.set({ phase: 'idle' })
-    trouble_set(error.message)
+    const current = owner.get() === mine
+    if (current) owner.set({ phase: 'idle' })
+    if (error instanceof AssertionError) throw error
+    if (!current) return
+    trouble_set(error instanceof VoiceError ? error.message : late_text)
   }
 }
 
