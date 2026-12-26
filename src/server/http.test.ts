@@ -294,3 +294,47 @@ test('switching multiplayer off ends guest leases and deleting a board frees pla
     settings_serve(null)
   }
 })
+
+test('a start that finds its port taken leaves the keeper that was there before', async () => {
+  const net = await import('node:net')
+  const { server_run } = await import('./server_run')
+  const { settings_serve } = await import('./http_settings')
+  const { VoiceKeep, voice_keep_current, voice_keep_install } = await import('./voice_keep')
+  const before = voice_keep_current()
+  const prior_directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-prior-'))
+  const prior = new VoiceKeep({
+    directory: prior_directory,
+    now_ms: () => 0,
+    log: () => {},
+  })
+  voice_keep_install(prior)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-start-'))
+  const data = path.join(root, 'data')
+  const statics = path.join(root, 'static')
+  fs.mkdirSync(data)
+  fs.mkdirSync(statics)
+  fs.writeFileSync(
+    path.join(statics, 'index.html'),
+    '<!doctype html><html><title>Yink</title></html>',
+  )
+  const blocker = net.createServer()
+  await new Promise<void>((resolve, reject) => {
+    blocker.once('error', reject)
+    blocker.listen(0, '0.0.0.0', () => resolve())
+  })
+  try {
+    const started = await server_run({
+      port: (blocker.address() as { port: number }).port,
+      data_directory: data,
+      static_directory: statics,
+    })
+    expect(started.kind).toBe('port_busy')
+    expect(voice_keep_current()).toBe(prior)
+  } finally {
+    await new Promise<void>((resolve) => blocker.close(() => resolve()))
+    voice_keep_install(before)
+    settings_serve(null)
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(prior_directory, { recursive: true, force: true })
+  }
+})

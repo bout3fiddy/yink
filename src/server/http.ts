@@ -141,7 +141,7 @@ import { telemetry_path } from '../shared/telemetry'
 import { feed_route, is_feed_path } from './http_feeds'
 import type { SqliteFeedStore } from './sqlite_feed'
 import type { TelemetryStore } from './telemetry_store'
-import { voice_keep_install, type VoiceKeep } from './voice_keep'
+import { voice_keep_current, voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
@@ -299,11 +299,12 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
   const guard = guard_create(options.on_fatal)
-  if (options.voice_keep) voice_keep_install(options.voice_keep)
   const page = native_page(options)
   const fronted = licensed_page(options, page)
   const work = options.work ?? new HttpWork()
   const answer = answer_create(options, page, fronted, guard, work)
+  const prior_keep = voice_keep_current()
+  if (options.voice_keep) voice_keep_install(options.voice_keep)
 
   const server = await serve<SocketData>({
     port: options.port,
@@ -347,6 +348,9 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
           () => undefined,
         ),
     },
+  }).catch((error: unknown) => {
+    voice_keep_install(prior_keep)
+    throw error
   })
   const stop_watch = guest_feature_watch(registry.clock())
   const unlisten = registry.on_removed((id) => guests_store().end_board(id))
