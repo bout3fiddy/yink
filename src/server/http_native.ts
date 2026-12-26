@@ -147,7 +147,9 @@ function record_worded(record: unknown): unknown {
   if (typeof shape !== 'object' || shape === null) return record
 
   // A shape may leave its typeName out, for its id names it.
-  const named = shape.typeName ?? (String(shape.id).startsWith('shape:') ? 'shape' : undefined)
+  const named =
+    shape.typeName ??
+    (typeof shape.id === 'string' && shape.id.startsWith('shape:') ? 'shape' : undefined)
 
   if (named !== 'shape') return record
 
