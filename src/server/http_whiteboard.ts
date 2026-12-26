@@ -1564,6 +1564,7 @@ async function ack_route(
     heard?: unknown
     said?: unknown
     turn?: unknown
+    rebind?: unknown
   }
   const value = body.value as Told | null
   const state = event_states.find((s) => s === value?.state)
@@ -1597,7 +1598,9 @@ async function ack_route(
   ] as const
   const turn = value.turn
   if (turn !== undefined && !turn_valid(turn)) return invalid()
-  const told = [message as string | undefined, lane, ...words, turn] as const
+  const rebind = value.rebind
+  if (rebind !== undefined && rebind !== true) return invalid()
+  const told = [message as string | undefined, lane, ...words, turn, rebind] as const
   const event = lookup.board.event_ack(value.event, state, ...told)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')

@@ -47,6 +47,7 @@ export type HostAction =
       turn?: Turn
       message?: string
       said?: string
+      rebind?: true
     }
   | { kind: 'named'; name: string }
   | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
@@ -261,6 +262,7 @@ export class HostCore {
 
   // How many times each request in hand was cut, for as long as it is in hand.
   private readonly cuts = new Map<string, number>()
+  private readonly rebounds = new Set<string>()
 
   private naming = false
   private naming_echoed = false
@@ -300,6 +302,7 @@ export class HostCore {
 
   private remember_finished(id: string): void {
     this.cuts.delete(id)
+    this.rebounds.delete(id)
     this.finished.delete(id)
     this.finished.add(id)
     if (this.finished.size > work_kept_max) {
@@ -456,8 +459,13 @@ export class HostCore {
       this.sender === null || (this.sender === 'person' && personal(request)),
       'only the person steers their own turn',
     )
-    const cut = this.kept.find((one) => one.id === request.id)?.cut
+    const kept = this.kept.find((one) => one.id === request.id)
+    const cut = kept?.cut
     if (cut !== undefined) this.cuts.set(request.id, cut)
+    if (!this.owned.has(request.id) &&
+      (request.state === 'working' || (kept !== undefined && kept.cut !== 0))) {
+      this.rebounds.add(request.id)
+    }
     if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
     this.sent.set(uuid, request)
@@ -678,6 +686,7 @@ export class HostCore {
     this.sender = null
     this.steps.clear()
     this.helping = false
+    this.rebounds.clear()
     this.stopped.clear()
     this.said.clear()
     this.spoken.clear()
@@ -745,9 +754,19 @@ export class HostCore {
     const first = this.turn.requests.find(one => !this.owned.has(one.id))?.id
     if (first === undefined) return []
     return [
-      { kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } },
+      {
+        kind: 'ack',
+        id,
+        state: 'working',
+        turn: { id: first, part: 'active' },
+        ...(first === id ? {} : this.rebound(id)),
+      },
       ...this.paused(),
     ]
+  }
+
+  private rebound(id: string) {
+    return this.rebounds.has(id) ? { rebind: true as const } : {}
   }
 
   // A periodic heartbeat from the host while a long-running child job keeps the engine quiet.
@@ -908,6 +927,7 @@ export class HostCore {
         state: 'failed',
         message: stopped_along_message,
         ...(first && { turn: { id: first, part: 'stopped' as const } }),
+        ...this.rebound(id),
       }))
     }
 
@@ -923,10 +943,12 @@ export class HostCore {
         .map((id): Ack => ({
           kind: 'ack', id, state: 'updated', message: carried_message,
           ...(first && { turn: { id: first, part: 'carried' } }),
+          ...this.rebound(id),
         })),
       {
         kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer,
         ...(first && { turn: { id: first, part: 'answer' } }),
+        ...this.rebound(last),
       },
     ]
   }

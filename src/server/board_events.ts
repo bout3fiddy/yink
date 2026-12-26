@@ -177,6 +177,7 @@ export type EventsChat = {
 
 type AnswerStamp = {
   turn?: Turn
+  rebind?: boolean
   revision: number
   now_ms: number
   page?: (event: BoardEvent) => string | undefined
@@ -1035,21 +1036,32 @@ export class BoardEvents {
 
   // Echoes can arrive in either order. A kept ending can even outlive its turn's first
   // request. The claim on this request still has to match, as does any anchor still here.
-  private turn_allowed(prior: BoardEvent, state: EventState, turn: Turn): boolean {
+  private turn_allowed(
+    prior: BoardEvent,
+    state: EventState,
+    turn: Turn,
+    rebind: boolean | undefined,
+  ): boolean {
     assert(this.events.includes(prior), 'a turn is scoped to the current journal')
     assert(lane(prior) !== null, 'the request has been exposed')
     if (!turn_fits(turn, state)) return false
-    if (prior.turn && prior.turn.id !== turn.id) return false
-    if (prior.turn && terminal(prior.state)) return prior.turn.part === turn.part
+    const changed = prior.turn !== undefined && prior.turn.id !== turn.id
+    if (changed) {
+      const own = turn.id === prior.id && turn.part === 'active'
+      if (terminal(prior.state) || (!rebind && !own)) return false
+    } else if (prior.turn && terminal(prior.state)) {
+      return prior.turn.part === turn.part
+    }
     if (turn.part === 'answer' && this.events.some(event =>
       event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
     )) return false
-    if (turn.id === prior.id || prior.turn) return true
+    if (turn.id === prior.id || (prior.turn !== undefined && !changed)) return true
     if (prior.asked || prior.guest_name !== undefined) return false
     const anchor = this.events.find(event => event.id === turn.id)
     if (!anchor) return terminal(state)
+    const opening = rebind === true && !terminal(anchor.state)
     return !anchor.asked && anchor.guest_name === undefined &&
-      lane(anchor) === lane(prior) && (!anchor.turn || anchor.turn.id === turn.id)
+      lane(anchor) === lane(prior) && (opening || !anchor.turn || anchor.turn.id === turn.id)
   }
 
   // An end numbers the answer, so a reader can tell which answers it has not yet seen, and
@@ -1070,8 +1082,8 @@ export class BoardEvents {
     if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
     const turn = answered?.turn
-    if (turn && !this.turn_allowed(prior, state, turn)) return 'transition'
-    const joined = turn && !prior.turn && !terminal(prior.state)
+    if (turn && !this.turn_allowed(prior, state, turn, answered?.rebind)) return 'transition'
+    const joined = turn !== undefined && !terminal(prior.state) && prior.turn?.id !== turn.id
     const restated = !terminal(state) && message !== undefined && message !== prior.message
 
     const drafted = state === 'working' && draft !== undefined && draft !== prior.draft

@@ -695,3 +695,51 @@ test('a program stopped from outside comes back, and one that cannot stay up is 
   }
   expect(returns_after(returns!, 200)).toBeNull()
 })
+
+test('a cut request takes its new turn and an old ending cannot follow it', async () => {
+  const { BoardEvents } = await import('../server/board_events')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { initial_member } = await import('../shared/board_member')
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const { core, written } = host()
+  const binding = { session: 's', owner: initial_member.id, token: 't' }
+  const request_id = (n: number) =>
+    `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`
+  const tell = (actions: HostAction[]) =>
+    actions.flatMap((one) => {
+      if (one.kind !== 'ack') return []
+      const stamp = { ...one, revision: 0, now_ms: 100 }
+      const after = events.ack(one.id, one.state, one.message, stamp)
+      if (typeof after !== 'string') core.heard(one, 200)
+      return [typeof after === 'string' ? after : after.state]
+    })
+  const send = (n: number, text: string) => {
+    const request = { request_id: request_id(n), text, include_sketch: false }
+    events.queue('sketch_notify', 'a'.repeat(16), n, id(n), request)
+    const event = events.poll().find((one) => one.id === id(n))
+    const frame = request_line(request_frame('s', initial_member.id, event!), binding)
+    const actions = core.request(JSON.parse(frame!))
+    tell(actions)
+    return written(actions)[0].uuid
+  }
+  const echo = (uuid: string) => tell(core.claude(replay(uuid)))
+  echo(send(1, 'Paint it'))
+  echo(send(2, 'And sign it'))
+  core.cut()
+  core.returned()
+  const [again] = written(core.recalled(id(2), null))
+  expect(echo(again.uuid)).toEqual(['working'])
+  const late = events.ack(id(2), 'updated', 'Old turn', {
+    revision: 0,
+    now_ms: 101,
+    turn: { id: id(1), part: 'carried' },
+  })
+  expect(late).toBe('transition')
+  expect(tell(core.claude(result('Signed.')))).toEqual(['updated'])
+  expect(events.chat().events.find((one) => one.id === id(2))).toMatchObject({
+    state: 'updated',
+    message: 'Signed.',
+    turn: { id: id(2), part: 'answer' },
+  })
+})

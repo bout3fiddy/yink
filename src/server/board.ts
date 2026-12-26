@@ -896,11 +896,13 @@ export class Board {
     heard?: string,
     said?: string,
     turn?: BoardEvent['turn'],
+    rebind?: boolean,
   ) {
     assert(!this.closed, 'board is open')
     const revision = this.native.revision
     const answered = {
       turn,
+      rebind,
       revision,
       now_ms: this.environment.time.now_ms(),
       page: (event: BoardEvent) => this.native.answer_page(event, revision),

@@ -1531,6 +1531,7 @@ class AgentHost {
       state: action.state,
       message: action.message,
       turn: action.turn,
+      rebind: action.rebind,
       ...(action.said === undefined ? {} : { said: action.said }),
     }
 

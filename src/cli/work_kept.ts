@@ -11,7 +11,7 @@ export { work_kept_file } from '../server/agent_sleep'
 
 // Quotes, backslashes and line breaks double in JSON. The remainder holds ids and field names.
 const work_bytes_max = work_kept_max * (2 * reply_size_bytes_max + 256)
-const answer_fields = ['kind', 'id', 'state', 'message', 'turn']
+const answer_fields = ['kind', 'id', 'state', 'message', 'turn', 'rebind']
 
 export function work_store(file: string): WorkStore {
   return {
@@ -34,11 +34,12 @@ export function work_store(file: string): WorkStore {
           if (answer === undefined) continue
 
           if (answer?.kind !== 'ack' || answer.id !== id) return []
-          const { state, message, turn } = answer
+          const { state, message, turn, rebind } = answer
           if (state !== 'updated' && state !== 'failed') return []
           if (!event_message_valid(state, message)) return []
           if (Object.keys(answer).some(k => !answer_fields.includes(k))) return []
           if (turn !== undefined && !turn_fits(turn, state)) return []
+          if (rebind !== undefined && rebind !== true) return []
         }
         return kept
       } catch (error) {
