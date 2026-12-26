@@ -89,3 +89,11 @@ describe('agent gauges, whole', () => {
     expect(model_said('fable')).toBe('Fable')
   })
 })
+
+test('gauges with unknown fields are refused', () => {
+  const plan = { left: 41, whole_at_ms: 1 }
+  expect(gauges_valid({ memory: 62, plan, more: 1 })).toBe(false)
+  expect(gauges_valid({ model: 'opus', more: 1 })).toBe(false)
+  expect(gauges_valid({ more: 1 })).toBe(false)
+  expect(gauges_valid({ model: 'opus', memory: 62, plan })).toBe(true)
+})

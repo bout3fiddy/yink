@@ -25,7 +25,7 @@ export function gauges_valid(value: unknown): value is AgentGauges {
   const { model, memory, plan } = value as Record<string, unknown>
   assert(typeof value === 'object', 'gauges are read from an object')
 
-  if (Object.keys(value).length > 3) return false
+  if (!Object.keys(value).every((key) => ['model', 'memory', 'plan'].includes(key))) return false
 
   if (model !== undefined && (typeof model !== 'string' || !model_pattern.test(model))) {
     return false
