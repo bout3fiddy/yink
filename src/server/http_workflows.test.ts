@@ -445,3 +445,31 @@ test('bearer without x-board-owner is refused while machine key stays host-wide'
   const list_body = (await listed.json()) as { workflows: { board: string }[] }
   expect(list_body.workflows.map((one) => one.board)).toEqual([a, b])
 })
+
+test('a schedule whose days are not numbers is refused as invalid schedule', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const add = (days: unknown[]) =>
+    post(origin, {
+      action: 'add',
+      name: 'Read',
+      board: 'default',
+      recipe: 'Do the reading.',
+      schedule: { days, minute: 540 },
+    })
+
+  for (const days of [[{ toString: null }, 3], [true, 3], ['1'], [9], [1.5]]) {
+    const response = await add(days)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'invalid_schedule' })
+  }
+
+  const added = await (await add([5, 1])).json()
+  const change = await post(origin, {
+    action: 'change',
+    id: added.workflow.id,
+    schedule: { days: [{ toString: null }, 3], minute: 540 },
+  })
+  expect(change.status).toBe(400)
+  expect(await change.json()).toMatchObject({ code: 'invalid_schedule' })
+})

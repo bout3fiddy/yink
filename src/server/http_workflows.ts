@@ -181,7 +181,9 @@ export function schedule_read(value: unknown): ScheduleAsked | undefined {
   const minutes = [t.minute, ...(Array.isArray(t.also) ? t.also : [])]
   const [from, until] = [date_read(t.from), date_read(t.until)]
   const on = t.on === undefined ? true : t.on
-  const days_sorted = Array.isArray(days) ? [...new Set(days)].sort() : null
+  const days_valid =
+    Array.isArray(days) && days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+  const days_sorted = days_valid ? [...new Set(days as number[])].sort((a, b) => a - b) : null
   const window = from !== undefined && until !== undefined && (!from || !until || from <= until)
   const valid = schedule_days_valid(days_sorted) && schedule_minutes_valid(minutes) && window
   assert(!valid || days_sorted.length <= 7, 'a week has seven days')
