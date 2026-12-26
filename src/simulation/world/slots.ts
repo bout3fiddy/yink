@@ -18,6 +18,10 @@ export type SlotRead = (world: World, name: string) => Promise<unknown>
 type Slot = { readonly name: string; readonly read: SlotRead; readonly writes: Write[] }
 
 const writes_max = 200
+// The same field can fail on a different object in each run. Keep its full name in the detail.
+const item_id = /\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8,}|default)\b/g
+export const slot_kind = (name: string) => name.replace(item_id, '…')
+
 // Set by a change of which it is not known what it leaves.
 export const unsure = Symbol('unsure')
 
@@ -102,7 +106,7 @@ export class Slots {
           ...possible.map((write) => ({ ...write, until_ms: told.until_ms })))
         continue
       }
-      const kind = slot.name.replace(/[0-9a-f]{8,}|default/g, '…')
+      const kind = slot_kind(slot.name)
       const since = this.world.since(from_ms)
       this.world.finding('last change kept', `last change kept: ${kind}${since}`,
         `The ${kind} does not hold what was last saved in it.`,

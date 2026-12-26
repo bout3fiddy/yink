@@ -137,7 +137,7 @@ function together(found: readonly FoundIn[]): Fault[] {
   const by_key = new Map<string, Fault>()
   for (const { key, words, seeds } of found) {
     const before = by_key.get(key)
-    const all = [...before?.seeds ?? [], ...seeds].sort((a, b) => a - b)
+    const all = [...new Set([...before?.seeds ?? [], ...seeds])].sort((a, b) => a - b)
     by_key.set(key, { words: before?.words ?? words, seeds: all })
   }
   return [...by_key.values()].sort((a, b) => b.seeds.length - a.seeds.length)

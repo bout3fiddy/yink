@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { chosen_of, chosen_read, decide, reach_min, share_of, type Chosen } from './gate'
 import type { FoundIn, Share, Tried } from './reach'
+import { slot_kind } from './world/slots'
 
 // Ten statements, of which so many are reached, from the first on.
 const share = (count: number, more: Partial<Share> = {}, reached = 9): Share => ({
@@ -52,6 +53,26 @@ test('what is new and comes in two runs makes it red, also when two shares have 
   expect(both([found('odd', [7, 9])], []).red).toBe(true)
   expect(both([found('odd', [7])], [found('other', [103])]).red).toBe(false)
   expect(both([found('odd', [7, 9], { known: 'told before' })], []).red).toBe(false)
+})
+
+test('a repeated seed counts once, even in two shares', () => {
+  const first = found('wrong field', [7])
+  expect(both([first], [first]).red).toBe(false)
+  expect(both([first], [found('wrong field', [7, 9])]).red).toBe(true)
+})
+
+test('two objects losing the same field get one key, different fields stay separate', () => {
+  const lost = (seed: number, id: string, field: string) =>
+    [found(slot_kind(`record ${id} ${field}`), [seed])]
+  const a = '01234567-aaaa-7111-bbbb-222222222222'
+  const b = '12345678-bbbb-7222-aaaa-111111111111'
+  const one = lost(3, a, 'name')
+  expect(one[0]!.key).toBe('record … name')
+  expect(both(one, lost(5, b, 'name')).red).toBe(true)
+  expect(both(one, lost(5, b, 'other')).red).toBe(false)
+  expect(both(one, lost(3, b, 'name')).red).toBe(false)
+  expect(slot_kind('board name default')).toBe(slot_kind('board name 0123456789abcdef'))
+  expect(slot_kind('default_model')).toBe('default_model')
 })
 
 test('of much that is found the most frequent stands last, with what decides', () => {
