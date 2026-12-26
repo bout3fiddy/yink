@@ -62,6 +62,16 @@ export const features = {
     commands: [],
     places: [],
   },
+  // Sandboxed read-only web research via Blood Browser (cli/web_commands.ts, cli/web_sandbox.ts).
+  web_research: {
+    on: false,
+    asked: '2026-12-26',
+    decide_by: '2027-01-26',
+    needs: null,
+    routes: [],
+    commands: ['web-search', 'web-read', 'web-shot'],
+    places: [],
+  },
   // Agents place source. Only an explicit local Play runs it.
   components: {
     on: true,

@@ -1,0 +1,344 @@
+// Unit tests for sandboxed Blood Browser web research commands across macOS and Linux.
+
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  blood_browser_find,
+  clean_env,
+  darwin_sandbox_profile,
+  is_private_ip,
+  sandbox_plan,
+  web_url_validate,
+} from './web_sandbox'
+import {
+  ddg_markdown_parse,
+  looks_like_clipped_main,
+  looks_like_spa_failure,
+  web_read,
+  web_search,
+  web_shot,
+  type WebOptions,
+} from './web_commands'
+import { command_refusal } from './feature_commands'
+import { feature_switch } from './features_kept'
+import { primer, primer_chars_max } from './agent_primer'
+
+let tmp_root = ''
+let saved_env: Record<string, string | undefined> = {}
+
+function base_options(extra: Partial<WebOptions> = {}): WebOptions {
+  return {
+    port: null,
+    no_open: false,
+    out: null,
+    file: null,
+    session: null,
+    name: null,
+    terminal: false,
+    ...extra,
+  }
+}
+
+beforeEach(() => {
+  tmp_root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-test-')))
+  saved_env = {
+    YINK_BLOOD_BROWSER: process.env.YINK_BLOOD_BROWSER,
+    YINK_WEB_UNSANDBOXED: process.env.YINK_WEB_UNSANDBOXED,
+  }
+})
+
+afterEach(() => {
+  for (const [key, val] of Object.entries(saved_env)) {
+    if (val === undefined) delete process.env[key]
+    else process.env[key] = val
+  }
+  fs.rmSync(tmp_root, { recursive: true, force: true })
+})
+
+test('web_url_validate allows public URLs and rejects private, loopback, file, and creds', () => {
+  expect(web_url_validate('https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API')).toEqual({
+    ok: true,
+    url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API',
+  })
+  expect(web_url_validate('http://example.com/a?b=1')).toEqual({
+    ok: true,
+    url: 'http://example.com/a?b=1',
+  })
+
+  for (const bad of [
+    '',
+    'file:///etc/hosts',
+    'javascript:alert(1)',
+    'https://user:pass@example.com/',
+    'http://localhost:8080/',
+    'http://foo.local/',
+    'http://service.internal/',
+    'http://127.0.0.1/',
+    'http://10.0.0.1/',
+    'http://172.16.5.1/',
+    'http://192.168.1.1/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://100.64.0.1/',
+    'http://[::1]/',
+    'http://[fc00::1]/',
+    'http://[fe80::1]/',
+    'http://[::ffff:127.0.0.1]/',
+  ]) {
+    expect(web_url_validate(bad).ok).toBe(false)
+  }
+  expect(is_private_ip('8.8.8.8')).toBe(false)
+  expect(is_private_ip('1.1.1.1')).toBe(false)
+})
+
+test('macOS sandbox_plan uses sandbox-exec with cleared env and denies homes and writes', () => {
+  const plan = sandbox_plan({
+    platform: 'darwin',
+    binary_path: '/opt/bin/blood-browser',
+    binary_args: ['markdown', 'https://example.com'],
+    scratch_dir: '/private/tmp/yink-web-123',
+    home_dir: '/Users/alice',
+    bwrap_path: null,
+    sandbox_exec_path: '/usr/bin/sandbox-exec',
+    allow_unsandboxed: false,
+  })
+  expect(plan.ok).toBe(true)
+  if (!plan.ok) return
+  expect(plan.spec.sandbox).toBe('sandbox-exec')
+  expect(plan.spec.command).toBe('/usr/bin/sandbox-exec')
+  expect(plan.spec.args.slice(0, 3)).toEqual([
+    '-f',
+    '/private/tmp/yink-web-123/blood-browser.sb',
+    '/opt/bin/blood-browser',
+  ])
+  expect(plan.spec.env).toEqual(clean_env('/private/tmp/yink-web-123'))
+
+  const profile = darwin_sandbox_profile('/opt/bin', '/private/tmp/yink-web-123', '/Users/alice')
+  expect(profile).toContain('(deny file-read*')
+  expect(profile).toContain('(subpath "/Users")')
+  expect(profile).toContain('(deny file-write*)')
+  expect(profile).toContain('(deny network-outbound (remote ip "localhost:*"))')
+})
+
+test('Linux sandbox_plan uses bwrap with cleared env and maps scratch into /tmp/work', () => {
+  const scratch = '/tmp/yink-web-abc'
+  const plan = sandbox_plan({
+    platform: 'linux',
+    binary_path: '/home/ci/.local/bin/blood-browser',
+    binary_args: ['screenshot', '-o', `${scratch}/shot.png`, 'https://example.com'],
+    scratch_dir: scratch,
+    home_dir: '/home/ci',
+    bwrap_path: '/usr/bin/bwrap',
+    sandbox_exec_path: null,
+    allow_unsandboxed: false,
+  })
+  expect(plan.ok).toBe(true)
+  if (!plan.ok) return
+  expect(plan.spec.sandbox).toBe('bwrap')
+  expect(plan.spec.command).toBe('/usr/bin/bwrap')
+  expect(plan.spec.args).toContain('--clearenv')
+  expect(plan.spec.args).toContain('--unshare-pid')
+  expect(plan.spec.args).toContain('/opt/blood-browser/blood-browser')
+  expect(plan.spec.args).toContain('/tmp/work/shot.png')
+  expect(plan.spec.args).not.toContain(`${scratch}/shot.png`)
+})
+
+test('sandbox_plan fails closed on Linux and macOS when sandbox binary is missing', () => {
+  const linux_fail = sandbox_plan({
+    platform: 'linux',
+    binary_path: '/usr/local/bin/blood-browser',
+    binary_args: ['markdown', 'https://example.com'],
+    scratch_dir: '/tmp/yink-web-1',
+    home_dir: '/home/ci',
+    bwrap_path: null,
+    sandbox_exec_path: null,
+    allow_unsandboxed: false,
+  })
+  expect(linux_fail.ok).toBe(false)
+  if (!linux_fail.ok) expect(linux_fail.code).toBe('sandbox_unavailable')
+
+  const linux_override = sandbox_plan({
+    platform: 'linux',
+    binary_path: '/usr/local/bin/blood-browser',
+    binary_args: ['markdown', 'https://example.com'],
+    scratch_dir: '/tmp/yink-web-1',
+    home_dir: '/home/ci',
+    bwrap_path: null,
+    sandbox_exec_path: null,
+    allow_unsandboxed: true,
+  })
+  expect(linux_override.ok).toBe(true)
+  if (linux_override.ok) expect(linux_override.spec.sandbox).toBe('none')
+})
+
+test('ddg_markdown_parse extracts organic results and drops DuckDuckGo internal links', () => {
+  const sample = [
+    '## [DuckDuckGo](https://duckduckgo.com/)',
+    '1. [Mozilla](https://duckduckgo.com/?q=mdn)',
+    '## [RTCIceCandidate - MDN](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate)',
+    'The **RTCIceCandidate** interface represents a candidate ICE configuration.',
+    '',
+    '## [WebRTC connectivity - MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API)',
+    'ICE candidates and peer connection negotiation.',
+    '## [Local](http://127.0.0.1/secret)',
+  ].join('\n')
+
+  const hits = ddg_markdown_parse(sample, 5)
+  expect(hits).toEqual([
+    {
+      title: 'RTCIceCandidate - MDN',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate',
+      snippet: 'The RTCIceCandidate interface represents a candidate ICE configuration.',
+    },
+    {
+      title: 'WebRTC connectivity - MDN',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API',
+      snippet: 'ICE candidates and peer connection negotiation.',
+    },
+  ])
+})
+
+test('looks_like_spa_failure detects short error boundaries without flagging normal pages', () => {
+  expect(looks_like_spa_failure('')).toBe(true)
+  expect(
+    looks_like_spa_failure('# Something went wrong\nAn unexpected error occurred while rendering.'),
+  ).toBe(true)
+  expect(looks_like_spa_failure('Normal article content '.repeat(30))).toBe(false)
+})
+
+test('looks_like_clipped_main catches tiny or cookie-only --main-only results', () => {
+  expect(looks_like_clipped_main('Short snippet')).toBe(true)
+  expect(looks_like_clipped_main('Privacy Preferences. ' + 'word '.repeat(140))).toBe(true)
+  expect(looks_like_clipped_main('Full event agenda listing. '.repeat(40))).toBe(false)
+})
+
+test('web_read drops --main-only automatically when clipped, and respects --full', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'for arg in "$@"; do',
+      '  if [ "$arg" = "--main-only" ]; then',
+      '    echo "Privacy Preferences: We use cookies."',
+      '    exit 0',
+      '  fi',
+      'done',
+      'echo "# Full Agenda"',
+      'echo "Show 1, Show 2, Show 3, Show 4, Show 5 — full listing without main-only."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const auto = await web_read(base_options({ url: 'https://example.com' }))
+  expect(auto.kind).toBe('success')
+  if (auto.kind === 'success') {
+    const data = auto.data as Record<string, unknown>
+    expect(data.fallback_full).toBe(true)
+    expect(String(data.markdown)).toContain('# Full Agenda')
+  }
+
+  const explicit = await web_read(base_options({ url: 'https://example.com', full: true }))
+  expect(explicit.kind).toBe('success')
+  if (explicit.kind === 'success') {
+    const data = explicit.data as Record<string, unknown>
+    expect(data.fallback_full).toBe(false)
+    expect(String(data.markdown)).toContain('# Full Agenda')
+  }
+})
+
+test('web_read retries with --no-js when a SPA hits a client-side error boundary', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'for arg in "$@"; do',
+      '  if [ "$arg" = "--no-js" ]; then',
+      '    echo "# Full SSR Page"',
+      '    echo "Real content rendered cleanly without JavaScript."',
+      '    exit 0',
+      '  fi',
+      'done',
+      'echo "# Something went wrong"',
+      'echo "An unexpected error occurred while rendering this page."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const outcome = await web_read(base_options({ url: 'https://example.com' }))
+  expect(outcome.kind).toBe('success')
+  if (outcome.kind !== 'success') return
+  const data = outcome.data as Record<string, unknown>
+  expect(data.fallback_no_js).toBe(true)
+  expect(data.untrusted_content).toBe(true)
+  expect(String(data.markdown)).toContain('# Full SSR Page')
+})
+
+test('web_search and web_shot work end-to-end with a stub binary', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'cmd="$1"; shift',
+      'if [ "$cmd" = "screenshot" ]; then',
+      '  out=""',
+      '  while [ $# -gt 0 ]; do',
+      '    if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi',
+      '  done',
+      '  printf "PNGDATA" > "$out"',
+      '  exit 0',
+      'fi',
+      'echo "## [Example Docs](https://example.com/docs)"',
+      'echo "Helpful documentation snippet."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const searched = await web_search(base_options({ query: 'example docs', limit: '5' }))
+  expect(searched.kind).toBe('success')
+  if (searched.kind === 'success') {
+    const data = searched.data as { results: { title: string; url: string }[] }
+    expect(data.results).toHaveLength(1)
+    expect(data.results[0]?.url).toBe('https://example.com/docs')
+  }
+
+  const shot_path = path.join(tmp_root, 'nested', 'out.png')
+  const shot = await web_shot(base_options({ url: 'https://example.com', out: shot_path }))
+  expect(shot.kind).toBe('success')
+  expect(fs.readFileSync(shot_path, 'utf8')).toBe('PNGDATA')
+})
+
+test('blood_browser_find checks YINK_BLOOD_BROWSER and data_dir/bin', () => {
+  const bin_dir = path.join(tmp_root, 'data', 'bin')
+  fs.mkdirSync(bin_dir, { recursive: true })
+  const bin = path.join(bin_dir, 'blood-browser')
+  fs.writeFileSync(bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+  expect(blood_browser_find(path.join(tmp_root, 'data'), { PATH: '' }, tmp_root)).toBe(bin)
+  const other = path.join(tmp_root, 'other')
+  expect(blood_browser_find(other, { PATH: '', YINK_BLOOD_BROWSER: bin }, tmp_root)).toBe(bin)
+})
+
+test('web_research flag gates commands and primer cleanly', () => {
+  const home = path.join(tmp_root, 'home')
+  expect(command_refusal('web-search', home)).toMatchObject({
+    kind: 'failure',
+    code: 'feature_off',
+  })
+  expect(primer('a', home)).not.toContain('web-search')
+
+  feature_switch(home, 'web_research', true)
+  expect(command_refusal('web-search', home)).toBeNull()
+  const text = primer('a', home)
+  expect(text).toContain('yink web-search|web-read|web-shot')
+  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+})

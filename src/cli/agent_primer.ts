@@ -14,7 +14,7 @@ import { directives, working_rules, yes_capability } from './whiteboard_directiv
 // The primer's own words are held to a budget, so that what an agent reads before its first
 // stroke does not grow back to the help it replaced. The binding is apart from it: its path is
 // as long as the Mac makes it, and is said once. Each command names it by this word.
-export const primer_chars_max = 10_750
+export const primer_chars_max = 10_850
 export const binding_word = '<binding>'
 
 // One copyable, tested one-edit living sketch included in the primer when sketches are on.
@@ -92,6 +92,9 @@ export function primer(
       'shapes to read-only SQLite SELECTs (zero tokens once live); test edits with ' +
       'yink feed-query --edit <f> --json. See yink feed-query --help.',
   )
+  if (feature_is_on('web_research', home)) {
+    lines.push('  sandboxed web research: yink web-search|web-read|web-shot --json')
+  }
   const wanted = thumbs ? [...capabilities_kept, yes_capability] : capabilities_kept
   const kept = capabilities.filter((capability) => wanted.includes(capability.name))
   assert(kept.length === wanted.length, 'every capability named is in the directives')
