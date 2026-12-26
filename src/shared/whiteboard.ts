@@ -109,7 +109,11 @@ export type BoardEvent = {
   workflow?: WorkflowMark
 
   // Journal only. The originating guest draft and exact owner decision.
-  approval?: { readonly draft: string; readonly digest: string }
+  approval?: {
+    readonly draft: string
+    readonly digest: string
+    readonly target?: BoardMember
+  }
 
   // The page of the board the person was on when they sent it: each device turns its own.
   page?: string

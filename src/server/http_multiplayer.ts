@@ -536,14 +536,19 @@ function queue_accepted_draft(
   if (!request_text_valid(composed)) {
     return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
   }
+  const members = registry.members(board.session)
+  let target: (typeof members)[number] | undefined
   if (draft.agent !== null) {
-    const labels = registry.members(board.session).map((member) => member.label)
+    const labels = members.map((member) => member.label)
     const named = addressed_to(composed, labels)
     if (named === null || named.toLowerCase() !== draft.agent.toLowerCase()) {
       return json_error(
         409, 'agent_gone', 'This draft can no longer be sent to the agent it names.',
       )
     }
+    target = members.find((member) => member.label === named)
+  } else if (members.length === 1) {
+    target = members[0]
   }
   const request_id = request_id_v7(now_ms)
   const shared = registry.managed(board.session)
@@ -554,7 +559,11 @@ function queue_accepted_draft(
         request_id,
         text: composed,
         guest_name: draft.guest_name,
-        approval: { draft: draft.id, digest },
+        approval: {
+          draft: draft.id,
+          digest,
+          ...(target === undefined ? {} : { target }),
+        },
         shapes: draft.shapes,
       },
       shared,

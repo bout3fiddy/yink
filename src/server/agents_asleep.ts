@@ -335,7 +335,11 @@ export class AgentsAsleep {
       const owned = journal.outstanding(member).some((e) => !event_kind_retired(e.kind))
       const named = owned || waiting.some((e) => named_to(e, member, label, labels, held))
       const open = waiting.some(
-        (e) => !e.asked && !e.held_for && addressed_to(e.text, labels) === null,
+        (e) =>
+          !e.asked &&
+          !e.held_for &&
+          e.approval?.target === undefined &&
+          addressed_to(e.text, labels) === null,
       )
 
       if (named || asleep.record.leaving === true) this.wake_one(asleep)
@@ -608,6 +612,8 @@ function named_to(
   if (event.held_for) return event.held_for.id === member
 
   if (held) return false
+
+  if (event.approval?.target) return event.approval.target.id === member
 
   return addressed_to(event.text, labels) === label
 }

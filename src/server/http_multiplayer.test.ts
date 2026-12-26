@@ -67,3 +67,57 @@ test('an approved guest draft never falls through to another agent', async () =>
     '@Birch Please review this',
   ])
 })
+
+test('an owner sending to the only agent keeps the draft with that agent', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const birch = registry.change_members(machine_key, id, 'Birch')
+  if (typeof birch === 'string' || birch.member === null) throw new Error('member add failed')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: 'guest-sam',
+    guest_name: 'Sam',
+    agent: null,
+    text: 'Please review this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const accepted = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'accept',
+  })
+  expect(accepted.status).toBe(200)
+  const cedar = registry.change_members(machine_key, id, 'Cedar')
+  if (typeof cedar === 'string' || cedar.member === null) throw new Error('member add failed')
+  expect(lookup.board.events.poll(cedar.member)).toEqual([])
+  const received = lookup.board.events.poll(birch.member)
+  expect(received.map((event) => event.text)).toEqual(['Please review this'])
+})
+
+test('an approved draft stays deliverable on a board with one linked agent', async () => {
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw new Error('board link failed')
+  const id = linked.session.id
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: 'guest-sam',
+    guest_name: 'Sam',
+    agent: null,
+    text: 'Please review this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const accepted = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'accept',
+  })
+  expect(accepted.status).toBe(200)
+  expect(lookup.board.events.poll().map((event) => event.text)).toEqual(['Please review this'])
+})

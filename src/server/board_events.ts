@@ -245,8 +245,8 @@ function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
     case 'retired':
       return { ...failed, message: retired_message }
     case 'left': {
-      const to = event.asked?.to ?? event.held_for
-      assert(!!unpolled && !!to, 'only an unclaimed ask or run awaits a departed agent')
+      const to = event.asked?.to ?? event.held_for ?? event.approval?.target
+      assert(!!unpolled && !!to, 'only an unclaimed targeted request awaits a departed agent')
       return { ...failed, message: `${to.label} left the board.` }
     }
   }
@@ -351,6 +351,8 @@ export class BoardEvents {
 
     // An agent started for a workflow's run takes that run alone.
     if (this.held(member)) return false
+
+    if (event.approval?.target) return event.approval.target.id === member
 
     const labels = this.staff.map((m) => m.label)
     const named = addressed_to(event.text, labels)
@@ -477,9 +479,9 @@ export class BoardEvents {
       return !terminal(event.state) && holder !== null && !live.has(holder)
     }
 
-    // Asked of an agent that has gone, a request nobody else may take ends now, and says so.
+    // A request for an agent that has gone, that nobody else may take, ends now, and says so.
     const unanswerable = (event: BoardEvent) => {
-      const to = event.asked?.to ?? event.held_for
+      const to = event.asked?.to ?? event.held_for ?? event.approval?.target
       return event.unpolled === true && to !== undefined && !live.has(to.id)
     }
 
@@ -604,7 +606,10 @@ export class BoardEvents {
   // that is not there. A poll says nothing of who else is there: a busy one takes its own.
   eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
-      const anyone = (e: BoardEvent) => !e.asked && !e.held_for
+      const anyone = (e: BoardEvent) =>
+        !e.asked &&
+        !e.held_for &&
+        (e.approval?.target === undefined || e.approval.target.id === initial_member.id)
       return this.outstanding().filter((e) => anyone(e) && (e.unpolled || lane(e) === 'initial'))
     }
 
@@ -623,7 +628,10 @@ export class BoardEvents {
     for (const event of this.events) {
       if (!event.unpolled || terminal(event.state) || !this.open_to(event, member)) continue
 
-      const named = event.asked !== undefined || event.held_for !== undefined ||
+      const named =
+        event.asked !== undefined ||
+        event.held_for !== undefined ||
+        event.approval?.target !== undefined ||
         addressed_to(event.text, labels) !== null
       const unburdened = held.length + taken.length === 0
 
@@ -1646,9 +1654,14 @@ function delivery_fits(e: BoardEvent): boolean {
 function approval_valid(event: BoardEvent): boolean {
   const saved = event.approval
   if (saved === undefined) return true
-  return !!saved && typeof saved === 'object' && Object.keys(saved).length === 2 &&
+  if (typeof saved !== 'object' || saved === null) return false
+  const keys = Object.keys(saved)
+  const target = saved.target
+  return keys.length === (target === undefined ? 2 : 3) &&
+    keys.every((key) => key === 'draft' || key === 'digest' || key === 'target') &&
     typeof saved.draft === 'string' && /^[a-f0-9-]{36}$/.test(saved.draft) &&
     typeof saved.digest === 'string' && /^[a-f0-9]{64}$/.test(saved.digest) &&
+    (target === undefined || member_valid(target)) &&
     event.guest_name !== undefined && event.request_id !== undefined
 }
 
