@@ -8,8 +8,8 @@ const watched = { subtree: true, childList: true, characterData: true, attribute
 const of_the_press = /^(style|data-.*)$/
 
 // What a page does outside itself.
-const outside = ({ asked_count, opened_count, entry, files_field, sounding, device }: Page) =>
-  [asked_count, opened_count, entry.url, files_field === null, device.clipboard,
+const outside = ({ asked_count, opened_count, entry, files_asked, sounding, device }: Page) =>
+  [asked_count, opened_count, entry.url, files_asked === null, device.clipboard,
     device.kept_count, ...Object.values(sounding)].join(' ')
 
 export class Effects {

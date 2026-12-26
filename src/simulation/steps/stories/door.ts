@@ -10,7 +10,8 @@ import type { Browser } from '../../world/browser'
 import { Person } from '../../world/person'
 import type { World } from '../../world/world'
 import {
-  gone_by, hand_made, hour_ms, minute_ms, moment, restarted, time_passes, type Moment,
+  gone_by, hand_made, hour_ms, minute_ms, moment, restarted, time_passes, work_begins,
+  type Moment,
 } from './common'
 
 const most = { codes: 2, knocks: 8, guests: 8, drafts: 24, name: 24 } as const
@@ -445,7 +446,8 @@ export async function door_story(
   const door = new Door(world, prng, boards.slice(0, boards_max))
   // An agent is there too, whose name is not for guests.
   const agent = prng.chance(0.4) ? await hand_made(world, prng, pick(prng, door.boards)) : null
-  for (let left = prng.between(did.least, did.most); left > 0; left -= 1) {
+  const work = work_begins(world)
+  for (let left = prng.between(did.least, did.most); left > 0 && !work.over(); left -= 1) {
     await pick_weighted(prng, acts)(door)
     if (left % 4 === 0) await held(door)
   }

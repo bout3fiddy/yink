@@ -82,7 +82,9 @@ function files_fill_in(dom: DomModule): void {
   HTMLInputElement.prototype.dispatchEvent = function (this: Any, event: Any) {
     const goes_on = dispatchEvent.call(this, event)
     const page = page_of(this)
-    if (event.type === 'click' && this.type === 'file' && goes_on && page) page.files_field = this
+    if (event.type === 'click' && this.type === 'file' && goes_on && page) {
+      page.files_asked = { field: this, url: page.entry.url, held: this.isConnected }
+    }
     return goes_on
   }
 }

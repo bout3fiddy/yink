@@ -326,7 +326,12 @@ export class World {
       const known = this.people.get(at) ?? this.pages.get(at)?.person
       if (known !== undefined) return known
     }
-    return this.browsers.find((one) => one.program === program)?.person ?? this.you
+    return this.browser_of(program)?.person ?? this.you
+  }
+
+  // The browser a program is or was. One that was closed may have asked for something just before.
+  browser_of(program: Program): Browser | undefined {
+    return this.browsers.find(({ programs }) => programs.has(program))
   }
 
   person_is(program: Program, person: Person): void {

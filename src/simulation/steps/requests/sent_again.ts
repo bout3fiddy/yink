@@ -13,14 +13,14 @@ import { views_differ, type View } from '../../world/views'
 import { json_of, type Recorded, type World } from '../../world/world'
 import { anew, granted, repeatable } from './anew'
 import { counts_differ, kept_counts, kept_places } from './kept_counts'
-import { names_begin, names_itself, names_look, names_made } from './names'
+import { names_begin, names_in, names_itself, names_look, names_made } from './names'
 import { address_of, asker, said, type Answered } from './other_ways'
 
 const rest_ms = 2000
 const rests_max = 40
 const up_ms_max = 60_000
 // After this the disk has all of what was written before.
-const on_disk_ms = 61_000
+export const on_disk_ms = 61_000
 
 // Until all that was asked has come to its end. Null when it does not.
 export async function at_rest(world: World): Promise<View | null> {
@@ -48,6 +48,34 @@ const answers_lost: Step = {
     world.clock.after(for_ms, null, () => network.loses_answer = null)
   },
 }
+
+// Whether anybody said something else of what a request names since it was sent first. That may
+// have ended it: an agent that goes on, or is done, takes its question back.
+type Between = { readonly body: string; readonly names: readonly string[]; others: boolean }
+const between_of = new WeakMap<World, Set<Between>>()
+
+function between_begins(world: World, bytes: Uint8Array | null): Between {
+  const one: Between = { body: Buffer.from(bytes ?? '').toString(), others: false,
+    names: names_in(json_of(bytes) ?? {}).map(({ holder, name }) => holder[name] as string) }
+  between_of.set(world, (between_of.get(world) ?? new Set()).add(one))
+  return one
+}
+
+function between_look(world: World, bytes: Uint8Array | null): void {
+  const all = between_of.get(world)
+  if (all === undefined || all.size === 0) return
+  const body = Buffer.from(bytes ?? '').toString()
+  for (const one of all) {
+    if (body !== one.body && one.names.some((name) => body.includes(name))) one.others = true
+  }
+}
+
+const between_ends = (world: World, one: Between): void =>
+  void between_of.get(world)!.delete(one)
+
+// Whether the thing was ended by somebody else before the second came.
+const ended_between = ({ others }: Between, again: Answered): boolean =>
+  again.status === 404 && others
 
 type Sent = { readonly first: Answered; readonly again: Answered }
 type Send = () => Promise<Answered>
@@ -201,9 +229,11 @@ const again_way: Step = {
     if (world.calm && await at_rest(world) === null) return world.note(`${what}: no rest`)
     const bytes = next()
     const send = sender(world, prng, bytes)
+    const between = between_begins(world, bytes.body)
     const { first, again } = await ways[how]!(world, prng, send)
     world.note(`${what} is sent again ${how}: ${said(first)}, then ${said(again)}`)
-    if (!world.calm) return
+    between_ends(world, between)
+    if (ended_between(between, again) || !world.calm) return
     // Another device may ask the second time: what the first could not ask is not sent again.
     if (first.status >= 400 && first.status < 500) return
     // Whoever may no longer ask, as a guest after the board has ended, is not one who asks again.
@@ -304,6 +334,7 @@ export function again_setup(world: World): void {
   world.network.asks_again = ({ from, request, body }, send) => {
     if (request.method === 'GET') return null
     names_look(world, body)
+    between_look(world, body)
     const twice = twice_of.get(world)
     if (twice === undefined || from.owner === world.server) return null
     if (!names_itself(world, body) || sent_once.test(request.url)) return null
@@ -311,15 +342,17 @@ export function again_setup(world: World): void {
     const asked = { by: world.person_of(from.owner as Program), method: request.method,
       path: pathname + search, headers: Object.fromEntries(request.headers), body }
     twice.sent.push(asked)
-    return twice.doubled ? sent_twice(world, twice.prng, address_of(asked), send) : null
+    return twice.doubled ? sent_twice(world, twice.prng, asked, send) : null
   }
 }
 
 // Whoever asks hears nothing of the first, and goes by the second.
 async function sent_twice(
-  world: World, prng: Prng, what: string, send: () => Promise<Response>,
+  world: World, prng: Prng, asked: Recorded, send: () => Promise<Response>,
 ): Promise<Response> {
+  const what = address_of(asked)
   const at_once = prng.chance(0.4)
+  const between = between_begins(world, asked.body)
   const one = send()
   if (!at_once) {
     await one.catch(() => null)
@@ -328,10 +361,11 @@ async function sent_twice(
   const other = send()
   const first = await one.then(async (answer) => ({ status: answer.status,
     text: await answer.clone().text() }), () => null)
-  const again = await other
+  const again = await other.finally(() => between_ends(world, between))
   const now = { status: again.status, text: await again.clone().text() }
   // Whoever asks may have lost their right to it in between.
-  const ended = !world.calm && (again.status === 401 || again.status === 403)
+  const ended = ended_between(between, now) ||
+    !world.calm && (again.status === 401 || again.status === 403)
   if (first !== null && granted(first) && !ended) {
     const how = at_once ? 'at the same time' : 'after its answer was lost'
     answers_judged(world, { what, how, first, again: now, detail: '' })

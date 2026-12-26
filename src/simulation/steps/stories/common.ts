@@ -22,6 +22,15 @@ export const day_ms = 24 * hour_ms
 // The computer sleeps for most of a long time, and is awake for a while at its end.
 const awake_ms = 3 * minute_ms
 const stop_ms_max = minute_ms
+// How much a story may do in all, in jobs of the clock, looked at between two of its parts: with
+// many agents on a board, hours in which nothing happens are much work as well.
+const jobs_most = 300_000
+
+export function work_begins(world: World): { readonly over: () => boolean } {
+  const { clock } = world
+  const jobs = clock.jobs_count
+  return { over: () => clock.jobs_count - jobs > jobs_most }
+}
 
 export type Told = { readonly ok: boolean; readonly status: number; readonly json: Json | null }
 

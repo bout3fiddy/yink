@@ -54,6 +54,8 @@ export class Browser {
   paged = false
   generation: string | null = null
   program: Program
+  // The one that runs, and those before it: what they asked for may still be on its way.
+  readonly programs = new WeakSet<Program>()
   // By which the board knows this device in its list of those paired, where that is known.
   device_id: string | null = null
   // At an address on the internet, a page's own way to the computer: the one open now, and how the
@@ -86,7 +88,9 @@ export class Browser {
   }
 
   private started(): Program {
-    return this.computer.start('/Applications/Safari.app/Safari', [], { name: 'browser' })
+    const program = this.computer.start('/Applications/Safari.app/Safari', [], { name: 'browser' })
+    this.programs.add(program)
+    return program
   }
 
   // The browser ends, with every page in it, and is opened again. Cookies stay.

@@ -10,7 +10,9 @@ import { unsure } from '../../world/slots'
 import type { World } from '../../world/world'
 import { boards_list } from '../boards'
 import { path_todos } from '../requests/todos'
-import { asked_there, day_ms, hand_made, restarted, time_passes, type Hand } from './common'
+import {
+  asked_there, day_ms, hand_made, restarted, time_passes, work_begins, type Hand,
+} from './common'
 
 const most = { turn: 1, board: 2, all: 6, added: 2, skipped: 3 } as const
 const gone_after_ms = 7 * day_ms
@@ -279,7 +281,8 @@ export async function ideas_story(
     const streaks = (json?.skip_streaks ?? {}) as Record<string, number>
     for (const hand of hands) ideas.skipped.set(about(hand), streaks[about(hand)] ?? 0)
     for (const board of (json?.muted_boards ?? []) as string[]) ideas.quiet.add(board)
-    for (let left = prng.between(did.least, did.most); left > 0; left -= 1) {
+    const work = work_begins(world)
+    for (let left = prng.between(did.least, did.most); left > 0 && !work.over(); left -= 1) {
       const act = pick_weighted(prng, acts)
       await act(ideas)
       await held(ideas, names.get(act) ?? 'a restart')

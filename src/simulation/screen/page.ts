@@ -49,6 +49,13 @@ const turns_max = 100_000
 
 export type Said = { readonly at_ms: number; readonly how: string; readonly words: string }
 
+// A field that asks for files, where the page was when it did, and whether the field stood in it.
+type FilesAsked = {
+  readonly field: HTMLInputElement
+  readonly url: string
+  readonly held: boolean
+}
+
 export class Page {
   readonly program: Program
   // Set as it is made: the page's own text already runs then.
@@ -94,7 +101,7 @@ export class Page {
   // What was pressed on it last.
   pressed: Element | null = null
   // The field for which the system shows the person their files now.
-  files_field: HTMLInputElement | null = null
+  files_asked: FilesAsked | null = null
   // What waits for that.
   readonly touch_waits: (() => void)[] = []
   // Its live connections, with the address each was made to.

@@ -13,6 +13,7 @@ import { places_open } from '../world/unfinished'
 import { view_of, type View } from '../world/views'
 import type { World } from '../world/world'
 import { older, version, version_after } from '../yink/version'
+import { own_asks } from './asks_own'
 import { boards_kit } from './boards'
 import { people_kit } from './people'
 import { drawing_kit } from './requests/drawing'
@@ -93,7 +94,8 @@ function in_common(world: World, was: View, now: View): View {
 }
 
 function same_said(world: World, was: View, now: View, words: string, key: string): void {
-  differences(world, in_common(world, was, now), in_common(world, now, was),
+  const [before, after] = own_asks(world, was, now)
+  differences(world, in_common(world, before, after), in_common(world, after, before),
     { words, key, exempt: of_the_release, others: true })
 }
 

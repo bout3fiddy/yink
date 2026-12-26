@@ -161,8 +161,15 @@ async function tried(
 // A code may be one for a guest, which is another each time.
 const plain_code = ({ status, text }: Answered): string =>
   `${status} ${/"code":"([a-z]+(?:_[a-z]+)*)"/.exec(text)?.[1] ?? ''}`
-const ended = ({ answers: [a, b], seen, words }: Tried): string[] =>
-  [`A is answered ${plain_code(a!)}`, `B is answered ${plain_code(b!)}`, ...left_of(seen!, words)]
+// Of two that are the same in all, nobody can say which of them was answered how.
+const twins = ({ a, b }: Ready): boolean => a.by === b.by && a.method === b.method &&
+  a.path === b.path && Buffer.from(a.body ?? '').equals(Buffer.from(b.body ?? ''))
+function ended(one: Tried): string[] {
+  const { answers: [a, b], seen, words } = one
+  const [first, second] = twins(one) ? ['one', 'one'] : ['A', 'B']
+  return [`${first} is answered ${plain_code(a!)}`, `${second} is answered ${plain_code(b!)}`,
+    ...left_of(seen!, words)]
+}
 
 // What stands in one and not in the other, as often as it does.
 export function differ(one: readonly string[], other: readonly string[]): string[] {

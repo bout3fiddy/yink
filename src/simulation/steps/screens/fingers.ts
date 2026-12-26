@@ -19,6 +19,7 @@ const controls_max = 30
 const pressed_max = 5
 const rounds = 3
 const rest_ms = 700
+const looks_alone = 8
 
 type Side = readonly [number, number]
 const sides: readonly Side[] = [[-1, 0], [1, 0], [0, -1], [0, 1]]
@@ -175,11 +176,20 @@ async function idle_all(it: Fingers): Promise<void> {
     if (it.gone || !it.hand.pressables().includes(one)) continue
     const once = await looked(it, how, one)
     // What comes by itself comes without a finger too, and not each time there is one.
-    if (once === null || await looked(it, null, one) !== null) continue
+    if (once === null || await stirs(it, one)) continue
     if (it.gone || !it.hand.pressables().includes(one)) return
     if (await looked(it, how, one) === null || it.gone) continue
     return told(it, how, one, once)
   }
+}
+
+// Whether something goes on there by itself, as on a page that listens and sends what it heard.
+// Now and then nothing comes for a moment, so it is looked at for some ten seconds.
+async function stirs(it: Fingers, one: Element): Promise<boolean> {
+  for (let look = 0; look < looks_alone && !it.gone; look += 1) {
+    if (await looked(it, null, one) !== null) return true
+  }
+  return false
 }
 
 type Seen = { readonly was: State; readonly is: State; readonly back: string | undefined }

@@ -216,12 +216,6 @@ const accounts: Record<string, Account> = {
   },
   '/api/multiplayer/admit': (world, _json, board) =>
     board === null ? null : guest_admitted(world, board),
-  '/api/multiplayer/kick': (world, json, board) => (status) => {
-    if (!done(status) || board === null) return
-    for (const [{ person }, id] of world.guest_ids) {
-      if (json.all === true || json.guest_id === id) person.end(world.clock.elapsed_ms(), board)
-    }
-  },
   '/api/devices/forget-one': (world, json) => devices_removed(world, text(json.id) ?? ''),
   '/api/devices/forget': (world) => devices_removed(world, null),
 }

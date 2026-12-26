@@ -22,11 +22,13 @@ export function names_in(holder: Holder, depth = 0): NamePlace[] {
 }
 
 // When the board first told of each, and those that others made.
-type Known = { readonly told: Map<string, number>; readonly made: Set<string> }
+// `added` holds what the run itself put into a request that has no such field.
+type Known = { readonly told: Map<string, number>; readonly made: Set<string>
+  readonly added: Set<string> }
 const known_of = new WeakMap<World, Known>()
 
 export function names_begin(world: World): void {
-  const known: Known = { told: new Map(), made: new Set() }
+  const known: Known = { told: new Map(), made: new Set(), added: new Set() }
   known_of.set(world, known)
   const { on_text } = world
   world.on_text = (text) => {
@@ -54,8 +56,16 @@ export const is_own = (world: World, name: string): boolean =>
 export const is_told = (world: World, name: string, before_ms = Infinity): boolean =>
   (known_of.get(world)!.told.get(name) ?? Infinity) < before_ms
 
+const place_of = (name: string, value: unknown): string => `${name} ${String(value)}`
+// Something is said in a request under a name that whoever asks does not say there: the request is
+// not known by it when it comes twice.
+export const name_added = (world: World, name: string, value: unknown): void =>
+  void known_of.get(world)!.added.add(place_of(name, value))
+
 export const names_made = (world: World, body: Uint8Array | null): string[] =>
-  names_in(json_of(body) ?? {}).map(({ holder, name }) => holder[name] as string)
+  names_in(json_of(body) ?? {})
+    .filter(({ holder, name }) => !known_of.get(world)!.added.has(place_of(name, holder[name])))
+    .map(({ holder, name }) => holder[name] as string)
     .filter((name) => is_own(world, name))
 
 export const names_itself = (world: World, body: Uint8Array | null): boolean =>

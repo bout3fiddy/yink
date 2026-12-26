@@ -10,6 +10,7 @@ import { odd_value } from '../../world/words'
 import { json_of, type Recorded, type World } from '../../world/world'
 import { anew, repeatable } from './anew'
 import { maker_fields } from './makers'
+import { name_added } from './names'
 import { address_of, said } from './other_ways'
 
 type Holder = Record<string, unknown>
@@ -52,6 +53,7 @@ function claimed(world: World, prng: Prng, asked: Recorded): Recorded {
   for (let left = prng.between(1, claims_max); left > 0; left -= 1) {
     const [name, value] = claim_some(world, prng, asked)
     pick(prng, holders)[name] = value
+    name_added(world, name, value)
   }
   const text = JSON.stringify(next)
   const board = new URL(`http://a${asked.path}`).searchParams.get('session')

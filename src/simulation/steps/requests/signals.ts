@@ -106,7 +106,7 @@ const devices_name: SlotRead = async (world, name) => {
 }
 
 function named(world: World, { program, json }: Asked): Left[] {
-  const browser = world.browsers.find((one) => one.program === program)
+  const browser = world.browser_of(program)
   if (browser === undefined) return []
   const name = `name of the device ${browser.computer.host.name}`
   const kept = clean(json.name)

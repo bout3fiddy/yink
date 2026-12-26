@@ -42,12 +42,13 @@ const once = ({ body }: Recorded) =>
   /"(request_id|key|idempotency_key)":"/.test(Buffer.from(body ?? '').toString('latin1'))
 
 // The marks in it are made anew, so that what comes of them is known to come of this one.
+// Words that may stand on every board, as the name of a board or an agent does, still may.
 export function renewed(world: World, asked: Recorded): Recorded {
   if (asked.body === null) return asked
   const board = new URL(`http://a${asked.path}`).searchParams.get('session') ?? anywhere
   const text = Buffer.from(asked.body).toString('latin1')
-  const next = world.marks.in(text).reduce((now, mark) =>
-    world.marks.renamed(now, mark, world.mark(mark.kind, asked.by, board)), text)
+  const next = world.marks.in(text).reduce((now, mark) => world.marks.renamed(now, mark,
+    world.mark(mark.kind, asked.by, mark.board === anywhere ? anywhere : board)), text)
   return { ...asked, body: Buffer.from(next, 'latin1') }
 }
 

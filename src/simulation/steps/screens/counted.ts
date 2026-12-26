@@ -39,10 +39,14 @@ function words_judged(world: World, text: string, where: string): void {
   const records = text.startsWith('{"records"') ? (parsed(text).records ?? []) as Fields[]
     : text.split('\n').map(parsed)
   for (const mark of marks) {
-    const one = records.find((each) => JSON.stringify(each).includes(mark.word)) ?? {}
+    // A long text is known by a word in its middle or at its end too.
+    const words = mark.long?.words ?? [mark.word]
+    const holds = (told: string) => words.some((word) => told.includes(word))
+    const one = records.find((each) => holds(JSON.stringify(each))) ?? {}
     const [field = 'text', value = ''] = Object.entries(one)
-      .find(([, told]) => String(told).includes(mark.word)) ?? []
-    const before = String(value).split(mark.word)[0]!.split(' ')[0]
+      .find(([, told]) => holds(String(told))) ?? []
+    const at = Math.min(...words.map((word) => String(value).indexOf(word)).filter((n) => n >= 0))
+    const before = String(value).slice(0, at).split(' ')[0]
     world.finding('nobody sees what is not theirs',
       `counted with somebody’s words: ${field} of ${String(one.comp ?? one.ev ?? '')}, ${before}`,
       `What is counted and measured holds a ${mark.kind} somebody gave.`,

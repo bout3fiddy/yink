@@ -189,10 +189,12 @@ function lines_json(found: readonly Found[]): string[] {
   }))
 }
 
-// A run that does not end: something in it goes round for ever, or its process died.
+// A run that was stopped: something in it goes round for ever, or is too much work, or its
+// process died.
 const hung = (printed: string): Finding => ({
   check: 'the rest keeps working', key: 'a run does not end', at_ms: 0, step: 0,
-  words: 'A run did not end: a program in it goes round for ever.', detail: printed, known: null,
+  words: 'A run did not end: a program in it goes round for ever, or it was too much work.',
+  detail: printed, known: null,
 })
 
 function report(sum: Sum, all: readonly Found[], fresh: Found[]): string[] {

@@ -65,11 +65,21 @@ function files_tell(page: Page, field: HTMLInputElement, files: File[]): void {
   delete (field as { files?: unknown }).files
 }
 
+// Tells the field that asks for files for as long as it does. Nobody can go elsewhere on a page
+// that waits for a choice. Here somebody else did, or the choice was left open and they went on.
+function field_asking(page: Page): (() => HTMLInputElement | null) | null {
+  const { files_asked } = page
+  if (files_asked === null) return null
+  const { field, url, held } = files_asked
+  return () => page.program.gone || page.entry.url !== url || (held && !field.isConnected) ? null
+    : field
+}
+
 // Chooses one, where the page asks for some, and does not wait for what comes of it.
 export async function file_given(prng: Prng, page: Page, hand: Hand): Promise<string | null> {
-  const field = page.files_field
-  page.files_field = null
-  if (field === null) return null
+  const field = field_asking(page)?.()
+  page.files_asked = null
+  if (!field) return null
   const files = files_some(prng, page, field, 1)
   await hand.act(() => files_tell(page, field, files))
   return files[0]!.name
@@ -79,13 +89,12 @@ export async function file_given(prng: Prng, page: Page, hand: Hand): Promise<st
 const looks_ms = 2000
 
 export async function files_picked(world: World, prng: Prng, page: Page): Promise<void> {
-  const field = page.files_field
-  page.files_field = null
-  if (field === null || page.program.gone) return
-  const [{ url }, held] = [page.entry, field.isConnected]
+  const asking = field_asking(page)
+  page.files_asked = null
+  if (asking === null || asking() === null) return
   await settled(world, prng.between(300, pick(prng, [2000, 20_000])))
-  // Nobody can go elsewhere on a page that waits for a choice. Here somebody else did.
-  if (page.program.gone || page.entry.url !== url || (held && !field.isConnected)) return
+  const field = asking()
+  if (field === null) return
   const count = prng.chance(0.1) ? 0 : field.multiple ? pick(prng, [1, 1, 2, 5, 12]) : 1
   const files = files_some(prng, page, field, count)
   const names = files.map(({ name }) => name).join(', ')

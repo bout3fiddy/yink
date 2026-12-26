@@ -488,9 +488,10 @@ async function peace_judged(
     (page) => new Meanwhile(world, it.prng, page, []))
   if (found === undefined) return null
   if (found === null || it.gone) return !it.gone
-  it.find(`something else than in peace: ${found.split('\n')[0]}`, 'Somebody did something else ' +
-    'while a page waited for an answer. It goes on showing something else than a page on which ' +
-    'the same is done with the answers in between.', found)
+  const about = `${found.split('\n')[0]}, last ${deeds.at(-1)!.kind}`
+  it.find(`something else than in peace: ${about}`, 'Somebody did something else while a page ' +
+    'waited for an answer. It goes on showing something else than a page on which the same is ' +
+    'done with the answers in between.', found)
   return false
 }
 

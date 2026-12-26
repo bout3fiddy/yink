@@ -14,7 +14,9 @@ import type { World } from '../../world/world'
 import { chat_read } from '../agents/life'
 import { at_rest } from '../requests/sent_again'
 import { runs_counted } from '../requests/workflows'
-import { day_ms, hand_made, hour_ms, minute_ms, time_passes, type Hand, type Way } from './common'
+import {
+  day_ms, hand_made, hour_ms, minute_ms, time_passes, work_begins, type Hand, type Way,
+} from './common'
 
 const path = '/api/workflows'
 const rule = 'what the documentation promises'
@@ -386,7 +388,8 @@ export async function flows_story(
   const hand = board === undefined || prng.chance(0.4) ? null : await hand_made(world, prng, board)
   const all = new Flows(world, prng, hand, boards)
   await made(all)
-  for (let left = prng.between(did.least, did.most); left > 0; left -= 1) {
+  const work = work_begins(world)
+  for (let left = prng.between(did.least, did.most); left > 0 && !work.over(); left -= 1) {
     await pick_weighted(prng, acts)(all)
     await held(all)
   }

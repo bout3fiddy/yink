@@ -20,7 +20,8 @@ import { boards_list } from '../boards'
 import { hears_gone } from '../agents/causes'
 import { floor } from '../agents/rest'
 import {
-  day_ms, gone_by, hour_ms, minute_ms, moment, restarted, time_passes, type Moment, type Way,
+  day_ms, gone_by, hour_ms, minute_ms, moment, restarted, time_passes, work_begins,
+  type Moment, type Way,
 } from './common'
 
 const agents_wanted = { least: 3, most: 8 } as const
@@ -239,7 +240,11 @@ class Rest {
   private may_go(one: One, at: number): void {
     if (at < this.kept && one.worked) {
       const since = this.stopped !== null && this.stopped.ms >= one.last.ms
-      this.tell(`one of the last at work is gone${since ? ', the board started again since' : ''}`,
+      // What a board without an agent awake keeps of their work may be another thing.
+      const slept = this.order.every(({ board, agent }) => board !== one.board || !runs(agent))
+      const cause = since ? ', the board started again since'
+        : slept ? ', all of its board slept' : ''
+      this.tell(`one of the last at work is gone${cause}`,
         'One of the few agents that were at work last has left its board.', one, this.floors())
     } else if (gone_by(this.world, one.last, goes_ms) === false) {
       this.tell('one goes too soon', 'An agent has left less than two days after its work.', one)
@@ -307,13 +312,14 @@ export async function rest_story(
   const some = boards.slice(0, boards_max)
   const rest = new Rest(world, prng)
   const well = untroubled_but_asleep(world)
+  const work = work_begins(world)
   ledger.only_answers = true
   try {
     for (let left = prng.between(agents_wanted.least, agents_wanted.most); left > 0; left -= 1) {
       await rest.comes(pick(prng, some))
     }
     for (let left = prng.between(rounds.least, rounds.most); left > 0; left -= 1) {
-      if (!well() || rest.order.length === 0) return
+      if (!well() || rest.order.length === 0 || work.over()) return
       const what = pick_weighted(prng, [['ask', 4], ['alone', 5], ['restart', 0.7]] as const)
       if (what === 'alone') await left_alone(rest, prng)
       else if (what === 'restart') {

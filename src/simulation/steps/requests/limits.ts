@@ -12,7 +12,9 @@ import { json_of, type Recorded, type World } from '../../world/world'
 import { nothing_changes } from '../agents/limits'
 import { told } from '../../world/checks'
 import { anew, granted, repeatable } from './anew'
+import { kept_places } from './kept_counts'
 import { address_of, said, type Answered } from './other_ways'
+import { on_disk_ms } from './sent_again'
 import { limits_named, nameless } from './source_limits'
 
 const rule = 'a limit is where it is said to be'
@@ -238,6 +240,11 @@ async function kept_check(
   const there = [...views.values()].flatMap((view) => texts_in(view, mark.word))
   if (there.length === 0 || there.some((one) => plain(one).includes(plain(text as string)))) return
   const longest = there.reduce((all, one) => one.length > all.length ? one : all)
+  // What a program says of what it does just now is kept nowhere: that it is cut is shown then.
+  if (longest.trimEnd().endsWith('…')) {
+    await settled(world, on_disk_ms)
+    if (kept_places(world, [mark.word]).size === 0) return
+  }
   world.finding('what was saved stays saved', `cut at the limit: ${about}`,
     'The longest text that is taken is not told whole anywhere.',
     `${(text as string).length} letters given, ${longest.length} told: ${longest.slice(0, 200)}`)

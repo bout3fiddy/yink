@@ -535,9 +535,9 @@ export const known: readonly Known[] = [
   {
     key: /^counted with somebody’s words: name of /,
     detail: /"ev":"tap"/,
-    words: 'What is kept of taps holds the names people gave their boards, projects, pages and ' +
-      'to-dos, where they stand in the name of a button without a colon before them, as in ' +
-      '“Actions for …” and “Fold …” (told 2026-12-26).',
+    words: 'What is kept of taps holds the names people gave their boards, projects, pages, ' +
+      'workflows and to-dos, where they stand in the name of a button without a colon before ' +
+      'them, as in “Actions for …” and “Fold …” (told 2026-12-26).',
   },
   {
     key: /^A tap counts twice: soon after another$/,
@@ -927,6 +927,12 @@ export const known: readonly Known[] = [
       '2026-12-26).',
   },
   {
+    key: /^agents: one of the last at work is gone, all of its board slept$/,
+    words: 'A board on which every agent sleeps is closed after a while, and its agents then ' +
+      'count as if they had never been at work: of all agents the one that was at work last may ' +
+      'leave after two days, while others that did nothing stay (found 2026-12-26).',
+  },
+  {
     key: /^agents: one of the last at work is gone, the board started again since$/,
     words: 'When Yink starts again, agents that are awake come back and count as having been at ' +
       'work just then. One that did work before then leaves after two days, and one that did ' +
@@ -990,6 +996,12 @@ export const known: readonly Known[] = [
     detail: /Error: E(EXIST|NOTDIR|ISDIR|ACCES|PERM)\b/,
     words: '`yink web-shot` shows its inner workings when a file stands where the folder of its ' +
       'picture is to be (found 2026-12-26).',
+  },
+  {
+    key: /^sent again, changes: \/api\/todos (version|items)$/,
+    detail: /^\/api\/todos (version|items \d+ updated_at_ms)\n[^]*"action":"add"[^\n]*"key":"/,
+    words: 'A to-do that an agent adds again under the same key, with nothing in it changed, ' +
+      'counts as changed just now, and every open page is told so (found 2026-12-26).',
   },
 ]
 

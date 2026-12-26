@@ -2,13 +2,14 @@
 
 import { header_board_stage } from '../../shared/whiteboard'
 import { pick, prng_named } from '../outside/chance'
+import type { Sent } from '../outside/network'
 import type { Browser } from '../world/browser'
 import type { Prng } from '../prng'
-import type { Effect } from '../world/effects'
+import type { Effect, Json } from '../world/effects'
 import { Person } from '../world/person'
 import { settled, type Kit } from '../world/run'
 import type { Step } from '../world/step'
-import type { World } from '../world/world'
+import { json_of, type World } from '../world/world'
 import { boards_list, clean, yours } from './boards'
 
 const devices_max = 5
@@ -189,6 +190,40 @@ export const guest_comes: Step = {
   },
 }
 
+// The time of a guest who is sent away is over, or that of all who were let in to a board.
+function guests_end(world: World, board: string, json: Json): void {
+  const now_ms = world.clock.elapsed_ms()
+  for (const browser of world.browsers) {
+    const { person } = browser
+    const meant = json.all === true || world.guest_ids.get(browser) === json.guest_id
+    if (person.kind === 'guest' && meant) person.end(now_ms, board)
+  }
+}
+
+// Whoever asked for it: also a step that sends again what was asked before knows nothing of guests.
+const path_kick = '/api/multiplayer/kick'
+function guests_watch(world: World): void {
+  const { network } = world
+  const { on_request, on_sent } = network
+  const asked = new WeakMap<Sent, { readonly board: string; readonly json: Json }>()
+  network.on_request = (from, request, about) => {
+    on_request?.(from, request, about)
+    const { pathname, searchParams } = new URL(request.url)
+    const board = searchParams.get('session')
+    if (pathname !== path_kick || board === null) return
+    void request.clone().arrayBuffer().then((bytes) => {
+      const json = json_of(new Uint8Array(bytes))
+      if (json !== null) asked.set(about, { board, json })
+    }, () => {})
+  }
+  network.on_sent = (to, about, bytes) => {
+    const one = asked.get(about)
+    asked.delete(about)
+    if (one !== undefined && about.status! < 300) guests_end(world, one.board, one.json)
+    on_sent?.(to, about, bytes)
+  }
+}
+
 const guest_sent_away: Step = {
   name: 'a guest is sent away', weight: 1, calm: true,
   run: async (world, prng) => {
@@ -198,15 +233,8 @@ const guest_sent_away: Step = {
     const board = guest.person.rights.at(-1)?.board
     if (board === undefined) return
     const json = prng.chance(0.3) ? { all: true } : { guest_id }
-    const answer = await yours(world, prng).ask(`/api/multiplayer/kick?session=${board}`, { json })
+    const answer = await yours(world, prng).ask(`${path_kick}?session=${board}`, { json })
     world.note(`${guest.person.name} is sent away: ${answer.status}`)
-    if (!answer.ok) return
-    const now_ms = world.clock.elapsed_ms()
-    for (const [one] of guests) {
-      if (one === guest || (json.all && one.person.rights.at(-1)?.board === board)) {
-        one.person.end(now_ms)
-      }
-    }
   },
 }
 
@@ -254,4 +282,6 @@ const steps: Step[] = [
   owner_named,
 ]
 
-export const people_kit: Kit = { begin: devices_at_first, steps, effects }
+export const people_kit: Kit = {
+  setup: guests_watch, begin: devices_at_first, steps, effects,
+}

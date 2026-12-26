@@ -163,13 +163,14 @@ export async function board_rests(
   let cause = ''
   for (let wait_ms = 100; wait_ms < calm_ms_max; wait_ms *= 1.5) {
     const chat = await chat_read(browser, board)
-    left = (chat?.items ?? []).filter((item) =>
+    const waits = (chat?.items ?? []).filter((item) =>
       // What becomes of one for somebody who left is looked at once, when all has come to rest.
-      !ended(item) && answerable(world, item, chat!) && !names_nobody(item, chat!) &&
-      !ledger_of(world).told_apart(item.id))
+      !ended(item) && answerable(world, item, chat!) && !names_nobody(item, chat!))
+    left = waits.filter((item) => !ledger_of(world).told_apart(item.id))
     if (chat !== null && left.length === 0) return
     if (left.length > 0) cause = request_cause(world, board, chat!, left[0]!)
-    for (const item of left) if (open(item)) {
+    // An agent takes up nothing else while it waits for a yes or no, whatever that is about.
+    for (const item of waits) if (open(item)) {
       await question_answered(world, prng, browser, board, item)
       wait_ms = 100
     }

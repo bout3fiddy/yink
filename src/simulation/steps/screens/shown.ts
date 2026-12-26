@@ -75,10 +75,19 @@ const name_of = (element: Element) =>
 
 // What a press on a comment was answered (src/client/place_context.ts) stands there until the next.
 const pressed_said = /^, (not on the board now|its board is gone)$/
+// So does why the last thing asked for in the list of boards was not done, on the page where it
+// was asked for (`problem` in src/client/session_rail.tsx).
+const undone_said = new RegExp('^(The computer did not answer\\. |There are as many boards as |' +
+  '(Project )?not (made|renamed|deleted)\\b)', 'i')
+const says_of_press = (element: Element): boolean => {
+  const words = element.textContent ?? ''
+  return element.tagName === 'SMALL' && pressed_said.test(words) ||
+    element.matches('.rail__problem[role="status"]') && undone_said.test(words)
+}
 
 function part_of(element: Element, look: Look): Part | null {
   if (unseen.test(element.tagName) || !look.drawn(element)) return null
-  if (element.tagName === 'SMALL' && pressed_said.test(element.textContent ?? '')) return null
+  if (says_of_press(element)) return null
   if (element.classList.contains('tl-canvas')) return null
   const own: string[] = []
   const parts: Part[] = []
