@@ -1679,7 +1679,7 @@ function route_multiplayer(
   const local = loopback_request(url, server, request, options)
   const grant = body_grant(request)
   const guest = grant?.kind === 'guest' ? guests_store().session(grant.id) : null
-  const owner = grant?.kind === 'device' || (local && relay === null && grant?.kind !== 'guest')
+  const owner = grant?.kind === 'device' || (local && relay === null && grant === undefined)
   assert(!(owner && guest !== null), 'a request is never both owner and guest')
   return multiplayer_route(request, url, {
     registry: options.registry,
