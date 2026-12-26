@@ -294,3 +294,30 @@ test('a workflow’s run is an ask named by its workflow, marked so Home can lea
   const { workflow: _, ...plain } = kept
   expect(ask_kept_valid(plain)).toBe(true)
 })
+
+test('a workflow run is not the person going on from an answer', () => {
+  const workflow = { id: '0'.repeat(15) + '1', name: 'Nightly' }
+  const asked = ended({
+    claim: initial_member,
+    created_at_ms: now_ms - 3000,
+    answered_at_ms: now_ms - 2000,
+    message: 'Drawn.\n\nAsks:\n1. Push to main?',
+  })
+  const flow = event({
+    claim: initial_member,
+    state: 'working',
+    created_at_ms: now_ms - 1000,
+    text: 'Run the workflow Nightly. Its recipe: ...',
+    workflow,
+    held_for: initial_member,
+  })
+  const state = (events: BoardEvent[]) =>
+    board_asks(board, events, [], [initial_member], now_ms, 0).find(
+      (ask) => ask.id === asked.id,
+    )?.state
+
+  expect(state([asked, flow])).toBe('check')
+
+  const again = event({ claim: initial_member, state: 'working', created_at_ms: now_ms - 500 })
+  expect(state([asked, flow, again])).toBe('done')
+})

@@ -233,7 +233,12 @@ export function board_asks(
     .filter((one) => !held.has(one.id))
     .map((one) => kept_ask(board, one, tracked_from_ms))
   const carried = new Set(
-    persons.filter(event => !event.turn && event.message === carried_message).map(one => one.id),
+    persons
+      .filter(
+        (event) =>
+          event.workflow === undefined && !event.turn && event.message === carried_message,
+      )
+      .map((one) => one.id),
   )
   const asks = carried_follow(gone_on_from([...live, ...past]), carried)
     .filter((ask) => ask_shown(ask, now_ms))
@@ -260,12 +265,13 @@ function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
   const last = new Map<string, number>()
 
   for (const ask of asks) {
+    if (ask.workflow === true) continue
     const key = ask_agent(ask)
     last.set(key, Math.max(last.get(key) ?? 0, ask.at_ms))
   }
 
   const read = asks.map((ask): Ask => {
-    const at = last.get(ask_agent(ask))!
+    const at = last.get(ask_agent(ask)) ?? 0
     return ask.state === 'check' && ask.ended_ms! < at ? { ...ask, state: 'done' } : ask
   })
   assert(read.length === asks.length, 'every ask stays')
@@ -285,7 +291,10 @@ function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): rea
     asks
       .filter(
         (one) =>
-          ask_agent(one) === ask_agent(ask) && one.at_ms > ask.at_ms && !carried.has(one.id),
+          one.workflow !== true &&
+          ask_agent(one) === ask_agent(ask) &&
+          one.at_ms > ask.at_ms &&
+          !carried.has(one.id),
       )
       .reduce<Ask | null>((first, one) => (first && first.at_ms <= one.at_ms ? first : one), null)
   const followed = asks.map((ask): Ask => {
