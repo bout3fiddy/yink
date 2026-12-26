@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { chosen_of, chosen_read, decide, reach_min, share_of, type Chosen } from './gate'
 import type { FoundIn, Share, Tried } from './reach'
+import { Findings } from './world/findings'
 import { slot_kind } from './world/slots'
 
 // Ten statements, of which so many are reached, from the first on.
@@ -59,6 +60,20 @@ test('a repeated seed counts once, even in two shares', () => {
   const first = found('wrong field', [7])
   expect(both([first], [first]).red).toBe(false)
   expect(both([first], [found('wrong field', [7, 9])]).red).toBe(true)
+})
+
+test('an explained occurrence cannot hide another with the same key after a restart', () => {
+  const first = {
+    check: 'a check', key: 'an effect', words: 'a message', detail: 'explained',
+    at_ms: 10, step: 1, known: 'old cause',
+  }
+  const fresh = { ...first, detail: 'unexplained', known: null, at_ms: 20, step: 2 }
+  for (const order of [[first, fresh], [fresh, first]]) {
+    const seen = new Findings()
+    for (const one of order) seen.add(one)
+    expect(seen.list).toEqual([fresh])
+    expect(seen.add({ ...fresh, at_ms: 30 })).toBeNull()
+  }
 })
 
 test('the gate says which comparisons have too few distinct seeds, including zero', () => {

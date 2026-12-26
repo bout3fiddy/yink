@@ -19,10 +19,14 @@ export class Findings {
 
   // What is kept of it, or null when it was found before.
   add(finding: Finding): Finding | null {
-    if (this.list.some((one) => one.key === finding.key)) return null
-    if (this.list.length >= findings_max) return null
+    // Whether a fault is known can depend on its details or on trouble before a restart.
+    // An earlier, explained occurrence must not hide an unexplained one with the same key.
+    const at = this.list.findIndex((one) => one.key === finding.key)
+    if (at >= 0 && (this.list[at]!.known === null || finding.known !== null)) return null
+    if (at < 0 && this.list.length >= findings_max) return null
     const kept = { ...finding, detail: finding.detail.slice(0, detail_chars_max) }
-    this.list.push(kept)
+    if (at < 0) this.list.push(kept)
+    else this.list[at] = kept
     return kept
   }
 }
