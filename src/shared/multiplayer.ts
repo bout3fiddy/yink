@@ -186,8 +186,15 @@ export function shape_texts_extract(record: unknown): string[] | null {
   const props = (record as { props?: Record<string, unknown> }).props
   if (props !== null && typeof props === 'object') {
     for (const [key, value] of Object.entries(props)) {
-      if (style_props.has(key) || typeof value !== 'string' || value.trim() === '') continue
-      found.push(value.trim())
+      if (style_props.has(key)) continue
+      if (typeof value === 'string') {
+        if (value.trim() !== '') found.push(value.trim())
+        continue
+      }
+      if (key === 'richText') continue
+      const nested = value_texts_collect(value)
+      if (nested === null) return null
+      for (const line of nested) found.push(line)
     }
 
     const aside: string[] = []
@@ -244,9 +251,11 @@ function rich_text_collect(value: unknown, aside: string[]): string | null {
   return joined
 }
 
-// Meta goes to the agent with the shape: each key and string in it, all but the guest's stamp.
-function meta_texts_collect(value: unknown): string[] | null {
-  assert(rich_text_nodes_max > 0, 'meta is read in bounded steps')
+function value_texts_collect(
+  value: unknown,
+  skip_root_key: string | null = null,
+): string[] | null {
+  assert(rich_text_nodes_max > 0, 'nested values are read in bounded steps')
   const found: string[] = []
   const stack: unknown[] = [value]
 
@@ -255,15 +264,22 @@ function meta_texts_collect(value: unknown): string[] | null {
     const node = stack.pop()
     if (typeof node === 'string' && node.trim() !== '') found.push(node.trim())
     if (node === null || typeof node !== 'object') continue
-    const entries = Object.entries(node).filter(([key]) => node !== value || key !== guest_meta_key)
+    const entries = Object.entries(node).filter(
+      ([key]) => node !== value || key !== skip_root_key,
+    )
     for (const [key, child] of entries.reverse()) {
       stack.push(child)
       if (!Array.isArray(node)) stack.push(key)
     }
   }
 
-  assert(found.every((line) => line.length > 0), 'meta text lines are non-empty')
+  assert(found.every((line) => line.length > 0), 'nested value lines are non-empty')
   return found
+}
+
+// Meta goes to the agent with the shape: each key and string in it, all but the guest's stamp.
+function meta_texts_collect(value: unknown): string[] | null {
+  return value_texts_collect(value, guest_meta_key)
 }
 
 const guest_take_actions = new Set(['take/piece', 'take/stop', 'take/view', 'take/now'])

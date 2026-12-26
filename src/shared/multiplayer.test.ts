@@ -227,3 +227,22 @@ test('shape_texts_extract shows an index that is not a short ordinary key', () =
   expect(shape_texts_extract({ id: 'shape:kid', index: 'a100V', props: {} }))
     .toEqual(['shape:kid'])
 })
+
+test('shape_texts_extract shows nested prop keys and strings sent to the agent', () => {
+  const shape = {
+    id: 'shape:line',
+    props: {
+      color: 'red',
+      points: {
+        guest: { id: 'point id text', index: 'a1', x: 0, y: 0 },
+        'point key text': { id: 'second', index: 'a2', x: 1, y: 1 },
+      },
+    },
+  }
+  const texts = shape_texts_extract(shape)
+  expect(texts).toContain('guest')
+  expect(texts).toContain('point id text')
+  expect(texts).toContain('point key text')
+  expect(texts).toContain('second')
+  expect(texts).not.toContain('red')
+})
