@@ -42,9 +42,7 @@ files for the branch, plus the Chromium controls for client or component edits.
 It adds up to eight nearby files for the current edit and runs duplicates once.
 The current edit includes staged, unstaged and untracked files. On a clean branch
 it is the latest commit. Only paths in the branch diff can add checks this way.
-`bun run gate` runs the non-browser part on the committed branch, plus local
-simulation (`simulation.test.ts` and 1,000 seeds under `src/dev/sim_queue.ts`
-and `nice`) when sync, server, runtime, shared or simulation files changed. It
+`bun run gate` runs the non-browser part on the committed branch. It
 checks again for edits or a changed branch before pushing the commit it checked.
 Except for Markdown-only edits, both commands typecheck the project alongside
 the tests. The compiler saves its dependency graph in `tmp/gate.tsbuildinfo`
@@ -63,11 +61,11 @@ changes by taking their union. A screen edit always includes the site's journey 
 |---|---|
 | Recognised Markdown or standalone unit tests (except `simulation.test.ts`) | None |
 | Landing page, docs site or an independent browser file | Each affected Chromium file in full, up to four |
-| Screen code | All Chromium journeys and all three speed comparisons |
-| Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake, `simulation.test.ts` and all 1,000 seeds across four runners |
+| Screen code | All Chromium journeys, all three speed comparisons and the simulation |
+| Simulation, server or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake and the simulation |
 
 Additions, deletions, renames, file type changes, no diff, a stale base or missing
-verification select the full gate. The unit job also builds the simulator and handshake
+verification select the full gate. The unit job also builds the simulation and handshake
 entry points in memory and checks that every local input takes the full path.
 On main, if the exact pushed commit already passed its Linux jobs on a branch against
 the exact previous main commit, main skips the redundant Linux jobs (`Main plan mac-only`)

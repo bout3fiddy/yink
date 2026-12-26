@@ -110,8 +110,8 @@ No model proves equivalence of the whole application to the specification.
 - [Receiver tests](../tests/board_wake.test.ts) exercise stopped requests with
   delayed and lost replies. [Agent waits](../src/server/ask_waits.test.ts)
   check cycles independent of the depth of any one message.
-- [Native edits](../src/server/native_scene.test.ts) and the existing
-  [simulator](../src/simulation/simulator.ts) exercise real records and faults.
+- [Native edits](../src/server/native_scene.test.ts) and the
+  [simulation](../src/simulation/main.ts) exercise real records and faults.
   Revisions assumes serialized unique appends, stable request ids and
   unambiguous recovery evidence. Canvas models conflicting writes separately.
 

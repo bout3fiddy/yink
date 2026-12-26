@@ -1,6 +1,6 @@
 # The gate, away from the computer the agents share. An agent runs fast local checks
-# (and local simulation when sync/server/simulation files change) before `bun run gate`
-# pushes its branch and waits for GitHub. `bun run gate main` says how main stands.
+# before `bun run gate` pushes its branch and waits for GitHub. `bun run gate main` says
+# how main stands.
 #
 #   a branch   Linux checks, narrowed for independent edits on a passing main commit
 #              (src/dev/gate_scope.ts)
@@ -131,10 +131,10 @@ jobs:
             echo "### Linux checks"
             printf 'Plan **%s** (%s). Compared with `%s`.\n' "$SCOPE" "$REASON" "$BASE"
             echo
-            echo "- All Linux unit tests (without simulation), typecheck and build"
+            echo "- All Linux unit tests, typecheck and build"
             case "$SCOPE" in
-              full) echo "- All Chromium journeys, all three speed comparisons, Rust, handshake, simulation tests and 1,000 seeds" ;;
-              web) echo "- All Chromium journeys and all three speed comparisons" ;;
+              full) echo "- All Chromium journeys, all three speed comparisons, the simulation, Rust and handshake" ;;
+              web) echo "- All Chromium journeys, all three speed comparisons and the simulation" ;;
               focused) printf '%s `%s`\n' '- Chromium files in full' "$FILES" ;;
               unit) ;;
               *) exit 1 ;;
@@ -210,14 +210,15 @@ jobs:
           key: native-${{ env.compiler }}-${{ hashFiles('native/*/Cargo.lock') }}
       - run: sh native/check.sh
 
+  # The simulation runs all of Yink, its pages too, so every change of a screen runs it as well.
   simulate_tests:
     name: simulation tests
     needs: scope
     if: >-
       needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
-      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
+      needs.scope.outputs.scope != 'focused'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -229,16 +230,19 @@ jobs:
       - name: Simulation unit tests
         run: bun test src/simulation/simulation.test.ts
 
+  # Each machine makes a share of the runs that src/simulation/gate_runs.json names, the same for
+  # every commit. What they find makes none of these jobs red: the next one decides from all runs
+  # together.
   simulate:
-    name: simulation ${{ matrix.shard }} of 4
+    name: simulation ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: scope
     if: >-
       needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
-      needs.scope.outputs.scope != 'focused' && needs.scope.outputs.scope != 'web'
+      needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1', '2', '3', '4']
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -249,21 +253,46 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-      # Each seed starts with an empty world. Keep the 1,000 seeds and replay
-      # instructions intact, split across four runners and four Linux CPUs each.
-      - name: Simulate 250 seeds
-        run: |
-          base=$(( (${{ matrix.shard }} - 1) * 250 ))
-          pids=()
-          offset=0
-          for count in 63 63 62 62; do
-            bun run simulate "$((base + offset))" "$count" &
-            pids+=("$!")
-            offset=$((offset + count))
-          done
-          status=0
-          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          exit "$status"
+      # Only their own commits, without what came before or between them.
+      - name: Fetch the earlier releases that runs meet
+        run: bun src/simulation/yink/releases_fetch.ts
+      - name: Simulate a share of the runs
+        run: >-
+          bun src/simulation/gate.ts share "${{ matrix.shard }}" "${{ strategy.job-total }}"
+          "tmp/simulation/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: simulation-${{ matrix.shard }}
+          path: tmp/simulation/${{ matrix.shard }}.json
+          retention-days: 2
+          if-no-files-found: error
+          overwrite: true
+
+  simulate_result:
+    name: simulation result
+    needs: [scope, simulate]
+    # Also when a share failed: what the others found is told all the same.
+    if: >-
+      !cancelled() &&
+      needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
+      needs.scope.outputs.scope != 'focused'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: simulation-*
+          path: tmp/simulation
+          merge-multiple: true
+      - name: Decide from all runs
+        shell: bash
+        run: bun src/simulation/gate.ts decide tmp/simulation | tee -a "$GITHUB_STEP_SUMMARY"
 
   handshake:
     name: handshake server

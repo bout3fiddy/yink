@@ -181,7 +181,8 @@ test('every job announced by the branch must finish even if GitHub calls it gree
   const jobs = linux.map((name) => job(name, 'success'))
   expect(exit(jobs)).toBe(0)
   for (const required of jobs) expect(exit(jobs.filter((one) => one !== required))).toBe(1)
-  const web = [...planned('web []'), ...jobs.filter((one) => one.name.includes('Chromium'))]
+  const web_job = /Chromium|^simulation /
+  const web = [...planned('web []'), ...jobs.filter((one) => web_job.test(one.name))]
   expect(exit(web)).toBe(0)
   for (const required of web) expect(exit(web.filter((one) => one !== required))).toBe(1)
 })

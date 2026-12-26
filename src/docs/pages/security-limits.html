@@ -25,7 +25,7 @@
 </dl>
 <h2 id="tests">Testing</h2>
 <dl class="rows">
-<div><dt>Board simulation</dt><dd>Runs the real board server and sync clients against a deterministic simulated network, disk, and clock with seeded disconnects, write failures, and crashes. Any failing seed replays identically.</dd></div>
+<div><dt>Simulation</dt><dd>Runs Yink’s real server, commands, agent host, pages and handshake server in memory, on simulated computers, networks, disks and clocks, with people, guests and stand-ins for the agents. Connections break, disks fill up, programs crash and the power goes out. Chance decides what happens, from a number called the seed: the same seed on the same commit gives the same run again. The gate makes 200 runs.</dd></div>
 <div><dt>Handshake simulation</dt><dd>Tests the handshake server and host client together in a seeded world with valid cookies, revoked keys, pairing codes, and strangers. Checks that traffic the handshake server should turn away never reaches the host.</dd></div>
 <div><dt>workerd integration</dt><dd>Runs the real Cloudflare Worker in <code>workerd</code> against a live board server and a malicious host returning HTML, scripts, SVGs, and redirects, asserting none reach the browser.</dd></div>
 <div><dt>Browser tests</dt><dd>End-to-end Playwright tests covering pairing and board workflows in real browsers.</dd></div>

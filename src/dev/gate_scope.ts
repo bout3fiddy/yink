@@ -7,7 +7,7 @@ import {
 } from './gate_changes'
 import { branch_plan_name, scope_base } from './gate_report'
 import { needs_ffmpeg } from './gate_shards'
-import { sim_unit_files, unit_file } from './gate_unit'
+import { sim_unit_files } from './gate_unit'
 
 type Plan = { scope: 'unit' | 'focused' | 'web' | 'full'; journeys: string[]; reason: string }
 export type MainPlan =
@@ -26,26 +26,14 @@ const journey = /^tests\/([a-z0-9_]+)\.e2e\.ts$/
 const separate = new Set(['board_latency', 'drawer_timing', 'paired_open'])
 const focused_max = 4
 
-// Code under client/ can also run without a screen. Keep the simulator, handshake
-// and worker inputs on the full path. The unit job checks this against their bundles.
+// Code under client/ can also run without a screen. Keep what the command line, handshake
+// and workers use on the full path. The unit job checks this against their bundles.
 const integration = new Set([
   'drawing_uploader', 'native_local_history', 'page_generation', 'page_hold', 'native_timeline',
   'native_history_flow', 'native_history', 'sync_resume', 'sync_join', 'sync_inbox',
-  'direct_line', 'board_pages', 'native_views', 'staged_socket',
+  'direct_line', 'board_pages', 'native_views', 'staged_socket', 'script_sandbox',
 ])
-const sim_cli = new Set(['src/cli/board_process.ts', 'src/cli/proposal_reader.ts'])
 const client = /^src\/client\/([a-z0-9_]+)\.(ts|tsx|css)$/
-
-export function sim_affected(paths: readonly string[]): boolean {
-  for (const path of paths) {
-    if (path === 'package.json' || path === 'bun.lock' || sim_cli.has(path)) return true
-    if (/^src\/simulation\/[\w./-]+\.ts$/.test(path)) return true
-    if (/^src\/(server|shared|runtime)\/[\w./-]+\.ts$/.test(path) && !unit_file(path)) return true
-    const module = client.exec(path)?.[1]
-    if (module && integration.has(module)) return true
-  }
-  return false
-}
 
 // The focused machines have the site's Chromium setup. Media, benchmarks,
 // shared fixtures and any change to discovery need the regular machines.
@@ -69,7 +57,10 @@ export function candidate(changes: Change[] | null): Plan {
     if (!name || separate.has(name) || needs_ffmpeg(name)) return full('shared or unknown input')
     files.add(name)
   }
-  if (web) return { scope: 'web', journeys: [], reason: 'run every browser and speed check' }
+  if (web) {
+    const reason = 'run every browser, speed check and simulation'
+    return { scope: 'web', journeys: [], reason }
+  }
   if (files.size > focused_max) return full('many journeys changed')
   const journeys = [...files].sort()
   return journeys.length

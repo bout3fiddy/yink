@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import {
   changes_parse, verified_branch_linux, verified_main, verified_main_mac_only,
 } from './gate_changes'
-import { mac_jobs, main_jobs } from './gate_report'
-import { branch_plan, candidate, main_plan, sim_affected } from './gate_scope'
+import { mac_jobs, main_jobs, simulation_shares } from './gate_report'
+import { branch_plan, candidate, main_plan } from './gate_scope'
 import {
   mac_unit_file, quick_files, run_pool, sim_unit_files, unit_command, unit_groups,
 } from './gate_unit'
@@ -29,7 +29,7 @@ test('the site and every changed standalone journey run together, once per file'
   expect(plan(...work)).toEqual(plan(...work.reverse()))
 })
 
-test('a screen change keeps all browser and benchmark jobs', () => {
+test('a screen change keeps all browser, benchmark and simulation jobs', () => {
   const views = ['src/client/home_work.css', 'src/client/project_page.tsx', 'src/client/chat.ts']
   for (const file of views) expect(plan(file, 'tests/home_work.e2e.ts').scope).toBe('web')
   expect(plan(...views, 'src/shared/held.ts').scope).toBe('full')
@@ -38,26 +38,18 @@ test('a screen change keeps all browser and benchmark jobs', () => {
 
 test('every local input of a non-browser integration stays on the full path', () => {
   const entryPoints = [
-    'src/simulation/main.ts', 'src/simulation/simulation.test.ts',
-    'src/relay/handshake_e2e.test.ts', 'src/relay/worker.ts', 'src/dev/test_preload.ts',
+    'src/simulation/main.ts', 'src/simulation/gate.ts', 'src/simulation/simulation.test.ts',
+    // What the simulation packs besides the page, which it runs after every change of a screen.
+    'src/cli/main.ts', 'src/server/picture_copy_thread.ts', 'src/relay/worker.ts',
+    'src/names/worker.ts', 'src/relay/handshake_e2e.test.ts', 'src/dev/test_preload.ts',
   ]
   const { metafile } = buildSync({
     entryPoints, bundle: true, packages: 'external', platform: 'node', format: 'esm',
     outdir: 'tmp/gate-inputs', write: false, metafile: true,
   })
   const inputs = Object.keys(metafile.inputs)
-  expect(inputs).toContain('src/client/drawing_uploader.ts')
   expect(inputs).toContain('src/client/direct_line.ts')
   for (const path of inputs) expect(plan(path).scope, path).toBe('full')
-
-  const sim = buildSync({
-    entryPoints: ['src/simulation/main.ts', 'src/simulation/simulation.test.ts'],
-    bundle: true, packages: 'external', platform: 'node', format: 'esm',
-    outdir: 'tmp/sim-inputs', write: false, metafile: true,
-  })
-  for (const path of Object.keys(sim.metafile.inputs)) {
-    expect(sim_affected([path]), path).toBe(true)
-  }
   expect(plan('src/simulation/simulation.test.ts').scope).toBe('full')
   expect(plan('src/simulation/prng.test.ts').scope).toBe('unit')
 })
@@ -177,7 +169,9 @@ test('main reuses verified Linux branch runs only for exact commit and base', ()
 
 test('the workflow runs all application checks for web, and skips verified Linux on main', () => {
   const workflow = Bun.YAML.parse(readFileSync('.github/workflows/gate.yml', 'utf8')) as {
-    jobs: Record<string, { if?: string; env: { GATE_FULL: string } }>
+    jobs: Record<string, {
+      if?: string; env: { GATE_FULL: string }; strategy?: { matrix: { shard: unknown } }
+    }>
   }
   const { jobs } = workflow
   expect(jobs.unit!.if).toBe("needs.scope.outputs.scope != 'mac-only'")
@@ -189,12 +183,15 @@ test('the workflow runs all application checks for web, and skips verified Linux
   const web = "needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' && " +
     "needs.scope.outputs.scope != 'focused'"
   const full = web + " && needs.scope.outputs.scope != 'web'"
-  for (const job of ['rust', 'simulate_tests', 'simulate', 'handshake']) {
+  for (const job of ['rust', 'handshake']) {
     expect(jobs[job]!.if?.replace(/\s+/g, ' ').trim()).toBe(full)
   }
-  for (const job of ['benchmark', 'browser']) {
+  for (const job of ['benchmark', 'browser', 'simulate_tests', 'simulate']) {
     expect(jobs[job]!.if?.replace(/\s+/g, ' ').trim()).toBe(web)
   }
+  expect(jobs.simulate_result!.if?.replace(/\s+/g, ' ').trim()).toBe('!cancelled() && ' + web)
+  const shares = Array.from({ length: simulation_shares }, (_, at) => at + 1)
+  expect(jobs.simulate!.strategy?.matrix.shard).toEqual(shares)
   expect(jobs.focused!.if).toBe("needs.scope.outputs.scope == 'focused'")
 })
 
@@ -217,7 +214,7 @@ test('every test belongs to one process, including tests in new directories', ()
 
 test('the first result moves tests forward exactly once, including new files in the rest', () => {
   const files = [
-    ...quick_files, ...sim_unit_files, 'src/simulation/main.test.ts', 'src/server/http.test.ts',
+    ...quick_files, ...sim_unit_files, 'src/simulation/prng.test.ts', 'src/server/http.test.ts',
     'tests/new.test.ts', 'src/client/another.spec.ts', 'new/os_check.test.ts', 'main.ts',
   ]
   const full = unit_groups(files).flat().sort()
@@ -233,7 +230,7 @@ test('the first result moves tests forward exactly once, including new files in 
   expect(() => unit_groups(files.slice(1), 'remaining')).toThrow('Missing')
 
   const mac = unit_groups(files, 'mac').flat()
-  expect(mac).toContain('./src/simulation/main.test.ts')
+  expect(mac).not.toContain('./src/simulation/prng.test.ts')
   expect(mac).toContain('./src/server/http.test.ts')
   expect(mac).toContain('./tests/new.test.ts')
   expect(mac).toContain('./new/os_check.test.ts')

@@ -27,8 +27,8 @@ export const quick_files = [
   'src/server/approval_journal.test.ts',
 ] as const
 
-// Pure in-memory virtual-clock simulation runs locally on the M4 (~7s) and in its
-// own Linux simulation job when sync/server/sim inputs change, never inside unit.
+// The simulation's own test packs Yink and makes runs. It has a job of its own on Linux, and never
+// runs inside unit.
 export const sim_unit_files = [
   'src/simulation/simulation.test.ts',
 ] as const
@@ -43,8 +43,9 @@ export function unit_file(file: string) {
 // sockets, WebRTC, native peer). Fail closed: unknown directories still run on Mac.
 export function mac_unit_file(file: string) {
   if (file === 'src/tiger_style.test.ts') return false
-  if (file.startsWith('src/simulation/')) return file === 'src/simulation/main.test.ts'
-  return !/^(src\/(client|shared|docs|site|names|dev)\/)/.test(file)
+  // It compares the simulated disk, a Mac's, with the real one.
+  if (file === 'src/simulation/outside/files.test.ts') return true
+  return !/^(src\/(client|shared|docs|site|names|dev|simulation)\/)/.test(file)
 }
 
 type Lane =

@@ -36,15 +36,21 @@ const checks = [
 const chromium = (count: number) => Array.from(
   { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
 )
-const services = [
-  'Rust peer', 'handshake server', 'simulation tests',
-  ...[1, 2, 3, 4].map((n) => 'simulation ' + n + ' of 4'),
+const services = ['Rust peer', 'handshake server']
+// As many as the matrix in gate.yml has.
+export const simulation_shares = 4
+const simulation = [
+  'simulation tests', 'simulation result',
+  ...Array.from({ length: simulation_shares }, (_, n) =>
+    `simulation ${n + 1} of ${simulation_shares}`),
 ]
-const web_jobs = [...checks, ...chromium(12)]
+const web_jobs = [...checks, ...chromium(12), ...simulation]
 const linux_jobs = [...web_jobs, ...services]
 export const mac_jobs = [1, 2, 3, 4, 5].map((n) => 'browser ' + n + ' of 5, Mac WebKit')
 export const main_mac_jobs = ['scope', ...mac_jobs]
-export const main_jobs = [...checks, ...chromium(10), ...services, ...mac_jobs]
+export const main_jobs = [
+  ...checks, ...chromium(10), ...simulation, ...services, ...mac_jobs,
+]
 
 export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion' | 'steps'>
 
@@ -116,8 +122,8 @@ function required_jobs(run: GateRun) {
 // change while the other jobs run. Only gate_report makes the final decision.
 const milestones = new Set([
   'Check transitions and services', 'Check controls', 'Typecheck and build',
-  'Mac OS unit tests', 'Simulation unit tests', 'Simulate 250 seeds',
-  'Simulate 500 seeds', 'Simulate 1000 seeds', 'Compare board speed',
+  'Mac OS unit tests', 'Simulation unit tests', 'Simulate a share of the runs',
+  'Decide from all runs', 'Compare board speed',
 ])
 
 // The step following an early failure names the first unexpected test. It

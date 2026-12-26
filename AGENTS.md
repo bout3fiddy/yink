@@ -24,11 +24,10 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
 - `bun run format` wraps the lines over 100 columns, and only those. Run it before you commit.
-- On a committed branch, `bun run gate` runs fast local checks (plus local simulation under a
-  CPU queue when sync/server/simulation inputs change), pushes and waits. Every branch push runs
-  Linux units (without simulation), typecheck and build. A branch on a passing main commit can
-  narrow independent edits. Screen changes keep all Chromium journeys and speed checks.
-  Shared or unknown inputs run every Linux job including simulation (see [selection](tests/guards.md)).
+- On a committed branch, `bun run gate` runs fast local checks, pushes and waits. Every branch push
+  runs Linux units (without simulation), typecheck and build. A branch on a passing main commit can
+  narrow independent edits. Screen changes keep all Chromium journeys, speed checks and the
+  simulation. Shared or unknown inputs run every Linux job (see [selection](tests/guards.md)).
   It prints failures and exits 0 only when all selected jobs passed. Merge only what passed.
 - Main runs the five Mac WebKit shards (shard 5 also runs macOS OS-sensitive unit tests), one run
   at a time: commits pushed while one runs are tested together, as the newest. Fast-forwarding a
@@ -40,8 +39,8 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
   `gh workflow run gate.yml --ref <branch> -f mac=true`.
 - Wait for a run with `bun run gate`, not `gh run watch`: every agent shares one GitHub account's
   5,000 requests an hour, and `watch` asks every three seconds.
-- Do not run the whole unit suite or every journey here. Browser runs wait on `tests/browser_queue.ts`
-  and local simulation runs wait on `src/dev/sim_queue.ts`, so one heavy run holds others up.
+- Do not run the whole unit suite or every journey here. Browser runs wait on
+  `tests/browser_queue.ts`, so one heavy run holds others up.
 
 ```
 bun test <file>
@@ -50,8 +49,21 @@ bun run gate            # this branch on GitHub, Linux's tests
 bun run gate main       # how main stands
 ```
 
-Replay a simulation failure with `SEED=<seed> STEPS=<steps> bun test simulation`. Use temporary
-board data for tests. A cold host needs `bunx playwright install chromium --only-shell`.
+The simulation runs all of Yink in memory: its server, commands, agents, pages and network. On
+GitHub it makes the same few chosen runs for every commit. It is red when something new goes wrong
+in two of them, and prints the command that makes such a run again:
+`bun src/simulation/main.ts --seed <seed>` shows all that happened in it, and `--cut` finds the few
+steps it needs. A run changes with Yink and with the simulation's own steps, so replay it on the
+commit that failed. Always new runs are for idle computers: `bun run simulate --seconds 3600`.
+
+The chosen runs are to reach about 80 % of Yink's own statements. Never lower that floor. It is a
+rough one: the gate is red below 78 %. New code is reached by what people, devices and agents really
+do with it, in `src/simulation/steps`, never by a step made only to raise the number. Where the runs
+lost their worth, choose them anew as `src/simulation/gate.ts` says. They may not make the gate take
+longer.
+
+Use temporary board data for tests.
+A cold host needs `bunx playwright install chromium --only-shell`.
 The Linux VM holds 6 GB while it runs: `limactl stop tsl` when your Linux run is done.
 
 ## Flags

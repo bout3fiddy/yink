@@ -11,7 +11,7 @@
 <div><dt><code>src/names/</code></dt><dd>Identity and handshake address Cloudflare Worker.</dd></div>
 <div><dt><code>src/site/</code></dt><dd>Landing page Worker serving <code>site/index.md</code> for <code>Accept: text/markdown</code>.</dd></div>
 <div><dt><code>src/docs/</code></dt><dd>Documentation generator, diagrams, CLI reference builder, and source pages.</dd></div>
-<div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system simulation tests.</dd></div>
+<div><dt><code>src/simulation/</code></dt><dd>All of Yink in one process and in memory: its server, commands, agents and pages, on simulated computers, networks and clocks (<code>main.ts</code>). What the gate asks of it is in <code>gate.ts</code>.</dd></div>
 <div><dt><code>src/dev/</code></dt><dd>Repository gate and release tooling.</dd></div>
 <div><dt><code>native/</code></dt><dd>Rust helpers: the WebRTC peer (<code>native/rtc</code>) and picture scaling (<code>native/png</code>).</dd></div>
 <div><dt><code>formal/</code></dt><dd>TLA+ models of the protocols.</dd></div>
@@ -25,7 +25,8 @@ follow <code>DESIGN.md</code>, held by automated token, typography, button, and 
 <code-block title="Check locally">
 bun test &lt;file&gt;
 bun run typecheck
-bun run simulate
+bun run simulate              # new runs for 30 seconds
+bun run simulate --seed 22    # one run, with all that happened
 bun run test:handshake   # needs wrangler
 </code-block>
 </div></section>
