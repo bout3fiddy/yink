@@ -212,6 +212,19 @@ test('every test belongs to one process, including tests in new directories', ()
   expect(groups.at(-1)).toEqual([])
 })
 
+test('a new test file moves no other into another group', () => {
+  const names = Array.from({ length: 40 }, (_, at) => `file_${at}.test.ts`)
+  const files = ['client', 'server', 'shared'].flatMap((part) =>
+    names.map((name) => `src/${part}/${name}`))
+  const before = unit_groups(files)
+  const added = files.map((file) => file.replace('file_1.', 'a_new_one.'))
+  const after = unit_groups([...new Set([...files, ...added])].sort())
+  const known = new Set(files.map((file) => './' + file))
+  expect(after.map((group) => group.filter((file) => known.has(file)).sort()))
+    .toEqual(before.map((group) => [...group].sort()))
+  expect(before.filter((group) => group.length > 10)).toHaveLength(6)
+})
+
 test('the first result moves tests forward exactly once, including new files in the rest', () => {
   const files = [
     ...quick_files, ...sim_unit_files, 'src/simulation/prng.test.ts', 'src/server/http.test.ts',
