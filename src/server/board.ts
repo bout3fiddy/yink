@@ -15,7 +15,7 @@ import {
   type TLPage,
   type TLRecord,
 } from '@tldraw/tlschema'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { selection_read } from '../shared/chat_selection'
 import * as canvas_rules from '../shared/canvas_rules'
@@ -948,8 +948,19 @@ export class Board {
     if (this.copy_due) time.timeout_clear(this.copy_due.timer)
     const delay_ms = Math.max(0, Math.min(save_delay_ms, deadline_ms - now_ms))
     assert(delay_ms <= save_delay_ms, 'a copy is never postponed past its delay')
-    const timer = time.timeout_set(() => this.copy_now(), delay_ms)
+    const timer = time.timeout_set(() => this.copy_later(), delay_ms)
     this.copy_due = { deadline_ms, timer }
+  }
+
+  // The drawing is safe in board.sqlite. A copy that cannot be written stays owed; it ends nothing.
+  private copy_later(): void {
+    assert(this.copy_due !== undefined, 'the timer makes a copy that is owed')
+    try {
+      this.copy_now()
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      assert(this.copy_due !== undefined, 'a failed copy is still owed')
+    }
   }
 
   // Native receipts and media removal still need the old snapshot to

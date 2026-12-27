@@ -26,13 +26,6 @@ export const known: readonly Known[] = [
       'its number on the network and not its name, until the next start (told 2026-12-25).',
   },
   {
-    key: new RegExp('^board fell over: (Error: (E(NOSPC|IO|DQUOT): |' +
-      'Cannot write board\\.snapshot|database or disk is|disk I)|SQLiteError)'),
-    detail: /src\/server\/board\.ts copy_now/,
-    words: 'When something is drawn while the disk is full or fails, the copy for release 1.13.0 ' +
-      'cannot be written, and the board ends for everybody (told 2026-12-25).',
-  },
-  {
     key: new RegExp('^yink agent-host fell over: Error: (ENOENT: [^,]*, )?' +
       // Of an earlier release it is not known where in the source.
       'spawn ((claude|codex|agy)( at ?|.* engine_start)|' +

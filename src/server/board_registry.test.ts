@@ -485,8 +485,11 @@ test('a stroke whose save fails is saved by the next try, with no other edit', a
   sketch_write(board['room'], (store) => store.put(sketch_square('shape:kept', 0)))
   await microtasks_drain()
 
-  disk.write_fault_armed = true
-  expect(() => later(time, save_delay_ms)).toThrow(SimulatedCrash)
+  for (let tries = 0; tries < 3; tries++) {
+    disk.write_fault_armed = true
+    later(time, save_delay_ms)
+    expect(disk.write_fault_armed).toBe(false)
+  }
   expect(disk.dead).toBe(false)
   later(time, save_delay_ms_max)
   const saved = envelope_decode(disk.read('board.snapshot')!, 'board')
