@@ -21,7 +21,7 @@ import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
 import type { Place } from './home_place'
-import { home_page_visits_read, page_visit_open } from './page_visits'
+import { home_page_visits_read, page_visit_open, use_page_visits_revision } from './page_visits'
 import { BoardsOpen } from './boards_open'
 import { icon_search, icon_settings } from './icons'
 import { jump_open } from './jump_open'
@@ -52,7 +52,8 @@ export function HomeOverview(props: {
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
   const { latest, list, asks } = props
-  const visits = useMemo(() => home_page_visits_read(list), [list])
+  const revision = use_page_visits_revision()
+  const visits = useMemo(() => home_page_visits_read(list), [list, revision])
 
   if (latest === null) return null
 

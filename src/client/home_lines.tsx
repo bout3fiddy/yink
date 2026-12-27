@@ -158,7 +158,7 @@ function RecentPages({ visits, agents, named, now_ms, onVisit }: RecentPagesProp
           )
           const ago = ago_words(visit.at_ms, now_ms)
           return (
-            <li key={`${visit.board} ${visit.page}`} className="lines__recent-item">
+            <li key={`${visit.board} ${visit.page} ${visit.name}`} className="lines__recent-item">
               <Button
                 kind="row"
                 className="lines__recent-row"

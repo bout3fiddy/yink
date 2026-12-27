@@ -19,7 +19,7 @@ import {
   type JumpItem,
   type JumpResults,
 } from './jump_search'
-import { home_page_visits_read } from './page_visits'
+import { home_page_visits_read, use_page_visits_revision } from './page_visits'
 import './jump_sheet.css'
 
 type Props = {
@@ -63,7 +63,8 @@ function use_jump_state({ sessions, active, onChoose }: Props) {
   const [cursor, cursor_set] = useState(0)
   const latest = use_latest()
   const boards = sessions.list ?? []
-  const visits = useMemo(() => home_page_visits_read(boards), [boards])
+  const revision = use_page_visits_revision()
+  const visits = useMemo(() => home_page_visits_read(boards), [boards, revision])
   const about = useMemo(() => board_abouts(latest), [latest])
   const agents = useMemo(() => latest?.agents ?? [], [latest])
   const results = useMemo(

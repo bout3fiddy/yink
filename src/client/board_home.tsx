@@ -43,7 +43,8 @@ import {
   type PageMarks,
 } from './page_folders_view'
 import {
-  page_visit_keep, page_visits_listed, page_visits_read, type PageVisit,
+  page_visit_keep, page_visits_listed, page_visits_read, use_page_visits_revision,
+  type PageVisit,
 } from './page_visits'
 import { place_go } from './place_go'
 import { tally_none } from './rail_mark'
@@ -142,9 +143,10 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
   const now_ms = Date.now()
   const go = use_goes(editor, session, onChat)
   const working = agents_listed(agents.filter((agent) => agent.state !== 'idle'), now_ms)
+  const revision = use_page_visits_revision()
   const visits = useMemo(
     () => page_visits_listed(page_visits_read(session), listed),
-    [session, listed],
+    [session, listed, revision],
   )
   const where = (page: string | null) => page_named(listed, page) ?? title
   useEffect(() => {

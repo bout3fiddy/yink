@@ -2,6 +2,7 @@
 // board's home and main Home can return the person to where they were last working without
 // hunting through folders. Bounded to a small fixed history per board.
 
+import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import { board_home_hold } from './board_home_open'
@@ -38,6 +39,43 @@ export const home_page_visits_shown = 6
 const visit_key_prefix = 'yink-page-visits-'
 const visit_key = (session: string) => `${visit_key_prefix}${session}`
 const visit_order_key = 'yink-page-visit-order'
+
+let visits_revision = 0
+const visits_listeners = new Set<() => void>()
+
+function visits_changed(): void {
+  visits_revision += 1
+  for (const listener of visits_listeners) listener()
+}
+
+function visits_heard(event: StorageEvent): void {
+  if (event.key === null || event.key.startsWith(visit_key_prefix)) visits_changed()
+}
+
+function visits_subscribe(listener: () => void): () => void {
+  if (
+    visits_listeners.size === 0 &&
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    window.addEventListener('storage', visits_heard)
+  }
+  visits_listeners.add(listener)
+  return () => {
+    visits_listeners.delete(listener)
+    if (
+      visits_listeners.size === 0 &&
+      typeof window !== 'undefined' &&
+      typeof window.removeEventListener === 'function'
+    ) {
+      window.removeEventListener('storage', visits_heard)
+    }
+  }
+}
+
+export function use_page_visits_revision(): number {
+  return useSyncExternalStore(visits_subscribe, () => visits_revision, () => 0)
+}
 const visit_order_max = Number.MAX_SAFE_INTEGER
 const visit_order_max_big = BigInt(visit_order_max)
 
@@ -339,13 +377,16 @@ export function page_visit_keep(
   const prior = existing.filter((one) => one.id !== page)
   const next = [entry, ...prior].slice(0, page_visits_max)
 
+  let wrote = false
   if (store !== null) {
     try {
       store.setItem(visit_key(session), JSON.stringify(next))
+      wrote = true
     } catch {
       // Storage full or disabled: keep going without history.
     }
   }
+  if (wrote) visits_changed()
 
   assert(next.length <= page_visits_max, 'page visits stay bounded')
   return next.map(visit_public)
