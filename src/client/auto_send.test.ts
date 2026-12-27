@@ -898,3 +898,73 @@ test('an auto-sent take leaves the next one recording for its tool', async () =>
     restore()
   }
 })
+
+// A page out of sight sends nothing: what it holds to send goes once it is seen again.
+test('a page out of sight sends nothing, and when seen again it goes', async () => {
+  let hidden = false
+  const page = new EventTarget()
+  Object.defineProperties(page, { hidden: { get: () => hidden, configurable: true } })
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { value: page, configurable: true })
+  type Change = { added: object; updated: object; removed: object }
+  let listen: ((event: { changes: Change }) => void) | undefined
+  let heard: Heard | null = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+  const shapes = new Map<string, object>()
+  const editor = {
+    store: { listen: (run: typeof listen) => { listen = run; return () => {} } },
+    getShape: (id: string) => shapes.get(id),
+    isShapeHidden: () => false,
+    getShapeGeometry: () => ({ vertices: [] }),
+    getShapePageTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    getShapePageBounds: () => undefined,
+    inputs: { getIsDragging: () => false },
+    isIn: () => false,
+  }
+  let now = 0
+  let judge: (() => void) | undefined
+  const take = { phase: { get: () => 'idle' }, held: { get: () => [] }, sends_itself: false }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => { heard = null } },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const sends: boolean[] = []
+  const texts: string[] = []
+  auto.microphone = {
+    send: () => { sends.push(true); auto.microphone = null },
+    restart: () => {}, close: () => {}, keep: async () => false,
+  }
+  auto.chat = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async (text) => { texts.push(text); return { kind: 'sent' as const } },
+  }
+  const tick = async () => { judge!(); await microtasks_drain() }
+  try {
+    hidden = true
+    now = 5000
+    await tick()
+    expect(sends).toEqual([])
+    expect(texts).toEqual([])
+    hidden = false
+    await tick()
+    expect(sends).toHaveLength(1)
+    const stroke = createShapeId('out-of-sight')
+    const shape = { id: stroke, typeName: 'shape', type: 'draw', props: {} }
+    shapes.set(stroke, shape)
+    listen!({ changes: { added: { [stroke]: shape }, updated: {}, removed: {} } })
+    now = 9000
+    hidden = true
+    await tick()
+    expect(texts).toEqual([])
+
+    hidden = false
+    await tick()
+    expect(texts).toHaveLength(1)
+    expect(sends).toHaveLength(1)
+  } finally {
+    auto.dispose()
+    if (was) Object.defineProperty(globalThis, 'document', was)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+})

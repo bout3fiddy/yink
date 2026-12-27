@@ -113,6 +113,9 @@ export type AutoSendHost = {
 // Said, though its words may still be on their way from the models.
 const voiced = (heard: Heard) => heard.speaking || heard.words !== ''
 
+// A page out of sight sends nothing, as the chat's reader and the take already do.
+const page_hidden = (): boolean => typeof document !== 'undefined' && document.hidden
+
 const noop = () => undefined
 let words_owner: AutoSend | null = null
 
@@ -252,7 +255,7 @@ export class AutoSend {
       this.one_recording(board.take, microphone, chat)
     }
     const talking = phase === 'running' || microphone !== null
-    if (this.sending || chat === null || phase === 'starting') return
+    if (this.sending || chat === null || phase === 'starting' || page_hidden()) return
 
     const now = this.host.elapsed_ms()
     const heard = talking ? this.ear.heard() : null
@@ -302,7 +305,7 @@ export class AutoSend {
         const picture = inked ? await this.picture(inked.editor, sent, marked) : undefined
         if (!this.mic_send(chat, microphone, picture, on, sig)) return
       } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
-        if (!sig.aborted && this.active) this.drew_ms = this.host.elapsed_ms()
+        if (!sig.aborted && this.active && !page_hidden()) this.drew_ms = this.host.elapsed_ms()
         return
       }
       if (sig.aborted || !this.active) return
@@ -328,6 +331,7 @@ export class AutoSend {
       (current.chat_id ?? null) === (chat.chat_id ?? null) &&
       current.lane === chat.lane
     if (!same || this.microphone !== microphone || sig.aborted || !this.active) return false
+    if (page_hidden()) return false
     microphone.send(picture, on)
     this.asked = on ? { from: microphone, ms: this.host.elapsed_ms() } : null
     return true
@@ -437,6 +441,10 @@ export class AutoSend {
     try {
       const picture = await this.picture(editor, ink, this.marked(editor, ink))
       if (sig.aborted || !this.active) return
+      if (page_hidden()) {
+        this.owed ??= owed
+        return
+      }
       const current = this.chat
       if (current === null || current.voice === null) return
       if ((current.chat_id ?? null) !== owed.chat_id || current.lane !== owed.lane) return
@@ -495,7 +503,7 @@ export class AutoSend {
     const ready = await held.board_ready
     if (sig.aborted || !this.active) return false
     if (ready === false || !take.held.get().some((one) => one.id === held.id)) return true
-    if (this.chat !== chat) return false
+    if (this.chat !== chat || page_hidden()) return false
 
     const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
     const outcome = await chat.aside(text, undefined, () => undefined)
@@ -537,7 +545,7 @@ export class AutoSend {
     const ids = [...ink, ...marked].slice(0, selection_count_max)
     const sig = this.host.signal()
     const picture = await this.picture(editor, ink, marked)
-    if (sig.aborted || !this.active) return false
+    if (sig.aborted || !this.active || page_hidden()) return false
     let selection: Selection | undefined
     try {
       selection = selection_of(editor, this.session, ids)
