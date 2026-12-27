@@ -76,6 +76,7 @@ export const board_file_names = [
   'events.state',
   'takes.state',
   'asks.state',
+  'multiplayer.state',
   'interpretation.archive',
   'ideas.archive',
   'canvas.archive',
@@ -111,6 +112,7 @@ export type EnvelopeKind =
   | 'takes'
   | 'asks'
   | 'native'
+  | 'multiplayer'
   | 'devices'
   | 'wake'
   | 'follow'

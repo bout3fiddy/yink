@@ -19,9 +19,80 @@ import {
   type PeopleMessage,
 } from '../shared/multiplayer'
 import type { DocumentRecord } from '../shared/document_hash'
+import { state_file_read, state_file_write, type StateFile } from './state_file'
+import type { Disk } from './storage'
 
 export type FrozenDraft = GuestDraftView & {
   readonly shapes: readonly DocumentRecord[]
+}
+
+type MessageEntry = { readonly message: PeopleMessage; readonly order: number }
+type MultiplayerState = {
+  readonly messages: readonly MessageEntry[]
+  readonly drafts: readonly FrozenDraft[]
+  readonly changes: number
+}
+
+const nonempty = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0
+const count_ok = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0
+const shape_valid = (value: unknown): boolean => {
+  const shape = value as Partial<DocumentRecord> | null
+  return shape !== null && typeof shape === 'object' &&
+    shape.typeName === 'shape' && nonempty(shape.id)
+}
+
+function message_entry_valid(value: unknown): value is MessageEntry {
+  const entry = value as Partial<MessageEntry> | null
+  const message = entry?.message as Partial<PeopleMessage> | null | undefined
+  assert(guest_chat_messages_max > 0, 'chat length is bounded')
+  if (entry === null || typeof entry !== 'object' || !message ||
+      typeof message !== 'object') return false
+  return count_ok(entry.order) && nonempty(message.id) &&
+    (message.author_kind === 'owner' || message.author_kind === 'guest') &&
+    (message.author_id === null || nonempty(message.author_id)) &&
+    nonempty(message.author_name) && plain_words_valid(message.text) &&
+    count_ok(message.created_at_ms)
+}
+
+function draft_valid(value: unknown): value is FrozenDraft {
+  const draft = value as Partial<FrozenDraft> | null
+  assert(guest_drafts_max > 0, 'draft history is bounded')
+  if (draft === null || typeof draft !== 'object' ||
+      (draft.state !== 'pending' && draft.state !== 'dismissed')) return false
+  const { id, guest_id, guest_name, agent, text, shapes, shape_ids, shape_count } = draft
+  const { extracted_texts, bundle_hash, created_at_ms } = draft
+  if (!Array.isArray(shapes) || shapes.length > guest_draft_shapes_max ||
+      !Array.isArray(shape_ids) || shape_ids.length !== shapes.length ||
+      shape_count !== shapes.length || !shapes.every(shape_valid) ||
+      !shape_ids.every((one, at) => one === (shapes[at] as DocumentRecord).id)) return false
+  if (!plain_words_valid(text) || !plain_words_valid(bundle_hash) || !count_ok(created_at_ms) ||
+      !nonempty(id) || !nonempty(guest_id) || !nonempty(guest_name)) return false
+  if (agent !== null && !(typeof agent === 'string' &&
+      member_label_valid(agent) && plain_words_valid(agent))) return false
+  return Array.isArray(extracted_texts) && extracted_texts.every((line) =>
+    typeof line === 'string' && line.length > 0 && !unplain_pattern.test(line))
+}
+
+function state_valid(value: unknown): value is MultiplayerState {
+  const state = value as Partial<MultiplayerState> | null
+  assert(guest_chat_messages_max > 0, 'chat length is bounded')
+  assert(guest_drafts_max > 0, 'draft history is bounded')
+  if (state === null || typeof state !== 'object' || !count_ok(state.changes) ||
+      !Array.isArray(state.messages) || state.messages.length > guest_chat_messages_max ||
+      !Array.isArray(state.drafts) || state.drafts.length > guest_drafts_max * 2 ||
+      !state.messages.every(message_entry_valid) || !state.drafts.every(draft_valid)) {
+    return false
+  }
+  if (state.messages.some((entry, at) =>
+      at > 0 && entry.order < state.messages![at - 1]!.order)) return false
+  return state.drafts.filter((draft) => draft.state === 'pending').length <= guest_drafts_max
+}
+
+const multiplayer_state: StateFile<MultiplayerState> = {
+  name: 'multiplayer.state', kind: 'multiplayer', bytes_max: 32 * 1024 * 1024,
+  valid: state_valid,
 }
 
 export type DraftCreateInput = {
@@ -83,14 +154,44 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
 }
 
 export class BoardMultiplayer {
-  private readonly messages: { message: PeopleMessage; order: number }[] = []
-  private readonly drafts: FrozenDraft[] = []
+  private messages: MessageEntry[] = []
+  private drafts: FrozenDraft[] = []
   private changes_count = 0
 
-  constructor(private readonly time: Time = time_real) {}
+  constructor(private readonly time: Time = time_real, private readonly disk?: Disk) {
+    if (disk === undefined) return
+    const saved = state_file_read(disk, multiplayer_state)
+    if (saved === null) return
+    this.messages = saved.messages.map((entry) => ({ ...entry }))
+    this.drafts = saved.drafts.map((draft) => ({ ...draft }))
+    this.changes_count = saved.changes
+    this.orders_rebased()
+  }
 
   get changes(): number {
     return this.changes_count
+  }
+
+  private orders_rebased(): void {
+    assert(this.messages.length <= guest_chat_messages_max, 'loaded chat is bounded')
+    if (this.messages.length === 0) return
+    const next = this.time.order_next()
+    assert(Number.isSafeInteger(next) && next > 0, 'the message order is exact')
+    if (next > this.messages.at(-1)!.order) return
+    this.messages = this.messages.map((entry) => ({ ...entry, order: 0 }))
+  }
+
+  private commit(messages: MessageEntry[], drafts: FrozenDraft[], changes: number): void {
+    assert(messages.length <= guest_chat_messages_max, 'chat stays bounded')
+    assert(drafts.length <= guest_drafts_max * 2, 'draft history stays bounded')
+    assert(changes >= this.changes_count, 'changes never go back')
+    if (this.disk !== undefined) {
+      const kept = drafts.filter((draft) => draft.state !== 'accepted')
+      state_file_write(this.disk, multiplayer_state, { messages, drafts: kept, changes })
+    }
+    this.messages = messages
+    this.drafts = drafts
+    this.changes_count = changes
   }
 
   post_message(
@@ -114,16 +215,16 @@ export class BoardMultiplayer {
     const order = this.time.order_next()
     assert(Number.isSafeInteger(order), 'message order is exact')
     assert(order > (this.messages.at(-1)?.order ?? 0), 'a post follows all earlier messages')
-    this.messages.push({ message, order })
-    if (this.messages.length > guest_chat_messages_max) this.messages.shift()
-    this.changes_count += 1
-    assert(this.messages.length <= guest_chat_messages_max, 'people chat stays bounded')
+    const next = [...this.messages, { message, order }]
+    if (next.length > guest_chat_messages_max) next.shift()
+    this.commit(next, this.drafts, this.changes_count + 1)
+    assert(next.length <= guest_chat_messages_max, 'people chat stays bounded')
     return message
   }
 
   // Admission and messages share one sequence, even when their dates are identical.
-  list_messages(after_order = 0): PeopleMessage[] {
-    assert(Number.isSafeInteger(after_order) && after_order >= 0, 'valid admission order')
+  list_messages(after_order = -1): PeopleMessage[] {
+    assert(Number.isSafeInteger(after_order) && after_order >= -1, 'valid admission order')
     const shown = this.messages.filter((m) => m.order > after_order).map((m) => m.message)
     assert(shown.length <= guest_chat_messages_max, 'listed messages stay bounded')
     return shown
@@ -177,13 +278,13 @@ export class BoardMultiplayer {
       state: 'pending',
       shapes: frozen_shapes,
     }
-    this.drafts.push(draft)
-    if (this.drafts.length > guest_drafts_max * 2) {
-      const oldest = this.drafts.findIndex((entry) => entry.state !== 'pending')
+    const next = [...this.drafts, draft]
+    if (next.length > guest_drafts_max * 2) {
+      const oldest = next.findIndex((entry) => entry.state !== 'pending')
       assert(oldest >= 0, 'pending drafts fill at most half the history')
-      this.drafts.splice(oldest, 1)
+      next.splice(oldest, 1)
     }
-    this.changes_count += 1
+    this.commit(this.messages, next, this.changes_count + 1)
     assert(draft.shapes.length === draft.shape_count, 'frozen shape count matches')
     return draft
   }
@@ -194,10 +295,10 @@ export class BoardMultiplayer {
       (d) => d.id === draft_id && d.guest_id === guest_id && d.state === 'pending',
     )
     if (at < 0) return false
-    const updated: FrozenDraft = { ...this.drafts[at]!, state: 'dismissed' }
-    this.drafts[at] = updated
-    this.changes_count += 1
-    assert(this.drafts[at]!.state === 'dismissed', 'cancelled draft is dismissed')
+    const next = this.drafts.map((draft, index) =>
+      index === at ? { ...draft, state: 'dismissed' as const } : draft)
+    this.commit(this.messages, next, this.changes_count + 1)
+    assert(next[at]!.state === 'dismissed', 'cancelled draft is dismissed')
     return true
   }
 
@@ -216,11 +317,12 @@ export class BoardMultiplayer {
     if (found.bundle_hash !== bundle_hash) return { ok: false, code: 'stale_hash' }
 
     if (action === 'dismiss') {
-      const next: FrozenDraft = { ...found, state: 'dismissed' }
-      this.drafts[at] = next
-      this.changes_count += 1
-      assert(next.state === 'dismissed', 'dismissed draft stays dismissed')
-      return { ok: true, state: 'dismissed', draft: next }
+      const next = this.drafts.map((draft, index) =>
+        index === at ? { ...draft, state: 'dismissed' as const } : draft)
+      this.commit(this.messages, next, this.changes_count + 1)
+      const dismissed = next[at]!
+      assert(dismissed.state === 'dismissed', 'dismissed draft stays dismissed')
+      return { ok: true, state: 'dismissed', draft: dismissed }
     }
 
     const final_text = edited_text === undefined ? found.text : edited_text
@@ -235,8 +337,9 @@ export class BoardMultiplayer {
     if (at < 0) return
     const draft = this.drafts[at]!
     assert(draft.state === 'accepted', 'a saved approval retires an accepted draft')
-    this.drafts.splice(at, 1)
-    this.changes_count++
+    const next = this.drafts.filter((entry) => entry.id !== draft_id)
+    assert(next.length === this.drafts.length - 1, 'one draft retires')
+    this.commit(this.messages, next, this.changes_count + 1)
   }
 
   // Validation leaves the pending entry in place. Publish only after the
@@ -246,8 +349,9 @@ export class BoardMultiplayer {
     const draft = this.drafts[at]
     assert(draft !== undefined, 'a synchronous approval keeps its draft')
     assert(draft.state === 'pending', 'an approval commits once')
-    this.drafts[at] = { ...draft, state: 'accepted' }
-    this.changes_count++
+    const next = this.drafts.map((entry, index) =>
+      index === at ? { ...draft, state: 'accepted' as const } : entry)
+    this.commit(this.messages, next, this.changes_count + 1)
   }
 
   list_drafts(guest_id: string | null = null): GuestDraftView[] {

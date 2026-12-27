@@ -190,7 +190,7 @@ export class Board {
     this.clock_opened = this.room.getCurrentDocumentClock()
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
-    this.multiplayer = new BoardMultiplayer(environment.time)
+    this.multiplayer = new BoardMultiplayer(environment.time, environment.disk)
     this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     events.videos_shown_by(() => this.videos_on_canvas())
     events.retired_by((event) => {
