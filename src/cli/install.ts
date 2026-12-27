@@ -96,10 +96,8 @@ export async function install_main(args: string[]): Promise<number> {
 
   const agents = agents_read(file)
 
-  if (!Array.isArray(agents)) {
-    process.stderr.write(`agents_config: ${agents.error}\n`)
-    return 1
-  }
+  if (!Array.isArray(agents)) return agents_refused(agents.error)
+  if (agents.length === 0) return agents_refused(`${file} names no agents; delete it and rerun`)
 
   say(`  ✓ ${agents_line(agents, setup === 'existing' ? file : null)}`)
 
@@ -113,6 +111,11 @@ export async function install_main(args: string[]): Promise<number> {
   await https_install()
   say('')
   return pair_main()
+}
+
+function agents_refused(why: string): 1 {
+  process.stderr.write(`agents_config: ${why}\n`)
+  return 1
 }
 
 // How to get an agent's program that is not here.
