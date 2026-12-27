@@ -19,6 +19,7 @@ import {
 import { StorageError, type Disk } from './storage'
 
 const png_signature = 0x89504e470d0a1a0an
+const picture_unused_ms_max = 24 * 60 * 60 * 1000
 const png_chunks_max = 4096
 
 // The bit depths each PNG colour type allows.
@@ -95,15 +96,28 @@ export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).
 
 export type PicturePut = Picture | 'not_png' | 'full' | 'page_full'
 
+const picture_dates = new WeakMap<Disk, Map<string, number>>()
+
+function dates_of(disk: Disk): Map<string, number> {
+  let dates = picture_dates.get(disk)
+  if (dates === undefined) {
+    dates = new Map()
+    picture_dates.set(disk, dates)
+  }
+  return dates
+}
+
 export class BoardPictures {
   private constructor(
     private readonly disk: Disk,
     private readonly known: Map<string, Picture>,
+    private readonly modified: Map<string, number>,
   ) {}
 
   // Every saved picture is read and checked against its name before the board opens.
   static open(disk: Disk): BoardPictures {
     const known = new Map<string, Picture>()
+    const modified = new Map<string, number>()
 
     for (const hash of disk.picture_hashes().sort()) {
       assert(picture_hash_pattern.test(hash), 'a disk lists pictures by their names')
@@ -113,6 +127,8 @@ export class BoardPictures {
       if (bytes === null || size === null) throw new StorageError(`Picture ${hash} is damaged.`)
 
       known.set(hash, { hash, ...size, bytes: bytes.byteLength })
+      const dated = disk.picture_modified_ms?.(hash) ?? 0
+      modified.set(hash, dated > 0 ? dated : dates_of(disk).get(hash) ?? 0)
     }
 
     if (known.size > pictures_count_max || bytes_of(known) > pictures_bytes_max) {
@@ -121,7 +137,7 @@ export class BoardPictures {
 
     assert(known.size <= pictures_count_max, 'pictures are bounded in number')
     assert(bytes_of(known) <= pictures_bytes_max, 'pictures are bounded in size')
-    return new BoardPictures(disk, known)
+    return new BoardPictures(disk, known, modified)
   }
 
   // A repeated picture can be taken even at capacity.
@@ -135,7 +151,8 @@ export class BoardPictures {
   }
 
   // Keeping the same bytes twice keeps them once, and says the same name.
-  put(bytes: Uint8Array): PicturePut {
+  put(bytes: Uint8Array, modified_ms = 0): PicturePut {
+    assert(Number.isFinite(modified_ms), 'a picture is dated by a real time')
     const size = png_measure(bytes)
     if (size === null) return 'not_png'
 
@@ -145,8 +162,10 @@ export class BoardPictures {
 
     const picture: Picture = { hash, ...size, bytes: bytes.byteLength }
     assert(!this.known.has(hash), 'only a new picture is written')
-    this.disk.picture_write(hash, bytes)
+    this.disk.picture_write(hash, bytes, modified_ms)
+    dates_of(this.disk).set(hash, modified_ms)
     this.known.set(hash, picture)
+    this.modified.set(hash, modified_ms)
     assert(this.known.size <= pictures_count_max, 'pictures are bounded in number')
     assert(bytes_of(this.known) <= pictures_bytes_max, 'pictures are bounded in size')
     return picture
@@ -181,12 +200,28 @@ export class BoardPictures {
       if (used.has(hash)) continue
 
       this.disk.picture_remove(hash)
+      dates_of(this.disk).delete(hash)
       this.known.delete(hash)
+      this.modified.delete(hash)
     }
 
     assert(this.known.size <= before, 'keeping never adds a picture')
     assert([...this.known.keys()].every((hash) => used.has(hash)), 'only named pictures stay')
     return before - this.known.size
+  }
+
+  unexpired(now_ms: number): Set<string> {
+    assert(Number.isSafeInteger(now_ms), 'a picture age is measured at a time')
+    const recent = new Set<string>()
+
+    for (const hash of this.known.keys()) {
+      const at = this.modified.get(hash) ?? 0
+      assert(Number.isFinite(at), 'a kept picture has a date')
+      if (at > 0 && (now_ms < at || now_ms - at < picture_unused_ms_max)) recent.add(hash)
+    }
+
+    assert(recent.size <= this.known.size, 'recent pictures are known')
+    return recent
   }
 }
 

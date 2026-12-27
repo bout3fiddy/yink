@@ -372,7 +372,7 @@ const told_routes = new Map([
 
 const posted_routes = new Map<string, typeof picture_put_route>([
   ['pdf', (req, reg, id) => video_put_route(req, reg, id, () => true, true)],
-  [picture_route, picture_put_route],
+  [picture_route, (req, reg, id) => picture_put_route(req, reg, id, false)],
   [canvas_video_route, video_show_route],
   [render_action, render_route],
 ])

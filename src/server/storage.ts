@@ -36,7 +36,8 @@ export type Disk = {
   write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
   picture_read(hash: string): Uint8Array | null
-  picture_write(hash: string, bytes: Uint8Array): void
+  picture_write(hash: string, bytes: Uint8Array, modified_ms?: number): void
+  picture_modified_ms?(hash: string): number
   picture_remove(hash: string): void
   video_files(): VideoFile[]
   video_info(hash: string): (VideoFile & { head: Uint8Array }) | null

@@ -258,9 +258,13 @@ export class Board {
       const pictures = BoardPictures.open(environment.disk)
       const states = saved.documents.map((document) => document.state)
       const named = pictures_named([...states, ...journal_records(journal)])
+      const now_ms = environment.time.now_ms()
+      const stayed = new Set([...named, ...pictures.unexpired(now_ms)])
       const shown = videos_shown_named([...states, ...journal_records(journal)])
       const videos = new BoardVideos(environment.disk, environment.time, () => shown)
-      const kept = { ...canvas_media(pictures, videos), pictures_named: named, videos_shown: shown }
+      const kept = {
+        ...canvas_media(pictures, videos), pictures_named: stayed, videos_shown: shown,
+      }
       const documents = saved.documents.filter(({ state }) => {
         if (canvas_rules.record_stays(state, session, kept)) return true
         opening.discarded.push(state.id)
@@ -278,7 +282,7 @@ export class Board {
       }
 
       const board = new Board(environment, opening, snapshot, image, events, journal, pictures)
-      pictures.keep(named)
+      pictures.keep(stayed)
 
       // A video sent ahead of a message that never went, or left half arrived, goes as it would
       // have had the board stayed open.
@@ -295,7 +299,7 @@ export class Board {
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  picture_put(bytes: Uint8Array, page: string | null = null): PicturePut {
+  picture_put(bytes: Uint8Array, page: string | null = null, keep_unshown = true): PicturePut {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -305,10 +309,11 @@ export class Board {
       if (shown.size >= pictures_page_max && !shown.has(sha256(bytes))) return 'page_full'
     }
 
-    let kept = this.pictures.put(bytes)
+    const kept_ms = keep_unshown ? this.environment.time.now_ms() : 0
+    let kept = this.pictures.put(bytes, kept_ms)
 
     if (kept === 'full' && this.pictures_sweep() > 0) {
-      kept = this.pictures.put(bytes)
+      kept = this.pictures.put(bytes, kept_ms)
     }
 
     if (typeof kept === 'string') return kept
@@ -384,7 +389,8 @@ export class Board {
     assert(!this.closed, 'only an open board lets pictures go')
     const documents = this.document_records()
     const records = [...documents, ...this.native.records_retained()]
-    const named = pictures_named(records)
+    const recent = this.pictures.unexpired(this.environment.time.now_ms())
+    const named = new Set([...pictures_named(records), ...recent])
     const shown = videos_shown_named(records)
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
     this.room.storage.transaction((tx) => {

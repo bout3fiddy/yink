@@ -51,6 +51,7 @@ export type BoardMedia = Pick<
   | 'picture_hashes'
   | 'picture_read'
   | 'picture_write'
+  | 'picture_modified_ms'
   | 'picture_remove'
   | 'video_files'
   | 'video_info'
@@ -550,7 +551,7 @@ function board_reconcile_plan(
         kind,
         sha256: name,
         bytes: checked.bytes,
-        modified_ms: kind === 'video' ? Math.round(stat.mtime_ms) : 0,
+        modified_ms: Math.round(stat.mtime_ms),
         file,
       })
     }
@@ -846,7 +847,10 @@ export function blob_board_open(
 
 function pictures_methods(
   ctx: UploadContext, pic_dir: string,
-): Pick<Disk, 'picture_hashes' | 'picture_read' | 'picture_write' | 'picture_remove'> {
+): Pick<
+  Disk, 'picture_hashes' | 'picture_read' | 'picture_write' | 'picture_modified_ms' |
+  'picture_remove'
+> {
   assert(path.isAbsolute(pic_dir), 'pictures live in an absolute directory')
   assert(path.basename(pic_dir) === pictures_directory, 'pictures have their own directory')
   return {
@@ -873,15 +877,26 @@ function pictures_methods(
       }
       return blob_files.read_bytes_sync(file)
     },
-    picture_write: (hash, bytes) => picture_store(ctx, pic_dir, hash, bytes),
+    picture_write: (hash, bytes, modified_ms = 0) => {
+      picture_store(ctx, pic_dir, hash, bytes, modified_ms)
+    },
+    picture_modified_ms(hash) {
+      assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+      dir_check_sync(pic_dir, 'Unsafe pictures directory.')
+      const row = ctx.use_existing((db) => db.prepare(
+        "SELECT modified_ms FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
+      ).get(ctx.session, hash))
+      return row ? Number(row.modified_ms) : 0
+    },
     picture_remove: (hash) => picture_drop(ctx, pic_dir, hash),
   }
 }
 
 function picture_store(
-  ctx: UploadContext, pic_dir: string, hash: string, bytes: Uint8Array,
+  ctx: UploadContext, pic_dir: string, hash: string, bytes: Uint8Array, modified_ms: number,
 ): void {
   assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+  assert(Number.isFinite(modified_ms), 'a picture is dated by a real time')
   assert(bytes.byteLength > 0 && bytes.byteLength <= picture_bytes_max, 'picture is bounded')
   dir_check_sync(pic_dir, 'Unsafe pictures directory.')
   ctx.use(true, () => undefined)
@@ -890,9 +905,9 @@ function picture_store(
     ctx.use(true, (db) => sqlite_write(db, () => {
       db.prepare(`
         INSERT INTO media (session, kind, sha256, bytes, modified_ms)
-        VALUES (?, 'picture', ?, ?, 0)
+        VALUES (?, 'picture', ?, ?, ?)
         ON CONFLICT(session, kind, sha256) DO NOTHING
-      `).run(ctx.session, hash, bytes.byteLength)
+      `).run(ctx.session, hash, bytes.byteLength, modified_ms)
     }))
   } catch (error) {
     ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))

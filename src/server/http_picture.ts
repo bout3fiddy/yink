@@ -34,6 +34,7 @@ export async function picture_put_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
+  keep_unshown = true,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a picture is kept by one board')
   const body = await body_read(request, body_bytes_max)
@@ -66,7 +67,7 @@ export async function picture_put_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const kept = lookup.board.picture_put(bytes, page)
+  const kept = lookup.board.picture_put(bytes, page, keep_unshown)
 
   if (kept === 'not_png') {
     const limits = `up to ${megabytes} MiB and 8192 pixels a side`
