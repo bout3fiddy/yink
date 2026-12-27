@@ -590,3 +590,42 @@ test('a local agent bearer without x-board-owner cannot approve a guest draft', 
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a drawing connection whose frame is dropped is ended so the page reopens', async () => {
+  const { socket_minimal } = await import('./http')
+  const socket_with = (sent_result: number) => {
+    const sent: string[] = []
+    const closes: number[] = []
+    const socket = {
+      data: {},
+      readyState: WebSocket.OPEN,
+      send: (message: string | Uint8Array) => {
+        sent.push(typeof message === 'string' ? message : new TextDecoder().decode(message))
+        return sent_result
+      },
+      close: (code?: number, _reason?: string) => {
+        closes.push(code ?? 0)
+      },
+      getBufferedAmount: () => 0,
+    }
+    return { socket, sent, closes }
+  }
+
+  const healthy = socket_with(10)
+  const page = socket_minimal(healthy.socket)
+  page.send('{"type":"ping"}')
+  expect(healthy.sent).toEqual(['{"type":"ping"}'])
+  expect(healthy.closes).toEqual([])
+
+  const waiting = socket_with(-1)
+  const busy = socket_minimal(waiting.socket)
+  busy.send('{"type":"ping"}')
+  expect(waiting.sent).toEqual(['{"type":"ping"}'])
+  expect(waiting.closes).toEqual([])
+
+  const dropped = socket_with(0)
+  const slow = socket_minimal(dropped.socket)
+  slow.send('{"type":"ping"}')
+  expect(dropped.sent).toEqual(['{"type":"ping"}'])
+  expect(dropped.closes).toEqual([1013])
+})

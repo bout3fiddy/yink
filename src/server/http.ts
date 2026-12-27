@@ -488,16 +488,20 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
   const { parts, gzip } = asks
 
   if (minimal === undefined) {
-    const send = (data: string) => {
+    const send = (data: string): boolean => {
       assert(data.length > 0, 'the room sends no empty message')
       const live = asks.guest
         ? guest_lease_holds(asks.guest.id, asks.grant)
         : asks.grant?.live !== false
-      if (!live) return
+      if (!live) return false
       const large = data.length >= compress_from_chars
       const packed = gzip && large ? sync_gzip(data) : null
-      if (packed === null) socket.send(data, large)
-      else socket.send(packed, false)
+      const sent = packed === null ? socket.send(data, large) : socket.send(packed, false)
+      if (sent === 0) {
+        socket.close(1013, 'The page does not read what it is sent.')
+        return false
+      }
+      return true
     }
     minimal = {
       get readyState() {
@@ -507,7 +511,7 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
         const opening = parts ? opening_parts(data, asks.front) : null
         const frames = opening ?? [data]
         const messages = asks.resume ? resume_opening(frames, asks.resume) : frames
-        for (const message of messages) send(message)
+        for (const message of messages) if (!send(message)) break
       },
       close: (code?: number, reason?: string) => socket.close(code, reason),
     }
