@@ -99,7 +99,14 @@ async function poll_loop(): Promise<void> {
     try {
       const response = await todos_read(since, abort.signal, since_epoch)
       if (abort.signal.aborted) return
-      if (response.status === 404 || response.status === 401 || response.status === 403) {
+      if (response.status === 404) {
+        const refusal = (await response.json().catch(() => null)) as { code?: unknown } | null
+        if (abort.signal.aborted) return
+        if (refusal?.code === 'feature_off') {
+          publish({ phase: 'closed', state: null })
+          return
+        }
+      } else if (response.status === 401 || response.status === 403) {
         publish({ phase: 'closed', state: null })
         return
       }

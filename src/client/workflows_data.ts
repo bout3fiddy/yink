@@ -80,7 +80,13 @@ async function read_once(): Promise<number | null> {
 
     if (owner.signal.aborted) return null
 
-    if (response.status === 404 || response.status === 403) {
+    if (response.status === 404) {
+      const refusal = (await response.json().catch(() => null)) as { code?: unknown } | null
+      if (refusal?.code === 'feature_off') {
+        publish({ phase: 'closed', state: null })
+        return read_every_ms
+      }
+    } else if (response.status === 403) {
       publish({ phase: 'closed', state: null })
       return read_every_ms
     }

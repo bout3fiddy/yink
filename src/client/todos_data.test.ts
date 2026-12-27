@@ -255,3 +255,66 @@ test('a restored answer replaces the held workflows and a later write is shown',
     env.restore()
   }
 })
+
+// A plain-text 404 from whatever else answers at the address is not the computer refusing the
+// list: the to-dos and the workflows keep what they hold, as they do when it cannot be reached.
+test('only the computer itself closes the to-dos and workflows feed', async () => {
+  const env = browser_install()
+  const todos = { version: 1, items: [], muted_boards: [], skip_streaks: {}, skipped_keys: {} }
+  const flows = { version: 1, cursor: 0, workflows: [], runs: [] }
+  let answer: 'state' | 'plain' | 'feature_off' = 'state'
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = Object.assign(
+    async (asked: unknown) => {
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      if (answer === 'plain')
+        return new Response('Nothing here.', {
+          status: 404,
+          headers: { 'content-type': 'text/plain' },
+        })
+      if (answer === 'feature_off')
+        return Response.json({ code: 'feature_off', message: 'Switched off.' }, { status: 404 })
+      return Response.json(String(asked).startsWith('/api/todos') ? todos : flows)
+    },
+    { preconnect: fetch_before.preconnect },
+  ) as typeof fetch
+
+  let seen!: { todo: ReturnType<typeof use_todos>; flow: ReturnType<typeof use_workflows> }
+  function Probe() {
+    seen = { todo: use_todos(true), flow: use_workflows(true) }
+    return null
+  }
+
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)))
+  const ask_again = () => {
+    seen.todo.retry()
+    seen.flow.retry()
+  }
+  try {
+    await act(async () => root.render(createElement(Probe)))
+    await settled()
+    expect([seen.todo.state, seen.flow.state]).toEqual([todos, flows])
+
+    answer = 'plain'
+    await act(async () => {
+      ask_again()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect([seen.todo.closed, seen.todo.offline]).toEqual([false, true])
+    expect([seen.todo.state, seen.flow.state]).toEqual([todos, flows])
+    expect(seen.flow.offline).toBe(true)
+
+    answer = 'feature_off'
+    await act(async () => {
+      ask_again()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect([seen.todo.closed, seen.todo.offline]).toEqual([true, false])
+    expect([seen.todo.state, seen.flow.state, seen.flow.offline]).toEqual([null, null, false])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
