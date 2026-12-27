@@ -603,3 +603,63 @@ test('the shown question answer releases a turn when asks cross', async () => {
     host.kill('SIGKILL'); await host.exited; proxy?.stop(true)
   }
 }, 60_000)
+
+test('a host never falls over when its program is gone as it is handed a message', async () => {
+  const node = Bun.which('node')
+  expect(node).not.toBeNull()
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Closed')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const built = Bun.spawnSync([process.execPath, 'build', path.join(import.meta.dir, 'release.ts'),
+    '--target=node', '--format=esm', '--minify-syntax', '--minify-whitespace',
+    '--outfile', at('yink.mjs')])
+  expect(built.exitCode, built.stderr.toString()).toBe(0)
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    'setInterval(() => {}, 1000)',
+    'const rl = createInterface({ input: process.stdin })',
+    'let first = true',
+    'for await (const line of rl) {',
+    '  const m = JSON.parse(line)',
+    "  if (m.type !== 'user') continue",
+    "  console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    '  if (!first) continue',
+    '  first = false',
+    "  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Wren' }))",
+    '  rl.close()',
+    '  process.stdin.destroy()',
+    '  fs.closeSync(0)',
+    `  fs.writeFileSync(${JSON.stringify(at('closed'))}, 'closed')`,
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([node!, at('yink.mjs'), 'agent-host', '--session', session,
+    '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    expect(await until(async () => {
+      if (!fs.existsSync(at('closed'))) return false
+      const members = await board.run('whiteboard-members', '--session', session)
+      return (members.listening ?? []).length === 1
+    })).toBe(true)
+    const request = '00000000-0001-7aaa-8000-0000000000a2'
+    const sent = await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'sketch_notify', text: 'x'.repeat(4000), include_sketch: false,
+        request_id: request,
+      }),
+    })
+    expect(sent.status).toBe(200)
+    await Bun.sleep(1_500)
+    expect(host.exitCode).toBeNull()
+  } finally {
+    host.kill('SIGKILL'); await host.exited
+  }
+}, 60_000)

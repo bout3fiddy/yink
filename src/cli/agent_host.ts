@@ -2631,6 +2631,7 @@ function child_ended(
     log(`${program} could not start: ${String(error)}`)
     end(1)
   })
+  child.stdin?.on('error', (error) => log(`${program} could not be written: ${String(error)}`))
 }
 
 function engine_exits(
