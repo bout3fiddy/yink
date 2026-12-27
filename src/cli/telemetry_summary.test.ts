@@ -49,3 +49,60 @@ test('the days asked are read, a damaged line passed by', () => {
 
   expect(telemetry_read(directory, days).map((one) => one.name)).toEqual(['Send'])
 })
+
+import type { Options } from './commands'
+import { telemetry_summary } from './telemetry_summary'
+
+const summary_said = (records: readonly object[]): string => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-summary-'))
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    process.env.BOARD_DATA_DIR = directory
+    const file = path.join(directory, 'telemetry', telemetry_file(telemetry_day(noon)))
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `${records.map((one) => JSON.stringify(one)).join('\n')}\n`)
+    const options = {
+      days: '1',
+      port: null,
+      no_open: false,
+      out: null,
+      file: null,
+      session: null,
+      name: null,
+      terminal: false,
+    } satisfies Options
+    const outcome = telemetry_summary(options, noon)
+    expect(outcome.kind).toBe('success')
+    return outcome.kind === 'success' ? outcome.human : ''
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+test('the human summary says a count of one in the singular', () => {
+  expect(summary_said([]).startsWith('0 records in 0 sittings, ')).toBe(true)
+  expect(summary_said([tap(noon, 'Send')]).startsWith('1 record in 1 sitting, ')).toBe(true)
+
+  const back_to_back = [tap(noon, 'Send'), tap(noon + 50, 'Send')]
+  expect(summary_said(back_to_back).startsWith('2 records in 1 sitting, ')).toBe(true)
+
+  const two_pages = [tap(noon, 'Send'), { ...tap(noon + 50, 'Send'), page: 'b2c3d4e5' }]
+  expect(summary_said(two_pages).startsWith('2 records in 2 sittings, ')).toBe(true)
+
+  const one_each = [
+    tap(noon, 'Send'),
+    { t: noon + 1, ev: 'dropped', n: 1 },
+    { t: noon + 2, ev: 'full' },
+  ]
+  expect(summary_said(one_each)).toContain('Not kept: 1 record dropped, 1 day full')
+
+  const two_each = [
+    tap(noon, 'Send'),
+    { t: noon + 1, ev: 'dropped', n: 2 },
+    { t: noon + 2, ev: 'full' },
+    { t: noon + 3, ev: 'full' },
+  ]
+  expect(summary_said(two_each)).toContain('Not kept: 2 records dropped, 2 days full')
+})

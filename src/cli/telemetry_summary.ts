@@ -225,11 +225,14 @@ export function days_back(now_ms: number, count_days: number): string[] {
 const hours_said = (hours: readonly number[]) =>
   hours.map((n, hour) => `${hour}h ${n}`).filter((said) => !said.endsWith(' 0')).join(', ')
 
+// A count of one wears its noun in the singular: `1 record`, not `1 records`.
+const counted = (given: number, word: string) => `${given} ${word}${given === 1 ? '' : 's'}`
+
 function said(summary: Summary, directory: string): string {
   const { first, again, slow } = summary.home_loads
   const ms = (value: number | null) => (value === null ? '-' : `${value} ms`)
   const lines = [
-    `${summary.records} records in ${summary.sittings} sittings, ` +
+    `${counted(summary.records, 'record')} in ${counted(summary.sittings, 'sitting')}, ` +
       `${summary.days[0]} to ${summary.days.at(-1)}, from ${directory}`,
     `Devices: ${Object.entries(summary.devices).map(([d, n]) => `${d} ${n}`).join(', ') || '-'}`,
     `Home showed its data: first ${ms(first.median_ms)} median, ${ms(first.p90_ms)} p90, ` +
@@ -247,7 +250,10 @@ function said(summary: Summary, directory: string): string {
   ]
 
   if (summary.dropped > 0 || summary.full_days > 0) {
-    lines.push(`Not kept: ${summary.dropped} records dropped, ${summary.full_days} days full`)
+    lines.push(
+      `Not kept: ${counted(summary.dropped, 'record')} dropped, ` +
+        `${counted(summary.full_days, 'day')} full`,
+    )
   }
 
   return lines.join('\n')
