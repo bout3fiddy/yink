@@ -52,3 +52,41 @@ test('words Yink saves are still saved when the power goes at once', () => {
 test('the saved words stand when the disk wrote them out on its own', () => {
   expect(written_whole((files) => files.shut_down())).toBe(words)
 })
+
+test('stale host temporary files do not stay in a board folder', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { board_write, folder_ensure, note_write } = await import('./board_context')
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'context-temps-')))
+  const gone_ms = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const brief = path.join(folder, 'brief.md')
+    board_write(folder, brief, 'The board now.\n')
+    note_write(folder, 'page:Plan', 'The plan.')
+    const dead = spawnSync(process.execPath, ['-e', '']).pid
+    const stale_brief = `${brief}.${dead}.tmp`
+    const stale_note = path.join(folder, 'pages', `Plan.md.${dead}.tmp`)
+    const stale_words = path.join(folder, 'AGENTS.md.0123456789abcdef.tmp')
+    const live = `${brief}.${process.pid}.tmp`
+    const agent = path.join(folder, 'notes.md.123.tmp')
+    for (const file of [stale_brief, stale_note, stale_words, live, agent]) {
+      fs.writeFileSync(file, 'half\n')
+    }
+    for (const file of [stale_brief, stale_note, stale_words]) {
+      fs.utimesSync(file, gone_ms, gone_ms)
+    }
+
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+
+    expect(fs.existsSync(stale_brief)).toBe(false)
+    expect(fs.existsSync(stale_note)).toBe(false)
+    expect(fs.existsSync(stale_words)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(agent)).toBe(true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -25,9 +25,23 @@ import {
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
-import { board_read, board_write, folder_check, file_forced, file_text_read } from './context_files'
+import {
+  board_read,
+  board_write,
+  folder_check,
+  file_forced,
+  file_text_read,
+  temps_swept,
+} from './context_files'
 
-export { board_write, context_home, file_forced, folder_forced, text_write } from './context_files'
+export {
+  board_write,
+  context_home,
+  file_forced,
+  folder_forced,
+  temporary_remove,
+  text_write,
+} from './context_files'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -78,6 +92,14 @@ export function folder_find(home: string, session: string): string | null {
 
 export type BoardFolder = { folder: string; created: boolean }
 
+const board_temps = new Set([
+  'AGENTS.md',
+  'AGENTS.before-tidy.md',
+  'CLAUDE.md',
+  'brief.md',
+  'folders.txt',
+])
+
 // Makes the board's folder if it has none, renames it after the board, and fills in what is
 // missing. Neither the project nor the agent supplies a working directory.
 export function folder_ensure(
@@ -101,6 +123,8 @@ export function folder_ensure(
   const pages = path.join(folder, 'pages')
   if (fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(pages)
   fs.mkdirSync(pages, { recursive: true, mode: 0o700 })
+  temps_swept(folder, (base) => board_temps.has(base))
+  temps_swept(pages, (base) => base === '.seen.json' || base.endsWith('.md'))
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
 

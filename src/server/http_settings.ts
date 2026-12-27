@@ -14,6 +14,7 @@ import {
   folder_bare,
   folder_find,
   folder_forced,
+  temporary_remove,
   text_write,
 } from '../cli/board_context'
 import {
@@ -478,10 +479,14 @@ function words_write(file: string, text: string): void {
   assert(path.basename(file) === 'AGENTS.md', "the words are the board's own")
   assert(text.length <= agents_chars_max, 'the words kept are within their limit')
   const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`
-  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
-  file_forced(temporary)
-  fs.renameSync(temporary, file)
-  folder_forced(path.dirname(file))
+  try {
+    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    fs.renameSync(temporary, file)
+    folder_forced(path.dirname(file))
+  } finally {
+    temporary_remove(temporary)
+  }
 }
 
 const words_unplain = () =>

@@ -31,14 +31,65 @@ export function folder_forced(folder: string): void {
   }
 }
 
+export function temporary_remove(file: string): void {
+  fs.rmSync(file, { force: true })
+}
+
 export function text_write(file: string, text: string): void {
   const temporary = `${file}.${process.pid}.tmp`
   // Made anew, so that a link put under its name is not written through.
-  fs.rmSync(temporary, { force: true })
-  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
-  file_forced(temporary)
-  fs.renameSync(temporary, file)
-  folder_forced(path.dirname(file))
+  temporary_remove(temporary)
+  try {
+    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    fs.renameSync(temporary, file)
+    folder_forced(path.dirname(file))
+  } finally {
+    temporary_remove(temporary)
+  }
+}
+
+const temp_name = /^(.+)\.(?:(\d+)|([0-9a-f]{16}))\.tmp$/u
+const temp_hex_ms = 24 * 60 * 60 * 1000
+
+function process_live(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+export function temps_swept(folder: string, keep: (base: string) => boolean): void {
+  let names: string[]
+  try {
+    names = fs.readdirSync(folder)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    const match = temp_name.exec(name)
+    if (match === null || !keep(match[1]!)) continue
+    const file = path.join(folder, name)
+    let info: fs.Stats
+    try {
+      info = fs.lstatSync(file)
+    } catch {
+      continue
+    }
+    if (!info.isFile()) continue
+    const pid = match[2]
+    if (pid !== undefined) {
+      const number = Number(pid)
+      if (!Number.isSafeInteger(number) || number <= 0 || process_live(number)) continue
+    } else if (Date.now() - info.mtimeMs < temp_hex_ms) {
+      continue
+    }
+    try {
+      fs.unlinkSync(file)
+    } catch {}
+  }
 }
 
 export function file_text_read(file: string, bytes_max: number): string | null {
