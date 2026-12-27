@@ -59,6 +59,11 @@ function poke(target: EventTarget | null): void {
   for (const tone of tones) cast_tones.play(`cast ${voice}`, tone)
 }
 
+function finger_marks(svg: SVGSVGElement | null): void {
+  for (const figure of svg?.querySelectorAll('.cast__who') ?? [])
+    figure.setAttribute('data-touch-wake', 'off')
+}
+
 export function Cast({ who, className }: { who: CastWho; className?: string }) {
   const art = cast_art[who]
   const key_down = (event: KeyboardEvent<SVGSVGElement>) => {
@@ -71,6 +76,7 @@ export function Cast({ who, className }: { who: CastWho; className?: string }) {
     <svg
       className={['cast', `cast--${who}`, className].filter(Boolean).join(' ')}
       viewBox={art.view_box}
+      ref={finger_marks}
       onPointerDown={(event) => poke(event.target)}
       onKeyDown={key_down}
       onAnimationEnd={(event) => {
