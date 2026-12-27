@@ -529,7 +529,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       data-sounding={voice.sounding || undefined}
       data-stops={(voice.sounding && voice.locked) || undefined}
       // Sound alone stays pressable while its microphone opens, or the lift may go unheard.
-      disabled={voice.blocked || (voice.phase === 'starting' && !voice.raw)}
+      disabled={!voice.raw && (voice.blocked || voice.phase === 'starting')}
       {...flick.props(voice.primed)}
       onClick={(event) => flick.tapped(event) && voice.press()}
     >

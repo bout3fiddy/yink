@@ -151,3 +151,63 @@ console.log(JSON.stringify({ failed, again, assertion: voice!.phase })); process
     failed: { phase: 'idle', caption: late_text }, again: 'recording', assertion: 'idle',
   })
 }, 20_000)
+
+import { VoiceButton } from './chat_voice'
+
+test('a raw recording keeps a pressable Stop when the link drops', async () => {
+  const { doc, saved } = browser_install()
+  const extras = ['HTMLElement', 'getComputedStyle', 'requestAnimationFrame',
+    'cancelAnimationFrame']
+  const prior = extras.map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  const write = (name: string, value: unknown) =>
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+  Object.assign(doc, { createElementNS: (_ns: string, tag: string) => doc.createElement(tag) })
+  write('HTMLElement', StubNode)
+  write('getComputedStyle', () => ({ getPropertyValue: () => '0ms' }))
+  write('requestAnimationFrame', () => 0)
+  write('cancelAnimationFrame', () => {})
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 0, dead: () => false, waking: () => false,
+    heard: () => true, pause() {}, resume() {}, finish: () => new Promise(() => {}), cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ linked }: { linked: boolean }) {
+    const props = { composer: { at: 'a', voice: undefined, pending: null, readable: true,
+      busy: false, send() {} },
+      composer_props: { session: 'abcdabcdabcdabcd', linked, online: true } }
+    const current = use_voice(props as unknown as ChatProps, scope)
+    voice = current
+    return createElement(VoiceButton, { voice: current })
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { linked: true })) })
+    await act(async () => { voice!.hold(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(voice!.raw).toBe(true)
+    await act(async () => { root.render(createElement(Page, { linked: false })) })
+    const container = (root as unknown as { _internalRoot: { containerInfo: StubNode } })
+      ._internalRoot.containerInfo
+    const find = (node: StubNode): StubNode | null =>
+      node.tagName === 'BUTTON' ? node
+      : node.childNodes.map(find).find((found) => found !== null) ?? null
+    const button = find(container)!
+    const key = Object.keys(button).find((name) => name.startsWith('__reactProps$'))!
+    const props = (
+      button as unknown as Record<string, { disabled?: boolean; 'aria-label'?: string }>
+    )[key]!
+    expect(props['aria-label']).toBe('Stop recording')
+    expect(props.disabled).toBe(false)
+    await act(async () => { voice!.discard() })
+  } finally {
+    await act(async () => { root.unmount() })
+    for (const [name, descriptor] of prior) descriptor
+      ? Object.defineProperty(globalThis, name, descriptor)
+      : Reflect.deleteProperty(globalThis, name)
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})
