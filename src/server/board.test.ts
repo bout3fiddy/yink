@@ -122,3 +122,42 @@ test('a Send naming a heard take is kept whole in one write', async () => {
   expect(board.events.chat().events.filter((one) => one.request_id === request_id))
     .toHaveLength(1)
 })
+test('a room write holding a proto key anywhere in its record is refused', async () => {
+  const { geo_record, guest_sam } = await import('../../tests/fixtures/canvas_rules_table')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A proto field')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const found = registry.board(made.session.id)
+  if (found.kind !== 'board') throw new Error(found.kind)
+  const board = found.board
+  const raw = { readyState: WebSocket.OPEN as number, send: (_message: string) => {},
+    close() { this.readyState = WebSocket.CLOSED } }
+  const wire = socket_minimal(raw)
+  expect(board.session_open('guest', 'draw', wire, guest_sam)).toBe(true)
+  board.session_message('guest', wire, JSON.stringify({
+    type: 'connect', connectRequestId: 'guest', lastServerClock: 0, protocolVersion: 8, schema,
+  }))
+  let clock = 0
+  const push = (record: unknown) => {
+    clock += 1
+    board.session_message('guest', wire, JSON.stringify({
+      type: 'push', clientClock: clock, diff: { 'shape:guest_sam': ['put', record] } }))
+  }
+  push(geo_record('shape:guest_sam', 'Box', { guest: guest_sam }))
+  expect(board.shapes().map((shape) => shape.id)).toEqual(['shape:guest_sam'])
+  const before = board.document_state()
+  const held = JSON.parse(JSON.stringify(board.shapes()[0])) as Record<string, unknown>
+  held.x = 99
+  held.meta = JSON.parse(
+    '{"guest":{"id":"aaaaaaaaaaaaaaaa","name":"Sam"},"__proto__":{"stuck":true}}')
+  push(held)
+  const nested = JSON.parse(JSON.stringify(board.shapes()[0])) as Record<string, unknown>
+  nested.x = 55
+  nested.props = JSON.parse(
+    '{"geo":"rectangle","w":200,"__proto__":{"stuck":true}}')
+  push(nested)
+  expect(board.document_state()).toEqual(before)
+})

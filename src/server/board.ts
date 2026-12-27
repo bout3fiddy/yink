@@ -99,6 +99,24 @@ function canvas_media(pictures: BoardPictures, videos: BoardVideos): canvas_rule
   }
 }
 
+// The room's broadcast drops an own `__proto__` key from every diff it carries, so a record that
+// holds one would live only in the room and split every open page's hash of the drawing from
+// the board's for good. No room write may carry one, as no native scene write may.
+function proto_key_held(value: object): boolean {
+  const pending: object[] = [value]
+
+  while (pending.length > 0) {
+    const item = pending.pop()!
+    if (Object.hasOwn(item, '__proto__')) return true
+
+    for (const child of Object.values(item)) {
+      if (typeof child === 'object' && child !== null) pending.push(child)
+    }
+  }
+
+  return false
+}
+
 // How long a page's connection may send nothing before the board lets it go: the sync library's
 // own limit, four of a page's pings. A journey may shorten it, to no less than one and a little.
 const page_idle_ms = 20_000
@@ -410,6 +428,7 @@ export class Board {
   // The room calls only the authorizers registered here. A refusal skips that record
   // and lets the page take the board's word for it.
   private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
+    if (args.next !== null && proto_key_held(args.next)) return null
     const write = { ...args, guest: args.session.meta.guest }
     if (
       args.type === 'update' &&
