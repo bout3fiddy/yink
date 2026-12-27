@@ -169,17 +169,22 @@ export function feed_streams_url(names: readonly string[]): string {
   return `${feed_api_prefix}stream?names=${list.join(',')}`
 }
 
-function scan_quoted(sql: string, start: number, quote: "'" | '"'): { text: string; next: number } {
+function scan_quoted(
+  sql: string,
+  start: number,
+  quote: "'" | '"' | '`' | '[',
+): { text: string; next: number } {
   assert(sql[start] === quote, 'quoted token starts with quote char')
+  const close = quote === '[' ? ']' : quote
   let text = quote
   let i = start + 1
   while (i < sql.length) {
     const c = sql[i]!
     text += c
     i += 1
-    if (c === quote) {
-      if (sql[i] === quote) {
-        text += quote
+    if (c === close) {
+      if (quote !== '[' && sql[i] === close) {
+        text += close
         i += 1
       } else {
         break
@@ -241,7 +246,7 @@ export function compile_readonly_sql(
       i = after_comment
       continue
     }
-    if (ch === "'" || ch === '"') {
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
       const q = scan_quoted(raw_sql, i, ch)
       out += q.text
       clean += ch === "'" ? "''" : q.text
