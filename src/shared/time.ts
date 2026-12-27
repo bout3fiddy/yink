@@ -15,11 +15,16 @@ export type Time = {
 
 let elapsed = 0
 let order = 0
+// Some runtimes hold performance.now() still for a whole machine sleep, which would keep a
+// lease alive past the wall date shown with it. The wall count from the same origin carries
+// elapsed through sleep too, while the clamp keeps a wall step backward out of it.
+const wall_base_ms = Date.now() - performance.now()
 
 export const time_real: Time = {
   now_ms: () => Date.now(),
   elapsed_ms() {
-    elapsed = Math.max(elapsed, Math.floor(performance.now()))
+    const wall_span_ms = Math.floor(Date.now() - wall_base_ms)
+    elapsed = Math.max(elapsed, wall_span_ms, Math.floor(performance.now()))
     assert(Number.isSafeInteger(elapsed), 'elapsed time fits in whole milliseconds')
     return elapsed
   },
