@@ -1,10 +1,11 @@
-// Follows a feed's changes for as long as a dashboard shows it. The page asks with `fetch`, not
-// an EventSource: a paired device has a line of its own to the computer (roads.ts), and what the
-// page fetches goes down it. The browser asks the handshake server for an EventSource's stream,
-// and that carries nothing of a board, so a dashboard on a phone never heard of a change.
+// Follows feeds' changes for as long as a dashboard shows them, with `fetch`, not an EventSource:
+// a paired device has a line of its own to the computer (roads.ts), and what the page fetches
+// goes down it. The page's feeds share its streams, groups of `feed_streams_max` on one: a
+// stream of its own each would keep one of the six connections a browser keeps to one address
+// over http for as long as its dashboard is open, so several feeds, or several windows, would
+// keep them all, and nothing else the page asked would get through.
 
-import { assert } from '../shared/assert'
-import { feed_stream_url, type FeedPingEvent } from '../shared/data_feed'
+import { feed_streams_max, feed_streams_url, type FeedPingEvent } from '../shared/data_feed'
 import { reply_unused } from './page_generation'
 
 const again_ms = 4_000
@@ -15,27 +16,71 @@ const event_chars_max = 64 * 1024
 
 type Told = (ping: FeedPingEvent) => void
 
-// `told` is said once as each stream opens, and at every change after. Returns how to stop.
+const told_of = new Map<string, Set<Told>>()
+let current: AbortController | null = null
+let running = false
+
+const retune = () => current?.abort()
+
+// `told` is said once as the feeds' stream opens, and at every change after. Returns how to stop.
 export function feed_follow(name: string, told: Told): () => void {
-  const gone = new AbortController()
-  void follow(name, told, gone.signal)
-  assert(!gone.signal.aborted, 'a feed is followed until it is let go')
-  return () => gone.abort()
+  let tolds = told_of.get(name)
+  if (tolds === undefined) tolds = told_of.set(name, new Set()).get(name)!
+  tolds.add(told)
+  retune()
+  if (!running) void follow_all()
+  let let_go = false
+  return () => {
+    if (let_go) return
+    let_go = true
+    const at = told_of.get(name)
+    at?.delete(told)
+    if (at !== undefined && at.size === 0) told_of.delete(name)
+    retune()
+  }
 }
 
-async function follow(name: string, told: Told, gone: AbortSignal): Promise<void> {
+async function follow_all(): Promise<void> {
+  if (running) return
+  running = true
+  try {
+    while (told_of.size > 0) {
+      const gone = new AbortController()
+      current = gone
+      const names = [...told_of.keys()].sort()
+      const reads: Promise<void>[] = []
+      for (let at = 0; at < names.length; at += feed_streams_max) {
+        reads.push(stream_read(names.slice(at, at + feed_streams_max), gone.signal))
+      }
+      await Promise.all(reads)
+      current = null
+    }
+  } finally {
+    running = false
+    current = null
+  }
+}
+
+async function stream_read(names: readonly string[], gone: AbortSignal): Promise<void> {
   while (!gone.aborted) {
-    await stream_read(name, told, gone)
+    await stream_once(names, gone)
     if (gone.aborted) return
     await new Promise<void>((done) => {
-      const timer = setTimeout(done, again_ms)
-      gone.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true })
+      const end = () => {
+        clearTimeout(timer)
+        done()
+      }
+      const timer = setTimeout(() => {
+        gone.removeEventListener('abort', end)
+        done()
+      }, again_ms)
+      gone.addEventListener('abort', end, { once: true })
     })
   }
 }
 
-// One stream, until it ends, falls silent or is let go.
-async function stream_read(name: string, told: Told, gone: AbortSignal): Promise<void> {
+// One stream of a group of feeds, until it ends, falls silent or is let go.
+async function stream_once(names: readonly string[], gone: AbortSignal): Promise<void> {
   const over = new AbortController()
   const end = () => over.abort()
   gone.addEventListener('abort', end, { once: true })
@@ -46,8 +91,8 @@ async function stream_read(name: string, told: Told, gone: AbortSignal): Promise
   }
   try {
     const init = { signal: over.signal, cache: 'no-store' } as const
-    const answer = await fetch(feed_stream_url(name), init)
-    if (answer.ok && answer.body !== null) await pings_read(answer.body, told, sounded)
+    const answer = await fetch(feed_streams_url(names), init)
+    if (answer.ok && answer.body !== null) await pings_read(answer.body, sounded)
     else reply_unused(answer)
   } catch {
     // No way to the computer just now: asked for again.
@@ -58,11 +103,7 @@ async function stream_read(name: string, told: Told, gone: AbortSignal): Promise
   }
 }
 
-async function pings_read(
-  body: ReadableStream<Uint8Array>,
-  told: Told,
-  sounded: () => void,
-): Promise<void> {
+async function pings_read(body: ReadableStream<Uint8Array>, sounded: () => void): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let text = ''
@@ -75,7 +116,9 @@ async function pings_read(
     if (text.length > event_chars_max) throw new RangeError('This event has no end.')
     for (const event of events) {
       const ping = ping_read(event)
-      if (ping !== null) told(ping)
+      if (ping === null) continue
+      const tolds = told_of.get(ping.feed)
+      if (tolds !== undefined) for (const told of tolds) told(ping)
     }
   }
 }

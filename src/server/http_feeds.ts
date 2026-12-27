@@ -7,6 +7,7 @@ import {
   feed_api_prefix,
   feed_batch_max,
   feed_name_valid,
+  feed_streams_max,
   type FeedBatchRequest,
   type FeedPingEvent,
   type FeedQueryItem,
@@ -41,6 +42,18 @@ function parse_feed_path(
   return { name, action }
 }
 
+function feed_streams_parse(query: URLSearchParams): readonly string[] | null {
+  assert(query instanceof URLSearchParams, 'stream names come as query parameters')
+  const said = query.get('names')
+  if (said === null) return null
+  const names = [...new Set(said.split(','))]
+  if (names.length === 0 || names.length > feed_streams_max) return null
+  for (const name of names) if (!feed_name_valid(name)) return null
+  assert(names.length > 0 && names.length <= feed_streams_max, 'checked stream names fit')
+  assert(new Set(names).size === names.length, 'checked stream names are unique')
+  return names
+}
+
 function parse_batch(body: unknown): FeedQueryItem[] | null {
   assert(feed_batch_max > 0, 'batch limit is positive')
   if (!body || typeof body !== 'object') return null
@@ -67,37 +80,55 @@ function parse_batch(body: unknown): FeedQueryItem[] | null {
   return out
 }
 
+const feed_streams_kept = new WeakMap<SqliteFeedStore, Set<symbol>>()
+const feed_streams_kept_max = 4
+
+const streams_kept = (store: SqliteFeedStore): Set<symbol> => {
+  let kept = feed_streams_kept.get(store)
+  if (kept === undefined) {
+    kept = new Set()
+    feed_streams_kept.set(store, kept)
+  }
+  return kept
+}
+
+// The line one feed's ping goes out as.
+const event = (payload: FeedPingEvent) =>
+  `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
+
 const feed_stream_open = (
   request: Request,
-  name: string,
+  names: readonly string[],
   store: SqliteFeedStore,
   time: Time,
 ): ReadableStream<Uint8Array> => {
   const encoder = new TextEncoder()
-  let unsubscribe: (() => void) | null = null
+  const kept_of = streams_kept(store)
+  let kept = kept_of.size < feed_streams_kept_max ? Symbol('streams kept') : null
+  let unsubscribe: readonly (() => void)[] = []
   let keepalive: TimerHandle | null = null
   let detach: (() => void) | null = null
   let stop: (() => void) | null = null
   let send: ((line: string) => void) | null = null
-  let pending: FeedPingEvent | null = null
+  const pending = new Map<string, FeedPingEvent>()
   let closed = false
-
-  const event = (payload: FeedPingEvent) =>
-    `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
   assert(keepalive_ms > 0, 'keepalive interval is positive')
   return new ReadableStream<Uint8Array>({
     start(controller) {
       const close = () => {
         if (closed) return
         closed = true
-        pending = null
+        pending.clear()
         detach?.()
         detach = null
-        unsubscribe?.()
-        unsubscribe = null
+        for (const off of unsubscribe) off()
+        unsubscribe = []
+        if (kept !== null) kept_of.delete(kept)
+        kept = null
         if (keepalive !== null) time.timeout_clear(keepalive)
         keepalive = null
-        assert(unsubscribe === null && keepalive === null, 'stream resources are released')
+        const released = unsubscribe.length === 0 && keepalive === null && pending.size === 0
+        assert(released, 'stream resources are released')
         try { controller.close() } catch {}
       }
       stop = close
@@ -107,11 +138,9 @@ const feed_stream_open = (
       const stalled = () => controller.desiredSize !== null && controller.desiredSize <= 0
       const push = (payload: FeedPingEvent) => {
         if (closed) return
-        if (stalled()) {
-          pending = payload
-          return
-        }
-        send?.(event(payload))
+        assert(names.includes(payload.feed), 'a push says one of a stream feeds')
+        if (kept === null || !stalled()) send?.(event(payload))
+        else pending.set(payload.feed, payload)
       }
       const ping = () => {
         keepalive = null
@@ -119,17 +148,20 @@ const feed_stream_open = (
         if (!stalled()) send?.(`: ping ${time.now_ms()}\n\n`)
         if (!closed) keepalive = time.timeout_set(ping, keepalive_ms, true)
       }
-      push(store.ping_of(name))
-      unsubscribe = store.subscribe(name, push)
+      if (kept !== null) kept_of.add(kept)
+      for (const name of names) push(store.ping_of(name))
+      if (closed) return
+      if (kept === null) return close()
+      unsubscribe = names.map((name) => store.subscribe(name, push))
       keepalive = time.timeout_set(ping, keepalive_ms, true)
       detach = body_grant(request)?.own(close) ?? null
     },
     pull() {
-      if (!pending || closed) return
-      const payload = pending
-      pending = null
-      assert(!pending && payload.feed === name, 'pending revision is taken once for this feed')
-      send?.(event(payload))
+      if (closed) return
+      for (const payload of pending.values()) {
+        pending.delete(payload.feed)
+        send?.(event(payload))
+      }
     },
     cancel() { stop?.() },
   })
@@ -137,12 +169,13 @@ const feed_stream_open = (
 
 function feed_stream_response(
   request: Request,
-  name: string,
+  names: readonly string[],
   store: SqliteFeedStore,
   time: Time,
 ): Response {
-  assert(feed_name_valid(name), 'stream feed name is valid')
-  const stream = feed_stream_open(request, name, store, time)
+  assert(names.length > 0 && names.length <= feed_streams_max, 'a stream names one to its bound')
+  assert(names.every((name) => feed_name_valid(name)), 'a stream names valid feeds')
+  const stream = feed_stream_open(request, names, store, time)
   return new Response(stream, {
     status: 200,
     headers: {
@@ -256,6 +289,17 @@ export async function feed_route(
     )
   }
 
+  if (url.pathname === `${feed_api_prefix}stream`) {
+    if (request.method !== 'GET') {
+      return json_error(405, 'method_not_allowed', 'Use GET for feed streams.')
+    }
+    const names = feed_streams_parse(url.searchParams)
+    if (names === null) {
+      return json_error(400, 'invalid_feed_names', 'Name one to 48 feeds to follow.')
+    }
+    return feed_stream_response(request, names, store, time)
+  }
+
   const parsed = parse_feed_path(url.pathname)
   if (!parsed) return json_error(404, 'feed_route_not_found', 'Unknown feed endpoint.')
   assert(parsed.action === 'query' || parsed.action === 'stream', 'known feed action')
@@ -264,7 +308,7 @@ export async function feed_route(
     if (request.method !== 'GET') {
       return json_error(405, 'method_not_allowed', 'Use GET for feed streams.')
     }
-    return feed_stream_response(request, parsed.name, store, time)
+    return feed_stream_response(request, [parsed.name], store, time)
   }
 
   if (request.method !== 'POST') {

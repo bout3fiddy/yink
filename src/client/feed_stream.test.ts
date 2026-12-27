@@ -104,3 +104,18 @@ test('only a block of a kind or form this app has no name for is a newer one', (
   expect(data_widget_newer({ widget: { kind: 'orrery' } })).toBe(false)
   expect(data_widget_newer({})).toBe(false)
 })
+
+test('feeds followed together leave a connection for the rest of the page', async () => {
+  const open = streams()
+  const stops = ['one', 'two', 'three', 'four', 'five', 'six'].map((feed) =>
+    feed_follow(feed, () => {}))
+  try {
+    await settled()
+    const live = open.filter((one) => !one.gone()).length
+    expect(live).toBeGreaterThan(0)
+    expect(live).toBeLessThan(6)
+  } finally {
+    for (const stop of stops) stop()
+    await settled()
+  }
+})

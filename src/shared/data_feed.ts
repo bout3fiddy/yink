@@ -157,6 +157,18 @@ export function feed_stream_url(name: string): string {
   return url
 }
 
+export const feed_streams_max = feed_batch_max
+
+export function feed_streams_url(names: readonly string[]): string {
+  const list: string[] = []
+  for (const name of new Set(names)) {
+    assert(feed_name_valid(name), 'a stream names its feeds validly')
+    list.push(encodeURIComponent(name))
+  }
+  assert(list.length > 0 && list.length <= feed_streams_max, 'a stream names one to its bound')
+  return `${feed_api_prefix}stream?names=${list.join(',')}`
+}
+
 function scan_quoted(sql: string, start: number, quote: "'" | '"'): { text: string; next: number } {
   assert(sql[start] === quote, 'quoted token starts with quote char')
   let text = quote
