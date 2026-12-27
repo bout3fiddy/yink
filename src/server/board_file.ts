@@ -446,7 +446,7 @@ class BoardFile {
     assert(!Object.keys(snapshot.tombstones ?? {}).length, 'no pre-restart deletion is replayed')
     const current = this.mirror_current('board.snapshot')
     const header = current ? null : this.old.mirror_header('board.snapshot')
-    return this.transaction(() => {
+    const open = () => this.transaction(() => {
       const db = this.db
       assert(db !== undefined, 'the room opens inside the board transaction')
       const sql = new NodeSqliteWrapper(db, { tablePrefix: 'canvas_' })
@@ -480,6 +480,12 @@ class BoardFile {
       this.canvas = { storage, ...notify }
       return connect(storage)
     }, 'open')
+    try {
+      return open()
+    } catch (cause) {
+      if (cause instanceof AssertionError || cause instanceof StorageError) throw cause
+      throw new BoardFileError('Damaged canvas.', { cause })
+    }
   }
 
   // SQLite also syncs the WAL header on the first write AFTER a checkpoint. Do both

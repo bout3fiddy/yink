@@ -1018,3 +1018,30 @@ test('a cut-short events state still opens the chat its board file holds', () =>
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a damaged canvas schema opens as damaged storage', () => {
+  const root = directory_temporary('schema')
+  try {
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const time = new VirtualTime()
+    Board.open({ disk: disk_open(root), time }).close()
+    const db = sqlite_open(path.join(root, board_file_name))
+    try {
+      const row = db.prepare('SELECT schema FROM canvas_metadata').get() as { schema: string }
+      db.prepare('UPDATE canvas_metadata SET schema = ?').run(
+        row.schema.replace('"sequences"', '"sequencfs"'),
+      )
+    } finally {
+      db.close()
+    }
+    let damaged: unknown
+    try {
+      Board.open({ disk: disk_open(root), time })
+    } catch (error) {
+      damaged = error
+    }
+    expect(damaged).toBeInstanceOf(StorageError)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
