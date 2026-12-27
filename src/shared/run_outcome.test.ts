@@ -42,3 +42,20 @@ test('the output and the log are the answer and the newest steps, bounded', () =
   expect(outcome.ended_at_ms).toBe(77)
   expect(run_outcome_of(request({ state: 'failed', interrupted: true }), 99)!.ended_at_ms).toBe(99)
 })
+
+test('an answer or title cut to fit its bound is marked as cut', () => {
+  const exact = 'a'.repeat(run_output_code_points_max)
+  expect(run_outcome_of(request({ state: 'updated', message: exact }), 9)!.output).toBe(exact)
+  const long = `${exact}b`
+  const cut = run_outcome_of(request({ state: 'updated', message: long }), 9)!
+  expect(cut.output.endsWith('…')).toBe(true)
+  expect([...cut.output].length).toBe(run_output_code_points_max)
+  const emoji = '😀'.repeat(run_output_code_points_max + 3)
+  const cut_emoji = run_outcome_of(request({ state: 'updated', message: emoji }), 9)!
+  expect(cut_emoji.output.endsWith('…')).toBe(true)
+  expect([...cut_emoji.output].length).toBe(run_output_code_points_max)
+  const title = 't'.repeat(81)
+  expect(run_outcome_of(request({ state: 'updated', message: 'ok', title }), 9)!.title).toBe(
+    `${'t'.repeat(79)}…`,
+  )
+})

@@ -17,6 +17,7 @@ import {
   type ScheduleTimes,
   type Weekday,
 } from '../shared/workflow_schedule'
+import { clipped, run_title_code_points_max } from '../shared/run_outcome'
 import type { Run, RunBy, Workflow, WorkflowState } from '../shared/workflows'
 import { today_iso } from '../shared/todos'
 import { time_of } from './clock'
@@ -213,7 +214,7 @@ export function run_title(run: Run): string {
 
   const line = outcome.output.split('\n').find((one) => one.trim() !== '')
   const said = line?.replace(/^[#>*\s-]+/u, '').trim() ?? ''
-  return said === '' ? outcome_words[outcome.outcome] : [...said].slice(0, 80).join('')
+  return said === '' ? outcome_words[outcome.outcome] : clipped(said, run_title_code_points_max)
 }
 
 export type Standing =

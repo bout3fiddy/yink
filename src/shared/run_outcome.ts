@@ -45,7 +45,13 @@ export function run_outcome_kind(event: BoardEvent): RunOutcomeKind | null {
   return event.stopped ? 'stopped' : 'failed'
 }
 
-const clipped = (text: string, max: number) => [...text].slice(0, max).join('')
+export function clipped(text: string, max: number): string {
+  assert(Number.isSafeInteger(max) && max >= 1, 'a cut keeps something')
+  const characters = [...text]
+  const cut = characters.length <= max ? text : `${characters.slice(0, max - 1).join('')}…`
+  assert([...cut].length <= max, 'a cut fits its bound')
+  return cut
+}
 
 // `now_ms` stands for when it ended where the journal kept no time: an interruption keeps none.
 export function run_outcome_of(event: BoardEvent, now_ms: number): RunOutcome | null {

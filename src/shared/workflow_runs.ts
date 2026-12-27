@@ -3,7 +3,7 @@
 
 import { assert } from './assert'
 import type { StreamEntry } from './board_stream'
-import type { RunOutcome } from './run_outcome'
+import { clipped, type RunOutcome } from './run_outcome'
 import { request_id_pattern } from './whiteboard'
 import {
   schedule_after,
@@ -130,7 +130,7 @@ export function run_refused(state: WorkflowState, id: string, why: string, now_m
   const outcome: RunOutcome = {
     outcome: 'failed',
     title: null,
-    output: [...why].slice(0, 200).join(''),
+    output: clipped(why, 200),
     steps: [],
     ended_at_ms: now_ms,
   }
