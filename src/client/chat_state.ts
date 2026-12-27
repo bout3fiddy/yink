@@ -381,6 +381,10 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
     if (next !== reads) {
       reads_set(next)
       reads_store(session, next)
+
+      // The board list and Home stand outside the chat, and a page hears no storage event of
+      // its own: untold, they kept marking what was just read here.
+      follow_reads_changed()
     }
     if (next.all !== null && follow_hub.active()) {
       const remote = follow_hub.latest()?.reads[session]

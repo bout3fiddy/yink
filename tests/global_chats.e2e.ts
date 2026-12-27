@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { board_pad, chat_open } from './whiteboard_board'
+import { board_home_open } from './top_strip'
+import { board_pad, chat_open, ipad_landscape, navigation_ms } from './whiteboard_board'
 
 function listener(root: string, binding: string, sleeping = false) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
@@ -116,6 +117,65 @@ test.describe('global chats dropdown across projects', () => {
         l2.child.kill()
         l3.child.kill()
         await Promise.all([l1.exited, l2.exited, l3.exited])
+      }
+    })
+  })
+
+  // The list of boards stands beside the chat on Home. It went on marking an answer read there.
+  test('an answer read in the chat beside Home is read in the list of boards', async ({
+    browser,
+  }) => {
+    await board_pad(browser, async ({ root, cli, ipad: pad, file }) => {
+      const owner = path.join(root, 'alder.json')
+      const link = ['whiteboard-link', '--protocol', '4', '--owner', 'alder', '--out', owner]
+      const other = String(cli(...link).session)
+      const alder = path.join(root, 'alder-member.json')
+      cli('whiteboard-join', '--session', other, '--label', 'Alder', '--out', alder)
+      cli('session-rename', '--session', other, '--name', 'Elsewhere')
+      const listeners = [listener(root, file), listener(root, alder)]
+
+      try {
+        await expect
+          .poll(() => (cli('whiteboard-members', '--session', other).listening ?? []).length)
+          .toBeGreaterThan(0)
+        await pad.setViewportSize(ipad_landscape)
+        await pad.reload()
+        await chat_open(pad)
+        await board_home_open(pad)
+        await pad
+          .getByRole('link', { name: 'Home' })
+          .or(pad.getByRole('button', { name: 'Home', exact: true }))
+          .first()
+          .click()
+        await expect(pad.getByRole('main', { name: 'Home' })).toBeVisible({
+          timeout: navigation_ms,
+        })
+
+        const rooms = pad.locator('.chat__rooms')
+        const row = rooms.locator('.chat__room').filter({ hasText: 'Alder' })
+        const here = rooms.locator('.chat__room').filter({ hasNotText: 'Alder' }).first()
+        const origin = pad.locator('.chat__origin-link')
+        const turn = async (to: typeof row, there: boolean) => {
+          await pad.locator('[aria-controls="chat-rooms"]').click()
+          await to.click({ timeout: 10_000 })
+          await expect(rooms).toHaveCount(0)
+          await expect(origin.filter({ hasText: 'Elsewhere' })).toHaveCount(there ? 1 : 0)
+        }
+
+        // Read once, so what comes next is news here.
+        await turn(row, true)
+        await turn(here, false)
+        const key = '01a2a8e0-1702-7b5b-b579-085405f9c182'
+        cli('whiteboard-say', '--binding', alder, '--message', 'It is done.', '--idempotency-key', key)
+        const mark = pad.locator(`.rail__item[data-board="${other}"]`).getByTestId('rail-tally')
+        await expect(mark).toHaveAttribute('data-answers', '1')
+
+        await turn(row, true)
+        await expect(pad.locator('.chat__log')).toContainText('It is done.')
+        await expect(mark).toHaveCount(0, { timeout: 3_000 })
+      } finally {
+        for (const one of listeners) one.child.kill()
+        await Promise.all(listeners.map((one) => one.exited))
       }
     })
   })
