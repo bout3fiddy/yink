@@ -1312,6 +1312,8 @@ async function say_route(
 
   if (sent === 'conflict') return json_error(409, sent, 'Key already used for a different text.')
 
+  if (sent === 'full') return json_error(409, sent, 'The board chat is full. Retry in a moment.')
+
   assert(sent.key === value.key && sent.text === value.message, 'receipt matches durable words')
   return json_no_store({ session, key: sent.key, answer_seq: sent.answer_seq })
 }

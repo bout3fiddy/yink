@@ -141,8 +141,22 @@ const event_keys = new Set([
 ])
 
 type StoredMessage = AgentMessage & { key: string }
-type MessageLog = { messages: readonly StoredMessage[]; retired_through_ms: number }
-const empty_log: MessageLog = { messages: [], retired_through_ms: -1 }
+type MessageLog = {
+  messages: readonly StoredMessage[]
+  retired_through_ms: number
+  retired_keys: readonly string[]
+}
+const empty_log: MessageLog = { messages: [], retired_through_ms: -1, retired_keys: [] }
+const retired_keys_max = 64 * events_count_max
+const retired_keys_valid = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length <= retired_keys_max &&
+  value.every((key) => typeof key === 'string' && request_id_pattern.test(key)) &&
+  new Set(value).size === value.length
+const retired_keys_prune = (keys: readonly string[], watermark: number) =>
+  keys.filter((key) => request_ms(key) > watermark)
+const future_dated = (key: string | undefined, now_ms: number) =>
+  key !== undefined && request_ms(key) > now_ms
 const count_max = 2 ** 48
 const terminal = event_state_terminal
 
@@ -197,7 +211,12 @@ const answer_stamp = (event: BoardEvent, answered: AnswerStamp) => {
   }
 }
 
-type Counts = { retired_through_ms: number; answers_count: number; changes_count: number }
+type Counts = {
+  retired_through_ms: number
+  retired_keys: readonly string[]
+  answers_count: number
+  changes_count: number
+}
 
 // Applying the cut consumes one more change number, even before the next journal write.
 export const handoff_change_max = count_max - 2
@@ -433,7 +452,8 @@ export class BoardEvents {
     const events = events_read(listed, legacy)
     const answered = events.flatMap((event) => (event.answer_seq ? [event.answer_seq] : []))
 
-    const log = messages_read((items as { agent_chat?: unknown }).agent_chat)
+    const chat = items as { agent_chat?: unknown; chat_retired_keys?: unknown }
+    const log = messages_read(chat.agent_chat, chat.chat_retired_keys ?? [])
     answered.push(...log.messages.map((message) => message.answer_seq))
 
     if (events.some((event) => (event.prior_answers ?? 0) > counts.answers_count)) {
@@ -844,16 +864,27 @@ export class BoardEvents {
 
     const stamp = request_ms(key)
     let watermark = this.log.retired_through_ms
+    let future = retired_keys_prune(this.log.retired_keys, watermark)
 
-    if (stamp <= watermark) return 'expired'
+    if (stamp <= watermark || future.includes(key)) return 'expired'
 
     if (stamp > now_ms + 300_000) return 'clock'
+
+    const held = this.log.messages.filter((message) => future_dated(message.key, now_ms)).length
+    if (future_dated(key, now_ms) && future.length + held >= retired_keys_max) return 'full'
 
     const messages = this.log.messages.slice()
 
     if (messages.length === agent_messages_max) {
-      const oldest = messages.shift()!
-      watermark = Math.max(watermark, request_ms(oldest.key))
+      const oldest = messages[0]!
+      const retired = request_ms(oldest.key)
+      if (retired <= now_ms) watermark = Math.max(watermark, retired)
+      else if (!future.includes(oldest.key)) {
+        if (future.length === retired_keys_max) return 'full'
+        future = [...future, oldest.key]
+      }
+      messages.shift()
+      future = retired_keys_prune(future, watermark)
     }
 
     const answer_seq = this.counts.answers_count + 1
@@ -863,6 +894,7 @@ export class BoardEvents {
     this.commit(this.events, this.counts.retired_through_ms, answer_seq, {
       messages,
       retired_through_ms: watermark,
+      retired_keys: future,
     })
     assert(this.log.messages.at(-1) === message, 'only acknowledge the durable message')
     return message
@@ -894,7 +926,8 @@ export class BoardEvents {
     const prior = this.events.find((e) => e.request_id === request.request_id)
 
     if (!prior) {
-      return request_ms(request.request_id) <= this.counts.retired_through_ms ? 'expired' : null
+      if (request_ms(request.request_id) <= this.counts.retired_through_ms) return 'expired'
+      return this.counts.retired_keys.includes(request.request_id) ? 'expired' : null
     }
 
     const sketch = request.include_sketch !== false
@@ -937,24 +970,24 @@ export class BoardEvents {
 
     if (request.request_id && request_ms(request.request_id) > now_ms + 300_000) return 'clock'
 
+    const held = this.events.filter((item) => future_dated(item.request_id, now_ms)).length
+    if (future_dated(request.request_id, now_ms) &&
+      this.counts.retired_keys.length + held >= retired_keys_max) return 'full'
     const event = event_create({ kind, hash, now_ms, id, request, context, asked })
     if (event.guest_name !== undefined && !delivery_fits(event)) return 'selection_too_large'
 
     const events = this.events.slice()
     let watermark = this.counts.retired_through_ms
     let kept: readonly AskKept[] | undefined, retired: BoardEvent | undefined
-
+    let future = this.counts.retired_keys
     if (events.length === events_count_max) {
-      const index = events.findIndex((item) => terminal(item.state))
-      if (index < 0) return 'full'
-      retired = events.splice(index, 1)[0]
-      assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
-      if (this.kept !== null && person_ask(retired)) {
-        kept = asks_kept_add(this.kept, retired)
-      }
-      if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
+      const cut = this.retire_full(events, watermark, now_ms)
+      if (cut === null) return 'full'
+      retired = cut.retired
+      kept = cut.kept
+      watermark = cut.watermark
+      future = cut.future
     }
-
     // Shared chat orders every answer globally. Preserve legacy grouping on unmanaged boards.
     // What one agent asks another is placed among the answers too.
     if (asked || context?.shared || this.log.messages.length) {
@@ -984,7 +1017,7 @@ export class BoardEvents {
     }
 
     const next = [...events, event]
-    this.commit(next, watermark, this.counts.answers_count, this.log, images, kept, retired)
+    this.commit(next, watermark, this.counts.answers_count, this.log, images, kept, retired, future)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
@@ -1302,6 +1335,31 @@ export class BoardEvents {
     return updated
   }
 
+  private retire_full(events: BoardEvent[], watermark: number, now_ms: number): {
+    retired: BoardEvent
+    kept?: readonly AskKept[]
+    watermark: number
+    future: readonly string[]
+  } | null {
+    const future = retired_keys_prune(this.counts.retired_keys, watermark)
+    const index = events.findIndex((item) => terminal(item.state))
+    if (index < 0) return null
+    const retired = events.splice(index, 1)[0]
+    assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
+    const kept = this.kept !== null && person_ask(retired)
+      ? asks_kept_add(this.kept, retired)
+      : undefined
+    const key = retired.request_id
+    if (key === undefined || future.includes(key)) {
+      return { retired, kept, watermark, future }
+    }
+    const stamp = request_ms(key)
+    const raised = stamp <= now_ms ? Math.max(watermark, stamp) : watermark
+    assert(stamp <= now_ms || future.length < retired_keys_max, 'a future key has its place')
+    const token = stamp <= now_ms ? future : [...future, key]
+    return { retired, kept, watermark: raised, future: retired_keys_prune(token, raised) }
+  }
+
   // Both here and at handoff stop enumerating a request's possible picture
   // keys once the map is empty. Nothing left to delete, even in a long journal.
   private commit(
@@ -1312,6 +1370,7 @@ export class BoardEvents {
     images = this.images,
     kept?: readonly AskKept[],
     retired?: BoardEvent,
+    future = this.counts.retired_keys,
   ): void {
     assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
     assert(next.length <= events_count_max, 'event history fits')
@@ -1329,16 +1388,9 @@ export class BoardEvents {
       if (terminal(event.state)) for (const key of image_keys(event.id)) crops.delete(key)
     }
 
-    const state: JournalState = {
-      events: next,
-      crops,
-      messages: log.messages,
-      chat_retired_through_ms: log.messages.length > 0 ? log.retired_through_ms : null,
-      meta: { retired_through_ms: watermark, answers_count, changes_count },
-    }
-    const payload = new TextEncoder().encode(JSON.stringify(journal_assemble(state)))
-    assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
-    const encoded = envelope_encode({ kind: 'events', label: '-', payload })
+    const { state, encoded } = journal_payload(
+      next, crops, log, watermark, answers_count, changes_count, future,
+    )
     const approval = next.some((event) => !!event.approval)
 
     try {
@@ -1365,7 +1417,9 @@ export class BoardEvents {
     this.events = next
     this.images = crops
     this.log = log
-    this.counts = { retired_through_ms: watermark, answers_count, changes_count }
+    this.counts = {
+      retired_through_ms: watermark, retired_keys: future, answers_count, changes_count,
+    }
     if (kept !== undefined) this.kept = kept
     if (retired !== undefined) this.retirement?.(retired)
     this.changed()
@@ -1481,7 +1535,37 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   return event
 }
 
-function messages_read(value: unknown): MessageLog {
+function journal_payload(
+  next: readonly BoardEvent[],
+  crops: ReadonlyMap<string, string>,
+  log: MessageLog,
+  watermark: number,
+  answers_count: number,
+  changes_count: number,
+  future: readonly string[],
+): { state: JournalState; encoded: Uint8Array } {
+  assert(retired_keys_valid(future), 'retired keys are replay keys')
+  assert(retired_keys_valid(log.retired_keys), 'retired chat keys are replay keys')
+  const state: JournalState = {
+    events: next,
+    crops,
+    messages: log.messages,
+    chat_retired_through_ms: log.messages.length > 0 ? log.retired_through_ms : null,
+    meta: {
+      retired_through_ms: watermark,
+      answers_count,
+      changes_count,
+      ...(future.length > 0 && { retired_keys: future }),
+      ...(log.retired_keys.length > 0 && { chat_retired_keys: log.retired_keys }),
+    },
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(journal_assemble(state)))
+  assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
+  return { state, encoded: envelope_encode({ kind: 'events', label: '-', payload }) }
+}
+
+function messages_read(value: unknown, future: unknown): MessageLog {
+  if (!retired_keys_valid(future)) throw new StorageError('Invalid agent chat journal.')
   if (value === undefined) return empty_log
 
   const log = value as Partial<MessageLog> | null
@@ -1520,11 +1604,11 @@ function messages_read(value: unknown): MessageLog {
   }
 
   assert(keys.size === messages.length, 'each saved send has one replay key')
-  return { messages, retired_through_ms: watermark }
+  return { messages, retired_through_ms: watermark, retired_keys: future }
 }
 
 function counts_empty(): Counts {
-  return { retired_through_ms: -1, answers_count: 0, changes_count: 0 }
+  return { retired_through_ms: -1, retired_keys: [], answers_count: 0, changes_count: 0 }
 }
 
 // The counters beside the events. A journal written before answers were counted has none.
@@ -1537,8 +1621,13 @@ function counts_read(items: unknown): Counts {
   const retired = saved.retired_through_ms
   const answers = saved.answers_count ?? 0
   const changes = saved.changes_count ?? 0
+  const future = (items as { retired_keys?: unknown }).retired_keys ?? []
 
-  if (retired === undefined || !count_valid(retired, -1)) {
+  if (
+    retired === undefined ||
+    !count_valid(retired, -1) ||
+    !retired_keys_valid(future)
+  ) {
     throw new StorageError('Invalid replay watermark.')
   }
 
@@ -1550,6 +1639,7 @@ function counts_read(items: unknown): Counts {
 
   const counts = {
     retired_through_ms: retired as number,
+    retired_keys: future,
     answers_count: answers as number,
     changes_count: changes as number,
   }
