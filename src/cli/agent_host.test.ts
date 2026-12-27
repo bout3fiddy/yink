@@ -344,3 +344,57 @@ test('a host finds its renamed board folder and starts its program again', async
     child.kill('SIGKILL')
   }
 }, 60_000)
+
+test('the last line a program prints is read before its end is reported', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  const { agy_engine } = await import('./agent_host')
+  const { AgyBridge } = await import('./agy_bridge')
+  const line = `${JSON.stringify({
+    event: 'result',
+    result: { status: 'SUCCESS', response: 'Answered.' },
+  })}\n`
+  const fake = () => {
+    const emitter = new EventEmitter()
+    const stdout = new PassThrough()
+    const stdin = new PassThrough()
+    Object.assign(emitter, {
+      stdout, stdin, pid: 424242, exitCode: 0, signalCode: null, kill: () => true,
+    })
+    return { emitter, stdout }
+  }
+  const ended = async (exit_first: boolean) => {
+    const { emitter, stdout } = fake()
+    const order: string[] = []
+    let read = 0
+    const engine = agy_engine(emitter as unknown as Parameters<typeof agy_engine>[0],
+      new AgyBridge('x'), {
+        argv: ['fake-agy'],
+        cwd: process.cwd(),
+        log_fd: 2,
+        env: process.env,
+        read: () => {
+          order.push('read')
+          read += 1
+        },
+        log: () => {},
+      })
+    engine.exits(() => order.push('gone'))
+    if (exit_first) {
+      emitter.emit('exit', 0)
+      await new Promise((done) => setTimeout(done, 20))
+      stdout.write(line)
+      await new Promise((done) => setTimeout(done, 20))
+    } else {
+      stdout.write(line)
+      await new Promise((done) => setTimeout(done, 20))
+      emitter.emit('exit', 0)
+    }
+    stdout.end()
+    emitter.emit('close', 0)
+    await new Promise((done) => setTimeout(done, 20))
+    return { order, read }
+  }
+  expect(await ended(true)).toEqual({ order: ['read', 'gone'], read: 1 })
+  expect(await ended(false)).toEqual({ order: ['read', 'gone'], read: 1 })
+})

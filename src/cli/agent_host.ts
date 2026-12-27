@@ -154,6 +154,8 @@ const naming_wait_ms = 45_000
 
 const ack_tries = 3
 
+const engine_close_ms = 2_000
+
 export { lines } from '../server/agent_lines'
 
 // The person's own ways to end a host run from a terminal. SIGTERM is any process's.
@@ -2565,17 +2567,38 @@ function exits_latch(): { finish: (code: number | null) => void; exits: Engine['
 
 // A program that cannot be started ends as one that ran and exited, so it is tried again and
 // finally let go by the same path.
+function child_ended(
+  child: ChildProcess,
+  program: string,
+  log: (line: string) => void,
+  ended: (code: number | null) => void,
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let done = false
+  const end = (code: number | null) => {
+    if (done) return
+    done = true
+    if (timer !== null) clearTimeout(timer)
+    ended(code)
+  }
+  child.once('close', (code) => end(code))
+  child.once('exit', (code) => {
+    if (done || timer !== null) return
+    timer = setTimeout(() => end(code), engine_close_ms)
+  })
+  child.once('error', (error) => {
+    log(`${program} could not start: ${String(error)}`)
+    end(1)
+  })
+}
+
 function engine_exits(
   child: ChildProcess,
   program: string,
   log: (line: string) => void,
 ): Engine['exits'] {
   const { finish, exits } = exits_latch()
-  child.once('exit', (code) => finish(code))
-  child.once('error', (error) => {
-    log(`${program} could not start: ${String(error)}`)
-    finish(1)
-  })
+  child_ended(child, program, log, finish)
   return exits
 }
 
@@ -2640,10 +2663,7 @@ export function agy_engine(
 
       apply(agy.agy(event))
     })
-    let ended_one = false
     const one_ended = (code: number | null) => {
-      if (ended_one) return
-      ended_one = true
       const conversation = agy.conversation()
 
       if (!stopping || conversation === null || one !== child) return finish(code)
@@ -2655,11 +2675,7 @@ export function agy_engine(
       watch(child)
       apply(agy.resumed())
     }
-    one.on('exit', (code) => one_ended(code))
-    one.once('error', (error) => {
-      log(`${argv[0]} could not start: ${String(error)}`)
-      one_ended(1)
-    })
+    child_ended(one, argv[0]!, log, one_ended)
   }
   watch(child)
   const write = (line: string) => {
