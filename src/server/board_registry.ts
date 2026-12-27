@@ -746,6 +746,16 @@ export class BoardRegistry {
     return this.member_for_owner(id, member)?.id === member ? member : null
   }
 
+  // What a body in flight still names: the host it was addressed to. Only a handoff changes
+  // it; a chat member arriving or leaving does not. Whether anyone is still linked is not
+  // said here, and is asked for on its own.
+  host_term(id: string) {
+    assert(board_id_pattern.test(id), 'a host term names one board')
+    const epoch = this.terms.get(id)?.epoch ?? '-'
+    assert(epoch === '-' || credential_pattern.test(epoch), 'a host term names one term')
+    return `${epoch}:${this.owner(id) ?? ''}`
+  }
+
   membership_revision(key: string, id: string) {
     const epoch = this.terms.get(id)?.epoch ?? '-'
     const version = this.rosters.get(id)?.version ?? 0

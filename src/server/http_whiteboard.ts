@@ -543,9 +543,10 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
-  // Rechecked after each await: a board unlinked meanwhile takes nothing more.
-  const term = registry.membership_revision(visit.key, session)
-  const current = () => registry.membership_revision(visit.key, session) === term
+  // Rechecked after each await: a board unlinked, or passed to another host meanwhile, takes
+  // nothing more. A chat member arriving or leaving is neither an unlink nor a handoff.
+  const term = registry.host_term(session)
+  const current = () => registry.members(session).length > 0 && registry.host_term(session) === term
 
   if (stopping) {
     const choosing = action === 'event/choose'
