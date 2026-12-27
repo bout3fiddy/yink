@@ -825,6 +825,7 @@ function talking_globals() {
     stop() { this.onstop?.() }
   }
   const requests = [stream, stream].map((one) => Promise.resolve(one as unknown as MediaStream))
+  const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
   const put = (name: string, value: unknown): (() => void) => {
     const prior = Object.getOwnPropertyDescriptor(globalThis, name)
     Object.defineProperty(globalThis, name, { value, configurable: true })
@@ -839,7 +840,7 @@ function talking_globals() {
     put('MediaRecorder', Recorder),
     put('navigator', {
       audioSession: { type: 'auto' },
-      mediaDevices: { getUserMedia: () => requests.shift() ?? Promise.reject(new Error()) },
+      mediaDevices: { getUserMedia: () => requests.shift() ?? denied() },
     }),
   ]
   const fetch_before = globalThis.fetch
@@ -852,9 +853,10 @@ function talking_globals() {
 test('an auto-sent take leaves the next one recording for its tool', async () => {
   const modules = await Promise.all([
     import('../simulation/virtual_time'), import('./chat_scope'),
-    import('./lasso'), import('./talk_take'),
+    import('./lasso'), import('./talk_take'), import('./voice_record'),
   ])
-  const [{ VirtualTime, microtasks_drain }, { chat_scope }, { Lasso }, { TalkTake }] = modules
+  const [{ VirtualTime, microtasks_drain }, { chat_scope }, { Lasso }, { TalkTake }, voice] =
+    modules
   const time = new VirtualTime()
   const scope = chat_scope('default', time)
   const restore = talking_globals()
@@ -891,6 +893,8 @@ test('an auto-sent take leaves the next one recording for its tool', async () =>
     auto.dispose()
     take.dispose()
     scope.close()
+    // Refused now, the microphone is as unasked for the next file's tests.
+    await voice.microphone_taken(time).catch(() => undefined)
     restore()
   }
 })
