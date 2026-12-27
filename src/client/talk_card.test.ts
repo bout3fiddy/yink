@@ -77,3 +77,70 @@ test('a sent take is read until it has stopped and its phrases are settled', asy
     env.restore()
   }
 })
+
+test('an open card says a take is no longer kept once the board has let it go', async () => {
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { take_page_route } = await import('../server/http_takes')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { takes_kept_max } = await import('../shared/take')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const env = browser_install()
+  const before = globalThis.fetch
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    expect(board.takes.hear_next()).toBeNull()
+    const audio = Buffer.from([
+      0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]).toString('base64')
+    expect(board.takes.piece({
+      take: id, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+      ids: [], closed: true, audio,
+    })).toBe('kept')
+    expect(board.takes.stop(id, 1000)).toBe('kept')
+    expect(board.takes.hear_next()?.whole).toBe(true)
+    expect(board.takes.heard(id, 1, 1, 'the words said', true)).toBe('kept')
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://board.test')
+      const action = url.pathname.slice('/api/whiteboard/'.length)
+      const request = new Request(url, { method: 'GET', signal: init?.signal ?? undefined })
+      return take_page_route(action, board, url, request)
+    }) as unknown as typeof fetch
+    const open = env.win.document.createElement('div')
+    const root = createRoot(open as unknown as Element)
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            TalkBoard.Provider,
+            { value: { session: 'default', editor: null, take: null, chat_open: true } },
+            createElement(TalkSlip, { text: `Talked while sketching: take ${id}` }),
+          ),
+        )
+      })
+      for (let turn = 0; turn < 20 && !open.textContent?.includes('the words said'); turn += 1) {
+        await act(async () => new Promise<void>((done) => setTimeout(done, 0)))
+      }
+      expect(open.textContent).toContain('the words said')
+      for (let n = 2; n <= takes_kept_max + 1; n += 1) {
+        const next = `0190f3a2-7c1e-7b0a-9d3e-${String(n).padStart(12, '0')}`
+        expect(board.takes.piece({
+          take: next, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+          ids: [], closed: true, audio: '',
+        })).toBe('kept')
+      }
+      for (let turn = 0; turn < 20 && !open.textContent?.includes('No longer kept'); turn += 1) {
+        await act(async () => new Promise<void>((done) => setTimeout(done, 0)))
+      }
+      expect(open.textContent).toContain('No longer kept')
+    } finally {
+      await act(async () => root.unmount())
+    }
+  } finally {
+    globalThis.fetch = before
+    env.restore()
+    registry.close()
+  }
+})

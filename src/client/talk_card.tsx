@@ -37,7 +37,7 @@ const shown_first = 2
 const thumb_px = 48
 const thumb_pad_px = 8
 const view_timeout_ms = 15_000
-const view_tries_max = 40
+const view_retry_ms = 1000
 
 // A phrase's strokes, fitted to a small tile. Where there are none to show, nothing having been
 // drawn or the strokes being gone, the tile says that it was spoken.
@@ -363,9 +363,22 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   )
 }
 
-// The take a sent message names, read from the board: again while the take runs or a phrase is
-// still being heard, and no more once it has stopped and all are settled. Null until read;
-// false when the board no longer keeps it.
+function pause_for(signal: AbortSignal, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
+}
+
+// The take a sent message names, read from the board for as long as the card is shown: again
+// as its words come, and again once it has stopped so that the board letting it go is seen.
+// Null until read; false when the board no longer keeps it.
 function use_take_view(session: string | null, id: string): TakeView | false | null {
   const [view, view_set] = useState<TakeView | false | null>(null)
   useEffect(() => {
@@ -375,19 +388,31 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
     const read = async () => {
       let rev = -1
 
-      for (let tries = 0; tries < view_tries_max && !stop.signal.aborted; tries += 1) {
-        const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
-        const signal = signal_within(view_timeout_ms, stop.signal)
-        const response = await held_fetch(`${whiteboard_path}take/view?${query}`, { signal })
-        const body: unknown = response.ok ? await response.json() : null
+      while (!stop.signal.aborted) {
+        let body: unknown = null
+        try {
+          const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
+          const signal = signal_within(view_timeout_ms, stop.signal)
+          const response = await held_fetch(`${whiteboard_path}take/view?${query}`, { signal })
+          body = response.ok ? await response.json() : null
+        } catch (error) {
+          if (!(error instanceof Error)) throw error
+          if (stop.signal.aborted) return
+          await pause_for(stop.signal, view_retry_ms)
+          continue
+        }
 
         if (!take_view_valid(body, session) || body.id !== id) return view_set(false)
 
+        const settled = body.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
+        const same = body.rev === rev
         rev = body.rev
         view_set(body)
-
-        const settled = body.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
-        if (body.stopped && settled) return
+        if (same) await pause_for(stop.signal, view_retry_ms)
+        if (body.stopped && settled) {
+          await pause_for(stop.signal, 0)
+          await pause_for(stop.signal, 0)
+        }
       }
     }
     read().catch((error) => {

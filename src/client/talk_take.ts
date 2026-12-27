@@ -1006,8 +1006,8 @@ export class TalkTake implements TakeShown {
     this.owned = null
   }
 
-  // Reads a take from the board as its words come, for as long as this page shows it and
-  // any phrase is still to be settled: the one being recorded, and each one held.
+  // Reads a take from the board as its words come, for as long as this page shows it: the
+  // one being recorded, and each one held.
   private async watch(id: string): Promise<void> {
     const gone = new AbortController()
     this.watching.set(id, gone)
@@ -1025,9 +1025,6 @@ export class TalkTake implements TakeShown {
 
       rev = view.rev
       this.views.set({ ...this.views.get(), [id]: view })
-      const settled = view.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
-
-      if (view.stopped && settled) return
     }
   }
 
