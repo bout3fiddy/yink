@@ -162,7 +162,14 @@ function viewport_reset_install(page: Document, signal: AbortSignal): () => void
   return clear
 }
 
-type Timed = { timer: number; control: HTMLElement; order: number; from?: string; serial: number }
+type Timed = {
+  timer: number
+  control: HTMLElement
+  order: number
+  from?: string
+  serial: number
+  end_ms: number
+}
 type NativeClick = { timer: number; control: HTMLElement }
 type TapSource = 'pointer' | 'touch'
 type SeenTap = {
@@ -261,6 +268,7 @@ class ClickRecovery {
       order: this.order_next++,
       from,
       serial: contact_touch_serial(),
+      end_ms: end,
     }
     entry.timer = window.setTimeout(() => this.fire(entry), this.wait_ms)
     this.pending.push(entry)
@@ -296,7 +304,7 @@ class ClickRecovery {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control, order: this.order_next++, serial: 0 }
+    const entry: Timed = { timer: 0, control, order: this.order_next++, serial: 0, end_ms: 0 }
     entry.timer = window.setTimeout(() => {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
@@ -317,7 +325,19 @@ class ClickRecovery {
       click_matches(this.page, event, one.control),
     )
     const match_pending = button_tap_clicking() ? pending_matches : click_matches
-    const pending_at = this.pending.findIndex((one) => match_pending(this.page, event, one.control))
+    let pending_at = -1
+    for (let index = 0; index < this.pending.length; index += 1) {
+      const one = this.pending[index]!
+      if (!match_pending(this.page, event, one.control)) continue
+      const newest = pending_at < 0 ? null : this.pending[pending_at]!
+      if (
+        newest === null ||
+        one.end_ms > newest.end_ms ||
+        (one.end_ms === newest.end_ms && one.order > newest.order)
+      ) {
+        pending_at = index
+      }
+    }
     if (
       suppressed_at >= 0 &&
       (pending_at < 0 || this.pending[pending_at]!.order < this.suppressed[suppressed_at]!.order)

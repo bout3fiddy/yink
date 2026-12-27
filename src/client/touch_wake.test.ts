@@ -2040,3 +2040,34 @@ test('pointer recovery ignores a finger tap that overlaps a Pencil on a video', 
     }
   })
 })
+
+test('a second tap cancels its own pending recovery, not the first', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const tap = (id: number, at_ms: number) => {
+      env.pointer('pointerdown', {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+      env.pointer('pointerup', {
+        pointerId: id, clientX: 40, clientY: 60, timeStamp: at_ms + 20, target: button,
+      })
+    }
+    try {
+      tap(10, 100)
+      advance(80)
+      tap(11, 180)
+      expect(browser_click(env.doc, button, 1)).toBe(true)
+      expect(button.clicks).toBe(1)
+      advance(190)
+      expect(button.clicks).toBe(2)
+      advance(100)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop()
+    }
+  })
+})
