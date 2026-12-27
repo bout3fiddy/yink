@@ -206,15 +206,29 @@ export function GuestKnockPage({ code }: { code: string }) {
 
 // The door's one question: the guest's name, kept on their phone for next time, and the knock.
 // knock answers what went wrong, or null.
+function guest_name_kept(): string {
+  try {
+    return window.localStorage.getItem(guest_name_key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function guest_name_keep(name: string) {
+  try {
+    window.localStorage.setItem(guest_name_key, name)
+  } catch {}
+}
+
 function KnockForm(props: { owner: string; knock: (name: string) => Promise<string | null> }) {
-  const [name, set_name] = useState(() => window.localStorage.getItem(guest_name_key) ?? '')
+  const [name, set_name] = useState(guest_name_kept)
   const [error, set_error] = useState<string | null>(null)
 
   const submit = async () => {
     const clean = name.trim()
     if (!clean) return set_error('Your name first, so they know who knocks.')
     set_error(null)
-    window.localStorage.setItem(guest_name_key, clean)
+    guest_name_keep(clean)
     set_error(await props.knock(clean))
   }
 

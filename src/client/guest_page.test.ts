@@ -24,3 +24,83 @@ test('a retrying knock poll returns one admission until the knock expires', () =
 function kick_id(knock: { id: string }): string {
   return knock.id
 }
+
+test('a guest can still ask to join when the browser refuses storage', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestKnockPage } = await import('./guest_page')
+  const code = '0123456789abcdef0123456789abcdef'
+  const page = await refused_page(code)
+  const knocked: string[] = []
+  const before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/invite-info')) {
+      return Response.json({ board: code, board_name: 'Plans', owner_name: 'Ada' })
+    }
+    if (url.endsWith('/knock')) {
+      const asked = JSON.parse(String(init?.body)) as { name: string }
+      knocked.push(asked.name)
+      return Response.json({ id: '0123456789abcdef', secret: 'a'.repeat(64) })
+    }
+    return Response.json({ state: 'waiting' })
+  }) as typeof fetch
+  const container = page.win.document.createElement('div')
+  const root = createRoot(container as unknown as Element)
+  let render_error: unknown = null
+  try {
+    try {
+      await act(async () => root.render(createElement(GuestKnockPage, { code })))
+      await act(async () => { for (let n = 0; n < 16; n += 1) await Promise.resolve() })
+    } catch (error) {
+      render_error = error
+    }
+    expect(render_error).toBeNull()
+    const input = container.querySelector('#mp-door-name')!
+    const form = container.querySelector('form')!
+    expect([input, form]).not.toContain(null)
+    await act(async () => react_props(input).onChange!({ target: { value: 'Sam' } } as never))
+    await act(async () => {
+      form.dispatchEvent(new page.win.Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await act(async () => { for (let n = 0; n < 16; n += 1) await Promise.resolve() })
+    expect(knocked).toEqual(['Sam'])
+    expect(container.textContent).toContain('Knocking')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    page.restore()
+  }
+})
+async function refused_page(code: string) {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: `http://localhost/?guest=${code}` })
+  const refuse = (): never => { throw new DOMException('Storage is refused', 'SecurityError') }
+  const storage = { getItem: refuse, setItem: refuse, removeItem: refuse }
+  Object.defineProperty(win, 'localStorage', { configurable: true, value: storage })
+  Object.defineProperty(win, 'sessionStorage', { configurable: true, value: storage })
+  const entries: Record<string, unknown> = {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  }
+  const saved = Object.entries(entries).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  return {
+    win,
+    restore() {
+      for (const [key, prior] of saved) prior
+        ? Object.defineProperty(globalThis, key, prior)
+        : Reflect.deleteProperty(globalThis, key)
+      win.close()
+    },
+  }
+}
+function react_props(node: object): Record<string, (...args: never[]) => unknown> {
+  const key = Object.getOwnPropertyNames(node).find((name) => name.startsWith('__reactProps$'))
+  if (key === undefined) throw new Error('React props not found')
+  return (node as unknown as Record<string, Record<string, (...args: never[]) => unknown>>)[key]!
+}
