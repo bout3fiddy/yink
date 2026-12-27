@@ -243,3 +243,12 @@ test('shape_words indexes live data widgets and view anchors for whiteboard-map'
   } as any)
   expect(words).toBe('[Queue#queue] header "Queue" (sample) state:queue_status')
 })
+
+test('a query whose SQLite error ends in a question mark still returns an outcome', () => {
+  const outcome = feed_query({ ...base_opts, feed: 'sample', sql: 'SELECT * FROM "?"' })
+  expect(outcome.kind).toBe('failure')
+  if (outcome.kind === 'failure') {
+    expect(outcome.code).toBe('query_error')
+    expect(outcome.message.endsWith('.')).toBe(true)
+  }
+})

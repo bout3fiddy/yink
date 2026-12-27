@@ -66,7 +66,7 @@ function feeds_dir(): string {
 function sentence(text: string): string {
   const trimmed = text.trim()
   if (trimmed === '') return 'Unexpected error.'
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+  return trimmed.endsWith('.') ? trimmed : `${trimmed}.`
 }
 
 function normalize_row(raw: Record<string, unknown>): SqlRow {
