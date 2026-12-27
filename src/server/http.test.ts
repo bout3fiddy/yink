@@ -524,3 +524,69 @@ test('an agent on one board cannot approve a draft on another board', async () =
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a local agent bearer without x-board-owner cannot approve a guest draft', async () => {
+  const { feature_switch } = await import('../cli/features_kept')
+  const { guest_header } = await import('../shared/multiplayer')
+  const { guests_reset, guests_store } = await import('./http_guest_gate')
+  const { settings_serve } = await import('./http_settings')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-bare-'))
+  const key = '07'.repeat(32)
+  settings_serve(home)
+  guests_reset()
+  feature_switch(home, 'multiplayer', true)
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  try {
+    const made = own.create('Guest board')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const id = made.session.id
+    const added = own.change_members(key, id, 'Birch')
+    if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+    const agent = added.member.id
+    const credential = own.credential(key, id, agent)
+    const guests = guests_store()
+    const invite = guests.invite_create(id)
+    const knock = guests.knock(invite.code, 'Sam', [], null)
+    if (typeof knock === 'string') throw new Error(knock)
+    const admitted = guests.admit(id, knock.id)
+    if (typeof admitted === 'string') throw new Error(admitted)
+    const polled = guests.knock_poll(knock.id, knock.secret)
+    if (polled?.state !== 'admitted') throw new Error('guest not admitted')
+    const base = `http://127.0.0.1:${serving.port}`
+    const post = (route: string, body: unknown, headers: Record<string, string>) =>
+      fetch(`${base}${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      })
+    const guest = { [guest_header]: polled.token }
+    const drafted = await post(`/api/multiplayer/draft?session=${id}`, { text: 'Draw' }, guest)
+    expect(drafted.status).toBe(200)
+    const lookup = own.board(id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const draft = lookup.board.multiplayer.list_drafts()[0]!
+    const decision = { draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept' }
+    const revision = own.membership_revision(key, id)
+    const removed = own.change_members(key, id, null, agent, revision)
+    if (typeof removed === 'string' || removed.member !== null) {
+      throw new Error('member not removed')
+    }
+    const refused = await post(`/api/multiplayer/draft/decide?session=${id}`, decision, {
+      authorization: `Bearer ${credential}`,
+    })
+    expect(refused.status).toBe(403)
+    expect(lookup.board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+    expect(lookup.board.events.chat().events).toHaveLength(0)
+  } finally {
+    serving.stop(true)
+    own.destroy()
+    guests_reset()
+    settings_serve(null)
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

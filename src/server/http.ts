@@ -1694,7 +1694,7 @@ function route_multiplayer(
   const local = loopback_request(url, server, request, options)
   const grant = body_grant(request)
   const guest = grant?.kind === 'guest' ? guests_store().session(grant.id) : null
-  const agent_claimed = request.headers.has('x-board-owner')
+  const agent_claimed = agent_header_claimed(request, options.machine_key)
   if (agent_claimed && grant?.kind !== 'agent') {
     return Promise.resolve(
       json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
