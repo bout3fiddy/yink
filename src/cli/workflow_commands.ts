@@ -150,7 +150,8 @@ export async function workflow_list(options: Options): Promise<Outcome> {
   const state = answer.body as unknown as WorkflowState
   const board = options.board
   const shown = state.workflows.filter((w) => board === undefined || w.board === board)
-  const lines = [`${shown.length} workflows:`, ...shown.map((w) => line_of(w, state))]
+  const count = `${shown.length} ${shown.length === 1 ? 'workflow' : 'workflows'}:`
+  const lines = [count, ...shown.map((w) => line_of(w, state))]
   const quiet = shown.map(
     (w) => `${w.id}\t${w.schedule?.on === true ? 'scheduled' : 'manual'}\t${w.name}`,
   )
