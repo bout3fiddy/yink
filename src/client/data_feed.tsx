@@ -446,6 +446,7 @@ export class DataFeedStore {
 }
 
 function glide_to_box(editor: Editor, bounds: Box, pad_px: number): void {
+  if (![bounds.x, bounds.y, bounds.w, bounds.h].every(Number.isFinite)) return
   const { w, h } = editor.getViewportScreenBounds()
   const left_pad = Math.max(pad_px, 84)
   const right_pad = pad_px
@@ -456,6 +457,7 @@ function glide_to_box(editor: Editor, bounds: Box, pad_px: number): void {
   const z = Math.max(0.25, Math.min(1.32, usable_w / bounds.w, usable_h / bounds.h))
   const x = -bounds.x + (left_pad + (usable_w - bounds.w * z) / 2) / z
   const y = -bounds.y + (top_pad + (usable_h - bounds.h * z) / 2) / z
+  if (![x, y, z].every(Number.isFinite) || !(z > 0)) return
   camera_glide(editor, new Vec(x, y, z))
 }
 

@@ -62,3 +62,65 @@ test('an answered question shows its rows without asking again', async () => {
     store.dispose()
   }
 })
+
+test('an extreme anchored shape opens the board at a finite camera', async () => {
+  const { Box } = await import('tldraw')
+  const saved = {
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+    KeyframeEffect: globalThis.KeyframeEffect,
+    Animation: globalThis.Animation,
+  }
+  Object.assign(globalThis, {
+    document: { documentElement: {} },
+    getComputedStyle: () => ({
+      getPropertyValue: (name: string) => (name === '--open' ? '280ms' : ''),
+    }),
+    KeyframeEffect: class {
+      getComputedTiming() {
+        return { progress: null }
+      }
+    },
+    Animation: class {
+      currentTime = 0
+    },
+  })
+  jest.useFakeTimers()
+  try {
+    const bounds = new Box(2 ** 53, 0, 1e308, 100)
+    const shape = {
+      id: 'shape:big',
+      meta: { view_anchor: { id: 'big', label: 'Big', order: 0, home: true } },
+    }
+    let camera = { x: 0, y: 0, z: 1 }
+    const ticks = new Set<(ms: number) => void>()
+    const editor = {
+      getCurrentPageShapes: () => [shape],
+      getOnlySelectedShape: () => null,
+      getShapePageBounds: (id: string) => (id === shape.id ? bounds : undefined),
+      getCamera: () => camera,
+      setCamera: (next: { x: number; y: number; z: number }) => {
+        camera = { x: next.x, y: next.y, z: next.z }
+      },
+      getViewportScreenBounds: () => ({ w: 900, h: 600 }),
+      on: (name: string, fn: (ms: number) => void) => {
+        if (name === 'tick') ticks.add(fn)
+      },
+      off: (name: string, fn: (ms: number) => void) => {
+        if (name === 'tick') ticks.delete(fn)
+      },
+    } as never
+    const store = new DataFeedStore('extreme')
+    try {
+      store.attach(editor)
+      expect(() => store.go('big')).not.toThrow()
+      for (const tick of [...ticks]) tick(10_000)
+      expect([camera.x, camera.y, camera.z].every(Number.isFinite)).toBe(true)
+      expect(camera.z).toBeGreaterThan(0)
+    } finally {
+      store.dispose()
+    }
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+})

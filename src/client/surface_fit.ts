@@ -20,6 +20,7 @@ const zoom_floor_tldraw = 0.05
 // window turns. A fit planned for the old size, then carried out at the new one, scales the
 // box by the change in width and cuts it. So the size is read now, before anything is planned.
 export function camera_fit(editor: Editor, box: Box, filled = false): void {
+  if (![box.x, box.y, box.w, box.h].every(Number.isFinite)) return
   assert(box.w >= 0 && box.h >= 0, 'a box has a size')
   editor.updateViewportScreenBounds(editor.getContainer())
   const viewport = editor.getViewportScreenBounds()
@@ -41,8 +42,9 @@ export function camera_fit(editor: Editor, box: Box, filled = false): void {
     filled ? Number.POSITIVE_INFINITY : fit_zoom_max,
     Math.max(zooms[0]! * base, Math.min(zooms.at(-1)! * base, zoom_needed)),
   )
-  assert(zoom > 0, 'a fit sees something')
+  if (!(zoom > 0) || !Number.isFinite(zoom)) return
   const x = -box.x + (viewport.w - box.w * zoom) / 2 / zoom
   const y = -box.y + (viewport.h - box.h * zoom) / 2 / zoom
+  if (![x, y].every(Number.isFinite)) return
   camera_glide(editor, new Vec(x, y, zoom))
 }

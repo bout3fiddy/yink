@@ -34,36 +34,80 @@ export function board_clock(): Clock {
 // Where the path is a length `s` along it, measured as van Wijk and Nuij measure it.
 type Along = { readonly length: number; readonly at: (s: number) => View }
 
+const log_max_w = Math.log(Number.MAX_VALUE)
+const log_min_w = Math.log(Number.MIN_VALUE)
+
+function log_cosh(value: number): number {
+  const size = Math.abs(value)
+  if (size < 1) return Math.log(Math.cosh(size))
+  return size - Math.LN2 + Math.log1p(Math.exp(-2 * size))
+}
+
+function log_sinh(value: number): number {
+  if (value < 1) return Math.log(Math.sinh(value))
+  return value - Math.LN2 + Math.log1p(-Math.exp(-2 * value))
+}
+
+function linear_path(from: View, to: View): Along {
+  const at = (s: number) => {
+    const part = Math.min(1, Math.max(0, s))
+    return {
+      x: from.x * (1 - part) + to.x * part,
+      y: from.y * (1 - part) + to.y * part,
+      w: from.w * (1 - part) + to.w * part,
+    }
+  }
+  return { length: 1, at }
+}
+
 // Only zooming: the middle stays, and the width changes by the same factor each step.
 function zoom_only(from: View, to: View): Along {
   assert(from.w > 0 && to.w > 0, 'a view has a width')
-  const ratio = Math.log(to.w / from.w)
+  const log_from = Math.log(from.w)
+  const log_to = Math.log(to.w)
+  const ratio = log_to - log_from
   const length = Math.abs(ratio) / rho
   const part = (s: number) => (length === 0 ? 1 : s / length)
-  const at = (s: number) => ({
-    x: from.x + (to.x - from.x) * part(s),
-    y: from.y + (to.y - from.y) * part(s),
-    w: from.w * Math.exp(ratio * part(s)),
-  })
-  assert(length >= 0, 'a path has a length')
+  const at = (s: number) => {
+    const p = part(s)
+    const log_w = log_from + ratio * p
+    const w = ratio === 0
+      ? from.w
+      : Math.exp(Math.min(log_max_w, Math.max(log_min_w, log_w)))
+    return {
+      x: from.x * (1 - p) + to.x * p,
+      y: from.y * (1 - p) + to.y * p,
+      w,
+    }
+  }
+  assert(Number.isFinite(length) && length >= 0, 'a path has a length')
   return { length, at }
 }
 
 function zoom_and_pan(from: View, to: View, apart: number): Along {
   assert(from.w > 0 && to.w > 0 && apart > 0, 'a glide goes somewhere')
-  const [w0, w1, r2] = [from.w, to.w, rho * rho]
-  const b0 = (w1 * w1 - w0 * w0 + r2 * r2 * apart * apart) / (2 * w0 * r2 * apart)
-  const b1 = (w1 * w1 - w0 * w0 - r2 * r2 * apart * apart) / (2 * w1 * r2 * apart)
-  const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0)
-  const r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1)
+  const r2 = rho * rho
+  const scale = Math.max(from.w, to.w, apart)
+  const w0 = from.w / scale
+  const w1 = to.w / scale
+  const unit = apart / scale
+  const b0 = (w1 * w1 - w0 * w0 + r2 * r2 * unit * unit) / (2 * w0 * r2 * unit)
+  const b1 = (w1 * w1 - w0 * w0 - r2 * r2 * unit * unit) / (2 * w1 * r2 * unit)
+  const r0 = -Math.asinh(b0)
+  const r1 = -Math.asinh(b1)
   const length = (r1 - r0) / rho
-  assert(Number.isFinite(length) && length >= 0, 'a glide has a length')
+  if (!Number.isFinite(length) || length < 0) return linear_path(from, to)
+  const log_from_w = Math.log(from.w)
   const at = (s: number) => {
-    const u = (w0 / (r2 * apart)) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0))
+    const a = rho * s
+    const log_u = log_from_w - Math.log(r2 * apart) + log_sinh(a) - log_cosh(a + r0)
+    const u = Math.min(1, Math.max(0, Math.exp(log_u)))
+    const log_w = log_from_w + log_cosh(r0) - log_cosh(a + r0)
+    const w = Math.exp(Math.min(log_max_w, Math.max(log_min_w, log_w)))
     return {
-      x: from.x + (to.x - from.x) * u,
-      y: from.y + (to.y - from.y) * u,
-      w: (w0 * Math.cosh(r0)) / Math.cosh(rho * s + r0),
+      x: from.x * (1 - u) + to.x * u,
+      y: from.y * (1 - u) + to.y * u,
+      w,
     }
   }
   return { length, at }
@@ -73,11 +117,16 @@ function zoom_and_pan(from: View, to: View, apart: number): Along {
 // either end.
 export function glide_path(from: View, to: View, clock: Clock): Path {
   assert(from.w > 0 && to.w > 0, 'a view has a width')
+  assert([from.w, to.w].every(Number.isFinite), 'a view has a width')
   assert([from.x, from.y, to.x, to.y].every(Number.isFinite), 'a view lies on the page')
   assert(clock.open_ms >= 0, 'a glide takes a time')
   const apart = Math.hypot(to.x - from.x, to.y - from.y)
   const near = apart <= 1e-6 * Math.max(from.w, to.w)
-  const along = near ? zoom_only(from, to) : zoom_and_pan(from, to, apart)
+  const along = !Number.isFinite(apart)
+    ? linear_path(from, to)
+    : near
+      ? zoom_only(from, to)
+      : zoom_and_pan(from, to, apart)
   const openings = Math.min(glide_openings_max, 1 + along.length * glide_share_per_length)
   const at = (t: number) =>
     t <= 0 ? from : t >= 1 ? to : along.at(along.length * clock.ease(t))
@@ -88,7 +137,7 @@ const glides = new WeakMap<Editor, () => void>()
 
 // Brings this screen's camera to `to`, gliding by the board's clock, or `clock`.
 export function camera_glide(editor: Editor, to: VecLike, clock = board_clock()): void {
-  assert(to.z !== undefined && to.z > 0, 'a camera has a zoom')
+  assert(to.z !== undefined && Number.isFinite(to.z) && to.z > 0, 'a camera has a zoom')
   assert([to.x, to.y].every(Number.isFinite), 'a camera lies on the page')
   glides.get(editor)?.()
   const target = new Vec(to.x, to.y, to.z)
@@ -108,7 +157,13 @@ export function camera_glide(editor: Editor, to: VecLike, clock = board_clock())
     const z = pane_w / view.w
     return new Vec(pane_w / 2 / z - view.x, pane_h / 2 / z - view.y, z)
   }
-  const path = glide_path(view_of(editor.getCamera()), view_of(target), clock)
+  const from_view = view_of(editor.getCamera())
+  const to_view = view_of(target)
+  const views = [from_view.x, from_view.y, from_view.w, to_view.x, to_view.y, to_view.w]
+
+  if (!views.every(Number.isFinite)) return
+
+  const path = glide_path(from_view, to_view, clock)
   let elapsed_ms = 0
   let phase: 'gliding' | 'applying' | 'ended' = 'gliding'
   const end = () => {

@@ -241,6 +241,7 @@ function bring_close(editor: Editor, { id, sketch }: Owner) {
   })
   if (!boxes.length) return
   const bounds = Box.Common(boxes)
+  if (![bounds.x, bounds.y, bounds.w, bounds.h].every(Number.isFinite)) return
   const { w, h } = editor.getViewportScreenBounds()
   // Match the side strip in styles.css. On phones the tools sit below the drawing.
   const inset = w > 720 && h > 480 ? 160 : 48
@@ -250,6 +251,7 @@ function bring_close(editor: Editor, { id, sketch }: Owner) {
 
   const x = -bounds.x + (w - bounds.w * fit) / 2 / fit
   const y = -bounds.y + (h - bounds.h * fit) / 2 / fit
+  if (![x, y, fit].every(Number.isFinite) || !(fit > 0)) return
   camera_glide(editor, new Vec(x, y, fit))
 }
 
