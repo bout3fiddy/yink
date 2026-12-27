@@ -447,6 +447,9 @@ export function lift_presses(button: HTMLButtonElement): () => void {
         began: () => {
           if (down !== null) alone = false
         },
+        ended: ({ contact, reason }) => {
+          if (reason !== 'up' && contact.type === 'touch') down = null
+        },
       })
     : touch_epochs()
   const began = (event: TouchEvent) => {

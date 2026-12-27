@@ -324,3 +324,72 @@ test('a lift press is one finger alone from start to lift', async () => {
     globalThis.HTMLVideoElement = prev.HTMLVideoElement
   }
 })
+
+test('a touch taken by the system never presses through a later touchend', async () => {
+  const { lift_presses } = await import('./contacts')
+  const { touch_wake_install } = await import('./touch_wake')
+  const prev = {
+    window: globalThis.window, document: globalThis.document, Element: globalThis.Element,
+    HTMLElement: globalThis.HTMLElement, HTMLVideoElement: globalThis.HTMLVideoElement,
+  }
+  const win = Object.assign(new EventTarget(), {
+    parent: null as unknown,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  })
+  win.parent = win
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
+    elementFromPoint: () => button,
+  })
+  class Control extends EventTarget {
+    isConnected = true
+    clicks = 0
+    matches = () => false
+    getAttribute = () => null
+    closest = (selector: string) => (selector === '[inert]' ? null : this)
+    click = () => {
+      this.clicks += 1
+      const event = new Event('click')
+      Object.defineProperty(event, 'target', { value: this })
+      doc.dispatchEvent(event)
+    }
+    getBoundingClientRect = () => ({ left: 0, top: 0, right: 44, bottom: 44 })
+  }
+  const button = new Control()
+  Object.assign(globalThis, {
+    window: win, document: doc, Element: Control, HTMLElement: class {}, HTMLVideoElement: class {},
+  })
+  const fire = (type: string, id: number, at_ms: number) => {
+    const touching = type.startsWith('touch')
+    const finger = { identifier: id, clientX: 10, clientY: 10 }
+    const event = new Event(type, { cancelable: touching })
+    const fields = touching
+      ? { target: button, touches: type === 'touchstart' ? [finger] : [],
+          changedTouches: [finger], timeStamp: at_ms }
+      : { pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+          clientX: 10, clientY: 10, timeStamp: at_ms, target: button }
+    for (const [key, value] of Object.entries(fields)) {
+      Object.defineProperty(event, key, { value })
+    }
+    if (!touching) win.dispatchEvent(event)
+    else {
+      doc.dispatchEvent(event)
+      button.dispatchEvent(event)
+    }
+  }
+  const stop_wake = touch_wake_install(doc as unknown as Document, 5, 50)
+  const stop_lift = lift_presses(button as unknown as HTMLButtonElement)
+  try {
+    fire('pointerdown', 91, 1000)
+    fire('touchstart', 7, 1000)
+    fire('pointercancel', 91, 1040)
+    fire('touchend', 7, 1120)
+    await new Promise((done) => setTimeout(done, 30))
+    expect(button.clicks).toBe(0)
+  } finally {
+    stop_lift()
+    stop_wake()
+    Object.assign(globalThis, prev)
+  }
+})
