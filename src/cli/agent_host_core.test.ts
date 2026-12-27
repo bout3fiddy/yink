@@ -819,3 +819,37 @@ test('a request asked right after Stop is not stopped with the turn', () => {
     turn: { id: id(3), part: 'answer' },
   })
 })
+
+test('a stopped host keeps a held note its own and every earlier answer', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { work_kept_file, work_store } = await import('./work_kept')
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-held-note-'))
+  try {
+    const binding = path.join(folder, `${'b'.repeat(16)}-${id(9)}.binding`)
+    const store = work_store(work_kept_file(binding))
+    const lines = (actions: HostAction[]) => actions.flatMap((action) =>
+      action.kind === 'write' ? [JSON.parse(action.line)] : [])
+    let count = 0
+    const uuid = () => id(100 + ++count)
+    const core = new HostCore(uuid, undefined, undefined, store)
+    const first = { id: id(1), state: 'received', text: 'First job' }
+    const [sent] = lines(core.request(first))
+    core.claude(replay(sent.uuid))
+    const [answer] = core.claude(result('First answer.'))
+
+    const guest = { id: id(2), state: 'received', text: 'Guest job', guest_name: 'Sam' }
+    const [guest_sent] = lines(core.request(guest))
+    core.claude(replay(guest_sent.uuid))
+    core.own('Draw it yourself now.')
+    core.cut()
+
+    const [note] = lines(core.returned())
+    expect(note.message.content[0].text).toBe('Draw it yourself now.')
+    const next = new HostCore(uuid, undefined, undefined, store)
+    expect(next.request(first)).toEqual([answer!])
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

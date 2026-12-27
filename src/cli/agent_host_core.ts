@@ -664,16 +664,16 @@ export class HostCore {
   // or its successor, goes on with them (formal/Claims.tla, Cut).
   cut(): void {
     this.stopped_forget()
-    const hand = [...this.turn.requests, ...this.sent.values()]
-      .filter(({ id }) => !this.owned.has(id) && !this.stopped.has(id))
+    const in_hand = [...this.turn.requests, ...this.sent.values()]
+    const hand = in_hand.filter(({ id }) => !this.owned.has(id) && !this.stopped.has(id))
     const marked = hand.map(({ id }): WorkKept => {
       const cut = (this.cuts.get(id) ?? 0) + 1
       return cut > cuts_max ? { id } : { id, cut }
     })
     this.keep(hand.map(({ id }) => id), marked)
     for (const request of hand) this.recovering.set(request.id, { request })
+    for (const request of in_hand) this.owned.delete(request.id)
     this.hand_clear()
-    this.owned.clear()
     assert(!this.busy(), 'nothing is in the hand of an agent that was stopped')
   }
 
