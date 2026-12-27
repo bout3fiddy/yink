@@ -574,11 +574,14 @@ export class AgentsAsleep {
         }
         if (
           this.wake_expired(asleep, elapsed) &&
-          !this.registry.listening(session, member) &&
-          !record_exists(file)
+          !this.registry.listening(session, member)
         ) {
-          this.forget(id, session, member)
-          this.deferred_ready!.add(session)
+          if (record_exists(file)) {
+            this.wake_one(asleep)
+          } else {
+            this.forget(id, session, member)
+            this.deferred_ready!.add(session)
+          }
         }
       }
       if (prior === null) {

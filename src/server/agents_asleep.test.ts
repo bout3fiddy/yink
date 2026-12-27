@@ -1550,3 +1550,39 @@ test('journal retry entries are pruned when sleepers leave or their board is rem
     registry.close()
   }
 })
+
+test('a wake whose host never claims its record is tried again after wake_wait_ms', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const { session, members } = board_with_members(registry, 'RetryWake', ['Quill'])
+    const quill = members[0]!.id
+    const binding = binding_for(session)
+    sleep_write(binding, record(session, quill, time.now_ms()))
+    const woken: string[] = []
+    const asleep = new AgentsAsleep(
+      directory,
+      registry,
+      key,
+      (_, __, file) => woken.push(file),
+      time,
+    )
+    asleep.open()
+
+    await queue_request(registry, session, '@Quill finish the waiting request', time)
+    const file = sleep_file(binding)
+    expect(woken).toEqual([file])
+    expect(registry.sleeping(session, quill)).toBe(true)
+
+    time.advance(wake_wait_ms - 1)
+    expect(woken).toEqual([file])
+
+    time.advance(wake_wait_ms * 2)
+    expect(woken.length).toBeGreaterThanOrEqual(2)
+    expect(woken.every((one) => one === file)).toBe(true)
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+    expect(fs.existsSync(file)).toBe(true)
+  } finally {
+    registry.close()
+  }
+})
