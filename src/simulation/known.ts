@@ -975,3 +975,10 @@ const flags_kept = known.findIndex((one) =>
   one.words.startsWith('A message to the people on a board is refused when it holds the flag'),
 )
 if (flags_kept >= 0) (known as Known[]).splice(flags_kept, 1)
+
+// A to-do added again under the same key, with nothing in it changed, no longer counts as changed:
+// the finding is taken out as repaired.
+const readded = known.findIndex((one) =>
+  one.words.startsWith('A to-do that an agent adds again under the same key'),
+)
+if (readded >= 0) (known as Known[]).splice(readded, 1)

@@ -464,11 +464,16 @@ function dedupe_open(
       same_scope(one, params),
   )
   if (match === undefined) return null
+  const note = params.note ?? match.note
+  const due_date = params.due_date ?? match.due_date
+  if (params.title === match.title && note === match.note && due_date === match.due_date) {
+    return { ok: true, state, changed: false, item: match, deduped: true }
+  }
   const updated: TodoItem = {
     ...match,
     title: params.title,
-    note: params.note ?? match.note,
-    due_date: params.due_date ?? match.due_date,
+    note,
+    due_date,
     updated_at_ms: params.now_ms,
   }
   const next: TodoState = {

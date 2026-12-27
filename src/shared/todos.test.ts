@@ -526,3 +526,41 @@ test('a legacy suggestion keeps its spent turn through replacement and update', 
   const replay_second = put(swapped.state, 6, 'Replay second', ev(2), 'legacy:five', t0 + 22)
   expect(replay_second).toMatchObject({ ok: false, code: 'turn_limit' })
 })
+
+test('a keyed re-add with identical content reports no change', () => {
+  const base = { key: 'flag:follow', project: p1, due_date: '2026-12-20' }
+  const first = todos_add(
+    todos_empty(),
+    { id: id(9, 1), title: 'Follow flag', note: 'Check it daily', ...base },
+    t0,
+  )
+  expect(first.ok).toBe(true)
+  if (!first.ok) return
+
+  const again = todos_add(
+    first.state,
+    { id: id(9, 2), title: 'Follow flag', ...base },
+    t0 + 1000,
+  )
+  expect(again.ok).toBe(true)
+  if (!again.ok) return
+  expect(again.changed).toBe(false)
+  expect(again.deduped).toBe(true)
+  expect(again.item?.updated_at_ms).toBe(t0)
+  expect(again.state).toBe(first.state)
+  expect(again.state.version).toBe(first.state.version)
+  expect(again.state.items).toHaveLength(1)
+
+  const moved = todos_add(
+    first.state,
+    { id: id(9, 3), title: 'Follow the flag daily', ...base },
+    t0 + 2000,
+  )
+  expect(moved.ok).toBe(true)
+  if (!moved.ok) return
+  expect(moved.changed).toBe(true)
+  expect(moved.deduped).toBe(true)
+  expect(moved.item?.updated_at_ms).toBe(t0 + 2000)
+  expect(moved.state.version).toBe(first.state.version + 1)
+  expect(moved.state.items[0]?.note).toBe('Check it daily')
+})
