@@ -789,7 +789,9 @@ async function workspace_route(request: Request, url: URL, options: ServerOption
   const { registry, machine_key } = options
   assert(workspace_paths.includes(url.pathname), 'a workspace route')
   try {
-    if (url.pathname === path_follow) return await follow_route(request, url, registry)
+    if (url.pathname === path_follow) {
+      return await follow_route(request, url, registry, undefined, machine_key)
+    }
     if (url.pathname === path_workflows) {
       return await workflows_route(request, url, { registry, machine_key })
     }

@@ -312,3 +312,66 @@ test('a delayed poll from a skipped recovery epoch cannot roll back live epoch',
     active.destroy()
   }
 })
+
+test('bound agents cannot read or write follow state across boards', async () => {
+  const home = path.join(fs.mkdtempSync(path.join(root, 'run-')), 'home')
+  settings_serve(home)
+  feature_switch(home, 'follow', true)
+  const env = registry_environment_simulated(time_real)
+  registry = BoardRegistry.open(env)
+  const machine_key = 'a'.repeat(64)
+  server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key,
+    static_files: static_files_load(statics),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const origin = `http://127.0.0.1:${server.port}`
+  const made_a = registry.create('Alpha')
+  const made_b = registry.create('Beta')
+  if (made_a.kind !== 'created' || made_b.kind !== 'created') throw new Error('boards')
+  const board_a = made_a.session.id
+  const board_b = made_b.session.id
+  const joined = registry.change_members(machine_key, board_a, 'Wren')
+  if (typeof joined === 'string' || joined.member === null) throw new Error('member')
+  const authorization = `Bearer ${registry.credential(machine_key, board_a, joined.member.id)}`
+  const agent = { 'x-board-owner': joined.member.id, authorization }
+
+  expect(
+    (await post(origin, { kind: 'draft', board: board_b, text: 'secret B', writer: writer_b }))
+      .status,
+  ).toBe(200)
+
+  const read = await fetch(`${origin}${path_follow}?session=${board_a}`, { headers: agent })
+  expect(read.status).toBe(403)
+  expect(await read.json()).toMatchObject({ code: 'agent_forbidden' })
+
+  const write = await fetch(`${origin}${path_follow}?session=${board_a}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin, ...agent },
+    body: JSON.stringify({
+      kind: 'draft',
+      board: board_b,
+      text: 'agent overwrite',
+      writer: writer_a,
+    }),
+  })
+  expect(write.status).toBe(403)
+  expect(await write.json()).toMatchObject({ code: 'agent_forbidden' })
+
+  const bare = await fetch(`${origin}${path_follow}?session=${board_a}`, {
+    headers: { authorization },
+  })
+  expect(bare.status).toBe(403)
+  expect(await bare.json()).toMatchObject({ code: 'unauthorized_agent' })
+
+  const owner = await fetch(`${origin}${path_follow}`)
+  expect(owner.status).toBe(200)
+  const state = (await owner.json()) as { drafts?: Record<string, { text: string }> }
+  expect(state.drafts?.[board_b]?.text).toBe('secret B')
+})

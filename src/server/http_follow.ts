@@ -13,6 +13,7 @@ import {
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { agent_header_claimed, bound_agent } from './http_todos'
 import { wait_for_change } from './http_wait'
 
 export async function follow_route(
@@ -20,9 +21,20 @@ export async function follow_route(
   url: URL,
   registry: BoardRegistry,
   wait_ms = chat_wait_ms,
+  machine_key?: string,
 ): Promise<Response> {
   assert(url.pathname === path_follow, 'only the follow route comes here')
   assert(wait_ms > 0, 'a held follow wait is bounded')
+
+  if (request.method === 'GET' || request.method === 'POST') {
+    const agent = bound_agent(request, registry)
+    if (agent_header_claimed(request, machine_key) && agent === null) {
+      return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+    }
+    if (agent !== null) {
+      return json_error(403, 'agent_forbidden', 'A board binding cannot use follow state.')
+    }
+  }
 
   if (request.method === 'GET') return follow_get(request, url, registry, wait_ms)
 
