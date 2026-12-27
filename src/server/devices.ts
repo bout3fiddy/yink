@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
 import type { DeviceStore } from './home_file'
 import { time_real, type Time } from '../shared/time'
-import { board_name_clean } from '../shared/board_session'
+import { board_name_blank, board_name_clean } from '../shared/board_session'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export const device_code_ms = 10 * 60_000
@@ -64,13 +64,18 @@ export function device_read(item: unknown): KeptDevice | null {
   const { digest: kept, name, paired_ms, seen_ms } = item as Record<string, unknown>
 
   if (typeof kept !== 'string' || !token_pattern.test(kept)) return null
-  if (typeof name !== 'string' || board_name_clean(name, device_name_length_max) !== name) {
+  const blank = board_name_blank(name, device_name_length_max)
+  if (
+    typeof name !== 'string' ||
+    (board_name_clean(name, device_name_length_max) !== name && !blank)
+  ) {
     return null
   }
   if (!time_valid(paired_ms) || !time_valid(seen_ms)) return null
+  const name_kept = blank ? name_unknown : name
 
-  assert(typeof name === 'string' && name.length <= device_name_length_max, 'a name is short')
-  return { digest: kept, name, paired_ms, seen_ms }
+  assert(name_kept.length > 0 && name_kept.length <= device_name_length_max, 'a name is short')
+  return { digest: kept, name: name_kept, paired_ms, seen_ms }
 }
 
 // What the registry holds, or undefined when it is no JSON at all.

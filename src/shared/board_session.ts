@@ -28,10 +28,10 @@ const path_session_pattern = /^\/s\/([^/]{1,64})(\/draw)?$/
 // while ordinary emoji (including ZWJ sequences) remain allowed.
 const unplain_name_pattern =
   /[\0-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
+const invisible_name_pattern =
+  /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 
-// A name is plain text: one line, no control or bidi characters, spaces collapsed, within its
-// limit. Null means the value cannot be a name; the caller refuses it rather than correct it.
-export function board_name_clean(value: unknown, length_max: number): string | null {
+function name_plain(value: unknown, length_max: number): string | null {
   assert(length_max > 0, 'a name limit is positive')
 
   if (typeof value !== 'string' || value.length > length_max * 4) return null
@@ -40,10 +40,29 @@ export function board_name_clean(value: unknown, length_max: number): string | n
 
   const name = value.trim().replace(/\s+/g, ' ')
 
-  if (name.length === 0 || name.length > length_max) return null
-
   assert(name === name.trim(), 'a clean name has no outer spaces')
+  return name.length === 0 || name.length > length_max ? null : name
+}
+
+// A name is plain text: one line, no control or bidi characters, something visible, spaces
+// collapsed, within its limit. Null means the value cannot be a name; the caller refuses it
+// rather than correct it.
+export function board_name_clean(value: unknown, length_max: number): string | null {
+  const name = name_plain(value, length_max)
+
+  if (name === null || name.replace(invisible_name_pattern, '').length === 0) return null
+
+  assert(name.length > 0 && name.length <= length_max, 'a clean name is bounded')
   return name
+}
+
+export function board_name_blank(value: unknown, length_max: number): boolean {
+  assert(length_max > 0, 'a name limit is positive')
+  return (
+    typeof value === 'string' &&
+    name_plain(value, length_max) === value &&
+    board_name_clean(value, length_max) === null
+  )
 }
 
 export function board_draw_path(id: string): string {

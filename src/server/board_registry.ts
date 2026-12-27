@@ -29,8 +29,10 @@ import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
   board_id_pattern,
+  board_name_blank,
   board_name_clean,
   board_namers,
+  board_unnamed,
   type BoardNamer,
   type BoardSession,
 } from '../shared/board_session'
@@ -2017,10 +2019,16 @@ function project_read(
   const kept = old ? json.kept : null
   const placed = nested && 'parent' in json
   const keys = (old ? 5 : 4) + (placed ? 1 : 0)
+  const name_kept =
+    typeof name === 'string' && board_name_clean(name, board_name_length_max) === name
+      ? name
+      : board_name_blank(name, board_name_length_max)
+        ? board_unnamed
+        : null
   const valid =
     typeof id === 'string' &&
     project_id_pattern.test(id) &&
-    board_name_clean(name, board_name_length_max) === name &&
+    name_kept !== null &&
     typeof created_at_ms === 'number' &&
     Number.isFinite(created_at_ms) &&
     created_at_ms >= 0 &&
@@ -2033,12 +2041,12 @@ function project_read(
 
   if (!valid) throw new StorageError(`${file_name} is damaged: a project is malformed`)
 
-  assert(typeof id === 'string' && typeof name === 'string', 'a valid project is named')
+  assert(typeof id === 'string' && name_kept !== null, 'a valid project is named')
   assert(Array.isArray(boards), 'a valid project lists its boards')
   const listed: string[] = old ? boards_as_kept(boards, kept as string | null, sessions) : boards
   assert(listed.length === boards.length, 'a read project keeps every board')
   const at = placed ? { parent: parent as string } : {}
-  return { id, name, created_at_ms: created_at_ms as number, ...at, boards: listed }
+  return { id, name: name_kept, created_at_ms: created_at_ms as number, ...at, boards: listed }
 }
 
 // A project's boards as the first format showed them: the kept one, then newest first.
@@ -2194,10 +2202,12 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
 function session_read(value: unknown): BoardSession {
   const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
   const { id, name, named_by, created_at_ms } = json
+  const blank = board_name_blank(name, board_name_length_max)
+  const name_kept = blank ? null : (name as string | null)
   const name_valid =
     name === null
       ? named_by === null
-      : board_name_clean(name, board_name_length_max) === name &&
+      : (board_name_clean(name, board_name_length_max) === name || blank) &&
         board_namers.some((namer) => namer === named_by)
   const valid =
     typeof id === 'string' &&
@@ -2211,11 +2221,11 @@ function session_read(value: unknown): BoardSession {
   if (!valid) throw new StorageError(`${file_name} is damaged: a session is malformed`)
 
   assert(typeof id === 'string', 'a valid session has an id')
-  assert(name === null || typeof name === 'string', 'a valid session has a name or none')
+  assert(name_kept === null || typeof name_kept === 'string', 'a valid session has a name or none')
   return {
     id,
-    name: name as string | null,
-    named_by: named_by as BoardSession['named_by'],
+    name: name_kept,
+    named_by: name_kept === null ? null : (named_by as BoardSession['named_by']),
     created_at_ms: created_at_ms as number,
   }
 }
