@@ -16,6 +16,7 @@ export type StateFile<T> = {
   readonly kind: EnvelopeKind
   readonly bytes_max: number
   readonly valid: (value: unknown) => value is T
+  readonly clean?: (value: unknown) => unknown
 }
 
 // Null when there is no file. A file that is too large, damaged or not valid is a StorageError:
@@ -41,9 +42,10 @@ export function state_file_read<T>(disk: Disk, file: StateFile<T>): T | null {
     throw new StorageError(`${file.name} is not JSON.`)
   }
 
-  if (!file.valid(parsed)) throw new StorageError(`${file.name} holds what it may not.`)
+  const cleaned = file.clean === undefined ? parsed : file.clean(parsed)
+  if (!file.valid(cleaned)) throw new StorageError(`${file.name} holds what it may not.`)
 
-  return parsed
+  return cleaned
 }
 
 export function state_file_write<T>(disk: Disk, file: StateFile<T>, state: T): void {

@@ -19,7 +19,7 @@ import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
 import type { RunOutcome } from '../shared/run_outcome'
-import { request_id_pattern, stopped_message } from '../shared/whiteboard'
+import { request_id_pattern, request_text_clean, stopped_message } from '../shared/whiteboard'
 import {
   run_decide,
   run_end,
@@ -44,7 +44,10 @@ import {
   workflow_change,
   workflow_chat_add,
   workflow_done,
+  workflow_done_clean,
   workflow_id_pattern,
+  workflow_name_clean,
+  workflow_recipe_clean,
   workflow_remove,
   workflow_request_text,
   workflow_runs_max,
@@ -66,11 +69,61 @@ import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
 import { StorageError, type Disk } from './storage'
 
+function workflow_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const workflow = value as Partial<Workflow>
+  const cleaned: Record<string, unknown> = { ...workflow }
+  if (typeof workflow.name === 'string') {
+    cleaned.name = workflow_name_clean(request_text_clean(workflow.name)) ?? 'Hidden name removed.'
+  }
+  if (typeof workflow.recipe === 'string') {
+    cleaned.recipe =
+      workflow_recipe_clean(request_text_clean(workflow.recipe)) ?? 'Hidden recipe removed.'
+  }
+  if (typeof workflow.done_means === 'string') {
+    cleaned.done_means =
+      workflow_done_clean(request_text_clean(workflow.done_means)) ?? 'Hidden text removed.'
+  }
+
+  const schedule = workflow.schedule
+  const done = schedule?.done
+  if (schedule && done && typeof done.why === 'string') {
+    cleaned.schedule = {
+      ...schedule,
+      done: {
+        ...done,
+        why: workflow_done_clean(request_text_clean(done.why)) ?? 'Hidden text removed.',
+      },
+    }
+  }
+
+  assert(cleaned.id === workflow.id, 'cleaning keeps the workflow id')
+  assert(cleaned.created_at_ms === workflow.created_at_ms, 'cleaning keeps its creation time')
+  return cleaned
+}
+
+function workflows_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const state = value as Partial<WorkflowState>
+  const cleaned = {
+    ...state,
+    ...(Array.isArray(state.workflows)
+      ? { workflows: state.workflows.map(workflow_stored_clean) }
+      : {}),
+  }
+  assert(cleaned.cursor === state.cursor, 'cleaning keeps the stream cursor')
+  assert(cleaned.runs === state.runs, 'cleaning leaves every run untouched')
+  return cleaned
+}
+
 const file: StateFile<WorkflowState> = {
   name: 'workflows.state',
   kind: 'workflows',
   bytes_max: workflows_state_bytes_max,
   valid: workflows_state_valid,
+  clean: workflows_stored_clean,
 }
 
 // A schedule as an asker gives it: its days, time, window and whether it is on. Its next due

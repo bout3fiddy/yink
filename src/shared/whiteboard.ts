@@ -203,11 +203,19 @@ export const request_id_pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da
 export const text_code_points_max = 4000
 const text_controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u
 
+export const request_text_clean = (value: string) => {
+  const cleaned = value.replace(new RegExp(unshown, 'gu'), '')
+  assert(cleaned.length <= value.length, 'cleaning only removes hidden marks')
+  assert(!unshown.test(cleaned), 'no hidden mark survives cleaning')
+  return cleaned
+}
+
 export const request_text_valid = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length <= 2 * text_code_points_max &&
   [...value].length <= text_code_points_max &&
-  !text_controls.test(value)
+  !text_controls.test(value) &&
+  !unshown.test(value)
 
 // The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8, which
 // is longer than a note may be.

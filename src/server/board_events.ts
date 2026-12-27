@@ -25,6 +25,7 @@ import {
   request_id_pattern,
   request_page_valid,
   request_size_bytes_max,
+  request_text_clean,
   request_text_valid,
   work_steps_added,
   work_steps_valid,
@@ -1429,9 +1430,10 @@ type Creation = {
 // A new request as it is saved. Words alone record no shape count: no sketch went with them.
 function event_create({ kind, hash, now_ms, id, request, context, asked }: Creation): BoardEvent {
   const sketch = request.include_sketch !== false
+  const text = request.text === undefined ? undefined : request_text_clean(request.text)
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
-    ...(request.text === undefined ? {} : { text: request.text }),
+    ...(text === undefined ? {} : { text }),
     ...(context?.heard === undefined ? {} : { heard: context.heard }),
     ...(request.agent_sent && { agent_sent: true }),
     ...(context?.approval && { approval: context.approval }),
@@ -1475,7 +1477,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   }
 
   assert(event.include_sketch !== false || event.shapes_count === undefined, 'no sketch, no count')
-  assert(event.text === request.text, 'the words are kept exactly')
+  assert(event.text === text, 'the words are kept exactly')
   return event
 }
 
@@ -1556,20 +1558,57 @@ function counts_read(items: unknown): Counts {
   return counts
 }
 
+function event_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const event = value as BoardEvent
+  const cleaned = { ...event }
+
+  if (typeof event.text === 'string') {
+    const text = request_text_clean(event.text)
+    if (text !== event.text) {
+      cleaned.text = text.trim() === '' ? '(hidden text removed)' : text
+    }
+  }
+
+  if (typeof event.heard === 'string') {
+    const heard = request_text_clean(event.heard)
+    if (heard !== event.heard) {
+      if (heard.trim() === '') delete cleaned.heard
+      else cleaned.heard = heard
+    }
+  }
+
+  if (typeof event.workflow?.name === 'string') {
+    const name = request_text_clean(event.workflow.name)
+    if (name !== event.workflow.name) {
+      const kept = name.trim() === '' ? 'Workflow' : name
+      cleaned.workflow = { ...event.workflow, name: kept }
+    }
+  }
+
+  assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')
+  assert(cleaned.request_id === event.request_id, 'cleaning keeps the replay key')
+  return cleaned
+}
+
 function events_read(items: unknown, legacy: boolean): BoardEvent[] {
-  if (!Array.isArray(items) || items.length > events_count_max || !items.every(event_valid)) {
+  if (!Array.isArray(items) || items.length > events_count_max) {
     throw new StorageError('Event journal is malformed.')
   }
 
-  if (new Set(items.map((item) => item.id)).size !== items.length) {
+  const stored = items.map(event_stored_clean)
+  if (!stored.every(event_valid)) throw new StorageError('Event journal is malformed.')
+
+  if (new Set(stored.map((item) => item.id)).size !== stored.length) {
     throw new StorageError('Duplicate event in journal.')
   }
 
-  if (legacy && items.some((e) => Object.keys(e).some((key) => !legacy_keys.has(key)))) {
+  if (legacy && stored.some((e) => Object.keys(e).some((key) => !legacy_keys.has(key)))) {
     throw new StorageError('Legacy journal contains protocol 2 fields.')
   }
 
-  const events = legacy ? items.map((e) => ({ ...e, request_id: legacy_request_id(e) })) : items
+  const events = legacy ? stored.map((e) => ({ ...e, request_id: legacy_request_id(e) })) : stored
   const drafts = events.flatMap((e) => e.approval ? [e.approval.draft] : [])
   if (new Set(drafts).size !== drafts.length) throw new StorageError('Duplicate guest approval.')
 

@@ -50,7 +50,9 @@ export const comment_line_max = 9_999_999
 // single spaces and anything a message may not hold removed.
 export function comment_text_clean(raw: string): string {
   assert(typeof raw === 'string', 'a comment is text')
-  const plain = raw.replace(/[\u0000-\u001f\u007f\ud800-\udfff]+/gu, ' ').replace(/\s+/gu, ' ')
+  const plain = raw
+    .replace(/[\u0000-\u001f\u007f\p{Bidi_Control}\u{e0000}-\u{e007f}\ud800-\udfff]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
   const cut = [...plain.trim()].slice(0, comment_length_max).join('').trim()
   assert(request_text_valid(cut), 'a cleaned comment may be sent')
   return cut

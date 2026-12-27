@@ -24,3 +24,79 @@ test('the name of the board being viewed may hold half a character, as kept', ()
   expect(event_request_complete({ ...viewing, viewing_board_name: 'a'.repeat(121) })).toBe(false)
   expect(event_request_complete({ ...viewing, viewing_board: 'nope' })).toBe(false)
 })
+
+test('agent-bound request text refuses bidi controls and tag characters', async () => {
+  const { request_text_valid } = await import('./whiteboard')
+  const { comment_text_clean } = await import('./shape_comments')
+  const hidden = [
+    '\u061c', '\u200e', '\u200f', '\u202a', '\u202b',
+    '\u202c', '\u202d', '\u202e', '\u2066', '\u2067',
+    '\u2068', '\u2069', '\u{e0000}', '\u{e0041}', '\u{e007f}',
+  ]
+  for (const mark of hidden) expect(request_text_valid(`Fine${mark} words`)).toBe(false)
+  expect(request_text_valid('Fine words')).toBe(true)
+  expect(request_text_valid('👩\u200d💻 Fine words')).toBe(true)
+  expect(comment_text_clean('Fine\u202ewords\u{e0041}')).toBe('Fine words')
+})
+
+test('saved agent words from an older build open without hidden marks', async () => {
+  const { BoardEvents } = await import('../server/board_events')
+  const { workflows_read } = await import('../server/workflow_store')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_decode, envelope_encode } = await import('../server/storage')
+  const { take_text } = await import('./take')
+  const disk = new SimulatedDisk()
+  const rid = '00000000-0000-7000-8000-000000000001'
+  const take = '00000000-0000-7000-8000-000000000002'
+  const text = take_text(take, 'visible words')
+  BoardEvents.open(disk).queue('sketch_notify', 'f'.repeat(16), 0, rid, {
+    request_id: rid,
+    text,
+    include_sketch: true,
+  })
+  const saved = envelope_decode(disk.read('events.state')!, 'events')
+  if (!saved.ok) throw Error('the fixture journal is whole')
+  const journal = JSON.parse(new TextDecoder().decode(saved.envelope.payload))
+  journal.events[0].text = take_text(take, 'visible\u202e words')
+  journal.events[0].heard = 'spoken\u202e words'
+  disk.write_atomic('events.state', envelope_encode({
+    kind: 'events',
+    label: '-',
+    payload: new TextEncoder().encode(JSON.stringify(journal)),
+  }))
+  expect(BoardEvents.open(disk).latest()).toMatchObject({ text, heard: 'spoken words' })
+  journal.events[0].text = ' '
+  delete journal.events[0].heard
+  disk.write_atomic('events.state', envelope_encode({
+    kind: 'events',
+    label: '-',
+    payload: new TextEncoder().encode(JSON.stringify(journal)),
+  }))
+  expect(BoardEvents.open(disk).latest()?.text).toBe(' ')
+  const workflow_disk = new SimulatedDisk()
+  const state = {
+    version: 0, cursor: 0, runs: [],
+    workflows: [{
+      id: 'a'.repeat(16), name: 'Read\u202e boards',
+      board: 'default',
+      recipe: 'Summarize\u202e the board.',
+      schedule: {
+        days: [1], minute: 540, due_ms: 1, on: true, from: null, until: null,
+        done: { at_ms: 0, why: 'Finished\u202e now.' },
+      },
+      created_at_ms: 0,
+      done_means: 'Finished\u202e whole.',
+    }],
+  }
+  workflow_disk.write_atomic('workflows.state', envelope_encode({
+    kind: 'workflows',
+    label: '-',
+    payload: new TextEncoder().encode(JSON.stringify(state)),
+  }))
+  expect(workflows_read(workflow_disk).workflows[0]?.schedule?.done?.why).toBe('Finished now.')
+  expect(workflows_read(workflow_disk).workflows[0]).toMatchObject({
+    name: 'Read boards',
+    recipe: 'Summarize the board.',
+    done_means: 'Finished whole.',
+  })
+})
