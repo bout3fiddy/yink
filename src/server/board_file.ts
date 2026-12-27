@@ -323,7 +323,7 @@ class BoardFile {
     if (!stamp) return false
     assert(!!this.old.mirror_header, 'a mirrored room has a header reader')
     if (header === undefined) header = this.old.mirror_header(name)
-    return header === null || (header !== '' && stamp.header === header)
+    return header === null || header === '' || stamp.header === header
   }
 
   revisions_read(): Uint8Array | null {

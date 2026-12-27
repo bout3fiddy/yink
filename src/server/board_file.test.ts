@@ -958,3 +958,40 @@ test('a cut-short old file never replaces the whole copy in the board file', () 
     fs.rmSync(directory, { recursive: true })
   }
 })
+
+test('a cut-short mirror copy never hides the whole copy in the board file', () => {
+  const root = directory_temporary('cut-mirror')
+  try {
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const time = new VirtualTime()
+    const board = Board.open({ disk: disk_open(root), time })
+    const shape = sketch_square('shape:ink', 1)
+    board['room'].storage.transaction((tx) => tx.set(shape.id, shape))
+    board.close()
+
+    const mirrors = ['board.snapshot', 'native.journal'] as const
+    for (const name of mirrors) {
+      const file = path.join(root, name)
+      const whole = fs.readFileSync(file)
+      fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+      expect(disk_open(root).read(name)).toEqual(new Uint8Array(whole))
+      fs.writeFileSync(file, whole)
+    }
+    for (const name of mirrors) {
+      const file = path.join(root, name)
+      const whole = fs.readFileSync(file)
+      fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+    }
+    let reopened: string[] | 'unopened'
+    try {
+      const opened = Board.open({ disk: disk_open(root), time })
+      reopened = opened.shapes().map((record) => record.id)
+      opened.close()
+    } catch {
+      reopened = 'unopened'
+    }
+    expect(reopened).toEqual(['shape:ink'])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
