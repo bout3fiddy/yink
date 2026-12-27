@@ -358,6 +358,17 @@ function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): st
   return null
 }
 
+function legacy_context_link(home: string, directory: string, latest: string): void {
+  const legacy_release = latest.startsWith('0.') || latest.startsWith('1.')
+  if (!legacy_release || path.resolve(directory) !== path.join(home, 'data')) return
+  const context = path.join(os.homedir(), 'tldraw-sync')
+  const link = path.join(directory, 'home')
+  fs.mkdirSync(directory, { recursive: true })
+  fs.mkdirSync(context, { recursive: true })
+  if (fs.lstatSync(link, { throwIfNoEntry: false }) !== undefined) return
+  fs.symlinkSync(context, link, 'dir')
+}
+
 async function update_apply(
   quiet: boolean,
   home: string,
@@ -386,6 +397,7 @@ async function update_apply(
     const settings_file = named
       ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
       : settings_prepare(home, directory)
+    legacy_context_link(home, directory, latest)
     ran = await install_run(quiet, home, settings_file, named)
   } catch (error) {
     try {

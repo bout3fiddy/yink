@@ -559,3 +559,50 @@ test('a crashed aged updater settles the newer handoff it adopted', () =>
       }
     })
   }))
+
+test('a downgrade before 2.0 keeps the context of the newest release', async () => {
+  await with_root(async (root) => {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, '.tldraw-sync')
+    const release = path.join(home, 'releases', '2.9.9.abc123')
+    const context = path.join(root, 'tldraw-sync')
+    fs.mkdirSync(release, { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(release, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(release, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(release, 'node_modules'))
+    fs.mkdirSync(context, { recursive: true })
+    fs.writeFileSync(path.join(context, 'profile.json'), '{"name":"Ada"}\n')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(install, '#!/bin/sh\nmkdir -p "$YINK_HOME/releases/$1.fixed"\nexit 0\n', {
+      mode: 0o700,
+    })
+    const update = (env: Record<string, string>, version: string) =>
+      Bun.spawnSync(
+        [process.execPath, path.join(release, 'src', 'cli', 'main.ts'), 'update', version],
+        {
+          cwd: root,
+          env: {
+            HOME: root,
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+            TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+            ...env,
+          },
+          stdout: 'pipe',
+          stderr: 'pipe',
+          timeout: 20_000,
+        },
+      )
+    const custom = path.join(root, 'custom-data')
+    const downgraded = update({ BOARD_DATA_DIR: custom }, '1.13.0')
+    expect(downgraded.exitCode, downgraded.stderr.toString()).toBe(0)
+    expect(fs.lstatSync(path.join(custom, 'home'), { throwIfNoEntry: false })).toBeUndefined()
+    const own = update({}, '1.13.0')
+    expect(own.exitCode, own.stderr.toString()).toBe(0)
+    const data = path.join(home, 'data')
+    expect(fs.existsSync(path.join(data, 'home', 'profile.json'))).toBe(true)
+    expect(fs.realpathSync(path.join(data, 'home'))).toBe(fs.realpathSync(context))
+    expect(fs.readFileSync(path.join(data, 'home', 'profile.json'), 'utf8')).toBe(
+      '{"name":"Ada"}\n',
+    )
+  })
+}, 30_000)
