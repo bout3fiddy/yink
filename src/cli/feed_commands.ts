@@ -25,7 +25,7 @@ import { native_edit_bytes_max } from '../shared/native_scene'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { chunks_read_bounded, file_read_bounded, type BoundedRead } from './proposal_reader'
+import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 
 export type FeedOptions = Options & {
   readonly feed?: string
@@ -136,19 +136,6 @@ function parse_params(
     else return { ok: false, error: `--params.${k} must be a string, number, or null.` }
   }
   return { ok: true, value: out }
-}
-
-function stdin_read_bounded(bytes_max: number): BoundedRead {
-  let failed = false
-  const read = chunks_read_bounded((target, offset) => {
-    try {
-      return fs.readSync(0, target, offset, target.byteLength - offset, null)
-    } catch {
-      failed = true
-      return 0
-    }
-  }, bytes_max)
-  return failed ? { kind: 'unreadable' } : read
 }
 
 function read_text_or_stdin(

@@ -83,6 +83,20 @@ export function descriptor_read_bounded(descriptor: number, bytes_max: number): 
   return failed ? { kind: 'unreadable' } : result
 }
 
+export function stdin_read_bounded(bytes_max: number): BoundedRead {
+  assert(Number.isSafeInteger(bytes_max) && bytes_max > 0, 'a read limit is a positive count')
+  let failed = false
+  const read = chunks_read_bounded((target, offset) => {
+    try {
+      return fs.readSync(0, target, offset, target.byteLength - offset, null)
+    } catch {
+      failed = true
+      return 0
+    }
+  }, bytes_max)
+  return failed ? { kind: 'unreadable' } : read
+}
+
 // Reads a stream chunk by chunk and cancels it at the first byte past the limit, without waiting
 // for the writer to finish. Stdin is read this way.
 export async function stream_read_bounded(

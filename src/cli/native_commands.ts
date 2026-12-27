@@ -33,7 +33,7 @@ import {
 } from './commands'
 import { folder_make, folder_use, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { file_read_bounded, stream_read_bounded } from './proposal_reader'
+import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
 
 const scene_help = 'yink whiteboard-scene --help'
@@ -116,7 +116,7 @@ const scene_page = (scene: SceneRead) => scene.records.find((r) => r.typeName ==
 function edit_read(file: string) {
   assert(file !== '', 'an edit is read from somewhere')
   return file === '-'
-    ? stream_read_bounded(Bun.stdin.stream(), native_edit_bytes_max)
+    ? stdin_read_bounded(native_edit_bytes_max)
     : file_read_bounded(file, native_edit_bytes_max)
 }
 
