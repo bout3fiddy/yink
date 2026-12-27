@@ -695,3 +695,25 @@ test('a board deleted under 1.13.0 loses its database on the next start', async 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a board keeps the namer of the name it carries', () => {
+  const { registry } = fixture()
+  const made = registry.create('Title', undefined, null, 'agent')
+
+  if (made.kind !== 'created') throw Error(made.kind)
+
+  expect(made.session.named_by).toBe('agent')
+  const plain = create(registry, 'Plain')
+  expect(registry.find(plain)?.named_by).toBe('person')
+  const mine = registry.rename(plain, 'Mine')
+
+  if (mine.kind !== 'renamed') throw Error(mine.kind)
+
+  expect(mine.session.named_by).toBe('person')
+  const titled = registry.rename(plain, 'Agent title', 'agent')
+
+  if (titled.kind !== 'renamed') throw Error(titled.kind)
+
+  expect(titled.session.named_by).toBe('agent')
+  registry.close()
+})

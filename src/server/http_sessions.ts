@@ -169,7 +169,8 @@ export async function session_create_route(
     return json_error(404, 'unknown_project', 'No project has that id. List the boards.')
   }
 
-  const result = registry.create(name, undefined, project)
+  const namer = request.headers.get('x-board-namer') === 'agent' ? 'agent' : 'person'
+  const result = registry.create(name, undefined, project, namer)
 
   if (result.kind === 'full') {
     const message = `There are ${board_sessions_count_max} boards already, the most there can be.`
@@ -200,13 +201,14 @@ export async function session_rename_route(
 
   if (name === null) return json_error(400, 'invalid_name', name_problem)
 
-  const result = registry.rename(id, name)
+  const namer = request.headers.get('x-board-namer') === 'agent' ? 'agent' : 'person'
+  const result = registry.rename(id, name, namer)
 
   if (result.kind === 'not_found') {
     return json_error(404, 'unknown_session', 'No board has that session id. List the boards.')
   }
 
-  assert(result.session.named_by === 'person', 'a rename is a person naming the board')
+  assert(result.session.named_by === namer, 'a rename keeps the namer that made it')
   return json_no_store({ session: result.session })
 }
 

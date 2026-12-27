@@ -336,3 +336,21 @@ test('a claimed agent binding cannot manage the boards', async () => {
     local.destroy()
   }
 })
+
+test('a namer header tells the board whose name it carries', async () => {
+  const id = await board_new('Before')
+  const named = (pathname: string, body: unknown, namer: string) =>
+    fetch(`${origin}${pathname}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-board-namer': namer },
+      body: JSON.stringify(body),
+    }).then(json)
+  expect((await named('/api/sessions/rename', { session: id, name: 'Title' }, 'agent')).session)
+    .toMatchObject({ named_by: 'agent' })
+  expect((await named('/api/sessions/rename', { session: id, name: 'Title' }, 'Agent')).session)
+    .toMatchObject({ named_by: 'person' })
+  expect((await named('/api/sessions', { name: 'Fresh' }, 'agent')).session)
+    .toMatchObject({ named_by: 'agent' })
+  expect((await json(await post('/api/sessions', { name: 'Plain' }))).session)
+    .toMatchObject({ named_by: 'person' })
+})

@@ -22,6 +22,11 @@ import {
 } from './commands'
 import { failure, success, type Outcome } from './output'
 
+const agent_namer_headers = (): Record<string, string> =>
+  process.env.YINK_BOARD !== undefined || process.env.TLDRAW_SYNC_BOARD !== undefined
+    ? { 'x-board-namer': 'agent' }
+    : {}
+
 export async function session_list(): Promise<Outcome> {
   const port = await board_port()
 
@@ -60,7 +65,8 @@ export async function session_create(options: Options): Promise<Outcome> {
   const { port, generation } = found.status
   const filed = options.project === undefined ? {} : { project: options.project }
   const body = JSON.stringify({ name: options.name, ...filed })
-  const answer = await api_request(port, path_sessions, body, generation_headers(generation))
+  const headers = { ...generation_headers(generation), ...agent_namer_headers() }
+  const answer = await api_request(port, path_sessions, body, headers)
 
   if (answer.kind === 'unreachable') return unconfirmed(command_session_list)
 
@@ -91,7 +97,7 @@ export async function session_rename(options: Options): Promise<Outcome> {
 
   const { port, generation } = found.status
   const body = JSON.stringify({ session: options.session, name: options.name })
-  const headers = generation_headers(generation)
+  const headers = { ...generation_headers(generation), ...agent_namer_headers() }
   const answer = await api_request(port, path_sessions_rename, body, headers)
 
   if (answer.kind === 'unreachable') return unconfirmed(command_session_list)

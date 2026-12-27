@@ -31,6 +31,7 @@ import {
   board_id_pattern,
   board_name_clean,
   board_namers,
+  type BoardNamer,
   type BoardSession,
 } from '../shared/board_session'
 import {
@@ -1048,7 +1049,12 @@ export class BoardRegistry {
   }
 
   // `project` files the new board at once, in the same write that lists it.
-  create(name: string | null, owner?: string, project: string | null = null): CreateResult {
+  create(
+    name: string | null,
+    owner?: string,
+    project: string | null = null,
+    namer: BoardNamer = 'person',
+  ): CreateResult {
     assert(name === null || board_name_clean(name, board_name_length_max) === name, 'clean name')
     assert(project === null || this.project_find(project) !== null, 'a listed project')
 
@@ -1074,7 +1080,7 @@ export class BoardRegistry {
     const session: BoardSession = {
       id,
       name,
-      named_by: name === null ? null : 'person',
+      named_by: name === null ? null : namer,
       created_at_ms: this.environment.time.now_ms(),
     }
     const owners = owner === undefined ? this.owners : new Map(this.owners).set(id, owner)
@@ -1094,13 +1100,13 @@ export class BoardRegistry {
   }
 
   // A person's rename always applies, whoever named the board before.
-  rename(id: string, name: string): RenameResult {
+  rename(id: string, name: string, namer: BoardNamer = 'person'): RenameResult {
     assert(board_name_clean(name, board_name_length_max) === name, 'a new name is clean')
     const previous = this.find(id)
 
     if (previous === null) return { kind: 'not_found' }
 
-    const session: BoardSession = { ...previous, name, named_by: 'person' }
+    const session: BoardSession = { ...previous, name, named_by: namer }
     this.commit(this.sessions.map((candidate) => (candidate.id === id ? session : candidate)))
     assert(this.find(id)?.name === name, 'the new name is listed')
     return { kind: 'renamed', session }
