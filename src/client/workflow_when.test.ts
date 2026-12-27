@@ -77,3 +77,73 @@ test('what the sheet showed last is saved once, however its Done went', async ()
   expect(await used('hold', true)).toBe('weekdays, every day')
   expect(await used('hold_fail')).toBe('weekdays')
 }, 60_000)
+
+// One panel puts away a schedule whose write is held and then fails, while a panel of the same
+// workflow saves another: the retired panel's retry must not answer over the save made after it.
+test('a retired panel does not put its schedule over one saved after it', async () => {
+  const env = browser_install()
+  const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: { childNodes: { nodeType: number }[] }) {
+      return this.childNodes.find((child) => child.nodeType === 1) ?? null
+    },
+  })
+  Object.assign(proto, {
+    getAnimations: () => [],
+    getBoundingClientRect: () => ({ height: 0, width: 0 }),
+  })
+  const waiting: (() => void)[] = [], saved: string[] = []
+  let posts = 0
+  const fetch0 = globalThis.fetch, resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    posts += 1
+    const asked = JSON.parse(String(init.body)) as { schedule: { days: number[] } }
+    const days = asked.schedule.days.length === 7 ? 'every day' : 'weekends'
+    if (posts > 1) {
+      saved.push(days)
+      return Response.json({})
+    }
+    await new Promise<void>((ok) => waiting.push(ok))
+    throw new TypeError('offline')
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const panel = (open: boolean) =>
+    createElement(WhenChoices, {
+      workflow,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const roots: ReturnType<typeof createRoot>[] = []
+  const opened = async (open: boolean) => {
+    const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+    roots.push(root)
+    await act(async () => root.render(panel(open)))
+    return root
+  }
+  try {
+    const first = await opened(true)
+    await press(first, 'On a schedule')
+    await press(first, 'weekday')
+    await press(first, 'Every day')
+    await act(async () => first.render(panel(false)))
+    roots.pop()
+    await act(async () => first.unmount())
+    const second = await opened(true)
+    await press(second, 'On a schedule')
+    await press(second, 'weekday')
+    await press(second, 'Weekends')
+    await press(second, 'Done')
+    await act(async () => {
+      for (const go of waiting.splice(0)) go()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(saved).toEqual(['weekends'])
+  } finally {
+    for (const root of roots) await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})
