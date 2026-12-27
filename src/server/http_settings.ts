@@ -44,7 +44,7 @@ import {
   prompt_read,
 } from './agents_config'
 import type { BoardRegistry } from './board_registry'
-import type { HomeFile } from './home_file'
+import { HomeFileBroken, type HomeFile } from './home_file'
 import {
   body_discard, body_read, body_revoked, body_timeout, body_wait, json_error, lookup_error,
 } from './http_body'
@@ -117,6 +117,13 @@ export type SettingsOptions = {
   readonly on_fatal: (error: AssertionError) => void
 }
 
+const setting_failure = (error: unknown): Response => {
+  const message = error instanceof HomeFileBroken
+    ? error.message
+    : 'The setting was not kept. Check storage and retry.'
+  return json_error(503, 'storage_failure', message)
+}
+
 export function settings_route(request: Request, url: URL, options: SettingsOptions) {
   assert(settings_paths.includes(url.pathname), 'only the settings routes come here')
   const link = options.handshake_origin?.() ?? null
@@ -124,7 +131,7 @@ export function settings_route(request: Request, url: URL, options: SettingsOpti
   return settings_answer(request, url, options, link).catch((error) => {
     if (error instanceof AssertionError) options.on_fatal(error)
 
-    return json_error(503, 'storage_failure', 'The setting was not kept. Check storage and retry.')
+    return setting_failure(error)
   })
 }
 
@@ -182,7 +189,7 @@ async function settings_answer(
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
-    return json_error(503, 'storage_failure', 'The setting was not kept. Check storage and retry.')
+    return setting_failure(error)
   }
 }
 

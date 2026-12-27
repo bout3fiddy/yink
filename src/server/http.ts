@@ -105,6 +105,7 @@ import {
   sessions_list_response,
 } from './http_sessions'
 import { path_latest } from '../shared/board_latest'
+import { HomeFileBroken } from './home_file'
 import { latest_route } from './http_latest'
 import { news_get } from './http_news'
 import { project_paths, projects_route } from './http_projects'
@@ -388,8 +389,17 @@ function answer_create(
     const routed = () => !valid
       ? body_discard(sent).then(() => text(400, 'Bad request.'))
       : request_route(request, server, options, page, fronted(options.registry.now_ms()), held)
-    return carried ? work.held_run(routed, request) : work.run(routed, request)
-  }, () => text(500, 'Internal error.'))
+    const answered = carried ? work.held_run(routed, request) : work.run(routed, request)
+    if (!(answered instanceof Promise)) return answered
+    return answered.catch((error: unknown) => {
+      if (error instanceof HomeFileBroken) {
+        return json_error(503, 'storage_failure', error.message)
+      }
+      throw error
+    })
+  }, (error: unknown) => error instanceof HomeFileBroken
+    ? json_error(503, 'storage_failure', error.message)
+    : text(500, 'Internal error.'))
   const held = dispatch(true)
   return dispatch(false)
 }
@@ -522,14 +532,14 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
 }
 
 function guard_create(on_fatal: (error: AssertionError) => void) {
-  return function guard<T>(run: () => T, recover: () => T): T {
+  return function guard<T>(run: () => T, recover: (error: unknown) => T): T {
     try {
       return run()
     } catch (error) {
       if (error instanceof AssertionError) on_fatal(error)
 
       console.error(error)
-      return recover()
+      return recover(error)
     }
   }
 }

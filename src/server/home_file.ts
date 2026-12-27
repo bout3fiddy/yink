@@ -18,6 +18,8 @@ export const home_file_name = 'home.sqlite'
 export const home_ports_max = ways_kept_max
 export const home_setting_bytes_max = 512 * 1024
 
+export class HomeFileBroken extends StorageError {}
+
 export type HomeOpenOptions = { readonly home?: string; readonly now_ms?: number }
 export type DeviceRecord = {
   readonly digest: string
@@ -144,11 +146,29 @@ function replace(db: Sqlite, data: Data, stamp: string | null): void {
 }
 
 export class HomeFile {
+  private failure: StorageError | null = null
+  private closed = false
+
   private constructor(
     readonly file: string,
-    private readonly db: Sqlite,
+    private readonly database: Sqlite,
     private readonly home?: string,
   ) {}
+
+  private check(): void {
+    assert(
+      this.failure === null || this.failure instanceof StorageError,
+      'a broken home file keeps its storage error',
+    )
+    assert(this.failure === null || this.closed, 'a failed home file is closed')
+    if (this.failure !== null) throw this.failure
+    if (this.closed) throw new StorageError('The home file is closed.')
+  }
+
+  private get db(): Sqlite {
+    this.check()
+    return this.database
+  }
 
   static open(directory: string, options: HomeOpenOptions = {}): HomeFile {
     assert(path.isAbsolute(directory), 'the Mac has a definite data directory')
@@ -258,6 +278,7 @@ export class HomeFile {
   }
 
   private commit(name: HomeMirror, change: () => void): void {
+    this.check()
     const directory = name === 'profile.json' ? this.home : path.dirname(this.file)
     assert(directory !== undefined, 'only a tracked file is mirrored')
     const db = this.db
@@ -307,8 +328,13 @@ export class HomeFile {
           try {
             sqlite_write(db, () => replace(db, before, previous))
           } catch (cause) {
-            db.close()
-            throw new StorageError('Cannot restore the home file. Restart Yink.', { cause })
+            const failure = new HomeFileBroken(
+              'Cannot restore the home file. Restart Yink.', { cause },
+            )
+            this.failure = failure
+            this.closed = true
+            try { db.close() } catch {}
+            throw failure
           }
         }
       }
@@ -318,6 +344,7 @@ export class HomeFile {
   }
 
   devices_list(): DeviceRecord[] {
+    this.check()
     const rows = this.db.prepare('SELECT * FROM devices ORDER BY rowid LIMIT ?')
       .all(devices_max + 1)
     if (rows.length > devices_max) throw new StorageError('Too many paired devices.')
@@ -346,17 +373,20 @@ export class HomeFile {
   }
 
   device_add(device: DeviceRecord, seen: readonly DeviceRecord[] = []): void {
+    this.check()
     assert(!seen.length || seen.at(-1)?.digest === device.digest, 'pairings append in order')
     this.change_devices(seen, () => device_insert(this.db, device))
   }
 
   device_rename(digest: string, name: string, seen: readonly DeviceRecord[] = []): boolean {
+    this.check()
     assert(!seen.length || seen.some((d) => d.digest === digest && d.name === name),
       'a rename and the name shown agree')
     return this.update_device(seen, 'UPDATE devices SET name=? WHERE digest=?', name, digest)
   }
 
   device_seen(digest: string, seen_ms: number, seen: readonly DeviceRecord[] = []): boolean {
+    this.check()
     if (!date_valid(seen_ms)) throw new StorageError('Invalid device date.')
     assert(!seen.length || seen.some((d) => d.digest === digest && d.seen_ms === seen_ms),
       'a sighting is for the same device and date')
@@ -365,6 +395,7 @@ export class HomeFile {
   }
 
   device_remove(digest: string, seen: readonly DeviceRecord[] = []): boolean {
+    this.check()
     assert(!seen.some((d) => d.digest === digest), 'a forgotten device leaves no pending date')
     return this.update_device(seen, 'DELETE FROM devices WHERE digest=?', digest)
   }
@@ -382,10 +413,12 @@ export class HomeFile {
   }
 
   devices_clear(): void {
+    this.check()
     this.commit('devices.registry', () => this.db.exec('DELETE FROM devices'))
   }
 
   ports_list(): OwedPort[] {
+    this.check()
     const rows = this.db.prepare('SELECT * FROM ports ORDER BY id LIMIT ?').all(home_ports_max + 1)
     if (rows.length > home_ports_max) throw new StorageError('Too many router ports.')
     return rows.map((row, index) => {
@@ -407,6 +440,7 @@ export class HomeFile {
   }
 
   port_owe(way: Way, since_ms: number): number {
+    this.check()
     let id = 0
     this.commit('ways_open.json', () => { id = port_insert(this.db, way, since_ms, null) })
     assert(id > 0, 'a new debt has a distinct id')
@@ -434,6 +468,7 @@ export class HomeFile {
   }
 
   port_touch(id: number, port: number, since_ms: number): void {
+    this.check()
     this.commit('ways_open.json', () => {
       const update = this.db.prepare(`
         UPDATE ports SET port=?, since_ms=?, renew_at_ms=0 WHERE id=? RETURNING id
@@ -445,6 +480,7 @@ export class HomeFile {
   }
 
   port_release(id: number): void {
+    this.check()
     assert(id > 0 && Number.isSafeInteger(id), 'only a recorded mapping can be released')
     this.commit('ways_open.json', () => {
       const row = this.db.prepare('DELETE FROM ports WHERE id=? RETURNING id').get(id)
@@ -453,6 +489,7 @@ export class HomeFile {
   }
 
   setting_get(key: string): string | null {
+    this.check()
     const row = this.db.prepare('SELECT value FROM settings WHERE key=?').get(key)
     if (!row) return null
     if (!setting_valid(key, row.value)) throw new StorageError('Invalid home setting.')
@@ -460,6 +497,7 @@ export class HomeFile {
   }
 
   settings_all(): Record<string, string> {
+    this.check()
     const rows = this.db.prepare('SELECT * FROM settings').all()
     for (const { key, value } of rows) {
       if (!setting_valid(key, value)) throw new StorageError('Invalid home setting.')
@@ -470,6 +508,7 @@ export class HomeFile {
   }
 
   private setting_write(key: string, value: string | null): void {
+    this.check()
     const change = () => setting_store(this.db, key, value)
     if (key === 'agents_state') return this.commit('agents.state', change)
     if (key === 'profile_name' && this.home) return this.commit('profile.json', change)
@@ -477,14 +516,17 @@ export class HomeFile {
   }
 
   setting_set(key: string, value: string): void {
+    this.check()
     this.setting_write(key, value)
   }
 
   setting_delete(key: string): void {
+    this.check()
     this.setting_write(key, null)
   }
 
   close(): void {
-    this.db.close()
+    if (this.closed) return
+    try { this.database.close() } finally { this.closed = true }
   }
 }

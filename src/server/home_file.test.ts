@@ -1331,3 +1331,74 @@ test('imported files are synced so a power cut keeps the owner name', async () =
     changed.renameSync = originals.renameSync
   }
 })
+
+test('a home file that cannot roll back says to restart on every later use', async () => {
+  const { HomeFile } = await load_home_file()
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  const device: DeviceRecord = { digest: sha('kept'), name: 'iPad', paired_ms: 10, seen_ms: 10 }
+  const other: DeviceRecord = { digest: sha('other'), name: 'iPhone', paired_ms: 20, seen_ms: 20 }
+  const temporary = path.join(data_dir, 'devices.registry.tmp')
+  try {
+    store.device_add(device)
+    fs.mkdirSync(temporary)
+    const blocker = sqlite_open(store.file)
+    try {
+      blocker.exec(`CREATE TRIGGER stop_home_rollback BEFORE INSERT ON devices
+        BEGIN SELECT RAISE(ABORT, 'storage fault'); END`)
+    } finally {
+      blocker.close()
+    }
+    let failure: unknown = null
+    try {
+      store.device_remove(device.digest)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(StorageError)
+    expect((failure as Error).message).toBe('Cannot restore the home file. Restart Yink.')
+    fs.rmdirSync(temporary)
+    const repaired = sqlite_open(store.file)
+    try {
+      repaired.exec('DROP TRIGGER stop_home_rollback')
+    } finally {
+      repaired.close()
+    }
+
+    const refused = (run: () => unknown) => {
+      let error: unknown = null
+      try {
+        run()
+      } catch (caught) {
+        error = caught
+      }
+      expect(error).toBe(failure)
+    }
+    refused(() => store.devices_list())
+    refused(() => store.device_add(other))
+    refused(() => store.device_rename(device.digest, 'Desk'))
+    refused(() => store.device_seen(device.digest, 30))
+    refused(() => store.device_remove(device.digest))
+    refused(() => store.devices_clear())
+    refused(() => store.ports_list())
+    refused(() => store.port_owe(sample_way(), 1))
+    refused(() => store.port_confirm(1, 50_000, []))
+    refused(() => store.port_touch(1, 50_000, 1))
+    refused(() => store.port_release(1))
+    refused(() => store.setting_get('profile_name'))
+    refused(() => store.settings_all())
+    refused(() => store.setting_set('profile_name', 'Maya'))
+    refused(() => store.setting_delete('profile_name'))
+    expect(() => store.close()).not.toThrow()
+    expect(() => store.close()).not.toThrow()
+  } finally {
+    try { store.close() } catch {}
+    fs.rmSync(temporary, { recursive: true, force: true })
+  }
+
+  const reopened = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(reopened.devices_list()).toEqual([device])
+  } finally {
+    reopened.close()
+  }
+})
