@@ -197,7 +197,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
       command: help_of(command),
     })
   }
-  const unnoted = options.binding ? note_missing(options, command) : null
+  const unnoted = options.binding !== undefined ? note_missing(options, command) : null
   if (unnoted !== null) return unnoted
 
   const daemon = await daemon_find()
@@ -208,7 +208,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
     ...machine_headers(),
     ...generation_headers(daemon.generation),
   }
-  if (options.binding) {
+  if (options.binding !== undefined) {
     const binding = binding_load(options.binding, command)
     if ('kind' in binding) return binding
     query = `${path_todos}?${board_query(binding.session)}`
