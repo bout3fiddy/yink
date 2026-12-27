@@ -31,6 +31,10 @@ const unplain_name_pattern =
 const invisible_name_pattern =
   /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 
+// Lone surrogates are half a sign: no file writes them as they are, so a name given now must
+// hold none, while a name already stored keeps what it held.
+const half_sign_name_pattern = /\p{Cs}/u
+
 export const text_shows_words = (text: string): boolean =>
   text.replace(invisible_name_pattern, '').length > 0
 
@@ -66,6 +70,13 @@ export function board_name_blank(value: unknown, length_max: number): boolean {
     name_plain(value, length_max) === value &&
     board_name_clean(value, length_max) === null
   )
+}
+
+// A name somebody gives now, for a board, a project or an agent: a clean name holding no half a
+// sign, or null when it cannot be a name.
+export const board_name_given = (value: unknown, length_max: number): string | null => {
+  if (typeof value === 'string' && half_sign_name_pattern.test(value)) return null
+  return board_name_clean(value, length_max)
 }
 
 export function board_draw_path(id: string): string {

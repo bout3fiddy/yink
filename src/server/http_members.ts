@@ -1,4 +1,4 @@
-import { member_id_valid, member_label_valid } from '../shared/board_member'
+import { member_id_valid, member_label_given } from '../shared/board_member'
 import { credential_pattern } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
 import type { BoardRegistry } from './board_registry'
@@ -29,8 +29,8 @@ export async function membership_route(
   if (
     !value ||
     (!adds && !removes && action !== 'list') ||
-    (adds && !member_label_valid(label)) ||
-    (carries && (action !== 'join' || !member_label_valid(chat) || chat === label)) ||
+    (adds && !member_label_given(label)) ||
+    (carries && (action !== 'join' || !member_label_given(chat) || chat === label)) ||
     (removes &&
       (!member_id_valid(remove) ||
         typeof revision !== 'string' ||

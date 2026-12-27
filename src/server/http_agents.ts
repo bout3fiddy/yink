@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
-import { member_label_valid } from '../shared/board_member'
+import { member_label_given, member_label_valid } from '../shared/board_member'
 import {
   agents_config_path,
   agents_max,
@@ -356,7 +356,7 @@ export async function agent_start_route(
   }
 
   // A chat carried on is named by the id of the agent that began it.
-  if (chat !== undefined && !member_label_valid(chat)) {
+  if (chat !== undefined && !member_label_given(chat)) {
     return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
 

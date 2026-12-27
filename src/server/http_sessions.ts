@@ -9,7 +9,7 @@ import { assert } from '../shared/assert'
 import { initial_member, type BoardMember } from '../shared/board_member'
 import { board_news, type BoardNews } from '../shared/board_news'
 import { project_id_pattern } from '../shared/board_project'
-import { board_id_pattern, board_name_clean } from '../shared/board_session'
+import { board_id_pattern, board_name_given } from '../shared/board_session'
 import {
   board_name_length_max,
   board_sessions_count_max,
@@ -153,7 +153,7 @@ export async function session_create_route(
 
   const value = object_read(body.value)
   const name_input = value?.name ?? null
-  const name = name_input === null ? null : board_name_clean(name_input, board_name_length_max)
+  const name = name_input === null ? null : board_name_given(name_input, board_name_length_max)
 
   if (value === null || (name_input !== null && name === null)) {
     return json_error(400, 'invalid_name', name_problem)
@@ -197,7 +197,7 @@ export async function session_rename_route(
     return json_error(400, 'malformed_session', 'Name the board with a session id.')
   }
 
-  const name = board_name_clean(value?.name, board_name_length_max)
+  const name = board_name_given(value?.name, board_name_length_max)
 
   if (name === null) return json_error(400, 'invalid_name', name_problem)
 

@@ -1,5 +1,5 @@
 import { assert } from './assert'
-import { board_name_clean } from './board_session'
+import { board_name_clean, board_name_given } from './board_session'
 
 // An agent that carries on a chat another agent began names that chat, by the id of the agent
 // that began it. An agent that began its own chat names none: its chat is its own id, so an agent
@@ -11,6 +11,8 @@ export const member_id_valid = (id: unknown): id is string =>
   typeof id === 'string' && (id === 'initial' || /^m-[0-9a-f]{16}-[1-9]\d{0,15}$/.test(id))
 export const member_label_valid = (label: unknown): label is string =>
   typeof label === 'string' && board_name_clean(label, 64) === label
+export const member_label_given = (label: unknown): label is string =>
+  typeof label === 'string' && board_name_given(label, 64) === label
 export const member_valid = (value: unknown): value is BoardMember => {
   const member = value as Partial<BoardMember> | null
   const carries = member?.chat !== undefined

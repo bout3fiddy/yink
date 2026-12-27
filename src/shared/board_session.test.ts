@@ -31,3 +31,65 @@ test('a name of only combining marks is not a name', () => {
     '\u0928\u092e\u0938\u094d\u0924\u0947',
   )
 })
+
+// The name gate at its boundary: the routes that make and rename boards and projects refuse a
+// name holding half a sign, which no file writes as it is, while ordinary emoji is still taken.
+test('a board or project cannot be given a name holding half a sign', async () => {
+  const { path_projects, path_projects_rename, path_sessions, path_sessions_rename } =
+    await import('./constants')
+  const { time_real } = await import('./time')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { projects_route } = await import('../server/http_projects')
+  const { session_create_route, session_rename_route } = await import('../server/http_sessions')
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const post = async (path: string, body: Record<string, unknown>): Promise<Response> => {
+    const text = JSON.stringify(body)
+    const request = new Request(`http://127.0.0.1${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(text)),
+      },
+      body: text,
+    })
+    if (path === path_sessions) return session_create_route(request, registry)
+    if (path === path_sessions_rename) return session_rename_route(request, registry)
+    return projects_route(request, registry)
+  }
+  const said = async (response: Response) =>
+    ((await response.json()) as { code?: string }).code
+
+  try {
+    const held = await post(path_sessions, { name: 'Ledger' })
+    expect(held.status).toBe(200)
+    const id = ((await held.json()) as { session: { id: string } }).session.id
+
+    const half = 'Ledger\ud800approved'
+    const created = await post(path_sessions, { name: half })
+    expect(created.status).toBe(400)
+    expect(await said(created)).toBe('invalid_name')
+
+    const renamed = await post(path_sessions_rename, { session: id, name: half })
+    expect(renamed.status).toBe(400)
+    expect(await said(renamed)).toBe('invalid_name')
+    expect((await post(path_sessions_rename, { session: id, name: '\ud83d' })).status).toBe(400)
+
+    const project = await post(path_projects, { name: 'Ledger', parent: null })
+    expect(project.status).toBe(200)
+    const project_id = ((await project.json()) as { project: { id: string } }).project.id
+    const filed = await post(path_projects, { name: half, parent: null })
+    expect(filed.status).toBe(400)
+    expect(await said(filed)).toBe('invalid_name')
+    const renamed_back = await post(path_projects_rename, { project: project_id, name: half })
+    expect(renamed_back.status).toBe(400)
+
+    const emoji = 'Plan \u{1f469}\u200d\u{1f4bb}'
+    const renamed_to_emoji = await post(path_sessions_rename, { session: id, name: emoji })
+    expect(renamed_to_emoji.status).toBe(200)
+    const renamed_project = await post(path_projects_rename, { project: project_id, name: emoji })
+    expect(renamed_project.status).toBe(200)
+  } finally {
+    registry.destroy()
+  }
+})

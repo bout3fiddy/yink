@@ -6,7 +6,7 @@
 import { origin_own } from './http_origin'
 import { assert } from '../shared/assert'
 import { project_id_pattern } from '../shared/board_project'
-import { board_id_pattern, board_name_clean } from '../shared/board_session'
+import { board_id_pattern, board_name_given } from '../shared/board_session'
 import {
   board_name_length_max,
   board_order_request_size_bytes_max,
@@ -97,7 +97,7 @@ export async function projects_route(request: Request, registry: BoardRegistry):
 
 // `{"name": "...", "parent": id | null}`, the parent left out for a project at the top.
 function create(fields: Record<string, unknown>, registry: BoardRegistry): Response {
-  const name = board_name_clean(fields.name, board_name_length_max)
+  const name = board_name_given(fields.name, board_name_length_max)
   const parent = fields.parent ?? null
 
   if (name === null) return json_error(400, 'invalid_name', name_problem)
@@ -124,7 +124,7 @@ function create(fields: Record<string, unknown>, registry: BoardRegistry): Respo
 }
 
 function rename(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
-  const name = board_name_clean(fields.name, board_name_length_max)
+  const name = board_name_given(fields.name, board_name_length_max)
 
   if (name === null) return json_error(400, 'invalid_name', name_problem)
 
