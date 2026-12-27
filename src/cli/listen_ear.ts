@@ -30,6 +30,8 @@ import { binding_headers } from './whiteboard_scope'
 
 // A long recording on a cold transcriber. Past it the line goes out without words.
 export const transcriber_timeout_ms = 60_000
+const told_tries_max = 6
+const told_rest_ms = 500
 const transcript_bytes_max = 64 * 1024
 const extensions: Record<string, string> = {
   'audio/webm': 'webm',
@@ -291,8 +293,12 @@ export function ear_open(
   const told = async (event: string, state: string, heard?: string) => {
     const body = JSON.stringify({ event, state, heard })
     const route = `${whiteboard_path}ack${query}`
-    const answer = await api_request(port, route, body, binding_headers(binding), signal)
-    return answer.kind === 'answer' && answer.status === 200
+    for (let attempt = 1; ; attempt += 1) {
+      const answer = await api_request(port, route, body, binding_headers(binding), signal)
+      if (answer.kind === 'answer') return answer.status === 200
+      if (signal.aborted || attempt === told_tries_max) return false
+      await rested(told_rest_ms * attempt, signal)
+    }
   }
 
   return async (line) => {

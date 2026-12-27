@@ -173,3 +173,63 @@ test('a transcript reaches the agent only when the board kept it', async () => {
     registry.close()
   }
 })
+
+test('what was heard survives a dropped ack and the board keeps it', async () => {
+  const { createServer } = await import('node:http')
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const { whiteboard_path } = await import('../shared/whiteboard')
+  const { ear_open } = await import('./listen_ear')
+  const { registry, session, binding, board, server, port } = await ear_board()
+  const controller = new AbortController()
+  let drop = true
+  let proxy_port = 0
+  const proxy = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    const body = Buffer.concat(chunks)
+    if (drop && body.toString('utf8').includes('"heard"')) {
+      drop = false
+      req.socket.destroy()
+      return
+    }
+    const upstream = await fetch(`http://127.0.0.1:${port}${req.url}`, {
+      method: req.method,
+      headers: req.headers as Record<string, string>,
+      ...(req.method === 'GET' ? {} : { body }),
+    })
+    res.statusCode = upstream.status
+    upstream.headers.forEach((value, name) => res.setHeader(name, value))
+    res.end(Buffer.from(await upstream.arrayBuffer()))
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  const address = proxy.address()
+  if (address === null || typeof address === 'string') throw Error('no port')
+  proxy_port = address.port
+  const audio = Buffer.from('1a45dfa3' + '01'.repeat(64), 'hex').toString('base64')
+  const body = JSON.stringify({
+    voice: { session, type: 'audio/webm', seconds: 2.5, audio },
+    kind: 'sketch_notify',
+    include_sketch: false,
+    request_id: '00000000-0000-7100-8000-000000000001',
+  })
+  const url = `http://127.0.0.1:${port}${whiteboard_path}event/voice?session=${session}`
+  const reply = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  })
+  const sent = (await reply.json()) as { id: string }
+  const event = board.events.stream_next(new Set())!
+  const line = request_line(request_frame(session, binding.owner, event), binding)!
+  try {
+    const ear = ear_open(binding, proxy_port, async () => 'kept words', controller.signal)
+    const heard = JSON.parse(await ear(line)) as { transcript?: string }
+    expect(heard.transcript).toBe('kept words')
+    expect(board.events.outstanding().find((item) => item.id === sent.id)?.heard).toBe('kept words')
+  } finally {
+    controller.abort()
+    await new Promise<void>((resolve) => proxy.close(() => resolve()))
+    server.stop(true)
+    registry.close()
+  }
+})
