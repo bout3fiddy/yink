@@ -45,6 +45,7 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
     | { phase: 'serving'; server: Server<unknown> }
     | { phase: 'running'; server: Server<unknown>; origin: string; client: RelayClient }
   let startup: Startup = { phase: 'looking' }
+  let refused_why: string | null = null
 
   const look = async () => {
     assert(!('server' in startup), 'a handshake server opens once')
@@ -56,6 +57,9 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
     const identity = identity_read(deps.directory)
 
     if (handshake === null || identity === null || 'refused' in identity) {
+      const why = identity !== null && 'refused' in identity ? identity.refused : null
+      if (why !== null && why !== refused_why) deps.log(`handshake: ${why}`)
+      refused_why = why
       startup = { phase: identity === null ? 'waiting' : 'backoff' }
       const delay = startup.phase === 'waiting' ? look_again_ms : ask_again_ms
       deps.time.timeout_set(look, delay, true)
