@@ -31,7 +31,7 @@ const no_chats: readonly string[] = []
 
 export function WorkflowChat({ workflow, why, sheet, back, open_board, typed }: Props) {
   const board = workflow.board
-  const known = use_linked_known(board)
+  const known = use_linked_known(sheet.open ? board : null)
   const [linked, linked_asking] = [known === true, known === null]
   const chats = workflow.chats ?? no_chats
   const where = { session: board, online: true, editor: null, viewing: sheet.open }
