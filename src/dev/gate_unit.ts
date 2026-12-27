@@ -52,7 +52,15 @@ type Lane =
   | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'board_wake' | 'cli_other'
   | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest_a' | 'rest_b' | 'timed'
 
-function lane(file: string, index: number): Lane {
+// By its name and not its place: a new file moves no other into another group, where what one
+// test leaves behind meets a test it never met before (2026-12-27).
+function half(file: string): 'a' | 'b' {
+  let sum = 0
+  for (const letter of file) sum += letter.charCodeAt(0)
+  return sum % 2 === 0 ? 'a' : 'b'
+}
+
+function lane(file: string): Lane {
   if (file === 'src/server/canvas_push.test.ts') return 'timed'
   if (file === 'src/cli/cli.test.ts') return 'cli'
   if (file === 'src/cli/cli_board.test.ts') return 'cli_board'
@@ -62,12 +70,12 @@ function lane(file: string, index: number): Lane {
     file === 'src/relay/relay_simulation.test.ts') return 'transport'
   if (file.startsWith('src/cli/')) return 'cli_other'
   if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) {
-    return index % 2 === 0 ? 'server_a' : 'server_b'
+    return `server_${half(file)}`
   }
   if (file.startsWith('src/client/')) {
-    return index % 2 === 0 ? 'client_a' : 'client_b'
+    return `client_${half(file)}`
   }
-  return index % 2 === 0 ? 'rest_a' : 'rest_b'
+  return `rest_${half(file)}`
 }
 
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' | 'mac' = 'all') {
@@ -76,13 +84,12 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
     server_a: [], server_b: [], client_a: [], client_b: [], rest_a: [], rest_b: [], timed: [],
   }
   const completed = new Set<string>(phase === 'all' ? [] : quick_files)
-  let split = 0
   for (const file of files) {
     if (!unit_file(file)) continue
     if (completed.delete(file)) continue
     if (phase !== 'all' && sim_unit_set.has(file)) continue
     if (phase === 'mac' && !mac_unit_file(file)) continue
-    groups[lane(file, split++)].push('./' + file)
+    groups[lane(file)].push('./' + file)
   }
   if (completed.size) throw new Error('Missing quick tests ' + [...completed].join(', '))
   return Object.values(groups)
