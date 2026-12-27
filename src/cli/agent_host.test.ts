@@ -524,3 +524,82 @@ test('an answer the board refuses while storage is busy is sent again', async ()
     child.kill('SIGKILL')
   }
 }, 120_000)
+function crossed_fake(ask: string): string {
+  return [`#!${process.execPath}`, "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    "const sid = '77777777-7777-4777-8777-777777777777'",
+    'const print = (value) => console.log(JSON.stringify({ ...value, session_id: sid }))',
+    "const control = (request_id, command) => print({ type: 'control_request', request_id,",
+    "request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } })",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line)', "if (m.type === 'control_response') {",
+    "if (m.response.response.behavior === 'allow')",
+    "print({ type: 'result', subtype: 'success', result: 'Allowed.' }); continue }",
+    "if (m.type !== 'user') continue",
+    "print({ type: 'user', isReplay: true, uuid: m.uuid })",
+    "const text = m.message.content.map((part) => part.text ?? '').join(' ')",
+    "if (text.includes('Choose')) {",
+    "print({ type: 'result', subtype: 'success', result: 'Wren' }); continue }",
+    `while (!fs.existsSync(${JSON.stringify(ask)})) await Bun.sleep(10)`,
+    "control('first', 'first-command'); control('second', 'second-command')", '}',
+  ].join('\n') }
+test('the shown question answer releases a turn when asks cross', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Crossed')).session.id as string
+  const at = (name: string) => path.join(board.dir, name), ask = at('ask')
+  fs.writeFileSync(at('claude'), crossed_fake(ask), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true }); fs.writeFileSync(
+    at('tldraw-sync/agents.toml'), '[Claude]\nstart="claude"\npermissions="ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    expect(await until(async () => (await board.run('whiteboard-members', '--session', session))
+      .listening?.length === 1)).toBe(true)
+    let posts = 0, release = () => {}
+    const done = new Promise<void>((resolve) => { release = resolve }), root = board.origin
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0,
+      async fetch(request) {
+        const url = new URL(request.url), target = `${root}${url.pathname}${url.search}`
+        const body = request.method === 'GET' ? undefined : await request.text()
+        const forward = () => fetch(target, {
+          method: request.method, headers: request.headers, body })
+        if (url.pathname === '/api/status') {
+          const status = await (await fetch(target)).json() as Record<string, unknown>;
+          return Response.json({ ...status, port: proxy!.port })
+        }
+        if (url.pathname === '/api/whiteboard/question') {
+          const detail = (JSON.parse(body!) as { detail?: string }).detail
+          if (detail === 'first-command') await Promise.race([done, Bun.sleep(1_000)])
+          if (detail === 'first-command' || detail === 'second-command') {
+            const response = await forward(); posts += 1
+            if (detail === 'second-command') release()
+            return response
+          } }
+        return forward() } })
+    const file = at('server.json'), state = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(state), port: proxy.port }))
+    const id = '00000000-0001-7aaa-8000-000000000091'
+    expect((await fetch(`${root}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Run', include_sketch: false, request_id: id })
+    })).status).toBe(200)
+    type Item = { id: string; request_id?: string; state?: string; reply?: string | null;
+      question?: { key: string } }
+    const item = async () => ((await (await fetch(`${root}/api/whiteboard/chat?session=${session}`)
+    ).json()) as { items?: Item[] })
+      .items?.find((one) => one.request_id === id)
+    expect(await until(async () => /received|working/.test((await item())?.state ?? ''))).toBe(true)
+    fs.writeFileSync(ask, 'ask'); expect(await until(() => posts === 2)).toBe(true)
+    const shown = await item(), q = shown!.question!
+    expect((await fetch(`${root}/api/whiteboard/event/choose?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: shown!.id, key: q.key, choice: 1 }) })).status).toBe(200)
+    expect(await until(async () => (await item())?.reply === 'Allowed.', 3_000)).toBe(true)
+  } finally {
+    host.kill('SIGKILL'); await host.exited; proxy?.stop(true)
+  }
+}, 60_000)

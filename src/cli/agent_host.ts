@@ -607,6 +607,7 @@ class AgentHost {
   private reading: ReturnType<typeof saved_run> | null = null
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
+  private readonly question_posts = new Map<string, Promise<void>>()
   private readonly hydrating = new Map<string, Hydration>()
   private thinker: Thinker = { phase: 'cold', resume: null }
   // How much the agent has left, as its program says, and what the board was last told of it.
@@ -1602,24 +1603,33 @@ class AgentHost {
     this.questions.set(action.key, question)
     this.thinker_pace()
     for (const lane of this.lanes()) this.lane_pace(lane)
-    if (action.kind === 'unsure') {
-      await this.acks.get(event)
+    const prior = this.question_posts.get(event) ?? Promise.resolve()
+    const sent = prior.then(async () => {
+      if (action.kind === 'unsure') {
+        await this.acks.get(event)
+        if (this.ending || this.questions.get(action.key) !== question) return
+      }
+      const status = await this.host_post('question', { event, ...asked })
+
+      // A replacement or choice may arrive before the POST response.
       if (this.ending || this.questions.get(action.key) !== question) return
+
+      assert(question.phase === 'posting', 'only an outstanding question receives a status')
+
+      if (status === 200) question.phase = 'waiting'
+      else if (action.kind === 'unsure') question.phase = 'retry'
+      else {
+        this.log(`question refused ${status}`)
+        this.questions.delete(action.key)
+        this.question_answered(action.key, false)
+      }
+    })
+    this.question_posts.set(event, sent)
+    const settled = () => {
+      if (this.question_posts.get(event) === sent) this.question_posts.delete(event)
     }
-    const status = await this.host_post('question', { event, ...asked })
-
-    // A replacement or choice may arrive before the POST response.
-    if (this.ending || this.questions.get(action.key) !== question) return
-
-    assert(question.phase === 'posting', 'only an outstanding question receives a status')
-
-    if (status === 200) question.phase = 'waiting'
-    else if (action.kind === 'unsure') question.phase = 'retry'
-    else {
-      this.log(`question refused ${status}`)
-      this.questions.delete(action.key)
-      this.question_answered(action.key, false)
-    }
+    sent.then(settled, settled)
+    await sent
   }
 
   // Questions on a request the board no longer asks them on: when it ends, is stopped, or takes
