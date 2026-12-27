@@ -357,3 +357,23 @@ test('a code that has ended stays ended', () => {
   expect(at_ms(1_000_000 - 60_000).pair(code)).toBeNull()
   expect(at_ms(1_000_000 - 60_000).admitted().codes).toEqual([])
 })
+
+test('a name given now holds no half a sign, while a stored one keeps it', () => {
+  const disk = new SimulatedDisk()
+  const { devices, at_ms } = registry_timed(disk)
+  const half = 'Kitchen\ud800iPad'
+  const token = pair(at_ms(1000), half)
+  const this_name = () => devices.list(token).find((device) => device.this)!.name
+
+  expect(this_name()).toBe('Device')
+  expect(devices.name(token, `${half}\ud83d`)).toBe(false)
+  expect(devices.name(token, '   ')).toBe(false)
+  expect(this_name()).toBe('Device')
+  expect(devices.name(token, 'Plan \u{1f469}\u200d\u{1f4bb}')).toBe(true)
+  expect(this_name()).toBe('Plan \u{1f469}\u200d\u{1f4bb}')
+  expect(Devices.open(disk).list(token).find((device) => device.this)!.name).toBe(this_name())
+
+  const held = new SimulatedDisk()
+  registry_write(held, [{ digest: sha('b'.repeat(64)), name: half, paired_ms: 500, seen_ms: 500 }])
+  expect(Devices.open(held).list(null).map((device) => device.name)).toEqual([half])
+})

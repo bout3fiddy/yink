@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
 import type { DeviceStore } from './home_file'
 import { time_real, type Time } from '../shared/time'
-import { board_name_blank, board_name_clean } from '../shared/board_session'
+import { board_name_blank, board_name_clean, board_name_given } from '../shared/board_session'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export const device_code_ms = 10 * 60_000
@@ -219,7 +219,7 @@ export class Devices {
     assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
 
     const token = randomBytes(32).toString('hex')
-    const name = board_name_clean(guess, device_name_length_max) ?? name_unknown
+    const name = board_name_given(guess, device_name_length_max) ?? name_unknown
     const at_ms = Math.floor(this.time.now_ms())
     const elapsed = this.time.elapsed_ms()
     const device = {
@@ -277,7 +277,7 @@ export class Devices {
   // A device names itself: the token it shows picks the entry, so it can name no other.
   name(token: string | null, name: unknown): boolean {
     const device = this.find(token)
-    const cleaned = board_name_clean(name, device_name_length_max)
+    const cleaned = board_name_given(name, device_name_length_max)
 
     if (device === null || cleaned === null) return false
 
