@@ -34,7 +34,7 @@ function page_open() {
     activeElement: null,
     visibilityState: 'visible',
     documentElement: { dataset: { boardGeneration: 'n1' } },
-    querySelector: () => ({ content: '/assets/one.js' }),
+    querySelector: (): { content: string } | null => ({ content: '/assets/one.js' }),
   })
   class Nothing {}
   const values = [window, document, { serviceWorker: workers }, Nothing, Nothing, Nothing]
@@ -45,10 +45,16 @@ function page_open() {
     touch: () => window.dispatchEvent(new Event('pointerdown')),
     tell: (board_page: string) =>
       workers.dispatchEvent(Object.assign(new Event('message'), { data: { board_page } })),
-    close: () => names.forEach((name, at) => {
-      if (before[at]) Object.defineProperty(globalThis, name, before[at])
-      else delete (globalThis as Record<string, unknown>)[name]
-    }),
+    // The module keeps asking for the page installed last. One with no build of its own asks
+    // nothing, or a later test in this process would start a timer that outlives its page.
+    close: () => {
+      document.querySelector = () => null
+      kept_page_install()
+      names.forEach((name, at) => {
+        if (before[at]) Object.defineProperty(globalThis, name, before[at])
+        else delete (globalThis as Record<string, unknown>)[name]
+      })
+    },
   }
 }
 

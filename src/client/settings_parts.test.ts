@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { browser_install, root_container } from './todo_sheet.test'
-import { kept_page_install } from './kept_page'
 import { KeptField } from './settings_parts'
 
 test('words typed in a field before its view closes are still kept', async () => {
@@ -37,8 +36,6 @@ test('words typed in a field before its view closes are still kept', async () =>
     await act(async () => {})
     expect(posted).toEqual([['new words', 'old words']])
   } finally {
-    Object.assign(env.doc.documentElement, { dataset: {} })
-    kept_page_install()
     env.restore()
   }
 })
