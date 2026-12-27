@@ -1267,3 +1267,67 @@ test('a home file from a newer layout is refused without touching it', async () 
   expect(fs.readFileSync(file)).toEqual(before)
   expect(profile_read(home, dir)).toBe('Maya')
 })
+
+test('imported files are synced so a power cut keeps the owner name', async () => {
+  const { HomeFile } = await load_home_file()
+  const profile = path.join(home_dir, 'profile.json')
+  const originals = {
+    openSync: fs.openSync, closeSync: fs.closeSync, fsyncSync: fs.fsyncSync,
+    renameSync: fs.renameSync,
+  }
+  const changed = fs as unknown as Record<string, unknown>
+  const fds = new Map<number, string>()
+  const synced = new Set<string>()
+  const renamed = new Map<string, string>()
+  const at = (name: unknown) => (typeof name === 'string' ? path.resolve(name) : '')
+  try {
+    fs.writeFileSync(profile, JSON.stringify({ name: 'Maya Lin' }) + '\n')
+    changed.openSync = (file: unknown, ...rest: unknown[]) => {
+      const fd = (originals.openSync as (...args: unknown[]) => number)(file, ...rest)
+      const name = at(file)
+      if (name) fds.set(fd, name)
+      return fd
+    }
+    changed.closeSync = (fd: number) => {
+      try {
+        return originals.closeSync(fd)
+      } finally {
+        fds.delete(fd)
+      }
+    }
+    changed.fsyncSync = (fd: number) => {
+      const name = fds.get(fd)
+      const result = originals.fsyncSync(fd)
+      if (name && fs.statSync(name).isDirectory()) {
+        for (const [to, from] of renamed) {
+          if (path.dirname(to) === name && synced.has(from)) synced.add(to)
+        }
+      } else if (name) synced.add(name)
+      return result
+    }
+    changed.renameSync = (from: unknown, to: unknown) => {
+      const result = originals.renameSync(from as string, to as string)
+      renamed.set(at(to), at(from))
+      return result
+    }
+    const first = HomeFile.open(data_dir, { home: home_dir })
+    try {
+      expect(first.setting_get('profile_name')).toBe('Maya Lin')
+    } finally {
+      first.close()
+    }
+    if (!synced.has(profile)) fs.truncateSync(profile, 0)
+    const reopened = HomeFile.open(data_dir, { home: home_dir })
+    try {
+      expect(reopened.setting_get('profile_name')).toBe('Maya Lin')
+      expect(profile_read(home_dir, reopened)).toBe('Maya Lin')
+    } finally {
+      reopened.close()
+    }
+  } finally {
+    changed.openSync = originals.openSync
+    changed.closeSync = originals.closeSync
+    changed.fsyncSync = originals.fsyncSync
+    changed.renameSync = originals.renameSync
+  }
+})

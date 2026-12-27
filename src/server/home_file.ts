@@ -241,6 +241,7 @@ export class HomeFile {
         const decoded = bytes && envelope_decode(bytes, 'agents')
         data = { name, value: decoded?.ok ? text(decoded.envelope.payload) : null }
       }
+      if (bytes !== null && bytes.length > 0) mirror_write(directory, name, bytes)
       changes.push({ data, stamp })
     }
     assert(changes.length <= home_mirrors.length, 'each domain imports at most once')
