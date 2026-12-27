@@ -67,6 +67,9 @@ export const board_title_length_max = 60
 // A create or rename request names one board; anything larger is not one.
 export const session_request_size_bytes_max = 1024
 
+// An order names every board of one place, in the order to keep them in.
+export const board_order_request_size_bytes_max = 1300
+
 // How often a page asks for the list of boards, for names set elsewhere.
 export const board_sessions_poll_interval_ms = 3000
 
@@ -218,3 +221,7 @@ assert(
   'connections across every board stay a personal handful',
 )
 assert(Number.isSafeInteger(restart_clock_jump * 1_000_000), 'a million restarts stay exact')
+assert(
+  board_order_request_size_bytes_max >= board_sessions_count_max * 19 + 40,
+  'an order request names a full place',
+)

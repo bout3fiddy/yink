@@ -963,3 +963,10 @@ const repaired = known.findIndex((one) =>
   one.words.startsWith('What the person asks right after they stopped a request'),
 )
 if (repaired >= 0) (known as Known[]).splice(repaired, 1)
+
+// The order of a place is changed from a body of its own bound, a bound above
+// the 1024 bytes that once refused it: the finding is taken out as repaired.
+const ordered = known.findIndex((one) =>
+  one.words.startsWith('Some 52 boards or more in one place cannot be put in order'),
+)
+if (ordered >= 0) (known as Known[]).splice(ordered, 1)

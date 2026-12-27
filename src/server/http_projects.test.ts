@@ -157,3 +157,16 @@ test('a malformed or unknown project request is refused and changes nothing', as
   expect((await fetch(`${origin}/api/projects`)).status).toBe(405)
   expect(await listed()).toEqual(before)
 })
+
+test('a full place of 64 boards can still be put in order', async () => {
+  for (let n = 0; n < 63; n += 1) {
+    const made = await post('/api/sessions', { name: `Board ${n}` })
+    expect(made.status).toBe(200)
+  }
+  const sessions = (await listed()).sessions as { id: string }[]
+  expect(sessions).toHaveLength(64)
+  const boards = sessions.map((one) => one.id).reverse()
+  const order = { project: null, boards }
+  expect((await post('/api/sessions/order', order)).status).toBe(200)
+  expect(await json(await post('/api/sessions/order', order))).toEqual(order)
+})

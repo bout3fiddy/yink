@@ -9,6 +9,7 @@ import { project_id_pattern } from '../shared/board_project'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import {
   board_name_length_max,
+  board_order_request_size_bytes_max,
   board_projects_count_max,
   board_sessions_count_max,
   project_depth_max,
@@ -57,7 +58,13 @@ export async function projects_route(request: Request, registry: BoardRegistry):
   }
 
   assert(request.method === 'POST', 'a project is only changed by a POST')
-  const body = await body_read(request, session_request_size_bytes_max)
+
+  // An order carries every board of a place; the rest name one board each.
+  const size_bytes_max =
+    pathname === path_sessions_order
+      ? board_order_request_size_bytes_max
+      : session_request_size_bytes_max
+  const body = await body_read(request, size_bytes_max)
 
   if (!body.ok) return body.response
 
