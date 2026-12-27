@@ -891,3 +891,15 @@ test('a workflow run names its workflow and keeps a turn apart from the person',
   })
   expect(core.in_hand()).toEqual([id(1)])
 })
+
+test('a fallback name is free on the board in any case', async () => {
+  const { member_label_valid } = await import('../shared/board_member')
+  const all = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss', 'Agent']
+  const name = HostCore.name_fallback(all)
+  expect(member_label_valid(name)).toBe(true)
+  expect(all.map((label) => label.toLowerCase())).not.toContain(name.toLowerCase())
+  expect(HostCore.name_fallback(['FENNEL', 'wren', 'Juniper'])).toBe('Pip')
+  const next = HostCore.name_fallback([...all, name])
+  expect(next.toLowerCase()).not.toBe(name.toLowerCase())
+  expect(all.map((label) => label.toLowerCase())).not.toContain(next.toLowerCase())
+})

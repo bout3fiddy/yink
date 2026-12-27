@@ -1051,7 +1051,8 @@ class AgentHost {
     this.admission = { phase: 'joining' }
     this.core.naming_done()
     this.thinker_pace()
-    const usable = chosen !== '' && !taken.includes(chosen)
+    const usable = chosen !== '' &&
+      !taken.some((label) => label.toLowerCase() === chosen.toLowerCase())
     return usable ? chosen : HostCore.name_fallback(taken)
   }
 
@@ -1059,6 +1060,7 @@ class AgentHost {
     assert(this.admission.phase === 'joining', 'choose a name before joining')
     const { session } = this.place
     const until_ms = Date.now() + start_wait_ms_max
+    const tried = [...taken]
     let name = first
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -1087,7 +1089,8 @@ class AgentHost {
 
       if (joined.code !== 'invalid_label') return null
 
-      name = HostCore.name_fallback([...taken, name])
+      tried.push(name)
+      name = HostCore.name_fallback(tried)
     }
 
     return null

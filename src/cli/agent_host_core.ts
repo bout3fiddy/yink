@@ -357,7 +357,13 @@ export class HostCore {
 
   // A name for when the agent gave none that can be shown.
   static name_fallback(taken: readonly string[]): string {
-    const name = names_fallback.find((candidate) => !taken.includes(candidate)) ?? 'Agent'
+    const held = new Set(taken.map((label) => label.toLowerCase()))
+    const free = (name: string) => !held.has(name.toLowerCase())
+    let name = names_fallback.find(free)
+    const base = names_fallback[0]!
+    for (let n = 2; name === undefined; n++) {
+      if (free(`${base}${n}`)) name = `${base}${n}`
+    }
     assert(member_label_valid(name), 'a fallback name can be shown')
     return name
   }
