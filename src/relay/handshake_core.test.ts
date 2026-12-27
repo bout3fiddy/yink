@@ -579,3 +579,34 @@ test('a build says it meets its devices with a plain yes, or not at all', () => 
   expect(sent(true)).toEqual([{ type: frame.app, id: 0, app, generation, direct: true }])
   expect(sent(false)).toEqual([{ type: frame.app, id: 0, app, generation }])
 })
+
+test('a direct Mac reconnecting carries no board traffic before naming its build', () => {
+  const handshake = new HandshakeCore(own)
+  handshake.restore([], false, null)
+  handshake.mac_open()
+  const build = frame_encode({ type: frame.app, id: 0, app, generation, direct: true })
+  handshake.from_mac(build)
+
+  handshake.mac_closed()
+  handshake.mac_open()
+  expect(handshake.app_running).toBeNull()
+  expect(handshake.visit(visit('/draw'))).toEqual({ refused: mac_outdated })
+  expect(handshake.visit(visit('/api/status?session=aaaaaaaaaa000001'))).toEqual({
+    refused: not_carried,
+  })
+  const live = visit('/sync?session=aaaaaaaaaa000001', [], { websocket: true, origin: own })
+  expect(handshake.visit(live)).toEqual({ refused: not_carried })
+
+  const meeting = visit('/api/direct', [], { method: 'POST', body: true, origin: own })
+  const carried = handshake.visit(meeting)
+  expect('id' in carried).toBe(true)
+  if ('id' in carried) handshake.visitor_gone(carried.id)
+  handshake.from_mac(build)
+  expect(handshake.app_running).toEqual({ id: app, generation, direct: true })
+
+  const woken = new HandshakeCore(own, true)
+  woken.restore([], true, { app: null, epoch: 0 })
+  expect(woken.visit(visit('/api/status?session=aaaaaaaaaa000001'))).toEqual({
+    refused: not_carried,
+  })
+})

@@ -107,6 +107,7 @@ const accept_wait_ms = 15_000
 export class Door {
   private core: HandshakeCore | null = null
   private origin: string | null = null
+  private direct_seen = false
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
 
@@ -116,10 +117,11 @@ export class Door {
     private readonly time: Time = time_real,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
-    // Read only the origin before anything else runs, so a woken handshake server restores its
-    // sockets and advances its stream-id epoch without touching any device list.
+    // Read what survives without a Mac socket before anything else runs, so a woken handshake
+    // server restores its sockets and advances its stream-id epoch without any device list.
     void ctx.blockConcurrencyWhile(async () => {
       const origin = await ctx.storage.get<string>('origin')
+      this.direct_seen = (await ctx.storage.get<boolean>('direct')) === true
       this.origin = origin ?? null
       if (origin !== undefined) this.core_make(origin)
     })
@@ -133,7 +135,7 @@ export class Door {
 
   private core_make(origin: string): HandshakeCore {
     if (this.core !== null) return this.core
-    const core = new HandshakeCore(origin)
+    const core = new HandshakeCore(origin, this.direct_seen)
     const macs = this.open_sockets('mac')
     const state = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))
     if (macs.length > 0 && state === null) {
@@ -284,7 +286,10 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
-      return this.act(core.from_mac(message))
+      const kept = this.direct_seen
+      this.act(core.from_mac(message))
+      if (!kept && this.direct_seen) await this.ctx.storage.put('direct', true)
+      return
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
@@ -383,6 +388,7 @@ export class Door {
   // Kept on the Mac's socket so waking knows its build and advances its stream-id epoch.
   // If state cannot be persisted, close the Mac so the next wake cannot reuse an epoch.
   private mac_keep(core: HandshakeCore, state: MacState): void {
+    this.direct_seen ||= state.app?.direct === true
     const macs = this.open_sockets('mac')
     for (const ws of macs) {
       try {

@@ -117,7 +117,10 @@ export class HandshakeCore {
   private epoch = 0
   private seq = 0
 
-  constructor(private readonly own_origin: string) {
+  constructor(
+    private readonly own_origin: string,
+    private direct_seen = false,
+  ) {
     const https_origin = /^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin)
     assert(https_origin, 'the handshake server has its own origin')
   }
@@ -132,6 +135,7 @@ export class HandshakeCore {
   ): HandshakeAction[] {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
     assert(mac === (state !== null), 'a restored Mac has kept state')
+    this.direct_seen ||= state?.app?.direct === true
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0 && id <= 0xffff_ffff, 'a live connection has its id')
     }
@@ -223,7 +227,8 @@ export class HandshakeCore {
 
     // A Mac that meets its devices itself is asked for its board by them, never through here.
     const board = route === 'data' || route === 'live'
-    if (board && app?.direct === true && (v.websocket || !handshake_carries(v.method, v.path))) {
+    const direct = app?.direct === true || (app === null && this.direct_seen)
+    if (board && direct && (v.websocket || !handshake_carries(v.method, v.path))) {
       return { refused: not_carried }
     }
 
@@ -349,6 +354,7 @@ export class HandshakeCore {
     // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
       const direct = f.direct === true
+      this.direct_seen ||= direct
       const { app } = this.binding
       const same =
         app?.id === f.app &&
