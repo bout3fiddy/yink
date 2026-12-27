@@ -606,7 +606,7 @@ function Reply({ ask, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
 
   if (who === null && (only === null || to !== only)) return null
 
-  if (who !== null && to !== who) {
+  if (who !== null && !talk.joined.some((one) => one.label === who)) {
     return (
       <p className="ask-sheet__gone" role="status">
         {who} has left this chat

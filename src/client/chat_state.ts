@@ -43,6 +43,7 @@ import {
   chat_rooms,
   lane_addressed,
   lane_chat,
+  lane_named,
   lane_open,
   lane_words,
   reads_advanced,
@@ -1563,7 +1564,9 @@ export async function yes_from_afar(
   }
 
   const entries = thread_entries(chat.items ?? [], [], null, chat.messages, members, chat.asked)
-  const lane = lane_open(chat_rooms(entries, members, reads_none), members, who)
+  const member = who === null ? undefined : members.find((one) => one.label === who)
+  const chosen = member === undefined ? null : lane_named(members, member_chat(member))
+  const lane = lane_open(chat_rooms(entries, members, reads_none), members, chosen)
   const slot = slot_get(session, composer_chat(lane, members))
   const { open } = yes_chat(chat, composer_locals(slot.view.sent, null, false, ''), lane)
 
