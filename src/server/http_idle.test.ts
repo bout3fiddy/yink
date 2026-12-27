@@ -122,3 +122,54 @@ describe('idle_verdict_route', () => {
     second.unsub()
   })
 })
+
+test('a sleeping member keeps the same verdict when its board closes', async () => {
+  const { board_idle_close_ms } = await import('./board_registry')
+  const base_ms = Date.now()
+  const clock = { now: base_ms }
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'idle-closed-'))
+  const disk = disk_open(root)
+  const storage = session_storage(root)
+  let seq = 1
+  const reg = BoardRegistry.open({
+    time: {
+      ...time_real,
+      now_ms: () => clock.now,
+      elapsed_ms: () => clock.now,
+    },
+    disk,
+    ...storage,
+    id_create: () => String(seq++).padStart(16, '1'),
+  })
+  registry = reg
+  const key = machine_key(disk)
+  const created = reg.create('Asleep')
+  if (created.kind !== 'created') throw new Error('create failed')
+  const session = created.session.id
+
+  const members = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((label) => {
+    const rev = reg.membership_revision(key, session)
+    const added = reg.change_members(key, session, label, undefined, rev)
+    if (typeof added === 'string' || added.member === null) throw new Error(String(added))
+    return added.member
+  })
+  const target = members[5]!
+
+  answer_one(reg, session, target, base_ms)
+  reg.follow.apply({ kind: 'read', board: session, all: 0, writer: 'device-1234' })
+  for (const member of members) reg.asleep_set(session, member.id, true)
+
+  const open = (await (
+    await idle_verdict_route(reg, session, target.id, { warm_min: 1, kept_min: 1 })
+  ).json()) as IdleVerdict
+  expect(open).toMatchObject({ rank: 1, total: 6, unread: true, warm: true, kept: true })
+
+  clock.now = base_ms + board_idle_close_ms
+  expect(reg.boards_close_idle()).toEqual([])
+  expect(reg.board_open(session)).toBeNull()
+
+  const closed = (await (
+    await idle_verdict_route(reg, session, target.id, { warm_min: 1, kept_min: 1 })
+  ).json()) as IdleVerdict
+  expect(closed).toEqual(open)
+})

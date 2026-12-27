@@ -77,7 +77,10 @@ export function idle_verdict(
 
     const board = registry.board_open(listed.id)
     const viewers = board?.viewers_count() ?? 0
-    const { events, messages } = board?.events.chat() ?? { events: [], messages: [] }
+    const { events, messages } = registry.events_read(listed.id)?.chat() ?? {
+      events: [],
+      messages: [],
+    }
     const reads = track_reads ? follow.reads[listed.id] : undefined
 
     for (const member of active) {
