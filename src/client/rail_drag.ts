@@ -186,6 +186,15 @@ class Slide {
 
     if (press === null || press.pointer !== pointer) return
 
+    const { filing, reconcile } = this.wired.current
+    const lifted = reconcile === undefined ? filing : reconcile(filing)
+    const from = place_found(lifted, press.held)
+
+    if (from === null) {
+      this.end(false)
+      return
+    }
+
     try {
       this.nav.setPointerCapture(pointer)
     } catch {
@@ -194,12 +203,11 @@ class Slide {
     }
 
     press.phase = 'held'
-    const { filing } = this.wired.current
-    this.lifted = filing
-    this.from = place_of(filing, press.held)
-    this.at = this.from
+    this.lifted = lifted
+    this.from = from
+    this.at = from
     this.y = press.y
-    this.shown = { held: press.held, filing, target: null, rising: false }
+    this.shown = { held: press.held, filing: lifted, target: null, rising: false }
     this.show(this.shown, () => this.wired.current.menu(null))
     this.frame = window.requestAnimationFrame(() => this.step())
   }
@@ -574,7 +582,10 @@ function drag_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): 
   const rows = rows_of(nav).filter(
     (row) => row.element === own || !(section?.contains(row.element) ?? false),
   )
-  const from = place_of(wiring.filing, held)
+  const from = place_found(wiring.filing, held)
+
+  if (from === null) return
+
   const at = rows.findIndex((row) => row.element === own)
   assert(at >= 0, 'the focused one is a row of the list')
 

@@ -148,3 +148,47 @@ test('a lost lift does not stop the next press from moving a row', async () => {
     env.restore(); jest.useRealTimers()
   }
 })
+test('a hold on a row removed before it lifts quietly clears the press', async () => {
+  jest.useFakeTimers()
+  const env = browser_install()
+  const p = 'p'.repeat(16)
+  const box = { top: 0, bottom: 1000, left: 0, right: 100, width: 100, height: 1000 }
+  const nav = Object.assign(new EventTarget(), {
+    setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+    querySelectorAll: () => [], contains: () => true, clientTop: 0, scrollTop: 0,
+    getBoundingClientRect: () => box,
+  }) as unknown as HTMLElement
+  const with_project: Filing = {
+    projects: [{ id: p, name: 'P', created_at_ms: 0, boards: [] }],
+    loose: [a],
+  }
+  let current = with_project
+  const wiring = {
+    get filing() { return current }, stand: null, folded: () => false, unfold() {}, rise() {},
+    place() {}, menu() {},
+  } as any
+  let drag: Drag | null = null
+  function Harness() { drag = use_rail_drag(nav, wiring); return null }
+  const holder = env.doc.createElement('DIV'); env.doc.body.appendChild(holder)
+  const root = createRoot(holder as unknown as Element)
+  const aim = (selector: string, value: string): any => {
+    const target = { closest: (s: string) => s === selector ? target
+      : s === (selector === '.rail__link' ? '[data-board]' : '[data-project]')
+        ? { dataset: selector === '.rail__link' ? { board: value } : { project: value } } : null }
+    return target
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    nav.dispatchEvent(pointer('pointerdown', 20, aim('.rail__link', a)))
+    await act(async () => { current = { ...with_project, loose: [c] } })
+    await act(async () => { jest.advanceTimersByTime(350) })
+    expect(drag).toBeNull()
+    nav.dispatchEvent(pointer('pointerdown', 20, aim('.rail__project-open', p)))
+    await act(async () => { current = { projects: [], loose: [c] } })
+    await act(async () => { jest.advanceTimersByTime(350) })
+    expect(drag).toBeNull()
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    env.restore(); jest.useRealTimers()
+  }
+})
