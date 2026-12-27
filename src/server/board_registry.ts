@@ -721,6 +721,18 @@ export class BoardRegistry {
     return this.rosters.get(id)?.members.find((m) => m.id === owner) ?? null
   }
 
+  agent_lost(id: string, member: string): boolean {
+    assert(board_id_pattern.test(id), 'a lost agent is on a named board')
+    assert(member_id_valid(member), 'a lost agent is a member of the board')
+    if (member === 'initial' || !this.members(id).some((m) => m.id === member)) return false
+    const raw = this.environment.disk.read('whiteboard.key')
+    if (raw === null) return false
+    const key = new TextDecoder().decode(raw)
+    if (!credential_pattern.test(key) || this.find(id) === null) return false
+    const revision = this.membership_revision(key, id)
+    return typeof this.change_members(key, id, null, member, revision) !== 'string'
+  }
+
   member_owner(id: string, member: string) {
     if (member === 'initial') return this.owner(id)
 

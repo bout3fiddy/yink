@@ -648,7 +648,7 @@ export function workflow_agent_launch(
   session: string,
   thinking: WorkflowThinking | null,
   request_id: string,
-): 'launched' | string {
+): string | { readonly said: string; readonly ended: Promise<void> } {
   assert(request_id_pattern.test(request_id), 'an agent is started for a run by its request')
   assert(thinking === null || model_pattern.test(thinking.model), 'a run names its model')
 
@@ -672,8 +672,10 @@ export function workflow_agent_launch(
     session, agent.name, undefined, pick.model, pick.effort, undefined, request_id,
   )
   const key = launched.take_key
-  if (key === undefined) return pick.model === undefined ? 'launched' : `launched:${pick.model}`
-  return `launched:${pick.model ?? ''}:${key}`
+  const said = key === undefined
+    ? pick.model === undefined ? 'launched' : `launched:${pick.model}`
+    : `launched:${pick.model ?? ''}:${key}`
+  return { said, ended: launched.ended }
 }
 
 // An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries

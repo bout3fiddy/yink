@@ -34,6 +34,7 @@ export class WorkflowHost {
     this.workflows = new Workflows(registry.environment_disk(), registry.stream, {
       start: (run, workflow, text, held_for) => this.queue(run, workflow, text, held_for),
       launch: (run, thinking) => workflow_agent_launch(run.board, thinking, run.request_id),
+      lost: (board, request_id, member) => this.lost(board, request_id, member),
       agent_default: workflow_agent_default,
       stop: (board, request_id) => this.stop(board, request_id),
       journal: (board, request_id) => this.journal(board, request_id),
@@ -144,6 +145,19 @@ export class WorkflowHost {
     if (result.unpolled) this.registry.requests_ready(run.board)
 
     return 'queued'
+  }
+
+  private lost(board: string, request_id: string, member: string): void {
+    assert(request_id_pattern.test(request_id), 'a lost agent names its run request')
+    assert(member.length > 0, 'a lost agent is a member of its board')
+    const lookup = this.registry.board(board)
+
+    if (lookup.kind !== 'board') return
+
+    if (this.registry.agent_lost(board, member)) return
+
+    const rest = this.registry.members(board).filter((m) => m.id !== member)
+    lookup.board.events.reconcile(rest)
   }
 
   private stop(board: string, request_id: string): void {

@@ -817,3 +817,51 @@ test('a run fallen back on the same agent is taken only at its fallback model', 
   expect(host.events.chat().events.length).toBe(0)
   expect(host.workflows.take(request_id, second, 'Claude', 'sonnet')).toBe('taken')
 })
+
+test('a workflow run ends when its agent host dies', async () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', new TextEncoder().encode('a'.repeat(64)))
+    const made = registry.create('Runs')
+    assert(made.kind === 'created', 'the board is made')
+    const session = made.session.id
+    const died = Promise.withResolvers<void>()
+    const key = 'b'.repeat(64)
+    let request_id = ''
+    agents_serve(
+      Devices.open(new SimulatedDisk()),
+      (_session, _agent, _chat, _model, _effort, _asleep, take) => {
+        request_id = take!
+        return { ended: died.promise, take_key: key }
+      },
+      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }],
+    )
+    const workflows = registry.workflows()
+    const added = workflows.add({
+      name: 'Nightly', board: session, recipe: 'Do the work.', schedule: null,
+    })
+    assert(added.ok && added.workflow !== undefined, 'the workflow is added')
+    const played = workflows.play(added.workflow.id, 'k', { kind: 'person' })
+    assert(played.ok && played.run !== undefined, 'the run is played')
+    const join = registry.change_members('a'.repeat(64), session, 'Wren')
+    assert(typeof join === 'object' && join.member !== null, 'the agent joins')
+    expect(workflows.take(request_id, join.member, 'Claude', null, key)).toBe('taken')
+    expect(workflows.read().runs[0]).toMatchObject({ phase: 'started' })
+
+    died.resolve()
+    await settle()
+    await settle()
+    workflows.pump()
+
+    expect(workflows.read().runs[0]).toMatchObject({
+      phase: 'ended',
+      outcome: { outcome: 'failed' },
+    })
+    expect(registry.members(session).some((m) => m.id === join.member.id)).toBe(false)
+  } finally {
+    registry.destroy()
+    agents_none()
+  }
+})

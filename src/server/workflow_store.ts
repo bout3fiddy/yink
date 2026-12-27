@@ -64,7 +64,7 @@ import {
 import type { BoardMember } from '../shared/board_member'
 import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
-import type { Disk } from './storage'
+import { StorageError, type Disk } from './storage'
 
 const file: StateFile<WorkflowState> = {
   name: 'workflows.state',
@@ -122,7 +122,11 @@ export type JournalRead = RunOutcome | 'open' | 'missing'
 // flag is on, and give the time, the zone and fresh ids.
 export type WorkflowPorts = {
   readonly start: (run: Run, workflow: Workflow, text: string, held_for: BoardMember) => string
-  readonly launch: (run: Run, thinking: WorkflowThinking | null) => 'launched' | string
+  readonly launch: (
+    run: Run,
+    thinking: WorkflowThinking | null,
+  ) => string | { readonly said: string; readonly ended?: Promise<void> }
+  readonly lost?: (board: string, request_id: string, member: string) => void
   readonly agent_default: () => string | null
   readonly stop: (board: string, request_id: string) => void
   readonly journal: (board: string, request_id: string) => JournalRead
@@ -180,6 +184,7 @@ export class Workflows {
       // fallback from the attempt it fell back on when both share the agent's name.
       readonly model: string | null
       readonly key?: string
+      readonly ended?: Promise<void>
 
       // How many agents this host has started for the run, and how many asks of hosts that say
       // no model it has counted. In memory: after a restart one is started again.
@@ -429,6 +434,22 @@ export class Workflows {
     assert(this.read().runs.length > 0, 'a run started is kept')
   }
 
+  private launch_agent(run: Run, thinking: WorkflowThinking | null): string {
+    assert(run.phase === 'starting', 'only a decided run is launched')
+    const launched = this.ports.launch(run, thinking)
+
+    if (typeof launched === 'string') return launched
+
+    assert(launched.said.length > 0, 'a launch says what became of it')
+    const active = this.launched.get(run.id)
+
+    if (active !== undefined && launched.ended !== undefined) {
+      this.launched.set(run.id, { ...active, ended: launched.ended })
+    }
+
+    return launched.said
+  }
+
   // An agent started for the run: counted, at the model it was actually started with, as the
   // launch says it ('launched', or 'launched:<model>').
   private began(run_id: string, launched: string, board: string): void {
@@ -491,7 +512,7 @@ export class Workflows {
       before: this.ports.members?.(run.board),
       primary_why,
     })
-    const launched = this.ports.launch(run, fallback)
+    const launched = this.launch_agent(run, fallback)
 
     if (launched === 'launched' || launched.startsWith('launched:')) {
       this.began(run.id, launched, run.board)
@@ -539,7 +560,7 @@ export class Workflows {
         asked: 0,
         before: this.ports.members?.(run.board),
       })
-      const launched = this.ports.launch(run, thinking)
+      const launched = this.launch_agent(run, thinking)
 
       if (launched === 'launched' || launched.startsWith('launched:')) {
         this.began(run.id, launched, run.board)
@@ -594,6 +615,7 @@ export class Workflows {
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
     const active = this.launched.get(run.id)
+    const ended = active?.ended
 
     if (active?.key !== undefined && active.key !== key) return 'refused'
 
@@ -635,7 +657,27 @@ export class Workflows {
         ? run_started(this.read(), run.id, member.label)
         : run_refused(this.read(), run.id, queued, now_ms),
     )
+    if (ok && ended !== undefined) {
+      void ended.then(() => this.agent_ended(run.id, request_id, member.id))
+    }
     return ok ? 'taken' : 'refused'
+  }
+
+  private agent_ended(run_id: string, request_id: string, member: string): void {
+    assert(run_id.length > 0, 'an ended agent names its run')
+    assert(member.length > 0, 'an ended agent is a member')
+    const run = this.read().runs.find((r) => r.id === run_id)
+
+    if (run === undefined || run.phase !== 'started' || run.request_id !== request_id) return
+
+    try {
+      this.ports.lost?.(run.board, request_id, member)
+      this.settle(run)
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} The run whose agent ended waits for the next change.`)
+    }
   }
 
   // Reads what the stream holds past the cursor, fires what is due, and starts. Never runs
