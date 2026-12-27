@@ -233,3 +233,56 @@ test('what was heard survives a dropped ack and the board keeps it', async () =>
     registry.close()
   }
 })
+
+test('a listener sweeps recordings a killed listener left in the temporary folder', async () => {
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const { ear_open } = await import('./listen_ear')
+  const { session, binding, board, registry, server, port } = await ear_board()
+  const ears = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ear-left-behind-')))
+  const came = process.env.TMPDIR
+  const controller = new AbortController()
+  const ended = Bun.spawn(['true'])
+  await ended.exited
+
+  try {
+    process.env.TMPDIR = ears
+    const killed = path.join(ears, `board-ear-${session}-${ended.pid}-000001`)
+    const held = path.join(ears, `board-ear-${session}-${process.pid}-000002`)
+    const talk = path.join(ears, `board-take-${session}-000003`)
+    for (const folder of [killed, held, talk]) {
+      fs.mkdirSync(folder, { mode: 0o700 })
+      fs.writeFileSync(path.join(folder, 'clip.webm'), 'bytes', { mode: 0o600 })
+    }
+
+    const audio = Buffer.from('1a45dfa3' + '01'.repeat(64), 'hex').toString('base64')
+    const body = JSON.stringify({
+      voice: { session, type: 'audio/webm', seconds: 2.5, audio },
+      kind: 'sketch_notify',
+      include_sketch: false,
+      request_id: '00000000-0000-7100-8000-000000000002',
+    })
+    const at = `http://127.0.0.1:${port}/api/whiteboard/event/voice?session=${session}`
+    const reply = await fetch(at, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+      body,
+    })
+    expect(reply.status).toBe(200)
+    const event = board.events.stream_next(new Set())!
+    const line = request_line(request_frame(session, binding.owner, event), binding)!
+    const ear = ear_open(binding, port, async () => 'kept words', controller.signal)
+    const heard = JSON.parse(await ear(line)) as { transcript?: string }
+
+    expect(heard.transcript).toBe('kept words')
+    expect(fs.existsSync(killed)).toBe(false)
+    expect(fs.existsSync(path.join(held, 'clip.webm'))).toBe(true)
+    expect(fs.existsSync(path.join(talk, 'clip.webm'))).toBe(true)
+  } finally {
+    controller.abort()
+    server.stop(true)
+    registry.close()
+    if (came === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = came
+    fs.rmSync(ears, { recursive: true, force: true })
+  }
+})

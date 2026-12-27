@@ -13,6 +13,7 @@ import { data_directory } from './board_process'
 import { help_commands } from './help'
 import {
   ear_open,
+  staged_sweep,
   voice_early_hear,
   hearer_each,
   hearer_staying,
@@ -255,6 +256,8 @@ function listen_until(
   hears: Hears,
   sleep: HostSleep | null,
 ): Promise<StreamResult> {
+  // What an ended listener left staged is taken away as the listener takes up its work.
+  staged_sweep()
   const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
   const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
   const open = hears?.stays

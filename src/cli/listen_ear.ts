@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
+import { process_alive } from '../server/server_state'
 import { hearer_idle_ms_default } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -59,6 +60,66 @@ export type Hearer = (file: string) => Promise<string | null>
 const words_of = (printed: string) => {
   const words = printed.replace(/\s+/gu, ' ').trim()
   return words !== '' && request_text_valid(words) ? words : null
+}
+
+// Each recording is staged in a folder of its own, to be taken away once the words are. A
+// listener killed while one is staged never comes back to take it away, and a person's voice
+// rests in the temporary folder until the computer tidies it one day.
+const staged_prefixes = ['board-ear-', 'board-early-', 'board-take-']
+// The process that staged the folder, in every name since this sweep: it is still being heard.
+const staged_pid = /-([1-9]\d{0,7})-[A-Za-z0-9]{6}$/
+// Folders named before that say nothing of who staged them; sound is heard within the hour.
+const staged_young_ms = 60 * 60_000
+
+// Whether a recording in the folder is still being heard: by the process its name holds, or,
+// of a folder named before it held one, for as long as a recording could still take to be heard.
+function staged_held(directory: string, name: string): boolean {
+  const found = staged_pid.exec(name)
+  if (found !== null) return process_alive(Number(found[1]))
+
+  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+  // Taken away already, or left by a listener from before the name held its process's number.
+  return stat !== undefined && Date.now() - stat.mtimeMs < staged_young_ms
+}
+
+// Another user of this computer owns their folders as much as this one owns these: a real
+// folder this user writes to is taken away, and a link to elsewhere is never followed.
+function staged_own(directory: string): boolean {
+  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+  const uid = process.getuid?.()
+  return stat !== undefined && stat.isDirectory() && (uid === undefined || stat.uid === uid)
+}
+
+// Takes away the recordings an ended listener left staged, before this listener stages one of
+// its own. It never holds up the listener over a folder it cannot take away.
+export function staged_sweep(): void {
+  let names: string[]
+
+  try {
+    names = fs.readdirSync(os.tmpdir())
+  } catch {
+    return
+  }
+
+  for (const name of names) {
+    if (!staged_prefixes.some((prefix) => name.startsWith(prefix))) continue
+    const directory = path.join(os.tmpdir(), name)
+
+    try {
+      if (!staged_held(directory, name) && staged_own(directory)) {
+        fs.rmSync(directory, { recursive: true, force: true })
+      }
+    } catch {
+      // Another listener is in it or the file system refuses: a later sweep takes it.
+    }
+  }
+}
+
+// The folder one recording is staged in, named with this process's id so a later sweep can
+// tell sound still being heard from what a killed listener left behind.
+export function staged_open(prefix: string): string {
+  staged_sweep()
+  return fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-${process.pid}-`))
 }
 
 type EarOwner = AbortSignal | Grant
@@ -313,7 +374,7 @@ export function ear_open(
 
     if (sound === null) return line
 
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-ear-${binding.session}-`))
+    const directory = staged_open(`board-ear-${binding.session}`)
     const name = `${said_name(request.voice)}.${extensions[sound.type] ?? 'audio'}`
     const file = path.join(directory, name)
 
@@ -372,7 +433,7 @@ export async function voice_early_hear(
 
     if (sound === null) continue
 
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-early-${binding.session}-`))
+    const directory = staged_open(`board-early-${binding.session}`)
     const name = `voice-${sound.draft}-so-far.${extensions[sound.type] ?? 'audio'}`
     const file = path.join(directory, name)
 

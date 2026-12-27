@@ -9,7 +9,6 @@
 // the agent wakes to what was said and the shapes drawn with it.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -18,7 +17,7 @@ import { stream_frame_bytes_max } from '../shared/request_stream'
 import { phrase_bytes_max, take_id_pattern, takes_named } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
-import type { Hearer } from './listen_ear'
+import { staged_open, type Hearer } from './listen_ear'
 import { binding_headers } from './whiteboard_scope'
 
 // The board holds a question for a few seconds; a board that cannot be asked is asked again
@@ -90,7 +89,7 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
 // and take its time over the words that are kept.
 async function heard_words(sound: Heard, session: string, hearer: Hearer): Promise<string> {
   assert(sound.bytes.length > 0, 'there is sound to hear')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-take-${session}-`))
+  const directory = staged_open(`board-take-${session}`)
   const name = `phrase-${sound.phrase}${sound.whole ? '' : '-so-far'}`
   const file = path.join(directory, `${name}.${extensions[sound.type] ?? 'audio'}`)
 
