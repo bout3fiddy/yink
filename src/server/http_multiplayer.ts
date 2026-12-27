@@ -70,7 +70,13 @@ export async function multiplayer_route(
     return json_error(403, 'guest_forbidden', 'Guest access is limited to one board.')
   }
 
-  if (sub === '/chat') return people_chat_route(request, session, ctx)
+  if (sub === '/chat') {
+    if (!ctx.owner && ctx.guest === null) {
+      await body_discard(request)
+      return json_error(403, 'owner_only', 'Only the board owner or a guest may chat.')
+    }
+    return people_chat_route(request, session, ctx)
+  }
   if (sub === '/draft') return draft_create_route(request, session, ctx)
   if (sub === '/draft/cancel') return draft_cancel_route(request, session, ctx)
 

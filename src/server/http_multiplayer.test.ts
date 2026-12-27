@@ -157,3 +157,37 @@ test('a non-string chat text is refused with 400 invalid_text', async () => {
   const empty = await post_chat(id, '{"text":""}')
   expect(empty?.status).toBe(400)
 })
+
+async function post_agent_chat(id: string): Promise<Response | undefined> {
+  const url = new URL(`http://board.test/api/multiplayer/chat?session=${id}`)
+  const body = '{"text":"agent words"}'
+  const request = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+    body,
+  })
+  const ctx: MultiplayerContext = {
+    registry,
+    home: null,
+    owner: false,
+    guest: null,
+    secure: false,
+    pairing: pairing_create('127.0.0.1', 5173),
+  }
+  try {
+    return await multiplayer_route(request, url, ctx)
+  } catch {
+    return undefined
+  }
+}
+
+test('an agent cannot post to people chat', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const refused = await post_agent_chat(id)
+  expect(refused?.status).toBe(403)
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  expect(lookup.board.multiplayer.list_messages()).toEqual([])
+})
