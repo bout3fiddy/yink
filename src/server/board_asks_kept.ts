@@ -71,8 +71,10 @@ export function asks_kept_add(kept: readonly AskKept[], event: BoardEvent): read
 
 export function asks_kept_write(disk: Disk, kept: readonly AskKept[]): void {
   assert(kept.length > 0 && kept.length <= asks_kept_max, 'a board keeps a bounded history')
-  assert(kept.every(ask_kept_valid), 'what is written is read back')
-  const payload = new TextEncoder().encode(JSON.stringify({ asks: kept }))
+  assert(kept.every(ask_kept_valid), 'a kept ask is whole')
+  const lines = kept.map(({ who_id: _, ...line }) => line)
+  assert(lines.every(ask_kept_valid), 'what is written is read back')
+  const payload = new TextEncoder().encode(JSON.stringify({ asks: lines }))
   assert(payload.length <= asks_kept_bytes_max - 1024, 'the asks fit their file')
   disk.write_atomic(file, envelope_encode({ kind: 'asks', label: '-', payload }))
 }

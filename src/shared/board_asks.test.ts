@@ -391,3 +391,26 @@ test('an approved guest request is not an ask or latest answer of the owner', as
   expect(listed.news?.[session.id]?.map(([seq]) => seq)).toEqual([1])
   registry.close()
 })
+
+
+import { asks_kept_add, asks_kept_write } from '../server/board_asks_kept'
+import { envelope_decode } from '../server/storage'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+
+test('a kept ask is written without the agent id its older release refuses', () => {
+  const disk = new SimulatedDisk()
+  const claim = { id: 'm-0000000000000001-1', label: 'Fern' }
+  asks_kept_write(disk, asks_kept_add([], ended({ claim })))
+  const bytes = disk.read('asks.state')
+  expect(bytes).not.toBeNull()
+  const decoded = envelope_decode(bytes!, 'asks')
+  expect(decoded.ok).toBe(true)
+  if (!decoded.ok) throw new Error(decoded.reason)
+  const saved = JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) as {
+    asks?: unknown
+  }
+  expect(Array.isArray(saved.asks)).toBe(true)
+  const [line] = saved.asks as [Record<string, unknown>]
+  expect(Object.keys(line).length).toBe(9 + (line.turn ? 1 : 0) + (line.workflow ? 1 : 0))
+  expect(line.who).toBe('Fern')
+})

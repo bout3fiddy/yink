@@ -138,8 +138,9 @@ export function ask_kept(event: BoardEvent): AskKept {
     'only the person asks',
   )
   assert(event_state_terminal(event.state), 'an ask is kept once it has ended')
+  const { who_id: _, ...named } = ask_named(event)
   const kept: AskKept = {
-    ...ask_named(event),
+    ...named,
     ended_ms: event.answered_at_ms ?? event.created_at_ms,
     closed:
       event.stopped === true || event.interrupted === true || event.turn?.part === 'stopped' ||
@@ -224,7 +225,12 @@ export function board_asks(
     const read = { seq: answer?.seq ?? null, chat: answer?.chat ?? null }
 
     if (event_state_terminal(event.state)) {
-      return { ...kept_ask(board, ask_kept(event), tracked_from_ms), ...read, ...ask_yes(event) }
+      return {
+        ...kept_ask(board, ask_kept(event), tracked_from_ms),
+        ...(event.claim && { who_id: event.claim.id }),
+        ...read,
+        ...ask_yes(event),
+      }
     }
 
     const state = ask_state(event, tracked_from_ms)
@@ -257,22 +263,34 @@ export function ask_shown(ask: Ask, now_ms: number): boolean {
   return ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms
 }
 
-const ask_agent = (ask: Pick<Ask, 'who' | 'who_id'>) =>
-  ask.who_id === undefined ? `name:${ask.who ?? ''}` : `id:${ask.who_id}`
+const same_agent = (one: Pick<Ask, 'who' | 'who_id'>, other: Pick<Ask, 'who' | 'who_id'>) =>
+  one.who_id !== undefined && other.who_id !== undefined
+    ? one.who_id === other.who_id
+    : one.who === other.who
 
 // An answer the person has gone on from, by asking the same agent again after it came, has
 // been read: nothing is left to check, ticked or not. Only the last answer of each agent waits.
 function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
-  const last = new Map<string, number>()
+  const by_id = new Map<string, number>()
+  const by_name = new Map<string, number>()
+  const legacy = new Map<string, number>()
 
   for (const ask of asks) {
     if (ask.workflow === true) continue
-    const key = ask_agent(ask)
-    last.set(key, Math.max(last.get(key) ?? 0, ask.at_ms))
+    const name = ask.who ?? ''
+    by_name.set(name, Math.max(by_name.get(name) ?? 0, ask.at_ms))
+    if (ask.who_id === undefined) {
+      legacy.set(name, Math.max(legacy.get(name) ?? 0, ask.at_ms))
+    } else {
+      by_id.set(ask.who_id, Math.max(by_id.get(ask.who_id) ?? 0, ask.at_ms))
+    }
   }
 
   const read = asks.map((ask): Ask => {
-    const at = last.get(ask_agent(ask)) ?? 0
+    const at =
+      ask.who_id === undefined
+        ? (by_name.get(ask.who ?? '') ?? 0)
+        : Math.max(by_id.get(ask.who_id) ?? 0, legacy.get(ask.who ?? '') ?? 0)
     return ask.state === 'check' && ask.ended_ms! < at ? { ...ask, state: 'done' } : ask
   })
   assert(read.length === asks.length, 'every ask stays')
@@ -293,7 +311,7 @@ function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): rea
       .filter(
         (one) =>
           one.workflow !== true &&
-          ask_agent(one) === ask_agent(ask) &&
+          same_agent(one, ask) &&
           one.at_ms > ask.at_ms &&
           !carried.has(one.id),
       )
