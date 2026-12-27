@@ -697,25 +697,26 @@ function video_upload_create(
       assert(size_bytes <= video_bytes_max, 'the caller stops a video past its bound')
       await handle.write(chunk)
     },
-    async keep(hash, now_ms, signal) {
+    async keep(hash, now_ms, signal, clock) {
       assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
       assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'a kept video has bounded bytes')
+      const stamp = () => clock?.() ?? now_ms
       await handle.sync()
       await close()
-      await blob_files.utimes_async(part, now_ms)
+      await blob_files.utimes_async(part, stamp())
       if (signal?.aborted) return
       ctx.use(true, () => undefined)
       const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
       let committed = false
       try {
         if (signal?.aborted) return
-        video_row_commit(ctx, hash, size_bytes, Math.round(now_ms))
+        video_row_commit(ctx, hash, size_bytes, Math.round(stamp()))
         committed = true
       } finally {
         blob_release(target)
         if (!committed) ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
       }
-      await video_mirror_link(ctx.vid_dir, target, part, hash, created, now_ms)
+      await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
       assert(!open, 'a kept video is closed')
     },
     async discard() {

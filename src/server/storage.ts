@@ -53,11 +53,13 @@ export const video_part_pattern = /^[a-f0-9]{32}\.part$/
 export const video_name_valid = (name: string) =>
   video_hash_pattern.test(name) || video_part_pattern.test(name)
 
-// A video on its way to the disk. Once whole it is kept under its hash, dated `now_ms`, or
+// A video on its way to the disk. Once whole it is kept under its hash, dated when kept, or
 // thrown away; either ends it.
 export type VideoUpload = {
   write(chunk: Uint8Array): Promise<void>
-  keep(hash: string, now_ms: number, signal?: AbortSignal): Promise<void>
+  keep(
+    hash: string, now_ms: number, signal?: AbortSignal, clock?: () => number,
+  ): Promise<void>
   discard(): Promise<void>
 }
 

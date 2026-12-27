@@ -36,13 +36,13 @@ export class BoardVideos {
   ) {}
 
   // Lets go of what has waited past its day with no open request naming it. Returns how many.
-  sweep(): number {
+  sweep(keep_hash?: string): number {
     const now_ms = this.time.now_ms()
     const named = this.named()
     let removed = 0
 
     for (const file of this.disk.video_files()) {
-      if (retention(file, named, now_ms) !== 'eligible') continue
+      if (file.name === keep_hash || retention(file, named, now_ms) !== 'eligible') continue
 
       this.disk.video_remove(file.name)
       removed += 1
@@ -111,13 +111,13 @@ export class BoardVideos {
     return this.disk.video_upload(this.time.now_ms())
   }
 
-  // A whole video is kept under its hash, dated now, and the board then lets go of anything
-  // that has waited past its day.
+  // A whole video is kept under its hash, dated when it is kept, and the board then lets go of
+  // anything that has waited past its day.
   async keep(upload: VideoUpload, sha256: string, signal?: AbortSignal): Promise<void> {
     assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
-    await upload.keep(sha256, this.time.now_ms(), signal)
+    await upload.keep(sha256, this.time.now_ms(), signal, () => this.time.now_ms())
     if (signal?.aborted) return
-    this.sweep()
+    this.sweep(sha256)
     assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
   }
 }
