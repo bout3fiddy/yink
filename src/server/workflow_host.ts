@@ -134,9 +134,6 @@ export class WorkflowHost {
     }
     const result = lookup.board.queue_event(null, request)
 
-    // Expired: a replay of one already queued and since let go of. It happened.
-    if (result === 'expired') return 'queued'
-
     if (typeof result === 'string') return `The board refused the run (${result}).`
 
     assert(result.request_id === run.request_id, 'the run is queued by its own id')
