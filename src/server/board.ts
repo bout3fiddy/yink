@@ -772,6 +772,7 @@ export class Board {
       revision_sent: this.native.revision,
       shapes_count: current?.shapes_count,
       selected_shapes,
+      heard: this.takes_heard_words(request.text),
     }
     const now = this.environment.time.now_ms()
     const result = this.events.queue(
@@ -847,16 +848,29 @@ export class Board {
     assert(!this.closed, 'board is open')
 
     for (const event of this.events.takes_unheard()) {
-      const said = takes_named(event.text).map((id) => this.takes.said(id))
+      const words = this.takes_heard_words(event.text)
 
-      if (said.some((words) => words === null)) continue
+      if (words === undefined) continue
 
-      const all = [...said.join(' ').replace(/\s+/gu, ' ').trim()]
-      const words = all.slice(0, text_code_points_max).join('').trim()
-      assert([...words].length <= text_code_points_max, 'the words fit a request')
-
-      if (words !== '') this.events.takes_heard(event.id, words)
+      try {
+        this.events.takes_heard(event.id, words)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+      }
     }
+  }
+
+  private takes_heard_words(text: string | undefined): string | undefined {
+    const named = takes_named(text)
+    const said = named.map((id) => this.takes.said(id))
+    assert(said.length === named.length, 'each take named is asked its words')
+
+    if (said.some((words) => words === null)) return undefined
+
+    const all = [...said.join(' ').replace(/\s+/gu, ' ').trim()]
+    const words = all.slice(0, text_code_points_max).join('').trim()
+    assert([...words].length <= text_code_points_max, 'the words fit a request')
+    return words === '' ? undefined : words
   }
 
   // One agent asks another, in words alone: the request waits for that agent, as the person's do.

@@ -76,3 +76,49 @@ test('a picture put or erased before a restart stays until its day passes', () =
   expect(board().picture_read(stale.hash)).toBeNull()
   expect(board().picture_kept(erased.hash)).toBe(true)
 })
+test('a Send naming a heard take is kept whole in one write', async () => {
+  const { take_text } = await import('../shared/take')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A heard take')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const session = made.session.id
+  const found = registry.board(session)
+  if (found.kind !== 'board') throw new Error(found.kind)
+  const board = found.board
+  const take = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  expect(board.takes.hear_next()).toBeNull()
+  expect(board.takes.piece({
+    take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+    ids: ['shape:s1'], closed: true, audio: webm.toString('base64'),
+  })).toBe('kept')
+  expect(board.takes.hear_next()?.whole).toBe(true)
+  expect(board.takes.stop(take, 1000)).toBe('kept')
+  expect(board.takes.heard(take, 1, 1, 'this box goes here', true)).toBe('kept')
+
+  const disk = env.disks.get(session)!
+  let written = 0
+  disk.on_write = (name) => {
+    if (name !== 'events.state') return
+    written += 1
+    if (written === 1) disk.write_fault_armed = true
+  }
+  const ms = time.now_ms().toString(16).padStart(12, '0')
+  const request_id = `${ms.slice(0, 8)}-${ms.slice(8)}-7000-8000-000000000001`
+  let outcome: ReturnType<Board['queue_event']> | Error
+  try {
+    outcome = board.queue_event(null, {
+      request_id, include_sketch: false, text: take_text(take),
+    })
+  } catch (error) {
+    outcome = error instanceof Error ? error : new Error(String(error))
+  }
+  expect(outcome).not.toBeInstanceOf(Error)
+  if (typeof outcome === 'string' || outcome instanceof Error) return
+  expect(outcome.heard).toBe('this box goes here')
+  expect(board.events.chat().events.filter((one) => one.request_id === request_id))
+    .toHaveLength(1)
+})

@@ -166,6 +166,7 @@ export type EventContext = {
   revision_sent: number
   shapes_count?: number
   selected_shapes?: BoardEvent['selected_shapes']
+  heard?: string
 }
 
 // The conversation of one board, for the private chat route. `changes_count` moves on every
@@ -1431,6 +1432,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(request.text === undefined ? {} : { text: request.text }),
+    ...(context?.heard === undefined ? {} : { heard: context.heard }),
     ...(request.agent_sent && { agent_sent: true }),
     ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
