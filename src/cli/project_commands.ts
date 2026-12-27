@@ -86,8 +86,8 @@ export async function project_create(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
-  const project = answer.body.project as BoardProject
-  assert(typeof project.id === 'string', 'a created project has an id')
+  const project = project_shape(answer.body.project)
+  if (project === null) return unconfirmed(command_list)
   const human = `Created the project ${project.name} (${project.id}).`
   return success('project_created', human, project.id, { project })
 }
@@ -124,8 +124,10 @@ export async function session_move(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
-  const project = answer.body.project as BoardProject | null
-  assert((project?.id ?? null) === to, 'the board is where it was sent')
+  const project = to === null ? null : project_shape(answer.body.project)
+  if (to === null ? answer.body.project !== null : project?.id !== to) {
+    return unconfirmed(command_list)
+  }
   const where = project === null ? 'no project' : `${project.name} (${project.id})`
   return success('session_moved', `Moved ${options.session} to ${where}.`, options.session, {
     session: options.session,
@@ -160,10 +162,21 @@ export async function project_move(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
-  const project = answer.body.project as BoardProject
-  assert((project.parent ?? null) === to, 'the project is where it was sent')
+  const project = project_shape(answer.body.project)
+  if (project === null || (project.parent ?? null) !== to) return unconfirmed(command_list)
   const where = to === null ? 'the top' : `${to}`
   return success('project_moved', `Moved ${project.name} (${id}) to ${where}.`, id, { project })
+}
+
+function project_shape(value: unknown): BoardProject | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const project = value as Record<string, unknown>
+  if (typeof project.id !== 'string' || typeof project.name !== 'string') return null
+  if (!project_id_pattern.test(project.id)) return null
+  if (project.parent !== undefined && typeof project.parent !== 'string') return null
+  if (!Array.isArray(project.boards)) return null
+  if (typeof project.created_at_ms !== 'number') return null
+  return value as BoardProject
 }
 
 async function list_read(): Promise<Listed | Outcome> {
