@@ -161,3 +161,53 @@ test('an offline edit on a page left for another is not lost on reload', async (
   expect((room.getRecord(tg) as { x?: number } | undefined)?.x).toBe(77)
   expect((store!.get(tg) as { x?: number } | undefined)?.x).toBe(77)
 })
+
+test('two tabs on one board keep both unanswered strokes', async () => {
+  const page_hold = await import('./page_hold')
+  const kept = await import('./kept')
+  const values = new Map<string, string>()
+  const local = {
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => { values.set(name, value) },
+    removeItem: (name: string) => { values.delete(name) },
+  }
+  const session = 'board:shared'
+  const name = `strokes.${session}`
+  const shape = (id: string) => ({ id: `shape:${id}`, typeName: 'shape', x: 1 })
+  const save = (pending: import('./page_hold').Pending | null) =>
+    kept.kept_write(name, pending === null ? '' : JSON.stringify(pending), () => local)
+  const open = (id: string, stream: string) => {
+    const record = shape(id)
+    const client = {
+      speculativeChanges: { added: { [record.id]: record }, updated: {}, removed: {} },
+      pendingPushRequests: [],
+      unsentChanges: {},
+      pushStoreId: stream,
+      isConnectedToRoom: false,
+    }
+    Object.defineProperty(globalThis, 'tlsync',
+      { configurable: true, writable: true, value: client })
+    return page_hold.strokes_hold(session, undefined, save)
+
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'tlsync')
+  try {
+    const first = open('first', 'a'.repeat(21))
+    const second = open('second', 'b'.repeat(21))
+    first()
+    second()
+    const pending = kept.kept_read(
+      name, (text) => page_hold.pending_from_json(kept.kept_json(text)), () => local,
+    )
+    expect(pending?.added.map((record) => record.id).sort()).toEqual([
+      'shape:first',
+      'shape:second',
+    ])
+  } finally {
+    page_hold.strokes_dropped(session)
+    if (prior) Object.defineProperty(globalThis, 'tlsync', prior)
+    else Reflect.deleteProperty(globalThis, 'tlsync')
+  }
+})

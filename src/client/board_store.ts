@@ -31,10 +31,10 @@ import { gzip_adapter, gzip_asked, gzip_wanted, quiet_close_adapter } from './gz
 import { page_id_pattern } from '../shared/take'
 import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
-import { kept_json, kept_read, kept_write } from './kept'
+import { kept_write } from './kept'
 import { page_generation } from './page_generation'
 import {
-  pending_from_json, strokes_hold, strokes_restore, strokes_take, type Pending,
+  strokes_hold, strokes_restore, strokes_take, strokes_write, type Pending,
 } from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -170,11 +170,10 @@ type SaveRef = { current: Saved | null }
 
 function take_saved(held: SaveRef, screen: 'draw' | 'guest', session: string): Saved {
   const key = screen === 'draw' ? session : `guest:${session}`
-  const name = `strokes.${key}`
   const prior = held.current
   if (prior?.key === key) return prior
-  const pending = strokes_take(key) ?? kept_read(name, (t) => pending_from_json(kept_json(t)))
-  const saved = { key, name, pending, primed: false }
+  const pending = strokes_take(key)
+  const saved = { key, name: `strokes.${key}`, pending, primed: false }
   held.current = saved
   return saved
 }
@@ -301,29 +300,33 @@ function merged(current: unknown, from: unknown, to: unknown): unknown {
 }
 function put_pending(store: TLStore, pending: Pending): void {
   const latest = new Map(pending.updated.map(([from, to]) => [from.id, to] as const))
+  const gone = new Set(pending.removed.map((r) => r.id as TLRecord['id']))
   const puts: TLRecord[] = []
   for (const r of pending.added) {
-    if (store.has(r.id as TLRecord['id'])) continue
+    if (store.has(r.id as TLRecord['id']) || gone.has(r.id as TLRecord['id'])) continue
     puts.push((latest.get(r.id) ?? r) as unknown as TLRecord)
   }
   for (const [from, to] of pending.updated) {
-    const cur = from.id === to.id ? store.get(to.id as TLRecord['id']) : undefined
+    const cur = from.id === to.id && !gone.has(to.id as TLRecord['id'])
+      ? store.get(to.id as TLRecord['id']) : undefined
     if (cur !== undefined) puts.push(merged(cur, from, to) as TLRecord)
   }
-  const gone = pending.removed.map((r) => r.id as TLRecord['id']).filter((id) => store.has(id))
+  const removed = [...gone].filter((id) => store.has(id))
   try {
     if (puts.length) store.put(puts)
-    if (gone.length) store.remove(gone)
+    if (removed.length) store.remove(removed)
   } catch {
     return
   }
+}
+function save_pending(saved: Saved, pending: Pending | null): void {
+  strokes_write(saved.name, pending)
 }
 function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
   kept_write(saved.name, '')
   if (saved.pending !== null && !saved.primed) put_pending(store, saved.pending)
-  return strokes_hold(saved.key, (run) => store.listen(run), (p) =>
-    kept_write(saved.name, p === null ? '' : JSON.stringify(p)))
+  return strokes_hold(saved.key, (run) => store.listen(run), (p) => save_pending(saved, p))
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.

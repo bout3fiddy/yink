@@ -5,7 +5,7 @@
 
 import { assert } from '../shared/assert'
 
-type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
+export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 export const kept_prefix = 'yink.kept.'
 // A browser gives an address about five million characters, and drafts come first.

@@ -2,6 +2,7 @@
 // for, a recording, a video on its way. Whoever has such a thing says so here while the page is
 // theirs, and the page is not changed for a newer build (kept_page.ts) until none has.
 
+import { kept_json, kept_read, kept_write, type Store } from './kept'
 import { assert } from '../shared/assert'
 
 type Held = () => boolean
@@ -25,6 +26,20 @@ export type Pending = {
   added: RecordLike[]; updated: Pair[]; removed: RecordLike[]
   store?: string; pushes?: PendingPush[]
 }
+function pending_union(rows: readonly Pending[]): Pending {
+  const removed = rows.flatMap((row) => row.removed)
+  const gone = new Set(removed.map((row) => row.id))
+  const added = [...new Map(rows.flatMap((row) => row.added)
+    .filter((row) => !gone.has(row.id)).map((row) => [row.id, row])).values()]
+  const updated = rows.flatMap((row) => row.updated).filter((pair) => !gone.has(pair[1].id))
+  const receipt = rows.find((row) => (row.pushes?.length ?? 0) > 0) ??
+    rows.find((row) => row.store !== undefined)
+  return {
+    added, updated, removed,
+    ...(receipt?.store === undefined ? {} : { store: receipt.store }),
+    ...(receipt?.pushes === undefined ? {} : { pushes: receipt.pushes }),
+  }
+}
 type Client = {
   speculativeChanges?: { added?: unknown; updated?: unknown; removed?: unknown }
   pendingPushRequests?: { clientClock?: unknown; diff?: unknown }[]
@@ -33,7 +48,8 @@ type Client = {
   pushStoreId?: string
   isConnectedToRoom?: boolean; socket?: { onReceiveMessage?: (run: () => void) => () => void }
 }
-const kept = new Map<string, Pending>()
+type Holder = { released: boolean }
+const kept = new Map<string, Map<Holder, Pending>>()
 const current = (): Client | null => (globalThis as { tlsync?: Client | null }).tlsync ?? null
 const is_record = (v: unknown): v is RecordLike =>
   v !== null && typeof v === 'object' && !Array.isArray(v) &&
@@ -70,44 +86,84 @@ function unsent(client: Client | null): boolean {
     (p) => p !== null && typeof p === 'object' && Object.keys(p).length > 0)
 }
 export const strokes_unsent = (): boolean => unsent(flush(current()))
-function watch(session: string, client: Client | null): void {
+function watch(session: string, holder: Holder, client: Client | null): void {
   const d = client?.speculativeChanges; if (d === undefined) return
   const added = records(d.added), updated = pairs(d.updated), removed = records(d.removed)
   const busy = (client?.pendingPushRequests?.length ?? 0) > 0 ||
     client?.unsentChanges?.nextDiff != null
+  const rows = kept.get(session)
   if (added.length + updated.length + removed.length === 0 && !busy) {
-    return void kept.delete(session)
+    if (rows !== undefined) {
+      for (const one of [...rows.keys()]) if (one === holder || one.released) rows.delete(one)
+      if (rows.size === 0) kept.delete(session)
+    }
+    return
   }
+  const next = rows ?? new Map<Holder, Pending>()
   const store = push_store(client?.pushStoreId) ? client.pushStoreId : undefined
   const pushes = pushes_read((client?.pendingPushRequests ?? []).map((p) =>
     ({ clock: p?.clientClock, diff: p?.diff })))
-  kept.set(session, {
+  next.set(holder, {
     added, updated, removed,
     ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
   })
+  kept.set(session, next)
+}
+function held_pending(session: string): Pending | null {
+  const pendings = [...(kept.get(session)?.values() ?? [])]
+  if (pendings.length === 0) return null
+  return pendings.length === 1 ? pendings[0]! : pending_union(pendings)
 }
 export function strokes_hold(
   session: string, listen?: (run: () => void) => () => void,
   save?: (pending: Pending | null) => void,
 ): () => void {
   const pinned = current(), client = () => pinned ?? current()
-  const release = page_holds(() => unsent(flush(client()))), look = () => watch(session, client())
+  const holder: Holder = { released: false }
+  const release = page_holds(() => unsent(flush(client())))
+  const look = () => watch(session, holder, client())
   const unlisten = listen?.(look) ?? (() => undefined)
   const unsocket = client()?.socket?.onReceiveMessage?.(look) ?? (() => undefined)
-  const away = () => { flush(client()); look(); save?.(kept.get(session) ?? null) }
+  const away = () => { flush(client()); look(); save?.(held_pending(session)) }
   const hears = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
   if (hears) window.addEventListener('pagehide', away)
   return () => {
     unlisten(); unsocket(); release(); if (hears) window.removeEventListener('pagehide', away)
     away()
+    holder.released = true
   }
 }
 export function strokes_held(session: string): readonly RecordLike[] {
-  const p = kept.get(session); return p ? [...p.added, ...p.updated.map(([, to]) => to)] : []
+  const p = held_pending(session)
+  return p ? [...p.added, ...p.updated.map(([, to]) => to)] : []
 }
-export function strokes_take(session: string): Pending | null {
-  const p = kept.get(session) ?? null
-  strokes_dropped(session); return p
+export function strokes_take(session: string, store?: () => Store): Pending | null {
+  const memory = held_pending(session)
+  kept.delete(session)
+  const found = kept_read(`strokes.${session}`, (text) => pending_from_json(kept_json(text)), store)
+  const rows: Pending[] = []
+  const seen = new Set<string>()
+  for (const row of [...(memory === null ? [] : [memory]), ...(found === null ? [] : [found])]) {
+    const text = JSON.stringify(row)
+    if (seen.has(text)) continue
+    seen.add(text)
+    rows.push(row)
+  }
+  if (rows.length === 0) return null
+  return rows.length === 1 ? rows[0]! : pending_union(rows)
+}
+
+// Keeps the strokes an opening may not have answered for, replacing whatever was kept of the
+// same board: a tab that closes writes its pending work, and the same call carries over what a
+// neighbour kept, so two tabs on one board keep their strokes alike.
+export function strokes_write(
+  name: string, pending: Pending | null, store?: () => Store,
+): void {
+  const stale = kept_read(name, (text) => pending_from_json(kept_json(text)), store)
+  const rows = [...(pending === null ? [] : [pending]), ...(stale === null ? [] : [stale])]
+  if (rows.length === 0) return void kept_write(name, '', store)
+  const text = JSON.stringify(rows.length === 1 ? rows[0]! : pending_union(rows))
+  kept_write(name, text, store)
 }
 export function strokes_dropped(session: string): void { kept.delete(session) }
 export function pending_from_json(value: unknown): Pending | null {
