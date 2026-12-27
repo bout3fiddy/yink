@@ -211,3 +211,76 @@ test('a raw recording keeps a pressable Stop when the link drops', async () => {
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+import type { Recording } from './voice_record'
+import type { VoiceDraft } from '../shared/chat_voice'
+import { draft_empty } from './chat_delivery'
+import { board_draft_split, slot_get, slot_keep, slot_release } from './composer_slots'
+
+test('a recording whose microphone opens after a chat appears is kept in that chat', async () => {
+  const { doc, saved } = browser_install()
+  const session = 'abcdabcdabcdabcd'
+  const chat = 'm-1fd877e005778aba-1'
+  let opened: ((value: Recording) => void) | null = null
+  let voice: Voice | null = null
+  const piece: VoiceDraft = {
+    session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  const held: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: async () => piece, cancel() {},
+  }
+  const scope = {
+    primed: {}, after: () => () => {}, every: () => () => {},
+    record: () => new Promise<Recording>((resolve) => { opened = resolve }),
+  } as unknown as ChatScope
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: {
+        at, voice: undefined, pending: null, readable: true, busy: false, strip: undefined,
+        send() {}, voice_set() {}, without() {}, aside: async () => ({}),
+      },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const saved_values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => saved_values.get(name) ?? null,
+    setItem: (name: string, value: string) => void saved_values.set(name, value),
+    removeItem: (name: string) => void saved_values.delete(name),
+    key: (index: number) => [...saved_values.keys()][index] ?? null,
+    get length() { return saved_values.size },
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const initial = slot_get(session, undefined)
+  slot_keep(initial, { ...draft_empty, text: 'typed before' }, {}, false)
+  slot_release(initial)
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: undefined })) })
+    await act(async () => { voice!.press() })
+    expect(voice!.phase).toBe('starting')
+    await act(async () => {
+      root.render(createElement(Page, { at: chat }))
+      board_draft_split(session, [{ id: chat, label: 'Moss' }], chat)
+    })
+    await act(async () => { opened!(held) })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => {
+      voice!.press()
+      await Bun.sleep(0)
+    })
+    const shown = slot_get(session, chat).view.draft
+    expect(shown.voice).toBeDefined()
+    expect(shown.text).toBe('typed before')
+  } finally {
+    await act(async () => { root.unmount() })
+    slot_release(slot_get(session, undefined))
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

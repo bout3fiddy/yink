@@ -52,7 +52,13 @@ const unjoined_text = 'Could not add that to the recording. What you had is stil
 // `raw`: sound alone, recorded after a flick or while the microphone is held.
 type Capture =
   | { phase: 'idle' }
-  | { phase: 'starting'; raw: boolean }
+  | {
+      phase: 'starting'
+      raw: boolean
+      session: string
+      chat: string | undefined
+      press: object
+    }
   | {
       phase: 'recording' | 'paused'
       raw: boolean
@@ -78,7 +84,8 @@ function recording_save(owner: Owner, trouble_set: (text: string) => void): Prom
   const { held, session, chat, raw } = current
   // Idle in the same turn as the chat has the piece, or its bars are drawn twice for a frame.
   const done = (added: boolean, said = '') => {
-    if (owner.get() === saving) owner.set({ phase: 'idle' })
+    const now = owner.get()
+    if (now.phase === 'saving' && now.held === held) owner.set({ phase: 'idle' })
 
     if (said) trouble_set(said)
 
@@ -89,7 +96,9 @@ function recording_save(owner: Owner, trouble_set: (text: string) => void): Prom
       // Discarded while it was being put away.
       if (discarded.has(held)) return false
 
-      return voice_keep(session, chat, piece, held) ? done(true) : done(false, unjoined_text)
+      const now = owner.get()
+      const home = now.phase === 'saving' && now.held === held ? now.chat : chat
+      return voice_keep(session, home, piece, held) ? done(true) : done(false, unjoined_text)
     },
     (error) => {
       if (!(error instanceof VoiceError)) throw error
@@ -132,10 +141,15 @@ async function recording_start(
   const other = prior.phase === 'saving' && (prior.session !== session || prior.chat !== chat)
   if (prior.phase !== 'idle' && !other) return
 
-  const mine: Capture = { phase: 'starting', raw }
+  const press = {}
+  const mine: Capture = { phase: 'starting', raw, session, chat, press }
   owner.set(mine)
   trouble_set('')
 
+  const opening = () => {
+    const now = owner.get()
+    return now.phase === 'starting' && now.press === press ? now : null
+  }
   try {
     let begun: Recording | null = null
     const filled = () => {
@@ -143,14 +157,15 @@ async function recording_start(
     }
     begun = await scope.record(filled, spent, raw)
     if (begun === null) {
-      if (owner.get() === mine) owner.set({ phase: 'idle' })
+      if (opening() !== null) owner.set({ phase: 'idle' })
       return
     }
     // A late microphone belongs to the press that requested it.
-    if (owner.get() !== mine) return begun.cancel()
-    owner.set({ phase: 'recording', raw, held: begun, session, chat })
+    const now = opening()
+    if (now === null) return begun.cancel()
+    owner.set({ phase: 'recording', raw, held: begun, session, chat: now.chat })
   } catch (error) {
-    const current = owner.get() === mine
+    const current = opening() !== null
     if (current) owner.set({ phase: 'idle' })
     if (error instanceof AssertionError) throw error
     if (!current) return
@@ -300,7 +315,7 @@ function use_leaving(session: string, at: string | undefined, owner: Owner, leav
     const current = owner.get()
 
     if (before !== undefined) latest.current()
-    else if (current.phase === 'recording' && current.session === session) {
+    else if (current.phase !== 'idle' && current.session === session) {
       owner.set({ ...current, chat: at })
     }
   }, [at, owner, session])
