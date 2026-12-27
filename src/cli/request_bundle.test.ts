@@ -432,3 +432,39 @@ test('agent sees lasso order, direction, groups, repeated regions and a blank de
     '    4. empty | -5,90',
   ].join('\n'))
 })
+
+test('shape summaries mark words cut at 60 characters', () => {
+  const long_words =
+    'Follow the red line and check every marker on the plan ' +
+    'before you begin drawing'
+  const shape: SceneRecord = {
+    id: 'shape:long',
+    typeName: 'shape',
+    type: 'geo',
+    parentId: 'page:a',
+    x: 10,
+    y: 20,
+    props: { w: 120, h: 60, geo: 'rectangle', richText: rich(long_words) },
+  }
+  const cut_line = `"${long_words.slice(0, 60)}…"`
+  expect(shape_summary_line(shape, new Map([[shape.id, shape]]))).toContain(cut_line)
+  expect(selection_bundle_format([shape])).toContain(cut_line)
+  expect(take_bundle_format({
+    takes: [{
+      id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+      page: 'page:a',
+      phrases: [{ start_ms: 0, end_ms: 1000, text: 'mark the plan' }],
+      shapes: [shape],
+    }],
+  })).toContain(cut_line)
+
+  const whole_words = 'a'.repeat(60)
+  const whole: SceneRecord = {
+    ...shape,
+    id: 'shape:whole',
+    props: { ...shape.props, richText: rich(whole_words) },
+  }
+  const whole_line = shape_summary_line(whole, new Map([[whole.id, whole]]))
+  expect(whole_line).toContain(`"${whole_words}"`)
+  expect(whole_line).not.toContain('…"')
+})

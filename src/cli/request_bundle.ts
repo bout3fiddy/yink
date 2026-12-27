@@ -115,7 +115,10 @@ export function shape_summary_line(
   const z = draw_pressure(shape)
   if (z !== null && Math.abs(z - 0.5) > 0.02) look.push(`z=${z}`)
   const words = shape_words(shape)
-  const said = words === null ? '' : ` "${words.slice(0, words_chars_max)}"`
+  const said =
+    words === null
+      ? ''
+      : ` "${words.slice(0, words_chars_max)}${words.length > words_chars_max ? '…' : ''}"`
   const hashed = hash === undefined ? '' : ` #${hash}`
   const styled = look.length === 0 ? '' : ` ${look.join(' ')}`
   return `- ${shape.id} ${shape.type ?? 'shape'} ${geom}${styled}${said}${hashed}`
