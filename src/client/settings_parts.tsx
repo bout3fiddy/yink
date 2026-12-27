@@ -2,7 +2,7 @@
 // is one of a few choices, a switch, and a page under Settings with its way back. Rows are
 // plain lines of a list: a name, what it is set to, and a chevron or a tick.
 
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { icon_back, icon_check_small, icon_row_opens } from './icons'
 import { BoardsOpen } from './boards_open'
 import { Button } from './button'
@@ -142,6 +142,8 @@ export function KeptField(props: FieldProps) {
   const [text, text_set] = useState(kept)
   const [state, state_set] = useState<Kept>({ phase: 'saved' })
   const [words] = useState(() => new KeptWords(kept))
+  const keep_ref = useRef(keep)
+  keep_ref.current = keep
   const save = useCallback(() => words.save(keep, state_set), [words, keep])
   const type = (value: string) => {
     words.latest = value
@@ -154,6 +156,12 @@ export function KeptField(props: FieldProps) {
     const timer = window.setTimeout(() => void save(), prompt_idle_ms)
     return () => window.clearTimeout(timer)
   }, [text, state, save])
+  useEffect(
+    () => () => {
+      void words.save(keep_ref.current, state_set)
+    },
+    [words],
+  )
   return (
     <div className="settings__prompt">
       {props.one_line ? (
