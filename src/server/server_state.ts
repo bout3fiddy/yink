@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { process_arguments } from '../runtime/runtime'
 
 export type ServerState = { readonly pid: number; readonly port: number }
 
@@ -59,7 +60,7 @@ export function server_state_claim(data_directory: string, state: ServerState): 
     // A claim naming this very process was left by an earlier one with the same number, as in
     // Docker, where every board is process 1: it is stale, as this process has claimed nothing.
     const holder = server_state_read(data_directory)
-    if (holder !== null && holder.pid !== process.pid && process_alive(holder.pid)) {
+    if (holder !== null && holder.pid !== process.pid && process_is_board(holder.pid)) {
       return { kind: 'held', state: holder }
     }
     fs.rmSync(file, { force: true })
@@ -86,4 +87,23 @@ export function process_alive(pid: number): boolean {
     // The process exists but belongs to someone else.
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
+}
+
+const board_entry_names = new Set([
+  'yink', 'yink.mjs', 'tldraw-sync', 'tldraw-sync.mjs',
+])
+
+export function process_is_board(pid: number): boolean {
+  assert(Number.isInteger(pid), 'pid is an integer')
+  assert(pid > 0, 'pid is positive')
+  const args = process_arguments(pid)
+  if (args === null) return false
+  for (let at = 0; at + 1 < args.length; at += 1) {
+    const entry = args[at]!.replaceAll('\\', '/')
+    const name = path.basename(entry)
+    const source = entry === 'src/cli/main.ts' || entry === 'src/cli/release.ts'
+      || entry.endsWith('/src/cli/main.ts') || entry.endsWith('/src/cli/release.ts')
+    if (args[at + 1] === 'serve' && (board_entry_names.has(name) || source)) return true
+  }
+  return false
 }

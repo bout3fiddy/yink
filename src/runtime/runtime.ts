@@ -60,6 +60,33 @@ export function run_sync(
   return { exit_code: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
 
+const wait_cell = new Int32Array(new SharedArrayBuffer(4))
+
+export function process_arguments(pid: number): string[] | null {
+  assert(Number.isInteger(pid) && pid > 0, 'a process has a number')
+  if (process.platform === 'linux') {
+    for (let tries = 0; tries < 20; tries += 1) {
+      let text: string
+      try {
+        text = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+      } catch {
+        return null
+      }
+      const args = text.split('\0').filter((arg) => arg.length > 0)
+      if (args.length > 0) return args
+      Atomics.wait(wait_cell, 0, 0, 1)
+    }
+    return null
+  }
+  if (process.platform !== 'darwin') return null
+  const ps = which('ps', `${process.env.PATH ?? ''}:/usr/bin:/bin`)
+  if (ps === null) return null
+  const result = run_sync([ps, '-ww', '-p', String(pid), '-o', 'args='], { timeout_ms: 2000 })
+  if (result.exit_code !== 0) return null
+  const args = result.stdout.trim().split(/\s+/).filter((arg) => arg.length > 0)
+  return args.length > 0 ? args : null
+}
+
 // A UUIDv7: the time in its first twelve digits, then random. Keys agents send carry one, and
 // the board reads their age from it.
 export function uuid_v7(now_ms = Date.now()): string {

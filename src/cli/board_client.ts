@@ -14,7 +14,7 @@ import {
 } from '../shared/constants'
 import type { DaemonStatus } from '../server/http'
 import type { Pairing } from '../server/pairing'
-import { process_alive, server_state_read, type ServerState } from '../server/server_state'
+import { process_is_board, server_state_read, type ServerState } from '../server/server_state'
 
 export type Found =
   | { kind: 'running'; status: DaemonStatus }
@@ -34,7 +34,8 @@ export async function board_find(data_directory: string, signal?: AbortSignal): 
   if (state === null) return { kind: 'not_running' }
   const status = await status_get(state.port, signal)
   if (status !== null && status.pid === state.pid) return { kind: 'running', status }
-  if (process_alive(state.pid)) return { kind: 'not_responding', state }
+  if (state.pid === process.pid) return { kind: 'not_running' }
+  if (process_is_board(state.pid)) return { kind: 'not_responding', state }
   return { kind: 'not_running' }
 }
 
