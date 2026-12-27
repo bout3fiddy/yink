@@ -1,7 +1,7 @@
 // Pairing is how the iPad finds the Mac without anyone typing an address: the Mac shows a QR
 // code for its own draw page, in the terminal and on the stage.
 
-import { networkInterfaces } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 import { path_draw } from '../shared/constants'
@@ -132,6 +132,11 @@ export function pairing_host(): string {
   if (host_bonjour !== null) {
     assert(host_bonjour.endsWith('.local'), 'a Bonjour host is in the local domain')
     return host_bonjour
+  }
+
+  if (process.platform === 'darwin') {
+    const name = hostname().replace(/\.local$/, '')
+    if (/^[A-Za-z0-9-]{1,63}$/.test(name)) return `${name}.local`
   }
 
   for (const addresses of Object.values(networkInterfaces())) {

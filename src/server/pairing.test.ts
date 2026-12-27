@@ -554,3 +554,20 @@ test('with a handshake server the QR uses it first, and https pages carry the ke
     secure.close()
   }
 })
+
+test('a pairing uses the computer name when scutil cannot run', async () => {
+  const { hostname } = await import('node:os')
+  const { pairing_host } = await import('./pairing')
+  const path_was = process.env.PATH
+  const platform_was = process.platform
+  process.env.PATH = ''
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+  try {
+    const name = hostname().replace(/\.local$/, '')
+    expect(pairing_host()).toBe(`${name}.local`)
+  } finally {
+    if (path_was === undefined) delete process.env.PATH
+    else process.env.PATH = path_was
+    Object.defineProperty(process, 'platform', { value: platform_was, configurable: true })
+  }
+})
