@@ -72,6 +72,20 @@ function worker_start(time: Time): void {
   worker = opened
 }
 
+// What a page's ear sends (client/auto_ear.ts) and the models read (tools/auto_send.py): the one
+// page its sound belongs to, whether its message was taken, and the sound itself. Refused here,
+// where the body is known to be the caller's own mistake, rather than sent on to fail as if the
+// models were away or starting.
+const sound_form = (value: unknown): boolean => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const { page, taken, sound } = value as Record<string, unknown>
+  return (
+    typeof page === 'string' && page.length > 0 &&
+    typeof sound === 'string' &&
+    (taken === undefined || typeof taken === 'boolean')
+  )
+}
+
 export async function auto_send_route(request: Request, time: Time): Promise<Response> {
   assert(new URL(request.url).pathname === auto_send_path, 'only its own path comes here')
   assert(body_bytes_max > 0, 'a page gives a bounded piece of sound')
@@ -81,6 +95,9 @@ export async function auto_send_route(request: Request, time: Time): Promise<Res
   const body = await body_read(request, body_bytes_max)
 
   if (!body.ok) return body.response
+  if (!sound_form(body.value)) {
+    return json_error(400, 'invalid_sound', 'Send the page, its taken flag and its sound.')
+  }
 
   const { signal, cancel } = body_timeout(request, worker_timeout_ms, time)
   try {
