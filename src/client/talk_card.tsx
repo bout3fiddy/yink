@@ -363,9 +363,9 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   )
 }
 
-// The take a sent message names, read from the board: again while a phrase is still being
-// heard, and no more once all are settled. Null until read; false when the board no longer
-// keeps it.
+// The take a sent message names, read from the board: again while the take runs or a phrase is
+// still being heard, and no more once it has stopped and all are settled. Null until read;
+// false when the board no longer keeps it.
 function use_take_view(session: string | null, id: string): TakeView | false | null {
   const [view, view_set] = useState<TakeView | false | null>(null)
   useEffect(() => {
@@ -386,7 +386,8 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
         rev = body.rev
         view_set(body)
 
-        if (body.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')) return
+        const settled = body.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
+        if (body.stopped && settled) return
       }
     }
     read().catch((error) => {
