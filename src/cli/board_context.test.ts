@@ -223,3 +223,30 @@ describe('the brief', () => {
     expect(rich_plain(undefined)).toBe('')
   })
 })
+
+test('a note swapped for a link as it is read is never followed', () => {
+  const home = temporary()
+  const outside = temporary()
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  const note = path.join(folder, 'pages', 'Plan.md')
+  const linked = path.join(outside, 'Plan.md')
+  fs.writeFileSync(linked, 'Words from outside the board folder.\n')
+  note_write(folder, 'Plan', 'Words from the board note.')
+
+  const read = fs.readFileSync
+  const swap = spyOn(fs, 'readFileSync').mockImplementation(((...args: unknown[]) => {
+    if (args[0] === note) {
+      fs.unlinkSync(note)
+      fs.symlinkSync(linked, note)
+    }
+    return Reflect.apply(read, fs, args)
+  }) as typeof fs.readFileSync)
+
+  let words: string | null
+  try {
+    words = note_read(folder, 'Plan')
+  } finally {
+    swap.mockRestore()
+  }
+  expect(words).toBe('Words from the board note.')
+})

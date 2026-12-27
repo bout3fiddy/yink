@@ -24,7 +24,7 @@ import {
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
-import { board_write, folder_check, file_forced } from './context_files'
+import { board_read, board_write, folder_check, file_forced, file_text_read } from './context_files'
 
 export { board_write, context_home, file_forced, folder_forced, text_write } from './context_files'
 
@@ -207,22 +207,23 @@ export function note_file(folder: string, page_name: string): string {
 }
 
 export function text_read(file: string, chars_max: number): string | null {
-  try {
-    const stat = fs.lstatSync(file)
-    if (!stat.isFile() || stat.nlink !== 1) return null
+  return text_trimmed(file_text_read(file, chars_max * 4), chars_max)
+}
 
-    const text = fs.readFileSync(file, 'utf8').trim()
-    return text === '' ? null : text.slice(0, chars_max)
-  } catch {
-    return null
-  }
+export function board_text_read(folder: string, file: string, chars_max: number): string | null {
+  return text_trimmed(board_read(folder, file, chars_max * 4), chars_max)
+}
+
+function text_trimmed(text: string | null, chars_max: number): string | null {
+  const words = text?.trim()
+  return words === undefined || words === '' ? null : words.slice(0, chars_max)
 }
 
 export const note_read = (folder: string, page_name: string) =>
-  text_read(note_file(folder, page_name), note_chars_max)
+  board_text_read(folder, note_file(folder, page_name), note_chars_max)
 
 export const agents_md_read = (folder: string) =>
-  text_read(path.join(folder, 'AGENTS.md'), agents_chars_max)
+  board_text_read(folder, path.join(folder, 'AGENTS.md'), agents_chars_max)
 
 export function note_write(folder: string, page_name: string, text: string): void {
   const note = text.trim().slice(0, note_chars_max)

@@ -41,6 +41,39 @@ export function text_write(file: string, text: string): void {
   folder_forced(path.dirname(file))
 }
 
+export function file_text_read(file: string, bytes_max: number): string | null {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  let descriptor: number | null = null
+
+  try {
+    descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK ?? 0))
+    const stat = fs.fstatSync(descriptor)
+
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return null
+
+    const bytes = Buffer.allocUnsafe(bytes_max + 1)
+    let count = 0
+
+    while (count <= bytes_max) {
+      const read = fs.readSync(descriptor, bytes, count, bytes.length - count, null)
+
+      if (read === 0) return bytes.toString('utf8', 0, count)
+
+      count += read
+    }
+
+    return null
+  } catch {
+    return null
+  } finally {
+    if (descriptor !== null) {
+      try {
+        fs.closeSync(descriptor)
+      } catch {}
+    }
+  }
+}
+
 // A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
 // their place, and the host would write where it leads.
 export function folder_check(folder: string): void {
@@ -116,4 +149,17 @@ export function board_write(folder: string, file: string, text: string): void {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
   folder_use([folder, ...inner], (held) => text_write(path.join(held, path.basename(file)), text))
+}
+
+export function board_read(folder: string, file: string, bytes_max: number): string | null {
+  assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
+  const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
+
+  try {
+    return folder_use([folder, ...inner], (held) =>
+      file_text_read(path.join(held, path.basename(file)), bytes_max),
+    )
+  } catch {
+    return null
+  }
 }

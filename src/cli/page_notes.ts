@@ -5,13 +5,13 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import fs from 'node:fs'
 import path from 'node:path'
 import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { board_write, note_read, note_write, type PageSeen } from './board_context'
+import { board_read } from './context_files'
 
 export const quiet_ms = 30_000
 export const notes_per_hour_max = 20
@@ -19,6 +19,7 @@ const note_run_ms_max = 120_000
 const note_words_max = 200
 const page_words_min = 3
 const seen_pages_max = 512
+const seen_bytes_max = 256 * 1024
 
 // What a page's words were when its note was written, so a note is written again only when
 // they change.
@@ -56,8 +57,12 @@ export function note_prompt(board: string, page: PageSeen, earlier: string | nul
 const seen_file = (folder: string) => path.join(folder, 'pages', '.seen.json')
 
 export function seen_read(folder: string): Record<string, string> {
+  const text = board_read(folder, seen_file(folder), seen_bytes_max)
+
+  if (text === null) return {}
+
   try {
-    const value: unknown = JSON.parse(fs.readFileSync(seen_file(folder), 'utf8'))
+    const value: unknown = JSON.parse(text)
     return typeof value === 'object' && value !== null ? (value as Record<string, string>) : {}
   } catch {
     return {}

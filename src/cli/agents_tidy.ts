@@ -10,6 +10,7 @@ import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { agents_rule, agents_target_chars, board_write } from './board_context'
+import { board_read } from './context_files'
 
 export const tidy_at_chars = agents_target_chars
 const tidy_run_ms_max = 180_000
@@ -18,22 +19,16 @@ const tidy_read_chars_max = 64_000
 const agents_file = (folder: string) => path.join(folder, 'AGENTS.md')
 const before_file = (folder: string) => path.join(folder, 'AGENTS.before-tidy.md')
 
-function file_read(file: string): string | null {
-  try {
-    const stat = fs.lstatSync(file)
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4 * tidy_read_chars_max) return null
-
-    // Never ask for a rewrite from a partial copy or replace a file we cannot decode.
-    const text = fs.readFileSync(file, 'utf8')
-    return text.length <= tidy_read_chars_max && !text.includes('\ufffd') ? text : null
-  } catch {
-    return null
-  }
+function file_read(folder: string): string | null {
+  const text = board_read(folder, agents_file(folder), 4 * tidy_read_chars_max)
+  return text !== null && text.length <= tidy_read_chars_max && !text.includes('\ufffd')
+    ? text
+    : null
 }
 
 // The board's AGENTS.md, when it has grown long enough to tidy.
 export function tidy_wanted(folder: string): string | null {
-  const text = file_read(agents_file(folder))
+  const text = file_read(folder)
   return text !== null && text.trim().length > tidy_at_chars ? text : null
 }
 
@@ -108,7 +103,7 @@ function tidy_write(folder: string, before: string, out: string): boolean {
 
   // The board may have been deleted, or an agent may have added to the file, meanwhile.
   try {
-    if (file_read(agents_file(folder)) !== before) return false
+    if (file_read(folder) !== before) return false
 
     board_write(folder, before_file(folder), before)
     board_write(folder, agents_file(folder), `${after}\n`)
