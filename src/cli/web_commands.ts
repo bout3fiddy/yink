@@ -109,6 +109,35 @@ function scratch_remove(dir: string): void {
   }
 }
 
+type Scratch =
+  | { readonly ok: true; readonly dir: string }
+  | { readonly ok: false; readonly outcome: Outcome }
+
+// A temp folder that cannot be created, resolved or written is an ordinary disk failure: the
+// command reports it as an outcome instead of letting the raw filesystem error escape.
+function scratch_failure(err: unknown): Outcome {
+  const reason = err instanceof Error ? err.message : String(err)
+  return failure('web_failed', sentence(`Could not prepare the web scratch folder: ${reason}`), {
+    action: 'ask_human',
+    message: 'Check that the temporary folder can be written.',
+  })
+}
+
+function scratch_create(): Scratch {
+  let dir: string
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
+  } catch (err) {
+    return { ok: false, outcome: scratch_failure(err) }
+  }
+  try {
+    return { ok: true, dir: fs.realpathSync(dir) }
+  } catch (err) {
+    scratch_remove(dir)
+    return { ok: false, outcome: scratch_failure(err) }
+  }
+}
+
 // Detects client-side SPA crash screens or near-empty JS renders so web-read can retry --no-js.
 export function looks_like_spa_failure(markdown: string): boolean {
   const trimmed = markdown.trim()
@@ -244,7 +273,12 @@ async function run_blood_browser(
     }
   }
   const platform = platform_current()
-  const real_scratch = fs.realpathSync(scratch_dir)
+  let real_scratch: string
+  try {
+    real_scratch = fs.realpathSync(scratch_dir)
+  } catch (err) {
+    return { ok: false, outcome: scratch_failure(err) }
+  }
   const plan = sandbox_plan({
     platform,
     binary_path,
@@ -264,7 +298,11 @@ async function run_blood_browser(
   }
   if (plan.spec.sandbox === 'sandbox-exec' && plan.spec.profile_path !== undefined) {
     const profile = darwin_sandbox_profile(path.dirname(binary_path), real_scratch, os.homedir())
-    fs.writeFileSync(plan.spec.profile_path, profile, { encoding: 'utf8', mode: 0o600 })
+    try {
+      fs.writeFileSync(plan.spec.profile_path, profile, { encoding: 'utf8', mode: 0o600 })
+    } catch (err) {
+      return { ok: false, outcome: scratch_failure(err) }
+    }
   }
   return spawn_sandboxed(plan.spec, timeout_ms)
 }
@@ -290,7 +328,9 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
     return failure('invalid_url', target.error, { action: 'fix_usage', command: help })
   }
 
-  const scratch_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
+  const scratch = scratch_create()
+  if (!scratch.ok) return scratch.outcome
+  const scratch_dir = scratch.dir
   try {
     const args = [
       'markdown', '--block', 'image', '--block', 'font', '--block', 'style', '--block', 'media',
@@ -351,7 +391,9 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
 
   const use_main = options.full !== true && options.selector === undefined
   const force_no_js = options.no_js === true
-  const scratch_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
+  const scratch = scratch_create()
+  if (!scratch.ok) return scratch.outcome
+  const scratch_dir = scratch.dir
   try {
     let run = await run_blood_browser(
       [...read_args(timeout.value, options, use_main, force_no_js), checked.url],
@@ -416,16 +458,17 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
   }
 
   const dest = path.resolve(options.out)
-  const scratch_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-web-'))
+  const scratch = scratch_create()
+  if (!scratch.ok) return scratch.outcome
+  const scratch_dir = scratch.dir
   try {
-    const real_scratch = fs.realpathSync(scratch_dir)
-    const staged = path.join(real_scratch, 'shot.png')
+    const staged = path.join(scratch_dir, 'shot.png')
     const args = ['screenshot', '--timeout', String(timeout.value), '-o', staged]
     if (options.full_page === true) args.push('--full-page')
     if (viewport !== undefined) args.push('--viewport', viewport)
     args.push(checked.url)
 
-    const run = await run_blood_browser(args, timeout.value, real_scratch)
+    const run = await run_blood_browser(args, timeout.value, scratch_dir)
     if (!run.ok) return run.outcome
     if (!fs.existsSync(staged)) {
       return failure('web_failed', 'blood-browser did not write a screenshot file.', {

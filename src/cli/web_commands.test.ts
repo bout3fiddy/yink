@@ -400,3 +400,35 @@ test('web commands return a full-sentence failure for a reason without a full st
   expect(shot?.kind).toBe('failure')
   if (shot?.kind === 'failure') expect(shot.code).toBe('web_failed')
 })
+
+test('web commands end in a failure outcome when the temp folder cannot be created', async () => {
+  type CommandOutcome = Awaited<ReturnType<typeof web_read>>
+  const capture = async (
+    run: Promise<CommandOutcome>,
+  ): Promise<{ threw: unknown; outcome: CommandOutcome | null }> => {
+    try {
+      return { threw: null, outcome: await run }
+    } catch (error) {
+      return { threw: error, outcome: null }
+    }
+  }
+  const saved_tmpdir = process.env.TMPDIR
+  process.env.TMPDIR = path.join(tmp_root, 'temp-gone')
+  try {
+    const results = await Promise.all([
+      capture(web_read(base_options({ url: 'https://example.com' }))),
+      capture(web_search(base_options({ query: 'example' }))),
+      capture(
+        web_shot(base_options({ url: 'https://example.com', out: path.join(tmp_root, 's.png') })),
+      ),
+    ])
+    for (const one of results) {
+      expect(one.threw).toBeNull()
+      expect(one.outcome?.kind).toBe('failure')
+      if (one.outcome?.kind === 'failure') expect(one.outcome.next_action).toBeDefined()
+    }
+  } finally {
+    if (saved_tmpdir === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = saved_tmpdir
+  }
+})
