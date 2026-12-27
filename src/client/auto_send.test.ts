@@ -968,3 +968,73 @@ test('a page out of sight sends nothing, and when seen again it goes', async () 
     else Reflect.deleteProperty(globalThis, 'document')
   }
 })
+
+// A drawing no message can hold: its records pass 12 KiB and no picture of it can be made.
+// It leaves the queue at once, so no look tries it again, and the strokes after it can go.
+test('a drawing too large to name or picture leaves the queue for later strokes', async () => {
+  const { Box } = await import('tldraw')
+  const later = createShapeId('later')
+  const records = new Map<string, object>()
+  const bounds = new Map<string, InstanceType<typeof Box>>()
+  type Change = { added: Record<string, object>; updated: object; removed: object }
+  let listen: ((event: { changes: Change }) => void) | undefined
+  const editor = {
+    store: { listen: (run: typeof listen) => { listen = run; return () => {} } },
+    getShape: (id: string) => records.get(id),
+    isShapeHidden: () => false,
+    getShapeGeometry: () => ({ vertices: [] }),
+    getShapePageTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    getShapePageBounds: (id: string) => bounds.get(id),
+    getViewportScreenBounds: () => new Box(0, 0, 1920, 1080),
+    pageToScreen: (point: { x: number; y: number }) => point,
+    inputs: { getIsDragging: () => false },
+    isIn: () => false,
+  }
+  const take = { phase: { get: () => 'idle' }, sends_itself: false }
+  let now = 0
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: () => () => {},
+  })
+  const sent: string[][] = []
+  const failed: unknown[] = []
+  auto.chat = {
+    free: true, agents: [], lane: null, voice: null,
+    aside: async (_text, selection) => {
+      sent.push([...(selection?.ids ?? [])])
+      return { kind: 'sent' }
+    },
+  }
+  const stroke = (length: number) =>
+    Array.from({ length }, (_, i) => ({ x: i / 2, y: Math.sin(i / 12) * 40, z: 0.5 }))
+  const draw = (id: string, box: InstanceType<typeof Box>, points: object[]) => {
+    const shape = { id, typeName: 'shape', type: 'draw', props: { segments: [{ points }] } }
+    records.set(id, shape)
+    bounds.set(id, box)
+    listen!({ changes: { added: { [id]: shape }, updated: {}, removed: {} } })
+  }
+  const tick = async () => {
+    try {
+      await (auto as unknown as { judge(): Promise<void> }).judge()
+    } catch (error) { failed.push(error) }
+    await microtasks_drain()
+  }
+  try {
+    draw(createShapeId('oversized'), new Box(0, 0, 1600, 800), stroke(400))
+    now = 5000
+    await tick()
+    now = 9000
+    await tick()
+    expect(failed).toEqual([])
+    expect(sent).toEqual([])
+    draw(later, new Box(0, 0, 20, 20), stroke(6))
+    now = 14_000
+    await tick()
+    expect(failed).toEqual([])
+    expect(sent).toEqual([[later]])
+  } finally {
+    auto.dispose()
+  }
+})

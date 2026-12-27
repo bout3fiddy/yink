@@ -550,8 +550,13 @@ export class AutoSend {
     try {
       selection = selection_of(editor, this.session, ids)
     } catch (error) {
-      // More than a message names: the picture carries it.
-      if (!(error instanceof SendError) || picture === undefined) throw error
+      // More than a message names: the picture carries it. With no picture, no look could
+      // ever send these strokes: they leave the queue instead of failing every time.
+      if (!(error instanceof SendError)) throw error
+      if (picture === undefined) {
+        this.ink_forget(ink)
+        return false
+      }
     }
     const text = lane_addressed('', chat.agents, chat.lane)
     const outcome = await chat.aside(text, selection, () => undefined, picture)
