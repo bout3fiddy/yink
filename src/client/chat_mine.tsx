@@ -4,7 +4,6 @@
 // composer wherever no thread shows it, as in an ask's sheet.
 
 import { assert } from '../shared/assert'
-import { take_named } from '../shared/take'
 import { Button } from './button'
 import { MediaSent } from './chat_media'
 import { AnswerText, SlipText, YesRows } from './chat_message'
@@ -41,8 +40,10 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
   const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
   const media = mine.cropped === true || mine.filmed === true
   const sketched = mine.include_sketch || mine.selected_count !== undefined
-  // A take's words are shown with its strokes, in its card: only a recording's are shown here.
-  const recorded = mine.heard !== undefined && take_named(mine.text) === null
+  const takes_heard = mine.takes_heard ?? (mine.voiced === undefined ? mine.heard : undefined)
+  const recorded = mine.voiced !== undefined &&
+    mine.heard !== undefined &&
+    mine.heard !== takes_heard
   const heard = recorded || mine.hearing === true
   const said = words !== null && words !== ''
   return (
@@ -57,7 +58,7 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
         </p>
       )}
       {media && <MediaSent mine={mine} thumbs={composer.thumbs} session={composer_props.session} />}
-      {(mine.voiced !== undefined || heard || sketched || said) && (
+      {(mine.voiced !== undefined || heard || takes_heard !== undefined || sketched || said) && (
         <div className={agent ? 'chat__answer' : 'chat__slip'}>
           {mine.voiced !== undefined && (
             <span className="chat__sketch chat__said">
@@ -83,6 +84,7 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
             ) : (
               <SlipText text={words} />
             ))}
+          {takes_heard !== undefined && <p className="chat__heard">{takes_heard}</p>}
         </div>
       )}
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>

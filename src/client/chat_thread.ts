@@ -62,6 +62,7 @@ export type Mine = {
   // What was said in the recording, once the agent has heard it; and whether it is listening
   // now: it has the recording and has not yet said what it heard or begun the work.
   readonly heard?: string;
+  readonly takes_heard?: string;
   readonly hearing?: true;
   readonly selected_count?: number;
   readonly sketch_hash: string | null;
@@ -339,6 +340,7 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
       filmed_seconds: item.filmed_seconds,
     }),
     ...(item.heard !== undefined && { heard: item.heard }),
+    ...(item.takes_heard !== undefined && { takes_heard: item.takes_heard }),
     ...(item.voiced !== undefined &&
       item.heard === undefined &&
       item.state === "received" && { hearing: true }),

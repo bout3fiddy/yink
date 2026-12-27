@@ -133,3 +133,65 @@ test('a future-dated key retired never expires later requests or messages', asyn
   expect(chats.say(key(now, 801), 'Evict two', now)).toMatchObject({ text: 'Evict two' })
   expect(chats.say(future_message, 'One', now)).toBe('expired')
 })
+
+test('a recording and a take keep their own heard words', async () => {
+  const { take_text } = await import('../shared/take')
+  const { voice_decode } = await import('./crop_images')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const made = registry.create('Both heard')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const found = registry.board(made.session.id)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    const board = found.board
+    const session = board.session
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    const voice = voice_decode({
+      session, type: 'audio/webm', seconds: 1, audio: webm.toString('base64'),
+    }, session)!
+    const take_a = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+    const take_b = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e66'
+    const piece = (take: string) => ({
+      take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+      ids: ['shape:s1'], closed: true, audio: webm.toString('base64'),
+    })
+    const request_id = (n: number) =>
+      `00000000-0001-7000-8000-${n.toString(16).padStart(12, '0')}`
+    const heard_of = (take: string, words: string) => {
+      expect(board.takes.piece(piece(take))).toBe('kept')
+      expect(board.takes.hear_next()?.whole).toBe(true)
+      expect(board.takes.stop(take, 1000)).toBe('kept')
+      expect(board.takes.heard(take, 1, 1, words, true)).toBe('kept')
+    }
+    expect(board.takes.hear_next()).toBeNull()
+    heard_of(take_a, 'take words first')
+    const first = board.queue_event(null, {
+      request_id: request_id(1), include_sketch: false, text: take_text(take_a), voice: voice.ref,
+    }, voice.png)
+    if (typeof first === 'string') throw new Error(first)
+    expect(board.events.poll().map((event) => event.id)).toContain(first.id)
+    expect(board.event_ack(first.id, 'received', undefined, undefined, undefined,
+      'recording words last')).toMatchObject({ state: 'received' })
+    expect(board.events.chat().events.find((event) => event.id === first.id)).toMatchObject({
+      heard: 'recording words last', takes_heard: 'take words first',
+    })
+    expect(board.takes.piece(piece(take_b))).toBe('kept')
+    expect(board.takes.hear_next()?.whole).toBe(true)
+    expect(board.takes.stop(take_b, 1000)).toBe('kept')
+    const second = board.queue_event(null, {
+      request_id: request_id(2), include_sketch: false, text: take_text(take_b), voice: voice.ref,
+    }, voice.png)
+    if (typeof second === 'string') throw new Error(second)
+    expect(board.events.poll().map((event) => event.id)).toContain(second.id)
+    expect(board.event_ack(second.id, 'received', undefined, undefined, undefined,
+      'recording words first')).toMatchObject({ state: 'received' })
+    expect(board.takes.heard(take_b, 1, 1, 'take words last', true)).toBe('kept')
+    board.takes_words_keep()
+    expect(board.events.chat().events.find((event) => event.id === second.id)).toMatchObject({
+      heard: 'recording words first', takes_heard: 'take words last',
+    })
+  } finally {
+    registry.destroy()
+  }
+})

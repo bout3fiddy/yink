@@ -100,6 +100,7 @@ const event_keys = new Set([
   'message',
   'draft',
   'heard',
+  'takes_heard',
   'steps',
   'said',
   'request_id',
@@ -1271,9 +1272,13 @@ export class BoardEvents {
       return 'missing'
     }
 
-    if (prior.heard !== undefined) return 'kept'
+    if (prior.takes_heard !== undefined) return 'kept'
 
-    const heard: BoardEvent = { ...prior, heard: words }
+    const heard: BoardEvent = {
+      ...prior,
+      takes_heard: words,
+      ...(prior.heard === undefined && { heard: words }),
+    }
     assert(event_valid(heard), 'heard words are replayable')
     const next = this.events.map((item) => (item === prior ? heard : item))
     assert(next.length === this.events.length, 'words never remove a request')
@@ -1285,7 +1290,9 @@ export class BoardEvents {
   // The person's requests that send takes and have no words of them yet.
   takes_unheard(): BoardEvent[] {
     const unheard = (event: BoardEvent) =>
-      event.asked === undefined && event.heard === undefined && takes_named(event.text).length > 0
+      event.asked === undefined &&
+      event.takes_heard === undefined &&
+      takes_named(event.text).length > 0
     return this.events.filter(unheard)
   }
 
@@ -1492,7 +1499,10 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(text === undefined ? {} : { text }),
-    ...(context?.heard === undefined ? {} : { heard: context.heard }),
+    ...(context?.heard === undefined ? {} : {
+      takes_heard: context.heard,
+      heard: context.heard,
+    }),
     ...(request.agent_sent && { agent_sent: true }),
     ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
@@ -1673,6 +1683,23 @@ function event_stored_clean(value: unknown): unknown {
     }
   }
 
+  if (typeof event.takes_heard === 'string') {
+    const heard = request_text_clean(event.takes_heard)
+    if (heard !== event.takes_heard) {
+      if (heard.trim() === '') delete cleaned.takes_heard
+      else cleaned.takes_heard = heard
+    }
+  }
+
+  if (
+    cleaned.takes_heard === undefined &&
+    event.voice === undefined &&
+    typeof cleaned.heard === 'string' &&
+    takes_named(event.text).length > 0
+  ) {
+    cleaned.takes_heard = cleaned.heard
+  }
+
   if (typeof event.workflow?.name === 'string') {
     const name = request_text_clean(event.workflow.name)
     if (name !== event.workflow.name) {
@@ -1774,6 +1801,12 @@ const heard_valid = (e: BoardEvent) =>
     request_text_valid(e.heard) &&
     e.heard.length > 0)
 
+const takes_heard_valid = (e: BoardEvent) =>
+  e.takes_heard === undefined ||
+  (takes_named(e.text).length > 0 &&
+    request_text_valid(e.takes_heard) &&
+    e.takes_heard.length > 0)
+
 // A guest approval combines frozen shapes and edited words for the first time.
 // It must fit the same limits as any request the journal can reopen.
 function delivery_fits(e: BoardEvent): boolean {
@@ -1821,7 +1854,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.revision_answered === undefined)) &&
     stopped_valid(e) &&
     (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
-    heard_valid(e) && said_valid(e) &&
+    heard_valid(e) && takes_heard_valid(e) && said_valid(e) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&

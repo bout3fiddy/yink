@@ -485,14 +485,25 @@ function Said({ item }: { item: ChatItem }) {
     )
   }
 
-  if (item.heard === undefined && item.text === null) return null
+  const recorded = item.voiced !== undefined &&
+    item.heard !== undefined &&
+    item.heard !== item.takes_heard
+  const takes = item.takes_heard ??
+    (item.voiced === undefined && item.text !== null && take_named(item.text) !== null
+      ? item.heard
+      : undefined)
+
+  if (!recorded && takes === undefined && item.text === null) return null
 
   const typed = item.text !== null && take_named(item.text) !== null ? take_words(item.text) : ''
   return (
     <div className="ask-sheet__said">
-      {item.heard !== undefined && <span aria-label="Said">{icon_microphone}</span>}
-      {item.heard !== undefined ? <p>{item.heard}</p> : <SlipText text={item.text!} />}
-      {item.heard !== undefined && typed !== '' && <p>{typed}</p>}
+      {recorded && <span aria-label="Said">{icon_microphone}</span>}
+      {recorded && <p>{item.heard}</p>}
+      {takes !== undefined && !recorded && <span aria-label="Said">{icon_microphone}</span>}
+      {takes !== undefined && <p>{takes}</p>}
+      {!recorded && takes === undefined && <SlipText text={item.text!} />}
+      {(recorded || takes !== undefined) && typed !== '' && <p>{typed}</p>}
     </div>
   )
 }

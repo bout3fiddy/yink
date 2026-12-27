@@ -121,6 +121,7 @@ export type ChatItem = {
 
   // What the person said in their recording or takes, as it was heard.
   readonly heard?: string
+  readonly takes_heard?: string
 
   // The place of the answer in the board's count of answers, and the Agent canvas revision
   // the answer was given at, when the canvas moved while the request was open.
@@ -267,6 +268,7 @@ export function chat_item(
     reply: terminal ? (event.message ?? null) : null,
     ...(!terminal && event.draft !== undefined && { draft: event.draft }),
     ...(event.heard !== undefined && { heard: event.heard }),
+    ...(event.takes_heard !== undefined && { takes_heard: event.takes_heard }),
     ...(event.steps !== undefined && { steps: event.steps }),
     ...(event.said !== undefined && { said: event.said }),
     answer_seq: event.answer_seq ?? null,
@@ -350,6 +352,14 @@ const count_valid =
   (value: unknown): value is number =>
     Number.isSafeInteger(value) && (value as number) >= minimum && (value as number) < count_max
 
+const takes_heard_valid = (item: Record<string, unknown>): boolean => {
+  const words = item.takes_heard
+  return words === undefined ||
+    (takes_named(item.text as string | null).length > 0 &&
+      request_text_valid(words) &&
+      words !== '')
+}
+
 // Read by the page from the network: every field is checked before it is shown.
 export function chat_item_valid(value: unknown): value is ChatItem {
   const item = value as Record<string, unknown> | null
@@ -407,6 +417,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       ((item.voiced !== undefined || takes_named(item.text as string | null).length > 0) &&
         request_text_valid(item.heard) &&
         item.heard !== '')) &&
+    takes_heard_valid(item) &&
     (item.draft === undefined ||
       (item.state === 'working' && reply_text_valid(item.draft) && item.draft !== '')) &&
     (item.steps === undefined || (item.state !== 'queued' && work_steps_valid(item.steps))) &&
