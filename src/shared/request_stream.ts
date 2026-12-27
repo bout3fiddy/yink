@@ -17,6 +17,7 @@ import {
   type BoardEvent,
   whiteboard_path,
   whiteboard_protocol,
+  workflow_mark_valid,
 } from './whiteboard'
 
 export const stream_path = `${whiteboard_path}listen`
@@ -57,6 +58,7 @@ export function request_frame(
     state,
     request_id,
     text: delivery_text(event),
+    workflow: event.workflow,
     agent_sent: event.agent_sent,
     guest_name: event.guest_name,
     page: event.page,
@@ -122,7 +124,7 @@ function request_line_valid(value: Record<string, any>, binding: Binding): boole
   assert(binding.owner.length > 0, 'binding names an owner')
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
   const { include_sketch, sketch_hash, selection, selected_shapes } = value
-  const { asked_by, asked_from, agent_sent, guest_name } = value
+  const { asked_by, asked_from, agent_sent, guest_name, workflow } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
     return false
@@ -145,6 +147,7 @@ function request_line_valid(value: Record<string, any>, binding: Binding): boole
     !event_request_complete(value) ||
     !event_carried_here(value, session) ||
     !asker_valid(asked_by, asked_from) ||
+    (workflow !== undefined && !workflow_mark_valid(workflow)) ||
     (agent_sent !== undefined && agent_sent !== true) ||
     !guest_valid(guest_name)
   )
@@ -176,6 +179,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     state: value.state,
     request_id: value.request_id,
     text: value.text,
+    workflow: value.workflow,
     page: value.page,
     page_name: value.page_name,
     viewing_board: value.viewing_board,

@@ -853,3 +853,41 @@ test('a stopped host keeps a held note its own and every earlier answer', async 
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a workflow run names its workflow and keeps a turn apart from the person', async () => {
+  const { BoardEvents } = await import('../server/board_events')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { initial_member } = await import('../shared/board_member')
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const workflow = { id: 'a'.repeat(16), name: 'Nightly' }
+  const queued = events.queue('sketch_notify', 'b'.repeat(16), 100, id(1), {
+    request_id: '00000000-0000-7000-8000-000000000001',
+    text: 'Check the tests.',
+    include_sketch: false,
+    workflow,
+    held_for: initial_member,
+  })
+  expect(queued).toMatchObject({ workflow })
+
+  const event = events.stream_next(new Set(), initial_member)
+  const binding = { session: 's', owner: initial_member.id, token: 't' }
+  const line = request_line(request_frame('s', initial_member.id, event!), binding)
+  expect(line).not.toBeNull()
+
+  const { core, written } = host()
+  const [message] = written(core.request(JSON.parse(line!)))
+  expect(message.message.content[0].text).toStartWith(
+    'Nightly, a workflow, says on the board',
+  )
+  core.claude(replay(message.uuid))
+
+  const next = core.request({ id: id(2), state: 'queued', text: 'A person goes first' })
+  expect(next).toContainEqual({
+    kind: 'ack',
+    id: id(2),
+    state: 'received',
+    message: "Pausing workflow Nightly's work for you.",
+  })
+  expect(core.in_hand()).toEqual([id(1)])
+})

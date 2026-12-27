@@ -18,6 +18,7 @@ import {
   message_length_max,
   reply_text_valid,
   reply_size_bytes_max,
+  type WorkflowMark,
 } from '../shared/whiteboard'
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
@@ -94,6 +95,8 @@ export type HostRequest = {
 
   // Set when a guest wrote it and the person let it through.
   guest_name?: string
+
+  workflow?: WorkflowMark
 
   agent_sent?: true
 
@@ -476,6 +479,7 @@ export class HostCore {
     const uuid = this.uuid()
     this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
+      : request.workflow !== undefined ? { agent: `workflow ${request.workflow.name}` }
       : request.guest_name !== undefined ? 'guest'
       : request.agent_sent === true ? { agent: 'an agent' }
       : 'person'
@@ -1024,6 +1028,7 @@ export const cut_own_note = [
 ].join(' ')
 
 const personal = (request: HostRequest) =>
+  request.workflow === undefined &&
   request.guest_name === undefined &&
   request.asked_by === undefined &&
   request.agent_sent !== true
@@ -1046,6 +1051,7 @@ export function user_line(uuid: string, text: string): string {
 // Whose message a request is, as an agent is told: a guest or an agent by name, else the
 // person by the name they gave in Settings.
 export function request_sender(request: HostRequest, person: string | null): string {
+  if (request.workflow !== undefined) return `${request.workflow.name}, a workflow,`
   if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
   if (request.asked_by === undefined) {
     return request.agent_sent === true ? 'An agent' : (person ?? 'The person')
