@@ -478,3 +478,23 @@ test('words that turn text about or hide it from the eye are refused', async () 
   expect(fs.existsSync(prompt_config_path())).toBe(false)
   expect((await prompt_post('Fine \u{1f469}\u200d\u{1f4bb} words')).status).toBe(200)
 })
+
+test('a board prompt with a second name is refused and not told on Home', async () => {
+  const id = board_new('Linked')
+  const address = `/api/board/prompt?session=${id}`
+  expect((await post(address, { text: 'Plain.' })).status).toBe(200)
+  const file = path.join(folder_find(home, id)!, 'AGENTS.md')
+  const secret = path.join(directory, 'private.txt')
+  fs.writeFileSync(secret, 'About: private line\nNobody but me reads this.\n')
+  fs.rmSync(file)
+  fs.linkSync(secret, file)
+
+  await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_unplain')
+  await refused(await post(address, { text: 'Over it.' }), 409, 'board_prompt_unplain')
+
+  const latest = (await json(await fetch(`${origin}/api/latest`))) as {
+    boards: { id: string; told: { about: string } }[]
+  }
+  expect(latest.boards.find((board) => board.id === id)?.told.about).toBe('')
+  expect(fs.readFileSync(secret, 'utf8')).toContain('private line')
+})

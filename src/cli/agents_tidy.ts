@@ -21,7 +21,7 @@ const before_file = (folder: string) => path.join(folder, 'AGENTS.before-tidy.md
 function file_read(file: string): string | null {
   try {
     const stat = fs.lstatSync(file)
-    if (!stat.isFile() || stat.size > 4 * tidy_read_chars_max) return null
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4 * tidy_read_chars_max) return null
 
     // Never ask for a rewrite from a partial copy or replace a file we cannot decode.
     const text = fs.readFileSync(file, 'utf8')

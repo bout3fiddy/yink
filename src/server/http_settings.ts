@@ -454,7 +454,7 @@ function words_whole(file: string): string | null {
   try {
     const stat = fs.fstatSync(fd)
 
-    if (!stat.isFile()) return null
+    if (!stat.isFile() || stat.nlink !== 1) return null
 
     const bytes = Buffer.alloc(Math.min(stat.size, words_bytes_max))
     const count = fs.readSync(fd, bytes, 0, bytes.length, 0)

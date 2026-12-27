@@ -208,6 +208,9 @@ export function note_file(folder: string, page_name: string): string {
 
 export function text_read(file: string, chars_max: number): string | null {
   try {
+    const stat = fs.lstatSync(file)
+    if (!stat.isFile() || stat.nlink !== 1) return null
+
     const text = fs.readFileSync(file, 'utf8').trim()
     return text === '' ? null : text.slice(0, chars_max)
   } catch {
