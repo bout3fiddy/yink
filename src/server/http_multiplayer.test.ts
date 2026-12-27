@@ -191,3 +191,21 @@ test('an agent cannot post to people chat', async () => {
   if (lookup.kind !== 'board') throw new Error('board open failed')
   expect(lookup.board.multiplayer.list_messages()).toEqual([])
 })
+
+test('non-string chat texts are refused without posting', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  for (const body of ['{"text":42}', '{"text":true}', '{"text":{"a":1}}']) {
+    const refused = await post_chat(id, body)
+    expect(refused?.status).toBe(400)
+    const parsed = refused === undefined ? {} : await refused.json()
+    expect((parsed as { code?: string }).code).toBe('invalid_text')
+  }
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  expect(lookup.board.multiplayer.list_messages()).toEqual([])
+  const posted = await post_chat(id, '{"text":"hello"}')
+  expect(posted?.status).toBe(200)
+  expect(lookup.board.multiplayer.list_messages().map((m) => m.text)).toEqual(['hello'])
+})
