@@ -108,6 +108,8 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
 type AgentsProps = { agents: readonly AgentSet[]; onOpen: (name: string) => void }
 
 function AgentsSection({ agents, onOpen }: AgentsProps) {
+  if (agents.length === 0) return null
+
   return (
     <Section name="Agents">
       <div className="settings__list">

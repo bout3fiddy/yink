@@ -140,3 +140,15 @@ test('an open Settings page follows name and agents changed on another device', 
     env.restore()
   }
 })
+
+test('Settings leaves out Agents when there are none', async () => {
+  const page = await start(false)
+  try {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    const headings = nodes(root_container(page.root))
+      .filter((node) => node.tagName === 'H2')
+      .map((node) => node.textContent)
+    expect(headings).toContain('System prompt')
+    expect(headings).not.toContain('Agents')
+  } finally { await page.finish() }
+})
