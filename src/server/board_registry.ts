@@ -780,7 +780,8 @@ export class BoardRegistry {
 
     if (
       label !== null &&
-      (!member_label_valid(label) || current.some((m) => m.id !== remove && m.label === label))
+      (!member_label_valid(label) ||
+        current.some((m) => m.id !== remove && m.label.toLowerCase() === label.toLowerCase()))
     )
       return 'invalid_label'
 

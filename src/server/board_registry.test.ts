@@ -636,3 +636,18 @@ test('an idle board can show its current pages after both eviction and restart',
   edited.close()
   expect(shots_read({ disk, session: id }).size).toBe(0)
 })
+
+test('agent labels that differ only in case cannot share a board', () => {
+  const { registry } = fixture()
+  const id = create(registry)
+  const key = 'a'.repeat(64)
+  const join = (label: string) =>
+    registry.change_members(key, id, label, undefined, registry.membership_revision(key, id))
+
+  expect(join('Ada')).toMatchObject({ member: { label: 'Ada' } })
+  expect(join('ADA')).toBe('invalid_label')
+  expect(join('aDa')).toBe('invalid_label')
+  expect(join('Bruno')).toMatchObject({ member: { label: 'Bruno' } })
+  expect(registry.members(id).map((member) => member.label)).toEqual(['Ada', 'Bruno'])
+  registry.close()
+})
