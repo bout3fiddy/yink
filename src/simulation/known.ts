@@ -970,3 +970,8 @@ const ordered = known.findIndex((one) =>
   one.words.startsWith('Some 52 boards or more in one place cannot be put in order'),
 )
 if (ordered >= 0) (known as Known[]).splice(ordered, 1)
+
+const flags_kept = known.findIndex((one) =>
+  one.words.startsWith('A message to the people on a board is refused when it holds the flag'),
+)
+if (flags_kept >= 0) (known as Known[]).splice(flags_kept, 1)

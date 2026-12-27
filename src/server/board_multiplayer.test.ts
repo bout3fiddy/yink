@@ -47,3 +47,47 @@ test('people chat and pending guest asks survive an idle close', () => {
     registry.destroy()
   }
 })
+
+test('people chat keeps visible flags and direction marks across reload', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const created = registry.create('Flags board')
+    if (created.kind !== 'created') throw new Error('board not created')
+    const id = created.session.id
+    const lookup = registry.board(id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const flags = 'See 🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} ' +
+      '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} ' +
+      '🏴\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f} today'
+    const marks = 'One\u200FTwo\u200EThree'
+    const rtl = 'שלום\u200Eעולם'
+    expect(lookup.board.multiplayer.post_message('owner', null, 'Owner', flags)).not.toBeNull()
+    expect(
+      lookup.board.multiplayer.post_message('guest', '0123456789abcdef', 'Sam', marks),
+    ).not.toBeNull()
+    expect(
+      lookup.board.multiplayer.post_message('guest', '0123456789abcdef', 'Sam', rtl),
+    ).not.toBeNull()
+    for (const hidden of [
+      'a\u202Eb', 'a\u2066b', 'a\u061Cb', 'a\u{e0067}b', 'a\u{e007f}b',
+      '🏴\u{e0062}\u{e0075}\u{e0079}\u{e007f}',
+      '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u{e0061}',
+      '\u200E', '\u200E\u200F',
+    ]) {
+      expect(lookup.board.multiplayer.post_message('owner', null, 'Owner', hidden)).toBeNull()
+    }
+    expect(
+      lookup.board.multiplayer.post_message('guest', '0123456789abcdef', 'Sam', '\u200E\u200F'),
+    ).toBeNull()
+
+    time.advance(board_idle_close_ms)
+    expect(registry.boards_close_idle()).toEqual([])
+    const reopened = registry.board(id)
+    if (reopened.kind !== 'board') throw new Error('board not reopened')
+    expect(reopened.board.multiplayer.list_messages().map((message) => message.text))
+      .toEqual([flags, marks, rtl])
+  } finally {
+    registry.destroy()
+  }
+})

@@ -33,6 +33,15 @@ type MultiplayerState = {
   readonly changes: number
 }
 
+const visible_flag_pattern = new RegExp(
+  '(?:\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0065}\\u{e006e}\\u{e0067}\\u{e007f}' +
+    '|\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0073}\\u{e0063}\\u{e0074}\\u{e007f}' +
+    '|\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0077}\\u{e006c}\\u{e0073}\\u{e007f})',
+  'gu',
+)
+const direction_mark_pattern = /[\u200e\u200f]/gu
+const rtl_script_pattern = /[\p{Script=Arabic}\p{Script=Hebrew}]/u
+
 const nonempty = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0
 const count_ok = (value: unknown): value is number =>
@@ -52,7 +61,7 @@ function message_entry_valid(value: unknown): value is MessageEntry {
   return count_ok(entry.order) && nonempty(message.id) &&
     (message.author_kind === 'owner' || message.author_kind === 'guest') &&
     (message.author_id === null || nonempty(message.author_id)) &&
-    nonempty(message.author_name) && plain_words_valid(message.text) &&
+    nonempty(message.author_name) && people_words_valid(message.text, message.author_kind) &&
     count_ok(message.created_at_ms)
 }
 
@@ -121,6 +130,21 @@ export function plain_words_valid(value: unknown): value is string {
   if (trimmed.length === 0 || Array.from(trimmed).length > guest_message_length_max) return false
   const plain = !unplain_pattern.test(value)
   assert(!plain || trimmed.length > 0, 'valid words are non-empty')
+  return plain
+}
+
+function people_words_valid(value: unknown, author_kind: 'owner' | 'guest'): value is string {
+  assert(guest_message_length_max > 0, 'words length is bounded')
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || Array.from(trimmed).length > guest_message_length_max) return false
+  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value) ||
+    (value.includes('\u200e') && value.includes('\u200f'))
+  const visible = marks_kept ? value.replace(direction_mark_pattern, '') : value
+  if (visible.trim().length === 0) return false
+  const shown = visible.replace(visible_flag_pattern, '')
+  const plain = !unplain_pattern.test(shown)
+  assert(!plain || visible.trim().length > 0, 'valid words are non-empty')
   return plain
 }
 
@@ -202,7 +226,7 @@ export class BoardMultiplayer {
   ): PeopleMessage | null {
     const now_ms = this.time.now_ms()
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'message carries a timestamp')
-    if (!plain_words_valid(text)) return null
+    if (!people_words_valid(text, author_kind)) return null
 
     const message: PeopleMessage = {
       id: randomUUID(),
