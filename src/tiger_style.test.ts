@@ -69,6 +69,14 @@ test('file names are snake_case', () => {
   expect(misnamed).toEqual([])
 })
 
+// `bun test` ends without the process's own exit event, so what waits for it is never done: a board
+// a test had paused outlived it, and on a Mac took GitHub's runner with it.
+test('no unit test leaves its clean-up to the end of the process', () => {
+  const late = files.filter((file) => file.endsWith('.test.ts') &&
+    /process\.(on|once)\('(exit|beforeExit)'/.test(fs.readFileSync(path.join(root, file), 'utf8')))
+  expect(late).toEqual([])
+})
+
 // The sync-core tests deliberately exercise overlapping updates. Server writes must
 // decide and commit in one turn, without the wait inside the library's updater.
 test('production server code never calls updateStore', () => {

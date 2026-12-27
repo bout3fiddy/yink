@@ -1,6 +1,6 @@
 // The claim a board makes on its data directory, which keeps a second board off it.
 
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,14 +38,16 @@ const { port_any } = await import('../cli/board_process')
 
 const main = path.resolve(import.meta.dir, '..', 'cli', 'main.ts')
 const keeper_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-claim-parent-'))
+// A paused process stays out of the tests' own group: as another one there ends, macOS hangs up on
+// the whole group, and on GitHub the runner is in it.
 const keeper = spawn(process.execPath, [main, 'serve', '--port', '7359'], {
-  env: { ...process.env, BOARD_DATA_DIR: keeper_dir }, stdio: 'ignore' })
+  env: { ...process.env, BOARD_DATA_DIR: keeper_dir }, stdio: 'ignore', detached: true })
 keeper.unref(); keeper.kill('SIGSTOP')
 if (keeper.pid !== undefined) {
   Object.defineProperty(process, 'ppid', { value: keeper.pid })
   await new Promise((resolve) => setTimeout(resolve, 100))
 }
-process.on('exit', () => {
+afterAll(() => {
   keeper.kill('SIGKILL'); fs.rmSync(keeper_dir, { recursive: true, force: true })
 })
 
@@ -72,7 +74,7 @@ test('only a live Yink board holds a claim', async () => {
   const link = path.join(directory, 'yink')
   fs.symlinkSync(main, link)
   const yink = spawn(process.execPath, [link, 'serve', '--port', '7360'], {
-    env: { ...process.env, BOARD_DATA_DIR: directory }, stdio: 'ignore',
+    env: { ...process.env, BOARD_DATA_DIR: directory }, stdio: 'ignore', detached: true,
   })
   const yink_started = spawned(yink)
 
