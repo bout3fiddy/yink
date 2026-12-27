@@ -2,7 +2,7 @@
 // that may open the boards, and this Mac's voice and address. Plain lists: a row says
 // what a thing is set to and opens the few choices for it. The only field is the prompt's.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { use_visit } from './visit'
 import { Fold, use_turn } from './motion'
 import { icon_check_small, icon_copy, icon_update } from './icons'
@@ -162,15 +162,22 @@ type Preference =
 
 function use_preference(refresh: () => void) {
   const [state, set] = useState<Preference>({ phase: 'choosing' })
+  const pending = useRef<Promise<void> | null>(null)
   const change = () => set({ phase: 'choosing' })
   const save = async (path: string, value: object) => {
     const saving = { phase: 'saving' } as const
     set(saving)
-    const said = await write(path, value)
-    const next: Preference =
-      said === null ? { phase: 'saved' } : { phase: 'refused', message: said }
-    set(current => current === saving ? next : current)
-    refresh()
+    const previous = pending.current
+    const request = (async () => {
+      if (previous !== null) await previous
+      const said = await write(path, value)
+      const next: Preference =
+        said === null ? { phase: 'saved' } : { phase: 'refused', message: said }
+      set(current => current === saving ? next : current)
+      refresh()
+    })()
+    pending.current = request
+    await request
   }
   const refusal = state.phase === 'refused' ? state.message : null
   return { refusal, change, save, saved: state.phase === 'saved' }
