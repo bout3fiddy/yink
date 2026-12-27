@@ -14,7 +14,9 @@ import { board_sessions_count_max } from '../shared/constants'
 import { event_kind_retired, type BoardEvent } from '../shared/whiteboard'
 import {
   asleep_max,
+  binding_drop,
   binding_file_of,
+  bindings_sweep,
   idle_policy_from_env,
   idle_tick_from_env,
   sleep_drop,
@@ -101,6 +103,7 @@ export class AgentsAsleep {
       undefined,
       file_remove,
     )
+    this.sweep_bindings()
     this.refill()
 
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')
@@ -250,6 +253,7 @@ export class AgentsAsleep {
       session,
       member,
     )
+    this.sweep_bindings(session)
 
     assert(
       !this.asleep.has(id) ||
@@ -502,6 +506,20 @@ export class AgentsAsleep {
     return typeof result !== 'string'
   }
 
+  // Private files of hosts whose member left, or whose board is gone, go with the member.
+  private sweep_bindings(session?: string): void {
+    bindings_sweep(
+      this.directory,
+      (file, binding) => {
+        assert(path.dirname(file) === this.directory, 'a swept binding is in the agents’ folder')
+        if (this.registry.member_for_owner(binding.session, binding.owner) === null) {
+          binding_drop(file)
+        }
+      },
+      session,
+    )
+  }
+
   // A host that ended with its listener disconnected left its record after the startup sweep:
   // admit it now, and wake it for what it owes, so no answer waits for another restart.
   private records_sweep(): void {
@@ -548,6 +566,7 @@ export class AgentsAsleep {
       undefined,
       file_remove,
     )
+    this.sweep_bindings()
 
     // Retry boards whose last journal read failed before idle retirement so a recovered durable
     // request wakes its sleeper rather than letting the tick retire it.

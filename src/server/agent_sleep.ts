@@ -6,6 +6,8 @@ import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
 import { file_read_bounded } from '../cli/proposal_reader'
+import { binding_read } from '../cli/whiteboard_file'
+import { port_file } from '../cli/drawer_port'
 import { assert, AssertionError } from '../shared/assert'
 import {
   helper_idle_ms_default,
@@ -18,10 +20,10 @@ import {
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { member_id_valid } from '../shared/board_member'
 import { board_sessions_count_max } from '../shared/constants'
-import { owner_pattern } from '../shared/whiteboard'
+import { owner_pattern, type Binding } from '../shared/whiteboard'
 import { agent_name_pattern, agents_max } from './agents_config'
 import { env_ms } from './env_wait'
-import { file_remove } from './storage'
+import { blob_files, file_remove } from './storage'
 
 export type SleepRecord = {
   readonly session: string
@@ -226,11 +228,53 @@ export function sleepers(
   return found
 }
 
+// Every valid binding file in the agents' folder (or one board's), visited one at a time
+// without a collection cap. Unreadable or malformed names are left alone rather than dropped.
+export function bindings_sweep(
+  directory: string,
+  visit: (file: string, binding: Binding) => boolean | void,
+  session?: string,
+): void {
+  assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  assert(session === undefined || /^[0-9a-f]{16}$/.test(session), 'a filtered board has a valid id')
+  let names: string[]
+
+  try {
+    names = blob_files.readdir_sync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+
+    throw error
+  }
+
+  for (const name of names) {
+    if (!/^[0-9a-f]{16}-[0-9a-f-]{36}\.binding$/.test(name)) continue
+    if (session !== undefined && !name.startsWith(`${session}-`)) continue
+
+    const file = path.join(directory, name)
+    let binding: Binding
+
+    try {
+      binding = binding_read(file)
+    } catch {
+      continue
+    }
+
+    if (!name.startsWith(`${binding.session}-`)) continue
+    if (visit(file, binding) === false) break
+  }
+}
+
 // Only the last host to leave this place drops its work. Sleep keeps both files.
 export function binding_drop(binding: string) {
+  assert(
+    path.isAbsolute(binding) && binding.endsWith('.binding'),
+    'a dropped binding is named whole',
+  )
   const work = work_kept_file(binding)
   file_remove(`${work}.tmp`)
   file_remove(work)
+  file_remove(port_file(binding))
   file_remove(binding)
 }
 

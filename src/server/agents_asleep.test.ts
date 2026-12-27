@@ -1586,3 +1586,45 @@ test('a wake whose host never claims its record is tried again after wake_wait_m
     registry.close()
   }
 })
+
+test('the board sweeps orphaned host files and keeps live members ones', async () => {
+  const { binding_install } = await import('../cli/whiteboard_file')
+  const { work_store } = await import('../cli/work_kept')
+  const { port_file } = await import('../cli/drawer_port')
+  const { registry, session, join, asleep } = board()
+  const quill = join('Quill')
+  const sage = join('Sage')
+  const fern = join('Fern')
+  const binding_of = () => path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+  const quill_binding = binding_of()
+  const sage_binding = binding_of()
+  const fern_binding = binding_of()
+  const files = (binding: string, owner: string) => {
+    binding_install(binding, { session, owner, token: registry.credential(key, session, owner) })
+    work_store(work_kept_file(binding)).write([])
+    fs.writeFileSync(port_file(binding), JSON.stringify({ port: 4321, token: 'drawer' }), {
+      mode: 0o600,
+    })
+  }
+  files(quill_binding, quill)
+  files(sage_binding, sage)
+  files(fern_binding, fern)
+
+  const sage_rev = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, sage, sage_rev)).toBe('object')
+  asleep.open()
+
+  const quill_rev = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, quill, quill_rev)).toBe('object')
+  asleep.retire()
+
+  for (const binding of [quill_binding, sage_binding]) {
+    expect(fs.existsSync(binding)).toBe(false)
+    expect(fs.existsSync(work_kept_file(binding))).toBe(false)
+    expect(fs.existsSync(port_file(binding))).toBe(false)
+  }
+  expect(fs.existsSync(fern_binding)).toBe(true)
+  expect(fs.existsSync(work_kept_file(fern_binding))).toBe(true)
+  expect(fs.existsSync(port_file(fern_binding))).toBe(true)
+  registry.close()
+})
