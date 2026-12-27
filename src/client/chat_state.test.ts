@@ -350,3 +350,26 @@ test('an older follow copy does not replace unconfirmed words after reload', asy
 async function follow_until(done: () => boolean) {
   for (let turn = 0; turn < 200 && !done(); turn += 1) await Bun.sleep(2)
 }
+
+// A board with no agent whose question got no answer, as with its computer starting again and
+// the network out, keeps being asked: the person still reaches the conversation and the Start
+// offer once an answer arrives, instead of a page that says nothing for good.
+test('a board with no agent is asked again until its question is answered', async () => {
+  await in_sight(async () => {
+    const chat = { items: [], changes_count: 1, answers_count: 0, messages: [] }
+    const answers: unknown[] = [null, { ...chat, agents: [], listening: [] }]
+    let asked = 0
+    let shown = 0
+    const ask = ((_session: string) => {
+      asked += 1
+      return Promise.resolve(answers.shift() ?? null)
+    }) as Ask
+    const reader = chat_reader('0123456789abcdef', false, () => (shown += 1), ask)
+    reader.run()
+    await Bun.sleep(120)
+    expect([asked, shown]).toEqual([1, 0])
+    await Bun.sleep(1600)
+    expect([asked, shown]).toEqual([2, 1])
+    reader.stop()
+  })
+})

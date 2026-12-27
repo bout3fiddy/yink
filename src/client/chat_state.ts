@@ -188,13 +188,15 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   let shown: ChatShown | null = null
   let starting = false
 
-  // Whether the board answered with something new, so the next question follows at once.
-  const read = async (gone: AbortSignal): Promise<boolean> => {
+  // Whether the board answered with something new, so the next question follows at once. A
+  // question that got no answer, as while the network is out, is told apart: the page asks
+  // again, rather than taking silence for the board's last word.
+  const read = async (gone: AbortSignal): Promise<'news' | 'answered' | 'none'> => {
     const here = shown === null ? undefined : listening_key(shown.listening, shown.sleeping)
     const roster = shown === null ? undefined : listening_key(shown.members.map((m) => m.id))
     const chat = window.document.hidden ? null : await ask(session, since, gone, here, roster)
 
-    if (reader.phase === 'ended' || chat === null) return false
+    if (reader.phase === 'ended' || chat === null) return 'none'
 
     // While an agent starts, the board is asked again, at the plain interval, until it joins.
     starting = 'denied' in chat && chat.starting !== null
@@ -202,17 +204,17 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
     if ('denied' in chat) {
       since = shown = null
       show(chat_denied(chat))
-      return false
+      return 'answered'
     }
 
     const next = chat_news(shown, chat)
 
-    if (next === null) return false
+    if (next === null) return 'answered'
 
     if (chat.items !== null) since = chat.changes_count
 
     show((shown = next))
-    return true
+    return 'news'
   }
   const run = () => {
     if (reader.phase === 'ended' || reader.phase === 'restarting') return
@@ -225,18 +227,19 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
     const stop = new AbortController()
     reader = { phase: 'reading', stop }
     const began_ms = performance.now()
-    void read(stop.signal).then((news) => {
+    void read(stop.signal).then((read_out) => {
       if (reader.phase === 'ended') return
       const again = reader.phase === 'restarting'
 
-      // A board with no agent is read once, unless asked again or while an agent starts.
-      if (!linked && !again && !starting) {
+      // A board with no agent is read once its question is answered, unless asked again or
+      // while an agent starts: one that got no answer is asked again, after a pause.
+      if (!linked && !again && !starting && read_out !== 'none') {
         reader = { phase: 'empty' }
         return
       }
 
       const waited_ms = performance.now() - began_ms
-      const pause_ms = again || news ? 0 : chat_poll_interval_ms - waited_ms
+      const pause_ms = again || read_out === 'news' ? 0 : chat_poll_interval_ms - waited_ms
       const timer = window.setTimeout(run, Math.max(chat_poll_pause_ms, pause_ms))
       reader = { phase: 'waiting', timer }
     })
