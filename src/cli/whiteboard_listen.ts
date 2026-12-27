@@ -281,6 +281,7 @@ export function listen_hosted(
   sleeping: boolean,
   each: (line: string) => void,
   owner?: Grant,
+  log?: (line: string) => void,
 ): HostedListener {
   assert(path.isAbsolute(binding_file), 'a hosted listener reads its binding by its whole path')
   const controller = new AbortController()
@@ -314,10 +315,13 @@ export function listen_hosted(
     }
 
     const program = transcriber === null ? null : path.resolve(transcriber)
+    const usable = program !== null && transcriber_usable(program)
 
-    if (program !== null && !transcriber_usable(program)) return Promise.resolve(transcriber_not)
+    if (program !== null && !usable) {
+      log?.(`transcriber unavailable: ${program}; hearing recordings is off`)
+    }
 
-    const hears = program === null ? null : { program, stays: true }
+    const hears = usable && program !== null ? { program, stays: true } : null
     return listen_until(binding, controller.signal, grant, write, hears, sleep)
   }
   const ended = result()

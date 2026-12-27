@@ -1367,6 +1367,7 @@ class AgentHost {
       this.thinker.phase === 'hibernated',
       (line) => this.request(JSON.parse(line) as HostRequest),
       this.grant,
+      (line) => this.log(line),
     )
     this.listening = { phase: 'listening', host: listener, waited_ms: this.listening.waited_ms }
     const failed = (error: Error) => {
