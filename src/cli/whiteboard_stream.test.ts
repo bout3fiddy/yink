@@ -57,3 +57,55 @@ test('excessive padding after a prefix is refused instead of truncating later wo
   expect(read()).toBe(2)
   expect(outcome).toMatchObject({ code: 'usage_error' })
 })
+
+import { BoardEvents } from '../server/board_events'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import type { EventState } from '../shared/whiteboard'
+
+test('a streamed answer survives one storage refusal of its receipt', async () => {
+  const session = '0123456789abcdef'
+  const events = BoardEvents.open(new SimulatedDisk())
+  const queued = events.queue(
+    'sketch_notify',
+    'a'.repeat(16),
+    1,
+    '1'.repeat(36),
+    { request_id: '00000000-0000-7000-8000-000000000001', text: 'Answer this.' },
+  )
+  if (typeof queued === 'string') throw new Error(queued)
+  events.poll()
+  let posts = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state: EventState; message?: string; draft?: string }
+      posts += 1
+      if (posts === 1) return Response.json({ code: 'storage_failure' }, { status: 503 })
+      const answered = { revision: 0, now_ms: posts + 1 }
+      const result = events.ack(
+        queued.id,
+        body.state,
+        body.message,
+        answered,
+        undefined,
+        body.draft,
+      )
+      if (result === 'missing') return Response.json({ code: 'unknown_event' }, { status: 404 })
+      if (result === 'transition') {
+        return Response.json({ code: 'invalid_transition' }, { status: 409 })
+      }
+      return Response.json({ session, event: result.id, state: result.state })
+    },
+  })
+  try {
+    const input = (async function* () { yield 'The complete answer.' })()
+    const outcome = await answer_stream(server.port!, binding, queued.id, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(events.chat().events.find((one) => one.id === queued.id)).toMatchObject({
+      state: 'updated', message: 'The complete answer.',
+    })
+  } finally {
+    server.stop(true)
+  }
+})

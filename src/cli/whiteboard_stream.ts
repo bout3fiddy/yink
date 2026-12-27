@@ -11,6 +11,7 @@ import {
   whiteboard_protocol,
   type Binding,
 } from '../shared/whiteboard'
+import { sleep } from '../runtime/runtime'
 import { api_request, type ApiAnswer } from './board_client'
 import { failure, success, type Outcome } from './output'
 import { binding_headers } from './whiteboard_scope'
@@ -46,6 +47,53 @@ async function stream_read(input: Chunks, on_piece: (text: string) => void): Pro
   return (text + decoder.decode()).trim()
 }
 
+const ack_attempts_max = 3
+const ack_retry_ms = 200
+
+type Fields = { message?: string; draft?: string }
+
+type AckTell = (state: string, fields?: Fields) => Promise<ApiAnswer>
+
+const ack_unavailable = (answer: ApiAnswer): boolean =>
+  answer.kind === 'answer' && answer.status === 503
+
+const ack_teller = (
+  port: number,
+  route: string,
+  event: string,
+  headers: Record<string, string>,
+): AckTell =>
+  (state, fields = {}) =>
+    ack_request(port, route, JSON.stringify({ event, state, ...fields }), headers)
+
+async function ack_request(
+  port: number,
+  route: string,
+  body: string,
+  headers: Record<string, string>,
+): Promise<ApiAnswer> {
+  let answer = await api_request(port, route, body, headers)
+
+  for (
+    let attempt = 1;
+    attempt < ack_attempts_max && answer.kind === 'answer' && answer.status === 503;
+    attempt++
+  ) {
+    await sleep(ack_retry_ms * 2 ** (attempt - 1))
+    answer = await api_request(port, route, body, headers)
+  }
+
+  return answer
+}
+
+export const ack_delivery = (
+  port: number,
+  route: string,
+  body: string | null,
+  headers: Record<string, string>,
+): Promise<ApiAnswer> =>
+  body === null ? api_request(port, route, body, headers) : ack_request(port, route, body, headers)
+
 export async function answer_stream(
   port: number,
   binding: Binding,
@@ -56,24 +104,27 @@ export async function answer_stream(
   assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
   const query = `protocol=${whiteboard_protocol}&${board_query(binding.session)}`
   const route = `${whiteboard_path}ack?${query}`
-  const tell = (state: string, fields: { message?: string; draft?: string } = {}) =>
-    api_request(port, route, JSON.stringify({ event, state, ...fields }), binding_headers(binding))
-
+  const tell = ack_teller(port, route, event, binding_headers(binding))
   // From wherever the request stands, to working. A step already taken is refused, and is no
   // matter: if the request is not this agent's to answer, the answer itself is refused below.
-  await tell('received')
-  await tell('working')
+  const receipt = await tell('received')
+  if (ack_unavailable(receipt)) return refusal(receipt)
+  const working = await tell('working')
+  if (ack_unavailable(working)) return refusal(working)
   let text = ''
   let shown = ''
+  let failed: ApiAnswer | null = null
   const stream: { current: Publication } = { current: { phase: 'receiving' } }
   const show = () => {
-    if (stream.current.phase !== 'dirty') return
+    if (failed !== null || stream.current.phase !== 'dirty') return
 
     const draft = text.trimEnd()
     if (draft === shown || draft === '' || !reply_text_valid(draft)) return
 
     shown = draft
-    const done = tell('working', { draft }).finally(() => {
+    const done = tell('working', { draft }).then((answer) => {
+      if (ack_unavailable(answer)) failed = answer
+    }).finally(() => {
       stream.current = { phase: text.trimEnd() === shown ? 'receiving' : 'dirty' }
     })
     stream.current = { phase: 'writing', done }
@@ -95,6 +146,7 @@ export async function answer_stream(
     await stream.current.done
   }
 
+  if (failed !== null) return refusal(failed)
   if (message === '' || !reply_text_valid(message)) {
     return failure('usage_error', 'The answer piped in is up to 16 KiB of text.', {
       action: 'fix_usage',

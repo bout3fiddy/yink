@@ -41,7 +41,7 @@ import { file_read_bounded } from './proposal_reader'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { secret_named } from './whiteboard_show'
 import { binding_headers, machine_headers } from './whiteboard_scope'
-import { answer_stream } from './whiteboard_stream'
+import { ack_delivery, answer_stream } from './whiteboard_stream'
 import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
 import { sleep } from '../runtime/runtime'
 
@@ -758,7 +758,7 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   const body = ack
     ? JSON.stringify({ event: options.event, state: options.state, message, draft, heard, said })
     : null
-  const answer = await api_request(port, route, body, binding_headers(binding))
+  const answer = await ack_delivery(port, route, body, binding_headers(binding))
 
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
 
