@@ -173,3 +173,58 @@ test('a sleeping member keeps the same verdict when its board closes', async () 
   ).json()) as IdleVerdict
   expect(closed).toEqual(open)
 })
+
+test('listener reconnects do not outrank work recorded before a restart', async () => {
+  const base = Date.now()
+  const clock = { now: base }
+  let seq = 1
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'idle-restart-'))
+  const open = () => {
+    const disk = disk_open(root)
+    return BoardRegistry.open({
+      time: { ...time_real, now_ms: () => clock.now },
+      disk,
+      ...session_storage(root),
+      id_create: () => String(seq++).padStart(16, '1'),
+    })
+  }
+  let reg = open()
+  registry = reg
+  const key = machine_key(disk_open(root))
+  const created = reg.create('Restart')
+  if (created.kind !== 'created') throw new Error('create failed')
+  const session = created.session.id
+  const worker = add_agent(reg, key, session, 'Worker')
+  const idler = add_agent(reg, key, session, 'Idler')
+
+  clock.now = base + 10_000
+  answer_one(reg, session, worker.member, base + 10_000)
+  worker.unsub()
+  idler.unsub()
+  clock.now = base + 50_000
+  expect(reg.subscribe(session, () => {}, worker.member.id)).not.toBeNull()
+  clock.now = base + 51_000
+  expect(reg.subscribe(session, () => {}, idler.member.id)).not.toBeNull()
+  const reconnected = (await (
+    await idle_verdict_route(reg, session, worker.member.id, { warm_min: 1, kept_min: 1 })
+  ).json()) as IdleVerdict
+  expect(reconnected).toMatchObject({ last_active_ms: base + 11_000, rank: 1, kept: true })
+  reg.close()
+
+  clock.now = base + 100_000
+  reg = open()
+  registry = reg
+  expect(reg.subscribe(session, () => {}, worker.member.id)).not.toBeNull()
+  clock.now = base + 101_000
+  expect(reg.subscribe(session, () => {}, idler.member.id)).not.toBeNull()
+
+  const after = (await (
+    await idle_verdict_route(reg, session, worker.member.id, { warm_min: 1, kept_min: 1 })
+  ).json()) as IdleVerdict
+  expect(after).toMatchObject({
+    last_active_ms: base + 11_000,
+    rank: 1,
+    warm: true,
+    kept: true,
+  })
+})

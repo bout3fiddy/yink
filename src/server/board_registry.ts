@@ -216,6 +216,7 @@ export class BoardRegistry {
   private summaries_loaded = false
   private readonly reconcile_needed = new Set<string>()
   private readonly listener_activity = new Map<string, number>()
+  private readonly members_since_ms = new Map<string, number>()
   private registry_writes = 0
   private readonly listeners = new Map<string, {
     notify: (detached: boolean) => void
@@ -288,7 +289,8 @@ export class BoardRegistry {
 
     const owner = this.member_owner(session, member)
     assert(owner !== null, 'a subscriber has an owner')
-    const listener = { notify, since_ms: this.now_ms(), phase: 'awake' as const }
+    const since_ms = this.members_since_ms.get(id) ?? 0
+    const listener = { notify, since_ms, phase: 'awake' as const }
     const release = this.agent_grant(session, member).own(() => notify(true))
     this.listeners.set(id, listener)
     this.asleep.delete(id)
@@ -348,6 +350,7 @@ export class BoardRegistry {
 
   // A member ended, was displaced, or its board removed: drop any sleeping record it left.
   private gone(session: string, member: string): void {
+    this.members_since_ms.delete(`${session}:${member}`)
     assert(!this.listening(session, member), 'one gone listens no more')
     if (this.asleep.delete(`${session}:${member}`)) this.listeners_told(session)
     this.agents.removed?.(session, member)
@@ -812,8 +815,8 @@ export class BoardRegistry {
     const owners = new Map(this.owners)
 
     if (remove === 'initial') owners.delete(id)
-
     this.commit(this.sessions, owners, this.pending, this.allocation, this.terms, rosters)
+    if (member) this.members_since_ms.set(`${id}:${member.id}`, this.now_ms())
 
     if (remove) {
       this.reconcile_needed.add(id)
