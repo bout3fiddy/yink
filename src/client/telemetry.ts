@@ -57,6 +57,53 @@ const roles_worded = new Set(['tab', 'menuitem', 'radio', 'option', 'switch'])
 const kinds_own_words = new Set([
   'main', 'firm', 'action', 'quiet', 'danger', 'pill', 'pill-quiet',
 ])
+const known_names = new Set([
+  '# file', 'A question for you', 'Active', 'Activity bars', 'Add a picture', 'Add an agent',
+  'Add attachment', 'Agent', 'Agent comment #', 'Agent is working here', 'agent-add',
+  'agent-start', 'Agents', 'All boards', 'Answer', 'Apply move', 'Applying', 'ask', 'Ask',
+  'Ask an agent', 'Ask to join', 'At the door', 'At work', 'Attach', 'Attachment', 'Back',
+  'Before it acts', 'Board name', 'Board prompt', 'Boards', 'Cancel', 'Canvas', 'Canvas views',
+  'Carry on', 'Carry on talking', 'Carry this chat on', 'Chat', 'Chat height', 'Chat width',
+  'Chats', 'Checked', 'Chosen', 'Clear', 'Clear search', 'Close', 'Close pages',
+  'Close the list of boards', 'Code', 'completed', 'Copied', 'Copy code', 'Copy link',
+  'Crop an area', 'Crop rectangle', 'Days', 'Delete', 'Delete folder', 'Delete page',
+  'Delete project', 'Deny', 'Devices', 'Discard', 'Discard recording', 'Dismiss', 'Done',
+  'Download', 'Download file', 'Drawing tools', 'Due date', 'Earlier', 'Earlier chats', 'Edit',
+  'Editable, as drawn', 'Empty', 'End', 'End the room', 'End the room?', 'Eraser',
+  'Every few hours', 'Exact time', 'Fallback model', 'file', 'Files', 'files',
+  'Find a chat or board', 'Finding the board', 'First day', 'Fit drawing', 'Folder name',
+  'For an agent', 'Friday', 'Go to newest message', 'Guest invite QR code',
+  'Guests asking agents', 'Here now', 'Home', 'Import file', 'In the room', 'Inspect attachment',
+  'Interact', 'Investigate', 'Invite', 'Jump', 'Jump (⌘K)', 'Jump to a board or chat', 'Keep',
+  'Keep as sent', 'Keep on', 'Keep the list open', 'Keep voice messages', 'Key', 'Lasso',
+  'Last day', 'Last visited', 'Let in', 'Load the newest Yink', 'Make a new code', 'Manage',
+  'Memory', 'Menu', 'Message to agent', 'Message to people', 'Messages', 'model', 'Model',
+  'Monday', 'Mute', 'Name', 'Name of page #', 'Name this board', 'Name this project', 'New',
+  'New answer, go to newest message', 'New board', 'New folder', 'New page', 'New project',
+  'Next', 'Next place', 'Next week', 'No', 'No end', 'No workflows yet', 'Nothing to do',
+  'Offline', 'On a date', 'On this board', 'Open in chat', 'Open on a phone or tablet',
+  'Other boards', 'Overview', 'Page #', 'Page name', 'Pages', 'Pages or files', 'Pair a device',
+  'Panel width', 'Paste picture', 'Pause', 'Pause talking', 'Pen',
+  'Pen. Hold to talk while sketching', 'People', 'People messages', 'Persistent',
+  'Picture or video to attach', 'Pictures', 'Place before', 'Places in the answer', 'Play',
+  'Project name', 'Prompt', 'Questions for you', 'Recent boards', 'Recent runs', 'Redo',
+  'Redraw', 'Reload', 'Reload board', 'Remove', 'Remove attachment', 'Remove picture',
+  'Remove video', 'Remove voice message', 'Rename', 'Reopen', 'Resolve comment', 'Retry', 'Run',
+  'Said', 'Saturday', 'Save', 'Select shapes', 'Send', 'Send again', 'Send answers', 'Send on',
+  'Send recording', 'Send to', 'Send video again', 'Sent', 'Set on the computer', 'Set times',
+  'Settings', 'Settings, an update is out', 'Show all', 'Show on canvas', 'Show on the board',
+  'Show on the canvas', 'Skip', 'Start a chat on', 'Start an agent', 'Starts in', 'Stop',
+  'Stop recording', 'Stop talking', 'Stops', 'Suggested', 'Sunday', 'System prompt',
+  'The room has closed', 'Thinking', 'This computer', 'This invite has run out', 'Thursday',
+  'Time', 'Times', 'To do', 'Today', 'todo', 'Tomorrow', 'Tuesday', 'Undo', 'Undo log',
+  'Undo log lines', 'Up to #', 'Up to all boards', 'Version', 'Video', 'View',
+  'Views of this drawing', 'Voice heard by', 'Voice message', 'Waiting for you',
+  'Waiting to be sent', 'Wednesday', 'Week after', 'Week before',
+  'What agents and guests call you', 'What every agent should know',
+  'What this board\'s agents should know', 'What you are saying', 'when', 'When',
+  'When it’s done', 'Words by their drawings', 'Work log', 'workflow', 'workflow-chat',
+  'Workflows', 'Yes', 'Yes to all', 'Your name',
+])
 
 // A name as kept: before any colon, which is where a label goes on to quote the person's words
 // ("Done: <title>"), its numbers as #, and a few words at most.
@@ -72,8 +119,10 @@ export function control_named(facts: ControlFacts): { name: string; kind: string
     (facts.role !== null && roles_worded.has(facts.role))
   const text = worded && facts.text.split(/\s+/).filter(Boolean).length <= 4 ? facts.text : ''
   const own_words = facts.kind !== null && kinds_own_words.has(facts.kind)
-  const said =
-    facts.tap ?? (own_words ? text : facts.aria ?? facts.title ?? facts.placeholder ?? text)
+  const named_text = text !== '' && known_names.has(control_name(text)) ? text : ''
+  const label = [facts.aria, facts.title, facts.placeholder]
+    .find((one) => one !== null && known_names.has(control_name(one))) ?? null
+  const said = facts.tap ?? (own_words ? named_text || label || '' : label ?? named_text)
   const comp = facts.classes.split(/\s+/).find((one) => one !== '' && one !== 'button') ?? ''
   return { name: control_name(said), kind: telemetry_word(kind), comp: telemetry_word(comp) }
 }
@@ -218,9 +267,13 @@ function sheet_on_top(page: Document): string | null {
 
   if (top === undefined) return null
 
-  const named = top.getAttribute('data-sheet') ??
-    (top.getAttribute('role') === 'dialog' ? top.getAttribute('aria-label') : null)
-  return control_name(named ?? 'sheet')
+  const sheet = top.getAttribute('data-sheet')
+
+  if (sheet !== null) return control_name(sheet)
+
+  const named = top.getAttribute('role') === 'dialog' ? top.getAttribute('aria-label') : null
+  const said = named === null ? null : control_name(named)
+  return said !== null && known_names.has(said) ? said : 'sheet'
 }
 
 type Telling = {

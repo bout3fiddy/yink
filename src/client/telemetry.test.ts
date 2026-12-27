@@ -118,3 +118,17 @@ test('Home load timing only measures from page boot when the tab started on Home
   // Navigating to Home after 3 minutes on a board must not report 180s as a cold Home load.
   expect(home_load_timing(false, false, 181_266, 181_220)).toEqual({ name: 'again', ms: 46 })
 })
+
+test('a control label with a name somebody gave keeps none of their words', () => {
+  const named = (over: Partial<ControlFacts>) => control_named(facts(over)).name
+
+  expect(named({ aria: 'Fold Groceries', kind: 'icon' })).toBe('')
+  expect(named({ aria: 'Actions for Groceries', tag: 'button' })).toBe('')
+  expect(named({ aria: 'Rename Groceries', tag: 'button' })).toBe('')
+  expect(named({ aria: 'Actions for Sam: rent', kind: 'icon' })).toBe('')
+  expect(named({ title: 'Let Sam in', kind: 'icon' })).toBe('')
+  expect(named({ placeholder: 'Groceries', kind: 'field', tag: 'textarea' })).toBe('')
+  expect(named({ text: 'Add Maya', kind: 'action' })).toBe('')
+  expect(named({ text: 'Send to Maya', kind: 'firm' })).toBe('')
+  expect(named({ text: 'Discard', kind: 'action' })).toBe('Discard')
+})
