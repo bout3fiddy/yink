@@ -715,9 +715,11 @@ function unlisted_files_remove(
 
       if (!entry.isDirectory()) throw new StorageError('Unsafe board directory.')
 
-      board_files_unlink(directory)
+      session_files_remove(directory)
       blob_board_remove(root, name)
     }
+
+    if (fs.existsSync(parent)) directory_sync(parent)
   } catch (error) {
     if (error instanceof AssertionError || error instanceof StorageError) throw error
 

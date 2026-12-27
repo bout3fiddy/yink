@@ -239,3 +239,25 @@ test('a file that cannot be written reports a storage failure and keeps the old 
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('unlisted session folders left by a cut short create are removed on cleanup', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-unlisted-sessions-'))
+  try {
+    const sessions = session_storage(root)
+    const id = '1111111111111111'
+    const directory = path.join(root, 'sessions', id)
+    sessions.disk_board(id).write_atomic('board.snapshot', encoded)
+    sessions.disk_unlisted_remove?.(new Set(['default']))
+    expect(fs.existsSync(directory)).toBe(false)
+
+    const kept = '2222222222222222'
+    const kept_directory = path.join(root, 'sessions', kept)
+    sessions.disk_board(kept).write_atomic('board.snapshot', encoded)
+    fs.mkdirSync(path.join(kept_directory, 'other'))
+    sessions.disk_unlisted_remove?.(new Set(['default']))
+    expect(fs.existsSync(path.join(kept_directory, 'board.snapshot'))).toBe(false)
+    expect(fs.readdirSync(kept_directory)).toEqual(['other'])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
