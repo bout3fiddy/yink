@@ -2071,3 +2071,65 @@ test('a second tap cancels its own pending recovery, not the first', () => {
     }
   })
 })
+
+test('a late lift does not double press and a fresh lift still presses', async () => {
+  const { lift_presses } = await import('./contacts')
+  return with_env((env) => {
+    const prev_html = globalThis.HTMLElement
+    globalThis.HTMLElement = MockControl as unknown as typeof HTMLElement
+    const advance = fake_timers(env.win)
+    const target = new EventTarget()
+    const button = Object.assign(new MockControl(env.doc), {
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target),
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 44, bottom: 44 }),
+    })
+    button.click = () => {
+      const event = new Event('click', { cancelable: true })
+      Object.defineProperties(event, { target: { value: button }, detail: { value: 0 } })
+      env.doc.dispatchEvent(event)
+      if (!event.defaultPrevented) button.clicks += 1
+    }
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    const stop_lift = lift_presses(button as unknown as HTMLButtonElement)
+    const pointer = (type: 'pointerdown' | 'pointerup', id: number, at_ms: number) => {
+      env.pointer(type, {
+        pointerId: id, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: at_ms, target: button,
+      })
+    }
+    const touch = (type: 'touchstart' | 'touchend', id: number, at_ms: number) => {
+      const finger = { identifier: id, clientX: 40, clientY: 60 }
+      const event = new Event(type, { cancelable: true })
+      Object.defineProperties(event, {
+        target: { value: button }, changedTouches: { value: [finger] },
+        touches: { value: type === 'touchstart' ? [finger] : [] }, timeStamp: { value: at_ms },
+      })
+      env.doc.dispatchEvent(event)
+      button.dispatchEvent(event)
+    }
+    try {
+      pointer('pointerdown', 220, 1000)
+      touch('touchstart', 1, 1000)
+      pointer('pointerup', 220, 1050)
+      advance(260)
+      expect(button.clicks).toBe(1)
+      touch('touchend', 1, 1350)
+      expect(button.clicks).toBe(1)
+
+      pointer('pointerdown', 221, 1400)
+      touch('touchstart', 2, 1400)
+      pointer('pointerup', 221, 1950)
+      touch('touchend', 2, 1950)
+      expect(button.clicks).toBe(2)
+      advance(600)
+      expect(button.clicks).toBe(2)
+    } finally {
+      stop_lift()
+      stop()
+      globalThis.HTMLElement = prev_html
+    }
+  })
+})

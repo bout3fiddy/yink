@@ -318,17 +318,22 @@ export function contact_video_serial(): number {
 // its original button at lift and suppress the duplicate browser action.
 // Keep native mouse, keyboard and Pencil clicks.
 let tap_clicking = false
+let tap_at_ms: number | null = null
 export const button_tap_clicking = () => tap_clicking
+export const button_tap_started_ms = () => tap_at_ms
 
 // A synthetic replay of a held pointer/touch click carries detail 0: mark it while it runs so
 // touch recovery sees its activation without mistaking keyboard clicks.
-export function button_tap_click(click: () => void): void {
+export function button_tap_click(click: () => void, at_ms?: number): void {
   const prev = tap_clicking
+  const prev_at_ms = tap_at_ms
   tap_clicking = true
+  tap_at_ms = at_ms ?? null
   try {
     click()
   } finally {
     tap_clicking = prev
+    tap_at_ms = prev_at_ms
   }
 }
 
@@ -362,7 +367,7 @@ function inert_within(button: HTMLElement): boolean {
 }
 
 export function button_taps(root: HTMLElement) {
-  type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement }
+  type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement; at_ms: number }
   const idle: Tap = { phase: 'idle' }
   // A word in a sentence is a button too, though not a <button> (button.tsx).
   const pressed = 'button, [data-kind="word"]'
@@ -376,19 +381,19 @@ export function button_taps(root: HTMLElement) {
       if (!button || !root.contains(button) || button.matches(':disabled')) return
       if (inert_within(button)) return
       if (button === document.elementFromPoint(x, y)?.closest(pressed)) {
-        tap_state = { phase: 'armed', button }
+        tap_state = { phase: 'armed', button, at_ms: contact.at_ms }
       }
     },
   })
   const lift = (event: TouchEvent) => {
     if (tap_state.phase === 'idle') return
-    const { button } = tap_state
+    const { button, at_ms } = tap_state
     tap_state = idle
     if (!event.cancelable || event.touches.length) return
     if (!(event.target instanceof Node) || !button.contains(event.target)) return
     if (inert_within(button)) return
     event.preventDefault()
-    button_tap_click(() => button.click())
+    button_tap_click(() => button.click(), at_ms)
   }
   root.addEventListener('touchend', lift, { passive: false })
   return () => {
@@ -431,7 +436,7 @@ function touch_epochs(): () => void {
 }
 
 export function lift_presses(button: HTMLButtonElement): () => void {
-  let down: { id: number; x: number; y: number } | null = null
+  let down: { id: number; x: number; y: number; at_ms: number } | null = null
   let alone = false
   let video = 0
   let epoch = 0
@@ -455,7 +460,9 @@ export function lift_presses(button: HTMLButtonElement): () => void {
   const began = (event: TouchEvent) => {
     const touch = event.changedTouches[0]
     const lone = event.touches.length === 1 && touch !== undefined && !button.disabled
-    down = lone ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
+    down = lone
+      ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, at_ms: event.timeStamp }
+      : null
     alone = down !== null && contact_touch_alone()
     video = contact_video_serial()
     epoch = touch_epoch
@@ -474,7 +481,7 @@ export function lift_presses(button: HTMLButtonElement): () => void {
     if (Math.hypot(x - from.x, y - from.y) > lift_slack_px && !box_near(button, x, y)) return
 
     event.preventDefault()
-    button_tap_click(() => button.click())
+    button_tap_click(() => button.click(), from.at_ms)
     const field = document.activeElement
     if (field instanceof HTMLElement && field.isContentEditable) field.blur()
   }

@@ -12,6 +12,7 @@ import {
   type Contact,
   type EndReason,
   button_tap_clicking,
+  button_tap_started_ms,
   contact_touch_alone,
   contact_touch_serial,
   contact_video_serial,
@@ -288,7 +289,7 @@ class ClickRecovery {
     if (index < 0) return
     this.pending.splice(index, 1)
     if (this.page.visibilityState !== 'visible' || !control_live(entry.control)) return
-    this.suppress(entry.control)
+    this.suppress(entry)
     this.recovering = true
     try {
       telemetry_tap_mark(entry.control, entry.from ?? 'recovered')
@@ -298,13 +299,19 @@ class ClickRecovery {
     }
   }
 
-  private suppress(control: HTMLElement): void {
+  private suppress(recovered: Timed): void {
     if (this.ghost_ms <= 0) return
     if (this.suppressed.length >= suppressed_max) {
       const oldest = this.suppressed.shift()
       if (oldest !== undefined) window.clearTimeout(oldest.timer)
     }
-    const entry: Timed = { timer: 0, control, order: this.order_next++, serial: 0, end_ms: 0 }
+    const entry: Timed = {
+      timer: 0,
+      control: recovered.control,
+      order: this.order_next++,
+      serial: 0,
+      end_ms: recovered.end_ms,
+    }
     entry.timer = window.setTimeout(() => {
       this.suppressed = this.suppressed.filter((one) => one !== entry)
     }, this.ghost_ms)
@@ -321,10 +328,15 @@ class ClickRecovery {
       this.clear_native_click()
       return
     }
+    const synthetic = button_tap_clicking()
+    const started_ms = button_tap_started_ms()
     const suppressed_at = this.suppressed.findIndex((one) =>
-      click_matches(this.page, event, one.control),
+      synthetic
+        ? started_ms !== null && started_ms <= one.end_ms &&
+          pending_matches(this.page, event, one.control)
+        : click_matches(this.page, event, one.control),
     )
-    const match_pending = button_tap_clicking() ? pending_matches : click_matches
+    const match_pending = synthetic ? pending_matches : click_matches
     let pending_at = -1
     for (let index = 0; index < this.pending.length; index += 1) {
       const one = this.pending[index]!
