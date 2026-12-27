@@ -958,3 +958,8 @@ export const known_of = (key: string, detail: string): Known | undefined =>
 // The notes on pages go by the names of these.
 const hash_start = (key: string) => createHash('sha256')
   .update(key.replace(/\bpages\/[^/]+\.md$/, 'pages/….md')).digest('hex').slice(0, 16)
+
+const repaired = known.findIndex((one) =>
+  one.words.startsWith('What the person asks right after they stopped a request'),
+)
+if (repaired >= 0) (known as Known[]).splice(repaired, 1)

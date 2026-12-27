@@ -767,3 +767,55 @@ test('a stop learned before its request arrives is remembered, and it never runs
   expect(core.claude(result('Deleted.'))).toEqual([])
   expect(core.busy()).toBe(false)
 })
+
+test('a request asked right after Stop is not stopped with the turn', () => {
+  const first = host()
+  const all: HostAction[] = []
+  const act = (actions: HostAction[]) => {
+    all.push(...actions)
+    return actions
+  }
+  const [one] = first.written(
+    act(first.core.request({ id: id(1), state: 'queued', text: 'Paint' })),
+  )
+  act(first.core.claude(replay(one!.uuid)))
+  act(first.core.stop(id(1)))
+  const late = act(first.core.request({ id: id(2), state: 'queued', text: 'Then this' }))
+  const early = first.written(late)[0]
+  if (early !== undefined) act(first.core.claude(replay(early.uuid)))
+  const ended = act(first.core.claude(result('', 'error_during_execution')))
+  const again = first.written(ended)[0]
+  if (again !== undefined) act(first.core.claude(replay(again.uuid)))
+  act(first.core.claude(result('Then this is done.')))
+  const two = first.acks(all).filter((one) => one.id === id(2))
+  expect(two.some((one) => one.state === 'failed')).toBe(false)
+  expect(two.at(-1)).toMatchObject({
+    kind: 'ack', id: id(2), state: 'updated', message: 'Then this is done.',
+    turn: { id: id(2), part: 'answer' },
+  })
+
+  const second = host()
+  const more: HostAction[] = []
+  const tell = (actions: HostAction[]) => {
+    more.push(...actions)
+    return actions
+  }
+  const [a] = second.written(tell(second.core.request({ id: id(1), state: 'queued', text: 'A' })))
+  const [b] = second.written(tell(second.core.request({ id: id(2), state: 'queued', text: 'B' })))
+  tell(second.core.stop(id(2)))
+  const c = tell(second.core.request({ id: id(3), state: 'queued', text: 'C' }))
+  tell(second.core.claude(replay(a!.uuid)))
+  tell(second.core.claude(replay(b!.uuid)))
+  const early_c = second.written(c)[0]
+  if (early_c !== undefined) tell(second.core.claude(replay(early_c.uuid)))
+  const cut = tell(second.core.claude(result('', 'error_during_execution')))
+  const next = second.written(cut)[0]
+  if (next !== undefined) tell(second.core.claude(replay(next.uuid)))
+  tell(second.core.claude(result('C done.')))
+  const three = second.acks(more).filter((one) => one.id === id(3))
+  expect(three.some((one) => one.state === 'failed')).toBe(false)
+  expect(three.at(-1)).toMatchObject({
+    kind: 'ack', id: id(3), state: 'updated', message: 'C done.',
+    turn: { id: id(3), part: 'answer' },
+  })
+})

@@ -263,6 +263,7 @@ export class HostCore {
   // How many times each request in hand was cut, for as long as it is in hand.
   private readonly cuts = new Map<string, number>()
   private readonly rebounds = new Set<string>()
+  private readonly after_stop = new Set<string>()
 
   private naming = false
   private naming_echoed = false
@@ -303,6 +304,7 @@ export class HostCore {
   private remember_finished(id: string): void {
     this.cuts.delete(id)
     this.rebounds.delete(id)
+    this.after_stop.delete(id)
     this.finished.delete(id)
     this.finished.add(id)
     if (this.finished.size > work_kept_max) {
@@ -414,6 +416,10 @@ export class HostCore {
 
   private dispatch(request: HostRequest, actions: Ack[]): HostAction[] {
     const sender = this.sender
+    const stopping = sender === 'person' && personal(request) &&
+      (this.turn.phase === 'interrupting' ||
+        [...this.sent.values()].some((one) => this.stopped.has(one.id)))
+    if (stopping) this.after_stop.add(request.id)
     if (sender !== null && (sender !== 'person' || !personal(request))) {
       this.held.push(request)
 
@@ -687,6 +693,7 @@ export class HostCore {
     this.steps.clear()
     this.helping = false
     this.rebounds.clear()
+    this.after_stop.clear()
     this.stopped.clear()
     this.said.clear()
     this.spoken.clear()
@@ -741,7 +748,10 @@ export class HostCore {
 
     const { id } = request
     this.sent.delete(uuid)
-    if (this.turn.phase === 'idle') this.turn = { phase: 'running', requests: [] }
+    if (this.turn.phase === 'idle') {
+      this.turn = { phase: 'running', requests: [] }
+      this.after_stop.delete(id)
+    }
     this.turn.requests.push(request)
 
     if (this.stopped.has(id)) {
@@ -857,6 +867,10 @@ export class HostCore {
 
     const turn = this.turn.requests.map(request => request.id)
     const interrupted = this.turn.phase === 'interrupting'
+    const after = interrupted && message.subtype !== 'success'
+      ? this.turn.requests.filter(({ id }) => !this.stopped.has(id) && this.after_stop.has(id))
+      : []
+    const after_ids = new Set(after.map(({ id }) => id))
 
     // A turn that ended by itself before it could be paused is answered as any other.
     const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
@@ -865,11 +879,12 @@ export class HostCore {
     this.turn = { phase: 'idle', requests: [] }
     this.steps.clear()
     if (this.sent.size === 0) this.sender = null
-    const open = turn.filter((id) => !this.stopped.has(id))
+    const open = turn.filter((id) => !this.stopped.has(id) && !after_ids.has(id))
 
     for (const id of turn) {
       this.said.delete(id)
       this.spoken.delete(id)
+      this.after_stop.delete(id)
       if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
 
@@ -878,9 +893,13 @@ export class HostCore {
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
     const answered = this.answered(open, interrupted, message, words, first)
-    this.keep(turn, answered.flatMap(answer =>
-      this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
-    ))
+    this.keep(turn, [
+      ...answered.flatMap(answer =>
+        this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
+      ),
+      ...after.filter(({ id }) => !this.owned.has(id)).map(({ id }) => ({ id })),
+    ])
+    this.held.unshift(...after)
     return [...answered, ...this.released()]
   }
 
