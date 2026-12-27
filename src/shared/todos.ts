@@ -286,6 +286,19 @@ function suggested_events_valid(value: unknown): boolean {
   return new Set(value).size === value.length
 }
 
+function suggested_events_of(state: TodoState): readonly string[] {
+  assert(Array.isArray(state.items), 'suggested events read valid items')
+  const recorded = state.suggested_events ?? []
+  const pending = state.items.flatMap((one) =>
+    one.status === 'suggested' && one.board !== null && one.event !== null
+      ? [suggested_event_scope(one.board, one.event)]
+      : [],
+  )
+  const events = [...new Set([...recorded, ...pending])].slice(-todos_suggested_events_max)
+  assert(events.length <= todos_suggested_events_max, 'suggested events stay bounded')
+  return events
+}
+
 function added_events_valid(value: unknown): boolean {
   if (value === undefined) return true
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
@@ -382,7 +395,7 @@ export function todos_prune_expired(
 ): { readonly state: TodoState; readonly changed: boolean } {
   assert(todos_state_valid(state), 'pruning reads a valid todo state')
   assert(time_valid(now_ms), 'now_ms is a valid timestamp')
-  let suggested_events = state.suggested_events ?? []
+  let suggested_events = suggested_events_of(state)
   const items: TodoItem[] = []
   for (const item of state.items) {
     if (
@@ -650,7 +663,11 @@ function suggest_gate_key(
     ...state,
     version: current.version + 1,
     items: state.items.map((one) => (one.id === existing.id ? updated : one)),
-    suggested_events: suggested_event_record(state.suggested_events, params.board, params.event),
+    suggested_events: suggested_event_record(
+      suggested_events_of(state),
+      params.board,
+      params.event,
+    ),
   }
   assert(todos_state_valid(next), 'deduped suggestion keeps state valid')
   return { ok: true, state: next, changed: true, item: updated, deduped: true }
@@ -764,7 +781,7 @@ export function todos_suggest(
     ...state,
     version: current.version + 1,
     items: [item, ...kept.items],
-    suggested_events: suggested_event_record(state.suggested_events, board, event),
+    suggested_events: suggested_event_record(suggested_events_of(state), board, event),
     ...(state.added_events === undefined && kept.kind === 'reclaimed'
       ? { added_events: added_events_of(state) }
       : {}),
@@ -797,7 +814,11 @@ export function todos_keep(current: TodoState, id: string, now_ms: number): Todo
     version: current.version + 1,
     items: state.items.map((one) => (one.id === id ? kept_item : one)),
     skip_streaks: streaks,
-    suggested_events: suggested_event_record(state.suggested_events, target.board, target.event),
+    suggested_events: suggested_event_record(
+      suggested_events_of(state),
+      target.board,
+      target.event,
+    ),
   }
   assert(kept_item.expires_at_ms === null, 'kept item never expires')
   assert(todos_state_valid(next), 'kept todo state is valid')
@@ -839,7 +860,11 @@ export function todos_skip(current: TodoState, id: string, now_ms: number): Todo
     items: state.items.filter((one) => one.id !== id),
     skip_streaks: streaks,
     skipped_keys,
-    suggested_events: suggested_event_record(state.suggested_events, target.board, target.event),
+    suggested_events: suggested_event_record(
+      suggested_events_of(state),
+      target.board,
+      target.event,
+    ),
   }
   assert(next.items.length === state.items.length - 1, 'skip removes one suggestion')
   assert(todos_state_valid(next), 'skipped todo state is valid')
@@ -897,7 +922,7 @@ export function todos_update(
     ...(target.status === 'suggested' && next_status !== 'suggested'
       ? {
           suggested_events: suggested_event_record(
-            state.suggested_events,
+            suggested_events_of(state),
             target.board,
             target.event,
           ),
@@ -928,7 +953,7 @@ export function todos_delete(current: TodoState, id: string, now_ms: number): To
     ...(target.status === 'suggested'
       ? {
           suggested_events: suggested_event_record(
-            state.suggested_events,
+            suggested_events_of(state),
             target.board,
             target.event,
           ),
@@ -979,7 +1004,7 @@ export function todos_prune_board(
   delete streaks[board]
   const items = current.items.filter((one) => !(one.status === 'suggested' && one.board === board))
   const prefix = `${board}:`
-  const prior_events = current.suggested_events ?? []
+  const prior_events = suggested_events_of(current)
   const suggested_events = prior_events.filter((one) => !one.startsWith(prefix))
   const prior_added = current.added_events ?? {}
   const prior_added_entries = Object.entries(prior_added)

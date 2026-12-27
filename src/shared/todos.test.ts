@@ -476,3 +476,53 @@ test('a used turn cannot suggest again by reusing a topic key', () => {
   expect(after_keep_same_key.ok).toBe(false)
   if (!after_keep_same_key.ok) expect(after_keep_same_key.code).toBe('turn_limit')
 })
+
+test('a legacy suggestion keeps its spent turn through replacement and update', () => {
+  const put = (
+    state: ReturnType<typeof todos_empty>,
+    n: number,
+    title: string,
+    event: string,
+    key: string,
+    now_ms: number,
+    replace?: string,
+  ) =>
+    todos_suggest(
+      state,
+      { id: id(8, n), title, board: b1, project: p1, who: 'Flint', event, key, replace },
+      now_ms,
+    )
+  const seed_legacy = (count: number) => {
+    let state = todos_empty()
+    for (let n = 1; n <= count; n++) {
+      const result = put(state, n, `Legacy ${n}`, ev(n), `legacy:${n}`, t0 + n)
+      expect(result.ok).toBe(true)
+      if (!result.ok) return null
+      state = result.state
+    }
+    const { suggested_events: _legacy, ...legacy } = state
+    return legacy
+  }
+
+  const one = seed_legacy(1)
+  expect(one).not.toBeNull()
+  if (one === null) return
+  const replaced = put(one, 3, 'Replacement', ev(3), 'legacy:three', t0 + 10, id(8, 1))
+  expect(replaced.ok).toBe(true)
+  if (!replaced.ok) return
+  const replay = put(replaced.state, 4, 'Replay replaced', ev(1), 'legacy:three', t0 + 11)
+  expect(replay).toMatchObject({ ok: false, code: 'turn_limit' })
+
+  const two = seed_legacy(2)
+  expect(two).not.toBeNull()
+  if (two === null) return
+  const updated = todos_update(two, { id: id(8, 1), status: 'done' }, t0 + 20)
+  expect(updated.ok).toBe(true)
+  if (!updated.ok) return
+  expect(updated.state.suggested_events).toContain(`${b1}:${ev(2)}`)
+  const swapped = put(updated.state, 5, 'Swapped', ev(4), 'legacy:five', t0 + 21, id(8, 2))
+  expect(swapped.ok).toBe(true)
+  if (!swapped.ok) return
+  const replay_second = put(swapped.state, 6, 'Replay second', ev(2), 'legacy:five', t0 + 22)
+  expect(replay_second).toMatchObject({ ok: false, code: 'turn_limit' })
+})
