@@ -16,7 +16,7 @@ import {
 } from '../shared/todos'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
-import type { Options } from './commands'
+import { unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -158,12 +158,7 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
     JSON.stringify(payload),
     binding_headers(binding),
   )
-  if (answer.kind === 'unreachable') {
-    return failure('not_running', 'Could not reach the running board.', {
-      action: 'run',
-      command: 'yink start',
-    })
-  }
+  if (answer.kind === 'unreachable') return unconfirmed('yink todo-list --json')
   const body = answer.body as {
     error?: string
     message?: string
@@ -230,12 +225,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
     ...(options['requested-by'] !== undefined ? { requested_by: options['requested-by'] } : {}),
   }
   const answer = await api_request(daemon.port, query, JSON.stringify(payload), headers)
-  if (answer.kind === 'unreachable') {
-    return failure('not_running', 'Could not reach the running board.', {
-      action: 'run',
-      command: 'yink start',
-    })
-  }
+  if (answer.kind === 'unreachable') return unconfirmed('yink todo-list --json')
   const body = answer.body as {
     error?: string
     message?: string

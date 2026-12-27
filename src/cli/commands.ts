@@ -251,6 +251,14 @@ export function not_running(found: Found): Outcome {
     { action: 'run', command: command_start }, exit_codes.not_running)
 }
 
+export function unconfirmed(check: string): Outcome {
+  return failure(
+    'save_unconfirmed',
+    'The board did not confirm the change, which may already be saved.',
+    { action: 'ask_human', message: `Check with ${check} before trying again.` },
+  )
+}
+
 // The selected board's draw page on this Mac's Tailscale address: same port and path, no query
 // or fragment, so it can never carry a credential. Null when Tailscale is not active.
 export function draw_url_tailnet(draw_url: string, address: string | null): string | null {

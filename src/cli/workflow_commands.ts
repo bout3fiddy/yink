@@ -29,7 +29,7 @@ import {
 import { api_request, board_find } from './board_client'
 import { workflow_commands, type WorkflowCommand } from './command_names'
 import { data_directory } from './board_process'
-import type { Options } from './commands'
+import { unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -273,7 +273,7 @@ async function post(options: Options, command: string, body: Record<string, unkn
 
   const answer = await ask(asked, body)
 
-  if (answer === null) return not_running()
+  if (answer === null) return unconfirmed('yink workflow-list --json')
 
   if (answer.status !== 200) return refused(answer, command, 'The board refused that.')
 

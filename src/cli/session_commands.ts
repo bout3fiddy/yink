@@ -17,6 +17,7 @@ import {
   daemon_upgrade,
   not_running,
   session_unknown,
+  unconfirmed,
   type Options,
 } from './commands'
 import { failure, success, type Outcome } from './output'
@@ -61,7 +62,7 @@ export async function session_create(options: Options): Promise<Outcome> {
   const body = JSON.stringify({ name: options.name, ...filed })
   const answer = await api_request(port, path_sessions, body, generation_headers(generation))
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') return unconfirmed(command_session_list)
 
   if (answer.status !== 200) return answer_failure(answer)
 
@@ -93,7 +94,7 @@ export async function session_rename(options: Options): Promise<Outcome> {
   const headers = generation_headers(generation)
   const answer = await api_request(port, path_sessions_rename, body, headers)
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') return unconfirmed(command_session_list)
 
   if (answer.status === 404) return session_unknown(options.session)
 

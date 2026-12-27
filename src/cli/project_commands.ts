@@ -22,7 +22,7 @@ import {
 } from '../shared/constants'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
-import { not_running, session_unknown, type Options } from './commands'
+import { not_running, session_unknown, unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 
 const command_list = 'yink project-list --json'
@@ -82,7 +82,7 @@ export async function project_create(options: Options): Promise<Outcome> {
   const body = JSON.stringify({ name: options.name, parent: options.in ?? null })
   const answer = await api_request(port, path_projects, body, generation_headers(generation))
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') return unconfirmed(command_list)
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
@@ -120,7 +120,7 @@ export async function session_move(options: Options): Promise<Outcome> {
   const headers = generation_headers(listed.generation)
   const answer = await api_request(listed.port, path_sessions_move, body, headers)
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') return unconfirmed(command_list)
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
@@ -156,7 +156,7 @@ export async function project_move(options: Options): Promise<Outcome> {
   const headers = generation_headers(listed.generation)
   const answer = await api_request(listed.port, path_projects_move, body, headers)
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') return unconfirmed(command_list)
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
