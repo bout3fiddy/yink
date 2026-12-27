@@ -17,6 +17,10 @@ import { binding_directory, binding_install } from './whiteboard_file'
 import { machine_headers } from './whiteboard_scope'
 
 const inspect_again = { action: 'ask_human' as const, message: 'Inspect the assignment again.' }
+const manage_agents = {
+  action: 'ask_human' as const,
+  message: 'Manage this board’s agents with whiteboard-members.',
+}
 const invalid = () => failure('invalid_response', 'Unexpected assignment response.', inspect_again)
 const usage = (action: string) =>
   failure('usage_error', 'Check the selection and confirmations.', {
@@ -120,7 +124,7 @@ function refused(answer: ApiAnswer) {
     return invalid()
   }
 
-  return failure(code, message, inspect_again)
+  return failure(code, message, code === 'board_managed' ? manage_agents : inspect_again)
 }
 
 function installed(

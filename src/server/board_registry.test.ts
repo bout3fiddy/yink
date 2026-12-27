@@ -744,3 +744,45 @@ test('a request named for an agent is offered to waiting listeners once it leave
   unsubscribe?.()
   registry.close()
 })
+
+test('a board with agents refuses takeover as managed, not busy', async () => {
+  const { whiteboard_route } = await import('./http_whiteboard')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { registry } = fixture()
+  const key = 'a'.repeat(64)
+  const id = create(registry)
+  const joined = registry.change_members(key, id, 'Agent')
+
+  if (typeof joined === 'string' || joined.member === null) throw Error('join failed')
+
+  const fields = { session: id, owner: 'next', protocol: whiteboard_protocol }
+  const post = (action: 'inspect' | 'attach', body: object) => {
+    const text = JSON.stringify(body)
+    return whiteboard_route(
+      new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key}`,
+          'content-length': `${Buffer.byteLength(text)}`,
+          'content-type': 'application/json',
+        },
+        body: text,
+      }),
+      registry,
+      id,
+      key,
+      true,
+    )
+  }
+  const inspect = await post('inspect', fields)
+  expect(inspect.status).toBe(409)
+  expect(await inspect.json()).toMatchObject({
+    code: 'board_managed',
+    message: 'This board has agents. Manage them with whiteboard-members.',
+  })
+  const attach = await post('attach', { ...fields, workflow_version: 1 })
+  expect(attach.status).toBe(409)
+  expect(await attach.json()).toMatchObject({ code: 'board_managed' })
+  expect(registry.attach(key, id, 'next', {})).toBe('managed')
+  registry.close()
+})

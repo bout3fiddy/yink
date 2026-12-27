@@ -14,6 +14,12 @@ import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const unavailable = () => json_error(503, 'board_unavailable', 'A board is busy or unavailable.')
+const managed = () =>
+  json_error(
+    409,
+    'board_managed',
+    'This board has agents. Manage them with whiteboard-members.',
+  )
 
 export class BindingArchiveFull extends Error {}
 
@@ -96,6 +102,7 @@ export async function attach_route(
   if (!registry.find(session)) return json_error(404, 'unknown_session', 'No such board.')
 
   if (action === 'inspect') {
+    if (registry.takeover_managed(session, owner)) return managed()
     const snapshot = registry.inspect_deliveries(key, session, owner)
     return snapshot ? json_no_store({ ...snapshot.public, workflow_version: 1 }) : unavailable()
   }
@@ -161,6 +168,8 @@ const attach_refused = (result: Exclude<ReturnType<BoardRegistry['attach']>, 'at
   if (result === 'in_flight') {
     return json_error(409, 'event_in_flight', 'A previous delivery is unresolved. No boards moved.')
   }
+
+  if (result === 'managed') return managed()
 
   return unavailable()
 }

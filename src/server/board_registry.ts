@@ -883,6 +883,14 @@ export class BoardRegistry {
     return { session, leave, displace, revision }
   }
 
+  takeover_managed(session: string, owner: string): boolean {
+    assert(this.find(session) !== null, 'takeover names a listed board')
+    assert(owner_pattern.test(owner), 'a takeover names a valid owner')
+    const current = [...this.owners].find(([, candidate]) => candidate === owner)?.[0] ?? null
+    const leave = current === session ? null : current
+    return this.rosters.has(session) || (leave !== null && this.rosters.has(leave))
+  }
+
   inspect_deliveries(key: string, session: string, owner: string) {
     const plan = this.inspect(key, session, owner)
 
@@ -945,6 +953,9 @@ export class BoardRegistry {
     prepare?: (revision: string, token: string) => void,
   ) {
     assert(session !== board_default_id, 'a host never claims the personal board')
+
+    if (this.takeover_managed(session, owner)) return 'managed'
+
     const inspected = this.inspect_deliveries(key, session, owner)
 
     if (!inspected) return 'damaged'
