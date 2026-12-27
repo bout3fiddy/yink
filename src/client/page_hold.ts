@@ -29,6 +29,7 @@ type Client = {
   speculativeChanges?: { added?: unknown; updated?: unknown; removed?: unknown }
   pendingPushRequests?: { clientClock?: unknown; diff?: unknown }[]
   unsentChanges?: { nextDiff?: unknown }
+  store?: { _flushHistory?: () => void }
   pushStoreId?: string
   isConnectedToRoom?: boolean; socket?: { onReceiveMessage?: (run: () => void) => () => void }
 }
@@ -59,12 +60,16 @@ function pushes_read(value: unknown): PendingPush[] {
     plain(p) && push_clock(p.clock) && network_diff(p.diff)
       ? [{ clock: p.clock, diff: p.diff }] : [])
 }
+const flush = (client: Client | null): Client | null => {
+  client?.store?._flushHistory?.()
+  return client
+}
 function unsent(client: Client | null): boolean {
   const d = client?.speculativeChanges; if (d === undefined) return true
   return [d.added, d.updated, d.removed].some(
     (p) => p !== null && typeof p === 'object' && Object.keys(p).length > 0)
 }
-export const strokes_unsent = (): boolean => unsent(current())
+export const strokes_unsent = (): boolean => unsent(flush(current()))
 function watch(session: string, client: Client | null): void {
   const d = client?.speculativeChanges; if (d === undefined) return
   const added = records(d.added), updated = pairs(d.updated), removed = records(d.removed)
@@ -86,10 +91,10 @@ export function strokes_hold(
   save?: (pending: Pending | null) => void,
 ): () => void {
   const pinned = current(), client = () => pinned ?? current()
-  const release = page_holds(() => unsent(client())), look = () => watch(session, client())
+  const release = page_holds(() => unsent(flush(client()))), look = () => watch(session, client())
   const unlisten = listen?.(look) ?? (() => undefined)
   const unsocket = client()?.socket?.onReceiveMessage?.(look) ?? (() => undefined)
-  const away = () => { look(); save?.(kept.get(session) ?? null) }
+  const away = () => { flush(client()); look(); save?.(kept.get(session) ?? null) }
   const hears = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
   if (hears) window.addEventListener('pagehide', away)
   return () => {
