@@ -146,6 +146,9 @@ export type AskedItem = {
   readonly answered_at_ms: number | null
   readonly prior_answers: number
 
+  // What the agent asked the person before it goes on, while the request is open.
+  readonly question?: Question
+
   // Asked by an agent of another board of the project: that board's name. The question is
   // then shown in the conversation of the agent asked.
   readonly from?: string
@@ -295,6 +298,7 @@ export function asked_item(
     created_at_ms: event.created_at_ms,
     answered_at_ms: event.answered_at_ms ?? null,
     prior_answers: event.prior_answers ?? 0,
+    ...(!terminal && event.question && { question: event.question }),
     ...(from !== undefined && { from }),
     ...(from === undefined && { by_chat: member_chat(read(event.asked.by)) }),
     to_chat: member_chat(read(event.asked.to)),
@@ -331,7 +335,9 @@ export function asked_item_valid(value: unknown): value is AskedItem {
         (reply.length <= message_length_max || reply_text_valid(reply)))) &&
     count_valid(0)(item.created_at_ms) &&
     nullable(item.answered_at_ms, count_valid(0)) &&
-    count_valid(0)(item.prior_answers)
+    count_valid(0)(item.prior_answers) &&
+    (item.question === undefined ||
+      (!event_state_terminal(item.state as EventState) && question_valid(item.question)))
   )
 }
 

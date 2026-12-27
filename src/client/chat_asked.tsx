@@ -16,8 +16,15 @@ import type { Asked } from './chat_thread'
 import { icon_fold } from './icons'
 import { Fold } from './motion'
 import { Button } from './button'
+import { QuestionCard } from './chat_agents'
+import type { AgentActions } from './chat_state'
 
-type Props = { asked: Asked; agents: readonly string[]; time_of: (ms: number) => string }
+type Props = {
+  asked: Asked
+  agents: readonly string[]
+  time_of: (ms: number) => string
+  actions?: AgentActions
+}
 
 // The asker's disc, and the asked agent's over its edge.
 function Pair({ by, to, agents }: { by: string; to: string; agents: readonly string[] }) {
@@ -33,10 +40,11 @@ function Pair({ by, to, agents }: { by: string; to: string; agents: readonly str
   )
 }
 
-export function AskedLine({ asked, agents, time_of }: Props) {
+export function AskedLine({ asked, agents, time_of, actions }: Props) {
   const [open, open_set] = useState(false)
   const asker = asked.from === undefined ? asked.by : `${asked.by} of ${asked.from}`
   const who = `${asker} asked ${asked.to}`
+  const question = asked.question
   const pair = <Pair by={asked.by} to={asked.to} agents={agents} />
 
   if (asked.answered_ms === null) {
@@ -53,6 +61,14 @@ export function AskedLine({ asked, agents, time_of }: Props) {
         <div className="chat__asked-text">
           <Said label={`${asked.by}’s question`} text={asked.text} />
         </div>
+        {question && actions && (
+          <QuestionCard
+            question={question}
+            author={asked.to}
+            agents={agents}
+            choose={(choice) => actions.choose(asked.event, question.key, choice)}
+          />
+        )}
       </li>
     )
   }

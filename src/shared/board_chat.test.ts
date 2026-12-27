@@ -59,3 +59,46 @@ test("an approved guest message never answers the person's pending question", ()
   const ended = { ...guest, state: 'updated', message: 'Done.', answered_at_ms: 4000 } as const
   expect(asks_kept_add([], ended)).toEqual([])
 })
+
+test("an agent-to-agent request carries the question its holder asks", async () => {
+  const { asked_item, asked_item_valid } = await import('./board_chat')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const hash = 'a'.repeat(16)
+  const request_id = (n: number) => `00000000-000${n}-7000-8000-000000000000`
+  const event_id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+  const holder = { id: 'm-0123456789abcdef-2', label: 'Second' } as const
+  const asked = events.ask(
+    { by: { id: 'initial', label: 'First' }, to: holder },
+    hash,
+    1000,
+    event_id(1),
+    { request_id: request_id(1), text: 'Check the build.', include_sketch: false },
+  )
+  if (typeof asked === 'string') throw new Error(asked)
+  events.poll(holder)
+  events.ack(asked.id, 'received', undefined, undefined, holder.id)
+  const question = {
+    key: request_id(2),
+    text: 'wants to run',
+    detail: 'rm -rf build',
+    shell: true as const,
+    folder: 'board',
+    choices: ['Deny', 'Allow'],
+  }
+  const held = events.question(asked.id, holder.id, question)
+  if (typeof held === 'string') throw new Error(held)
+  const shown = asked_item(held)
+  expect(asked_item_valid(shown)).toBe(true)
+  expect(shown.question?.key).toBe(question.key)
+  expect(shown.question?.choices).toEqual(question.choices)
+  const joined = [{ id: 'initial', label: 'First' }, holder]
+  const rows = thread_entries([], [], null, [], joined, [shown])
+  expect(rows.map((entry) => (entry.type === 'asked' ? entry.event : null))).toEqual([
+    event_id(1),
+    event_id(1),
+  ])
+  expect(rows[0]?.type === 'asked' ? rows[0].question?.key : null).toBe(question.key)
+  const chosen = events.choose(asked.id, question.key, 1)
+  if (typeof chosen === 'string') throw new Error(chosen)
+  expect(asked_item(chosen).question?.chosen).toBe(1)
+})

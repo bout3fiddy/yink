@@ -117,6 +117,7 @@ export type Answer = {
 export type Asked = {
   readonly type: "asked";
   readonly key: string;
+  readonly event: string;
   readonly lane: string | null;
   readonly by: string;
   readonly to: string;
@@ -127,6 +128,7 @@ export type Asked = {
   readonly failed: boolean;
   readonly at_ms: number;
   readonly answered_ms: number | null;
+  readonly question?: Question;
 };
 
 export type Entry = Mine | Answer | Asked;
@@ -299,6 +301,7 @@ function asked_of(
   return {
     type: "asked",
     key: item.id,
+    event: item.id,
     lane: visiting ? lane(item.to, item.to_chat) : asker,
     by: item.by,
     to: item.to,
@@ -309,6 +312,7 @@ function asked_of(
     failed: item.state === "failed",
     at_ms: item.created_at_ms,
     answered_ms: ended ? (item.answered_at_ms ?? item.created_at_ms) : null,
+    ...(item.question && { question: item.question }),
   };
 }
 

@@ -874,7 +874,12 @@ function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
       {entry.type === 'mine' ? (
         <EntryMine mine={entry} yes={yes} {...props} />
       ) : entry.type === 'asked' ? (
-        <AskedLine asked={entry} agents={props.named} time_of={time_of} />
+        <AskedLine
+          asked={entry}
+          agents={props.named}
+          time_of={time_of}
+          {...(props.actions && { actions: props.actions })}
+        />
       ) : (
         <YesRows.Provider value={{ text: entry.text, rows: yes_rows(entry, yes, props) }}>
           <DrawnReplies.Provider value={drawn_of(entry, yes, props)}>

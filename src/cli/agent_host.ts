@@ -2292,13 +2292,21 @@ async function chat_watch(
 
     try {
       const response = await fetch(url + after, { signal: AbortSignal.timeout(60_000) })
-      const body = (await response.json()) as { changes_count?: number; items?: ChatSeen[] | null }
+      const body = (await response.json()) as {
+        changes_count?: number
+        items?: ChatSeen[] | null
+        asked?: ChatSeen[] | null
+      }
 
       if (typeof body.changes_count === 'number') {
         read = { phase: 'waiting', since: body.changes_count }
       }
 
-      if (Array.isArray(body.items)) seen(body.items)
+      if (Array.isArray(body.items) || Array.isArray(body.asked)) {
+        const items = Array.isArray(body.items) ? body.items : []
+        const asked = Array.isArray(body.asked) ? body.asked : []
+        seen([...items, ...asked])
+      }
     } catch {
       read = { phase: 'lookup' }
       await sleep(1000)
