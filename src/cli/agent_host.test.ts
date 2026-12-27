@@ -398,3 +398,58 @@ test('the last line a program prints is read before its end is reported', async 
   expect(await ended(true)).toEqual({ order: ['read', 'gone'], read: 1 })
   expect(await ended(false)).toEqual({ order: ['read', 'gone'], read: 1 })
 })
+
+test('a host joining as the board restarts waits and joins', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Restart')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const seen = at('seen')
+  const go = at('go')
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    'const w = (ms) => new Promise((resolve) => setTimeout(resolve, ms))',
+    'let first = true',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line)',
+    "  if (m.type !== 'user') continue",
+    '  if (first) {',
+    '    first = false',
+    `    fs.writeFileSync(${JSON.stringify(seen)}, 'naming')`,
+    `    while (!fs.existsSync(${JSON.stringify(go)})) await w(10)`,
+    '  }',
+    "  console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    "  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Wren' }))",
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let paused = false
+  try {
+    expect(await until(() => fs.existsSync(seen))).toBe(true)
+    process.kill(board.started.pid, 'SIGSTOP')
+    paused = true
+    fs.writeFileSync(go, 'go')
+    await Bun.sleep(2_500)
+    process.kill(board.started.pid, 'SIGCONT')
+    paused = false
+    expect(await until(async () => {
+      if (host.exitCode !== null) return false
+      const got = await board.run('whiteboard-members', '--session', session)
+      return Array.isArray(got.members) &&
+        got.members.some((m: { label: string }) => m.label === 'Wren')
+    }, 12_000)).toBe(true)
+    expect(host.exitCode).toBeNull()
+  } finally {
+    if (paused) process.kill(board.started.pid, 'SIGCONT')
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 60_000)

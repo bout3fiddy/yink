@@ -26,6 +26,7 @@ import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
+import { poll_interval_ms, start_wait_ms_max } from '../shared/constants'
 import { generation_headers } from '../shared/generation'
 import {
   type Binding,
@@ -1056,6 +1057,7 @@ class AgentHost {
   private async join(first: string, taken: readonly string[]): Promise<string | null> {
     assert(this.admission.phase === 'joining', 'choose a name before joining')
     const { session } = this.place
+    const until_ms = Date.now() + start_wait_ms_max
     let name = first
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -1064,7 +1066,16 @@ class AgentHost {
       // A chat is carried on by another than the one that began it, so never by its own name.
       if (this.place.chat !== undefined && this.place.chat !== name) fields.chat = this.place.chat
 
-      const joined = await membership_command('join', membership_options(fields))
+      let joined = await membership_command('join', membership_options(fields))
+
+      while (
+        joined.kind === 'failure' &&
+        joined.code === 'not_responding' &&
+        Date.now() < until_ms
+      ) {
+        await sleep(poll_interval_ms)
+        joined = await membership_command('join', membership_options(fields))
+      }
 
       if (joined.kind === 'success') {
         this.admission = { phase: 'joined', binding: binding_read(this.binding_file) }
