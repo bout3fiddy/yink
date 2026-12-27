@@ -824,8 +824,11 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
   return <MineMessage {...props} mine={{ ...mine, text: words }} in_lane={in_lane} />
 }
 
+const asker_left = (answer: Answer, { joined }: ViewProps): boolean =>
+  answer.author !== undefined && !joined.some((one) => one.label === answer.author)
+
 // The questions an answer ends with: with thumbs to press while they wait, else as told.
-function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps) {
+function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
   if (yes?.open?.key === answer.key && yes.open.drawn) return null
 
   const read = yes === null || answer.writing ? null : answer_yes(answer.text)
@@ -833,8 +836,10 @@ function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_pr
   if (yes === null || read === null) return null
 
   if (yes.open?.key === answer.key) {
-    const { session } = composer_props
-    return <YesWaiting session={session} open={yes.open} send={composer.yes} />
+    if (asker_left(answer, props)) return <YesTold asks={read.asks} picks={null} when={null} />
+
+    const { session } = props.composer_props
+    return <YesWaiting session={session} open={yes.open} send={props.composer.yes} />
   }
 
   const told = yes.told.get(answer.key)
@@ -849,18 +854,19 @@ function yes_rows(answer: Answer, yes: YesThread | null, { composer, composer_pr
 
 // What a visual in an answer may do: the same questions, asked and told by its own parts.
 function drawn_of(
-  answer: Answer, yes: YesThread | null, { composer, composer_props }: ViewProps,
+  answer: Answer, yes: YesThread | null, props: ViewProps,
 ): DrawnReply {
   const { text, key } = answer
   const told = yes?.told.get(key)
-  const waits = yes?.open?.key === key && yes.open.drawn !== undefined
+  const waits =
+    yes?.open?.key === key && yes.open.drawn !== undefined && !asker_left(answer, props)
   return {
     text,
     key,
-    session: composer_props.session,
+    session: props.composer_props.session,
     at: answer.writing === true ? 'writing' : waits ? 'waits' : told?.drawn ? 'told' : 'closed',
     told: told?.drawn ? { ...told.drawn, when: `You, ${receipt_words(told.by)}` } : null,
-    send: waits ? composer.say : null,
+    send: waits ? props.composer.say : null,
   }
 }
 
