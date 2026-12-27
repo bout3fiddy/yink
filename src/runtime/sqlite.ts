@@ -19,6 +19,40 @@ export type Sqlite = {
   close(): void
 }
 
+type RawStatement = {
+  all(...params: Value[]): Record<string, unknown>[]
+  iterate(...params: Value[]): IterableIterator<Record<string, unknown>>
+  get(...params: Value[]): Record<string, unknown> | null | undefined
+  run(...params: Value[]): unknown
+  setReadBigInts?: (enabled: boolean) => void
+}
+
+function reading_statement(raw: RawStatement): ReturnType<Sqlite['prepare']> {
+  if (typeof raw.setReadBigInts !== 'function') {
+    return raw as unknown as ReturnType<Sqlite['prepare']>
+  }
+  raw.setReadBigInts(true)
+  const normalize = (row: Record<string, unknown>): Row => {
+    for (const key of Object.keys(row)) {
+      const value = row[key]
+      if (typeof value === 'bigint') row[key] = Number(value)
+    }
+    return row as Row
+  }
+  return {
+    all: (...params) => raw.all(...params).map(normalize),
+    get: (...params) => {
+      const row = raw.get(...params)
+      return row === null || row === undefined ? row : normalize(row)
+    },
+    iterate: (...params) =>
+      (function* () {
+        for (const row of raw.iterate(...params)) yield normalize(row)
+      })(),
+    run: (...params) => raw.run(...params),
+  }
+}
+
 export function sqlite_open(file: string): Sqlite {
   const load = createRequire(import.meta.url)
   const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
@@ -27,7 +61,6 @@ export function sqlite_open(file: string): Sqlite {
   const db = new Database(file)
   // A simulated disk keeps the same connection across restarts. Reuse its compiled
   // statements while each new room still reads and migrates the actual rows.
-  if (file !== ':memory:') return db
   const statements = new Map<string, ReturnType<Sqlite['prepare']>>()
   return {
     exec: db.exec.bind(db),
@@ -35,8 +68,10 @@ export function sqlite_open(file: string): Sqlite {
     prepare(sql) {
       const cached = statements.get(sql)
       if (cached) return cached
-      const statement = db.prepare(sql)
-      if (statements.size < statements_per_disk_max) statements.set(sql, statement)
+      const statement = reading_statement(db.prepare(sql))
+      if (file === ':memory:' && statements.size < statements_per_disk_max) {
+        statements.set(sql, statement)
+      }
       return statement
     },
   }
@@ -52,7 +87,11 @@ export function sqlite_open_readonly(file: string): Sqlite {
       : new driver.DatabaseSync(file, { readOnly: true })
   db.exec('PRAGMA query_only = ON')
   db.exec('PRAGMA busy_timeout = 1000')
-  return db
+  return {
+    exec: db.exec.bind(db),
+    close: db.close.bind(db),
+    prepare: (sql) => reading_statement(db.prepare(sql) as RawStatement),
+  }
 }
 
 export function sqlite_write(db: Sqlite, change: () => void): void {
@@ -90,7 +129,9 @@ for (let i = 0; i < ask.items.length; i += 1) {
   const item = ask.items[i];
   try {
     const rows = [];
-    for (const raw of db.prepare(item.sql).iterate(...item.args)) {
+    const statement = db.prepare(item.sql);
+    if (typeof statement.setReadBigInts === 'function') statement.setReadBigInts(true);
+    for (const raw of statement.iterate(...item.args)) {
       const row = Object.create(null);
       for (const [k, v] of Object.entries(raw)) row[k] = norm(v);
       rows.push(row); if (rows.length === item.rows_max) break;
