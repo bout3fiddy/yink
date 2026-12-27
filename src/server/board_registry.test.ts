@@ -651,3 +651,47 @@ test('agent labels that differ only in case cannot share a board', () => {
   expect(registry.members(id).map((member) => member.label)).toEqual(['Ada', 'Bruno'])
   registry.close()
 })
+
+test('a board deleted under 1.13.0 loses its database on the next start', async () => {
+  const { board_file_name } = await import('./board_file')
+  const { disk_open: real_disk_open, session_storage } = await import('./storage')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-orphan-'))
+  try {
+    let next = 0
+    const open = () => BoardRegistry.open({
+      time: new VirtualTime(),
+      disk: real_disk_open(root),
+      ...session_storage(root),
+      id_create: () => (++next).toString(16).padStart(16, 'a'),
+    })
+    const first = open()
+    const id = create(first, 'Doomed')
+    const lookup = first.board(id)
+    if (lookup.kind !== 'board') throw Error(lookup.kind)
+    lookup.board.say('00000000-0000-7000-8000-000000000001', 'Still here')
+    first.close()
+
+    const directory = path.join(root, 'sessions', id)
+    const database = path.join(directory, board_file_name)
+    expect(fs.existsSync(database)).toBe(true)
+    const kept = fs.readdirSync(directory)
+      .filter((name) => name.startsWith(board_file_name))
+      .map((name) => [name, fs.readFileSync(path.join(directory, name))] as const)
+    const remover = open()
+    expect(remover.remove(id)).toBe('removed')
+    remover.close()
+    fs.mkdirSync(directory, { recursive: true })
+    for (const [name, bytes] of kept) fs.writeFileSync(path.join(directory, name), bytes)
+    const unrelated = path.join(directory, 'notes.txt')
+    fs.writeFileSync(unrelated, 'keep')
+
+    const upgraded = open()
+    expect(upgraded.find(id)).toBeNull()
+    expect(fs.existsSync(database)).toBe(false)
+    expect(fs.readFileSync(unrelated, 'utf8')).toBe('keep')
+    expect(fs.existsSync(directory)).toBe(true)
+    upgraded.close()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

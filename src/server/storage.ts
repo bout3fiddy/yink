@@ -657,6 +657,8 @@ export function session_storage(root: string) {
     ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
+    disk_unlisted_remove: (listed: ReadonlySet<string>) =>
+      unlisted_files_remove(root, parent, listed),
     disk_remove(id: string) {
 
       // The original board shares its directory with registry, keys, and unrelated files.
@@ -682,6 +684,44 @@ export function session_storage(root: string) {
         throw new StorageError('Cannot finish deleted board cleanup. Check session storage.')
       }
     },
+  }
+}
+
+function unlisted_files_remove(
+  root: string, parent: string, listed: ReadonlySet<string>,
+): void {
+  assert(path.isAbsolute(root), 'unlisted cleanup has an absolute root')
+  assert(path.basename(parent) === 'sessions', 'unlisted cleanup names session directories')
+
+  try {
+    if (!listed.has(board_default_id)) {
+      board_files_unlink(root)
+      blob_board_remove(root, board_default_id)
+    }
+
+    const stat = fs.lstatSync(parent, { throwIfNoEntry: false })
+
+    if (!stat) return
+
+    if (!stat.isDirectory()) throw new StorageError('Unsafe board directory.')
+
+    for (const name of fs.readdirSync(parent)) {
+      if (!board_id_pattern.test(name) || name === board_default_id || listed.has(name)) continue
+
+      const directory = path.join(parent, name)
+      const entry = fs.lstatSync(directory, { throwIfNoEntry: false })
+
+      if (!entry) continue
+
+      if (!entry.isDirectory()) throw new StorageError('Unsafe board directory.')
+
+      board_files_unlink(directory)
+      blob_board_remove(root, name)
+    }
+  } catch (error) {
+    if (error instanceof AssertionError || error instanceof StorageError) throw error
+
+    throw new StorageError('Cannot finish deleted board cleanup. Check session storage.')
   }
 }
 

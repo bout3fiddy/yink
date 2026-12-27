@@ -95,6 +95,7 @@ export type RegistryEnvironment = {
   disk_board(id: string): Disk
 
   disk_remove(id: string): void
+  disk_unlisted_remove?(listed: ReadonlySet<string>): void
   disk_exists(id: string): boolean
   root_unused(): boolean
 
@@ -567,6 +568,8 @@ export class BoardRegistry {
     registry.prepare_rooms(bytes === null ? 'initializing' : opening)
 
     registry.cleanup()
+
+    registry.environment.disk_unlisted_remove?.(registry.ids())
 
     if (registry.find(board_default_id) !== null) {
       const board = Board.open({ time: environment.time, disk: environment.disk })
