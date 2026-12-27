@@ -229,3 +229,13 @@ test('a replayed play key decides nothing new once its run is let go', async () 
   expect(replay.ok).toBe(false)
   expect(state.runs).toHaveLength(workflow_runs_max)
 })
+
+test('a time missed on the first window day runs once on return', () => {
+  const state = daily(true, '2026-12-15')
+  const tuesday_10 = monday_9 + day_ms + 60 * 60_000
+  const fired = schedule_fire(state, tuesday_10, ids, () => 0)
+  expect(fired.decided).toHaveLength(1)
+  expect(fired.state.runs[0]).toMatchObject({ cause: `due:${monday_9 + day_ms}` })
+  expect(due_of(fired.state)).toBe(monday_9 + 2 * day_ms)
+  expect(schedule_fire(fired.state, tuesday_10, ids, () => 0).decided).toEqual([])
+})

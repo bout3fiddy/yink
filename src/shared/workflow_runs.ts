@@ -7,6 +7,7 @@ import { clipped, type RunOutcome } from './run_outcome'
 import { request_id_pattern } from './whiteboard'
 import {
   schedule_after,
+  schedule_day_start_ms,
   schedule_minutes,
   schedule_within,
   type ZoneOffset,
@@ -191,10 +192,16 @@ export function schedule_fire(
 
     if (schedule === null || !schedule.on || schedule.due_ms > now_ms) continue
 
-    // Outside its window a due time only moves on.
-    const cause = `due:${schedule.due_ms}`
+    let due_ms = schedule.due_ms
+    if (schedule.from !== null) {
+      const start_ms = schedule_day_start_ms(schedule.from, zone)
+      if (due_ms < start_ms) {
+        due_ms = schedule_after(schedule.days, schedule_minutes(schedule), start_ms - 1, zone)
+      }
+    }
+    const cause = `due:${due_ms}`
     const decision = { ...ids(), workflow: workflow.id, cause, by: { kind: 'schedule' } as const }
-    const within = schedule_within(schedule, schedule.due_ms, now_ms, zone)
+    const within = due_ms <= now_ms && schedule_within(schedule, due_ms, now_ms, zone)
     const made = within ? run_decide(next, decision, now_ms) : null
 
     if (made?.ok) {
@@ -202,8 +209,8 @@ export function schedule_fire(
       decided.push(made.run.id)
     }
 
-    const due_ms = schedule_after(schedule.days, schedule_minutes(schedule), now_ms, zone)
-    const moved = { ...schedule, due_ms }
+    const next_due_ms = schedule_after(schedule.days, schedule_minutes(schedule), now_ms, zone)
+    const moved = { ...schedule, due_ms: next_due_ms }
     const workflows = next.workflows.map((w) =>
       w.id === workflow.id ? { ...w, schedule: moved } : w,
     )
