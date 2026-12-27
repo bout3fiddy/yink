@@ -7,32 +7,55 @@ export type Written = { readonly ok: boolean; readonly message?: string }
 
 type Save = { phase: 'ready' | 'saving' } | { phase: 'refused'; message: string }
 
+type Going = { key: string | undefined; then?: () => void }
+
+type Next = Going & { write: () => Promise<Written> }
+
 // `key` names what is being changed: another, and what was said of the last goes.
 export function use_one_write(key?: string) {
   const [save, set] = useState<Save>({ phase: 'ready' })
   const pending = useRef<Promise<Written> | null>(null)
+  const going = useRef<Going | null>(null)
+  const next = useRef<Next | null>(null)
+  const live = useRef(key)
+  live.current = key
   useEffect(() => {
-    set({ phase: 'ready' })
-    return () => {
-      pending.current = null
-    }
+    if (pending.current === null) set({ phase: 'ready' })
   }, [key])
-  const run = (write: () => Promise<Written>, then?: () => void) => {
-    if (pending.current) return
-
-    const request = write()
+  useEffect(
+    () => () => {
+      pending.current = null
+      next.current = null
+    },
+    [],
+  )
+  const start = (entry: Next) => {
+    const request = entry.write()
     pending.current = request
+    going.current = entry
     set({ phase: 'saving' })
     void request.then((done) => {
       if (pending.current !== request) return
 
       pending.current = null
-
+      const said = going.current
+      const after = next.current
+      going.current = null
+      next.current = null
+      if (after !== null) return start(after)
+      if (said === null || said.key !== live.current) return set({ phase: 'ready' })
       if (!done.ok) return set({ phase: 'refused', message: done.message ?? 'Could not save.' })
 
       set({ phase: 'ready' })
-      then?.()
+      said.then?.()
     })
+  }
+  const run = (write: () => Promise<Written>, then?: () => void) => {
+    if (pending.current) {
+      next.current = { key, write, then }
+      return
+    }
+    start({ key, write, then })
   }
   const error = save.phase === 'refused' ? save.message : null
   return { busy: save.phase === 'saving', error, run }
