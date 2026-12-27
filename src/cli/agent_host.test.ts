@@ -663,3 +663,68 @@ test('a host never falls over when its program is gone as it is handed a message
     host.kill('SIGKILL'); await host.exited
   }
 }, 60_000)
+
+test('a woken agent resumes on the model it slept with', async () => {
+  const previous = process.env.TLDRAW_SYNC_WARM_AGENTS
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  try {
+    const board = await daemon()
+    const session = (await board.run('session-create', '--name', 'Model')).session.id as string
+    const at = (name: string) => path.join(board.dir, name)
+    const argv = at('argv')
+    fs.writeFileSync(at('claude'), [
+      `#!${process.execPath}`,
+      "import fs from 'node:fs'",
+      "import { createInterface } from 'node:readline'",
+      `fs.appendFileSync(${JSON.stringify(argv)}, process.argv.slice(2).join(' ') + '\\n')`,
+      "const sid = '88888888-8888-4888-8888-888888888888'",
+      'const p = (o) => console.log(JSON.stringify({ ...o, session_id: sid }))',
+      'for await (const line of createInterface({ input: process.stdin })) {',
+      '  const m = JSON.parse(line)',
+      "  if (m.type !== 'user') continue",
+      '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+      '  const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+      '  p({ type: "result", subtype: "success", result: t.includes("Choose") ? "Wren" : "Ok." })',
+      '}',
+    ].join('\n'), { mode: 0o700 })
+    fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+    const config = at('tldraw-sync/agents.toml')
+    const config_text = (model: string) =>
+      `[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\nmodel = "${model}"\n`
+    fs.writeFileSync(config, config_text('model-old'))
+    const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+      '--session', session, '--agent', 'Claude'], {
+      cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+        XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}`,
+        TLDRAW_SYNC_IDLE_HIBERNATE_MS: '50', TLDRAW_SYNC_IDLE_TICK_MS: '50' },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+    try {
+      const agents = at('agents')
+      expect(await until(() => fs.existsSync(argv) &&
+        fs.readdirSync(agents).some((name) => name.endsWith('.binding')))).toBe(true)
+      expect(await until(() => host.exitCode !== null)).toBe(true)
+      expect(fs.readdirSync(agents).some((name) => name.endsWith('.sleep'))).toBe(true)
+      const model = () => {
+        const words = fs.readFileSync(argv, 'utf8').trim().split('\n')[0]!.split(' ')
+        return words[words.indexOf('--model') + 1]
+      }
+      expect(model()).toBe('model-old')
+      fs.rmSync(argv)
+      fs.writeFileSync(config, config_text('model-new'))
+      const request = '00000000-0001-7aaa-8000-0000000000c1'
+      expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'sketch_notify', text: 'Are you there?',
+          include_sketch: false, request_id: request }) })).status).toBe(200)
+      expect(await until(() => fs.existsSync(argv) &&
+        fs.readFileSync(argv, 'utf8').trim() !== '')).toBe(true)
+      expect(model()).toBe('model-old')
+    } finally {
+      host.kill('SIGKILL')
+      await host.exited
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    else process.env.TLDRAW_SYNC_WARM_AGENTS = previous
+  }
+}, 60_000)

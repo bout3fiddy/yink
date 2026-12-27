@@ -2122,7 +2122,7 @@ class AgentHost {
     leaving = false,
     code = 0,
   ) {
-    const { agent, model, session, about } = this.place
+    const { agent, session, about } = this.place
     const binding = this.binding
     assert(binding !== null && !this.ending, 'one that sleeps keeps its place on the board')
     this.listener?.sleeping(true)
@@ -2131,7 +2131,7 @@ class AgentHost {
       member: binding.owner,
       owner: binding.owner,
       agent: agent.name,
-      ...(model !== undefined && { model }),
+      ...(agent.model !== undefined && { model: agent.model }),
       ...(agent.effort !== undefined && { effort: agent.effort }),
       resume: id,
       last_active_ms: this.last_activity_ms,
