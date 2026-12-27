@@ -214,7 +214,9 @@ function port_listen(port: number): Promise<number | null> {
   })
 }
 
-export type Spawned = { pid: number; exited: () => boolean }
+export type Spawned =
+  | { ok: true; pid: number; exited: () => boolean }
+  | { ok: false }
 
 // Starts `serve` in a process of its own that outlives this one. Its output goes to a log.
 export function server_spawn(port: number, directory: string): Spawned {
@@ -232,9 +234,12 @@ export function server_spawn(port: number, directory: string): Spawned {
   child.on('exit', () => {
     exited = true
   })
+  child.on('error', () => {
+    exited = true
+  })
   child.unref()
-  assert(child.pid !== undefined, 'a spawned process has a pid')
-  return { pid: child.pid, exited: () => exited }
+  if (child.pid === undefined) return { ok: false }
+  return { ok: true, pid: child.pid, exited: () => exited }
 }
 
 export function log_tail(directory: string): string {

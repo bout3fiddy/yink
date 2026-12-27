@@ -65,3 +65,18 @@ test('port_from_env reads a valid configured port and ignores invalid values', (
   expect(port_from_env({ TLDRAW_SYNC_PORT: '70000' })).toBeNull()
   expect(port_from_env({ TLDRAW_SYNC_PORT: 'abc' })).toBeNull()
 })
+
+test('a refused spawn is a failure result, not an assertion', async () => {
+  const { server_spawn } = await import('./board_process')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spawn-'))
+  const saved = process.execPath
+  try {
+    process.execPath = path.join(root, 'no-such-bun')
+    const spawned = server_spawn(49152, root)
+    expect(spawned.ok).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  } finally {
+    process.execPath = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

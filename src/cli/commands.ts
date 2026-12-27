@@ -155,6 +155,14 @@ export async function start(options: Options): Promise<Outcome> {
   if (typeof port !== 'number') return port
 
   const spawned = server_spawn(port, directory)
+  if (!spawned.ok) {
+    return failure('start_failed',
+      'The board did not start: this computer refused to start its process.',
+      {
+        action: 'ask_human',
+        message: 'Free some processes or raise the process limit, then try again.',
+      })
+  }
   const started = await running_wait(directory, { phase: 'starting', spawned })
   if (started.kind !== 'running') {
     const last_line = log_tail(directory).split('\n').at(-1) ?? ''
