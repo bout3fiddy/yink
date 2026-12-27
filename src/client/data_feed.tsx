@@ -50,6 +50,9 @@ const cache_prefix = feed_cache_prefix
 // A browser gives an address about five million characters, and drafts and marks come first.
 const caches_chars_max = 1024 * 1024
 
+const retry_ms_first = 2_000
+const retry_ms_max = 30_000
+
 function read_cache(session: string): Map<string, FeedQueryResult> {
   try {
     const raw = localStorage.getItem(cache_prefix + session)
@@ -131,6 +134,8 @@ export class DataFeedStore {
   private readonly newest = new Map<string, FeedMark>()
   private readonly fetched = new Map<string, FeedMark>()
   private readonly pending_feeds = new Set<string>()
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly retry_waits = new Map<string, number>()
   private flush_scheduled = false
   private cache_loaded = false
   private initial_framed = false
@@ -234,7 +239,10 @@ export class DataFeedStore {
         const cur = this.mounted.get(key)
         if (!cur) return
         cur.count -= 1
-        if (cur.count <= 0) this.mounted.delete(key)
+        if (cur.count <= 0) {
+          this.mounted.delete(key)
+          if (!this.has_stale(cur.q.feed)) this.clear_retry(cur.q.feed)
+        }
       },
     }
   }
@@ -290,6 +298,9 @@ export class DataFeedStore {
     this.stop_editor_watch = null
     for (const stop of this.streams.values()) stop()
     this.streams.clear()
+    for (const timer of this.retries.values()) clearTimeout(timer)
+    this.retries.clear()
+    this.retry_waits.clear()
   }
 
   private bounds_for(editor: Editor, target: string): Box | null {
@@ -337,6 +348,32 @@ export class DataFeedStore {
     return mark_same(fetched, this.newest.get(feed))
   }
 
+  private has_stale(feed: string): boolean {
+    for (const { q } of this.mounted.values()) {
+      if (q.feed === feed && !this.current(feed, q.key)) return true
+    }
+    return false
+  }
+
+  private clear_retry(feed: string): void {
+    const timer = this.retries.get(feed)
+    if (timer !== undefined) clearTimeout(timer)
+    this.retries.delete(feed)
+    this.retry_waits.delete(feed)
+  }
+
+  private retry_later(feed: string): void {
+    if (this.disposed || this.retries.has(feed)) return
+    if (!this.has_stale(feed)) return this.clear_retry(feed)
+    const wait_ms = this.retry_waits.get(feed) ?? retry_ms_first
+    this.retry_waits.set(feed, Math.min(wait_ms * 2, retry_ms_max))
+    const timer = setTimeout(() => {
+      this.retries.delete(feed)
+      if (!this.disposed) this.schedule_flush(feed)
+    }, wait_ms)
+    this.retries.set(feed, timer)
+  }
+
   private schedule_flush(feed: string): void {
     this.pending_feeds.add(feed)
     if (this.flush_scheduled) return
@@ -361,7 +398,10 @@ export class DataFeedStore {
       id_to_key.set(wire_id, q.key)
       batch.push({ id: wire_id, sql: q.sql, params: q.params })
     }
-    if (batch.length === 0) return
+    if (batch.length === 0) {
+      this.clear_retry(feed)
+      return
+    }
 
     try {
       const found = new Map<string, { result: FeedQueryResult; mark: FeedMark }>()
@@ -372,7 +412,12 @@ export class DataFeedStore {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ queries: chunk }),
         })
-        if (!res.ok || this.disposed) return reply_unused(res)
+        if (this.disposed) return reply_unused(res)
+        if (!res.ok) {
+          reply_unused(res)
+          this.retry_later(feed)
+          return
+        }
         const payload = (await res.json()) as FeedBatchResponse
         const mark = { rev: payload.rev, updated_ms: payload.updated_ms }
         const newest = this.newest.get(feed)
@@ -392,8 +437,10 @@ export class DataFeedStore {
       }
       this.results.set(next_results)
       write_cache(this.session, next_results)
+      this.clear_retry(feed)
     } catch {
       // Offline: keep cached query results visible.
+      this.retry_later(feed)
     }
   }
 }
