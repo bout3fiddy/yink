@@ -136,8 +136,11 @@ function use_canvas_media(session: string) {
 }
 
 // A guest has no page picker. Only the owner's draw screen restores a saved page.
-function first_address(address: URL, screen: 'draw' | 'guest', session: string) {
+function first_address(
+  address: URL, screen: 'draw' | 'guest', session: string, whole: boolean,
+) {
   const first = new URL(address)
+  if (whole) return first
   first.searchParams.set('parts', '1')
   if (screen === 'draw') {
     const kept = kept_page(() => window.localStorage, session)
@@ -219,7 +222,7 @@ function use_connect(
       }
 
       // Only an empty page asks for the drawing in parts: its first connection.
-      const first = first_address(address, screen, session)
+      const first = first_address(address, screen, session, held.pending !== null)
       let phase: 'first' | 'reconnect' = 'first'
       const plain = new ClientWebSocketAdapter(async () => {
         const href = phase === 'first' ? first.href : address.href

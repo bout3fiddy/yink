@@ -81,3 +81,83 @@ test('a stroke drawn just before the page hides is kept', async () => {
     }
   }
 })
+
+function socket_class(
+  room: import('@tldraw/sync-core').TLSocketRoom<import('tldraw').TLRecord>,
+  opening: (data: string, kept?: string) => string[] | null,
+) {
+  return class FakeSocket extends EventTarget {
+    readyState = 0; onopen?: (event: Event) => void; onmessage?: (event: MessageEvent) => void
+    constructor(readonly url: string) {
+      super()
+      setTimeout(() => {
+        this.readyState = 1
+        const server = { readyState: 1, close() {}, send: (data: string) => {
+          const url = new URL(this.url)
+          const frames = url.searchParams.get('parts') === '1'
+            ? opening(data, url.searchParams.get('front') ?? undefined) ?? [data] : [data]
+          for (const frame of frames) setTimeout(() =>
+            this.onmessage?.({ data: frame } as MessageEvent), 0)
+        } }
+        room.handleSocketConnect({ sessionId: 'test', socket: server as never })
+        this.onopen?.({} as Event)
+      }, 0)
+    }
+    send(data: string) { room.handleSocketMessage('test', data) }
+    close() {}
+  }
+}
+test('an offline edit on a page left for another is not lost on reload', async () => {
+  const React = await import('react'), { createRoot } = await import('react-dom/client')
+  const h = await import('happy-dom'), parts = await import('../server/opening_parts')
+  const t = await import('tldraw'), { TLSocketRoom } = await import('@tldraw/sync-core')
+  const board = '0123456789abcdef', schema = t.createTLSchema(), prior = globalThis.WebSocket
+  const P = t.PageRecordType, k = P.createId('k'), o = P.createId('o')
+  const tg = t.createShapeId('t')
+  const shape = (id: string, parent: string, index: string) => ({
+    id, typeName: 'shape', type: 'group', x: 0, y: 0, rotation: 0, isLocked: false, opacity: 1,
+    index, parentId: parent, meta: {}, props: {} })
+  const from = shape(tg, o, 'a2'), to = { ...from, x: 77 }
+  const records = [
+    t.DocumentRecordType.create({ id: t.TLDOCUMENT_ID }),
+    P.create({ id: k, name: 'K', index: 'a2' as never }),
+    P.create({ id: o, name: 'O', index: 'a1' as never }),
+    shape(t.createShapeId('o1'), o, 'a1'), from, shape(t.createShapeId('o3'), o, 'a3'),
+  ]
+  const snapshot = {
+    clock: 1, documentClock: 1, schema: schema.serialize(), tombstones: {},
+    documents: records.map((state) => ({ state, lastChangedClock: 1 })),
+  }
+  const room = new TLSocketRoom({ schema, initialSnapshot: snapshot as never })
+  const win = new h.Window({ url: 'http://192.168.1.9:8080/' })
+  Object.assign(globalThis, {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: setTimeout, cancelAnimationFrame: clearTimeout,
+    WebSocket: socket_class(room, parts.opening_parts),
+  })
+  win.localStorage.setItem('yink.kept.strokes.' + board, JSON.stringify({
+    added: [], updated: [[from, to]], removed: [], store: 's'.repeat(21),
+  }))
+  let store: import('tldraw').TLStore | null = null
+  try {
+    const b = await import('./board_store')
+    let state: { status: string; store?: import('tldraw').TLStore } = { status: 'loading' }
+    const Harness = () => { state = b.use_board_store('draw', board); return null }
+    const root = createRoot(win.document.createElement('div') as unknown as Element)
+    await React.act(async () => root.render(React.createElement(Harness)))
+    for (let i = 0; i < 50 && store === null; i++) {
+      await React.act(async () => new Promise<void>((done) => setTimeout(done, 5)))
+      if (state.status === 'synced-remote') store = state.store ?? null
+    }
+    await React.act(async () => root.unmount())
+  } finally {
+    Object.assign(globalThis, { WebSocket: prior })
+    const gone = ['window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame']
+    for (const key of gone) Reflect.deleteProperty(globalThis, key)
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
+    room.close()
+  }
+  expect(store).not.toBeNull()
+  expect((room.getRecord(tg) as { x?: number } | undefined)?.x).toBe(77)
+  expect((store!.get(tg) as { x?: number } | undefined)?.x).toBe(77)
+})
