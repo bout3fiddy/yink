@@ -47,17 +47,37 @@ import { road_socket, road_turned } from './roads'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 // Each socket it opens is read through a GzipSocket, which inflates what the board gzipped.
-type Socket = TLPersistentClientSocket<object, object> & { _setNewSocket(ws: WebSocket): void }
+type Socket = TLPersistentClientSocket<object, object> & {
+  _setNewSocket(ws: WebSocket): void
+  _reconnectManager: {
+    lastAttemptStart: number | null
+    disconnected(): void
+    maybeReconnected(): void
+  }
+}
 type Adapter = new (uri: () => Promise<string>) => Socket
 const gzip = gzip_wanted()
 const sdk = sync_core as unknown as {
   ClientWebSocketAdapter: Adapter
   getTlsyncProtocolVersion?: () => number
 }
-const ClientWebSocketAdapter = gzip_adapter(
-  quiet_close_adapter(sdk.ClientWebSocketAdapter),
-  gzip,
-)
+class ClockAdapter extends sdk.ClientWebSocketAdapter {
+  constructor(uri: () => Promise<string>) {
+    super(uri)
+    const reconnect = this._reconnectManager
+    const disconnected = reconnect.disconnected.bind(reconnect)
+    reconnect.disconnected = () => {
+      if ((reconnect.lastAttemptStart ?? 0) > Date.now()) reconnect.lastAttemptStart = null
+      disconnected()
+    }
+    const maybeReconnected = reconnect.maybeReconnected.bind(reconnect)
+    reconnect.maybeReconnected = () => {
+      if ((reconnect.lastAttemptStart ?? 0) > Date.now()) reconnect.lastAttemptStart = Date.now()
+      maybeReconnected()
+    }
+  }
+}
+const ClientWebSocketAdapter = gzip_adapter(quiet_close_adapter(ClockAdapter), gzip)
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()

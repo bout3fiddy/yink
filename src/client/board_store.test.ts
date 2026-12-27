@@ -211,3 +211,70 @@ test('two tabs on one board keep both unanswered strokes', async () => {
     else Reflect.deleteProperty(globalThis, 'tlsync')
   }
 })
+
+test('a board connection retries after its clock moves backwards', async () => {
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const h = await import('happy-dom')
+  const board = '0123456789abcdef'
+  const win = new h.Window({ url: `http://192.168.1.9:8080/s/${board}` })
+  const created: Socket[] = []
+  class Socket {
+    readyState = 0
+    onopen: ((event: unknown) => void) | null = null
+    onmessage: ((event: unknown) => void) | null = null
+    onclose: ((event: { code: number; reason: string }) => void) | null = null
+    onerror: ((event: unknown) => void) | null = null
+    constructor(readonly url: string) { created.push(this) }
+    send(): void {}
+    close(): void { this.readyState = 3 }
+  }
+  const realNow = Date.now
+  const keys = [
+    'window', 'document', 'IS_REACT_ACT_ENVIRONMENT', 'WebSocket',
+    'requestAnimationFrame', 'cancelAnimationFrame',
+  ] as const
+  const prior = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  let wall = realNow()
+  Object.assign(globalThis, {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    WebSocket: Socket as unknown as typeof WebSocket,
+    requestAnimationFrame: (run: (at: number) => void) => setTimeout(() => run(0), 0),
+    cancelAnimationFrame: clearTimeout,
+  })
+  Date.now = () => wall
+  let root: ReturnType<typeof createRoot> | null = null
+  const turn = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+  }
+  try {
+    const { use_board_store } = await import('./board_store')
+    const Harness = () => {
+      use_board_store('draw', board)
+      return null
+    }
+    const el = win.document.createElement('div') as unknown as Element
+    root = createRoot(el)
+    await React.act(async () => root!.render(React.createElement(Harness)))
+    await turn()
+    for (let i = 0; i < 20 && created.length === 0; i++) {
+      await new Promise<void>((done) => setTimeout(done, 2))
+      await turn()
+    }
+    expect(created).toHaveLength(1)
+    wall = realNow() - 24 * 60 * 60 * 1000
+    created[0]!.readyState = 3
+    created[0]!.onclose?.({ code: 1006, reason: '' })
+    await turn()
+    expect(created).toHaveLength(2)
+  } finally {
+    Date.now = realNow
+    try {
+      if (root !== null) await React.act(async () => root!.unmount())
+    } catch {}
+    for (const [key, was] of [...prior].reverse()) {
+      if (was) Object.defineProperty(globalThis, key, was)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+}, 15_000)
