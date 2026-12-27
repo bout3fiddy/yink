@@ -1558,19 +1558,31 @@ class AgentHost {
       ...(action.said === undefined ? {} : { said: action.said }),
     }
 
-    for (let attempt = 1; attempt <= ack_tries; attempt++) {
-      const next = ack_after(attempt, await this.host_post('ack', body))
-      if (next.phase === 'backoff') {
+    let retry_ms = 500
+
+    for (;;) {
+      let status: number | null = null
+
+      for (let attempt = 1; attempt <= ack_tries; attempt++) {
+        status = await this.host_post('ack', body)
+        const next = ack_after(attempt, status)
+        if (next.phase === 'settled') break
         await sleep(next.wait_ms)
+      }
+
+      if (status === null) this.log(`ack ${action.id} ${action.state} unreachable`)
+      else if (status !== 200) {
+        this.log(`ack ${action.id} ${action.state} refused ${status}`)
+      }
+
+      if (!this.ending && status === 503) {
+        await sleep(retry_ms)
+        retry_ms = Math.min(retry_ms * 2, 30_000)
         continue
       }
 
-      if (next.status === null) this.log(`ack ${action.id} ${action.state} unreachable`)
-      else if (next.status !== 200) {
-        this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
-      }
-      if (!this.ending && next.status !== null) this.core.heard(action, next.status)
-      if (this.run_phase === 'taken' && next.status === 200 && event_state_terminal(action.state)) {
+      if (!this.ending && status !== null) this.core.heard(action, status)
+      if (this.run_phase === 'taken' && status === 200 && event_state_terminal(action.state)) {
         this.run_phase = 'settled'
       }
       return

@@ -453,3 +453,74 @@ test('a host joining as the board restarts waits and joins', async () => {
     await host.exited
   }
 }, 60_000)
+
+test('an answer the board refuses while storage is busy is sent again', async () => {
+  const { Database } = await import('bun:sqlite')
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Busy')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const answer = 'The answer written while the board could not store it.'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    "const p = (o) => console.log(JSON.stringify({ ...o, session_id:",
+    "  '66666666-6666-4666-8666-666666666666' }))",
+    'const w = (ms) => new Promise((resolve) => setTimeout(resolve, ms))',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line); if (m.type !== "user") continue',
+    '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+    '  const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    '  if (t.includes("Choose")) {',
+    '    p({ type: "result", subtype: "success", result: "Wren" }); continue',
+    '  }',
+    `  fs.writeFileSync(${JSON.stringify(at('seen'))}, 'seen')`,
+    `  while (!fs.existsSync(${JSON.stringify(at('go'))})) await w(10)`,
+    `  p({ type: "result", subtype: "success", result: ${JSON.stringify(answer)} })`,
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const lock = new Database(at(`sessions/${session}/board.sqlite`))
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    const agents = at('agents')
+    expect(await until(async () => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((name) => name.endsWith('.binding')) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      return names.length === 1 && (members.listening ?? []).length === 1
+    })).toBe(true)
+    const request = '00000000-0001-7aaa-8000-000000000081'
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'sketch_notify', text: 'Store this.', include_sketch: false,
+        request_id: request }) })).status).toBe(200)
+    expect(await until(() => fs.existsSync(at('seen')))).toBe(true)
+    for (let i = 0; i < 200; i++) {
+      try { lock.exec('BEGIN IMMEDIATE'); break } catch { await Bun.sleep(10) }
+    }
+    fs.writeFileSync(at('go'), 'go')
+    const binding = path.join(agents, fs.readdirSync(agents)
+      .find((name) => name.endsWith('.binding'))!)
+    const store = work_store(work_kept_file(binding))
+    expect(await until(() => store.read().some((one) => one.answer?.message === answer)))
+      .toBe(true)
+    const log = path.join(agents, fs.readdirSync(agents).find((name) => name.endsWith('.log'))!)
+    expect(await until(() =>
+      fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('refused 503'))).toBe(true)
+    lock.exec('ROLLBACK'); lock.close()
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    const item = async () => ((await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat)
+      .items?.find((one) => one.request_id === request)
+    expect(await until(async () => (await item())?.reply === answer, 10_000)).toBe(true)
+  } finally {
+    try { lock.exec('ROLLBACK'); lock.close() } catch {}
+    child.kill('SIGKILL')
+  }
+}, 120_000)
