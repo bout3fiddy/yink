@@ -2,6 +2,7 @@
 // when it does not, and what its closing does to the line.
 
 import { expect, test } from 'bun:test'
+import type { Attempt } from '../shared/line_history'
 import {
   first_more_ms,
   line_meet,
@@ -61,7 +62,7 @@ class Peer {
 }
 
 // A meeting whose clock the test moves: `wait` ends only when its time has been passed.
-function meeting(live: boolean) {
+function meeting(live: boolean, attempt?: Attempt) {
   const peer = new Peer()
   let now_ms = 0
   const waits: { at_ms: number; done: () => void }[] = []
@@ -71,6 +72,7 @@ function meeting(live: boolean) {
     now_ms: () => now_ms,
     wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
     timeout: () => new AbortController().signal,
+    ...(attempt && { attempt }),
   }
   const pass = async (ms: number) => {
     // What is about to wait has begun to.
@@ -165,6 +167,21 @@ test('the second channel is opened after the answer, and the line waits for it',
   expect(line.line.live_streams).toBe(1)
   line.line.ping()
   expect(peer.channels[0]!.sent.length).toBe(1)
+  line.close()
+})
+
+// The steps counted from the start of the attempt, the whole from a moment later: now and then a
+// line had opened a millisecond before its last step (2026-12-27).
+test('a meeting took as long as its last step', async () => {
+  const attempt = { start: -1 } as Attempt
+  const { peer, pass, met } = meeting(true, attempt)
+  await pass(150)
+  peer.channels[0]!.open()
+  await settle()
+  peer.channels[1]!.open()
+  const line = await met
+  if (!('line' in line)) throw new Error('no line')
+  expect([line.took_ms, attempt.steps!.live]).toEqual([151, 151])
   line.close()
 })
 

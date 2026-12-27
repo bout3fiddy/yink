@@ -111,7 +111,7 @@ export async function line_meet_soon(
 }
 
 export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
-  const started_ms = deps.now_ms()
+  const started_ms = deps.attempt?.start ?? deps.now_ms()
   let peer: RTCPeerConnection
   try {
     peer = deps.connect(stun)
