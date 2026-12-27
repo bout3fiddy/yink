@@ -2,6 +2,7 @@
 // Polls only while the multiplayer flag is on and the page is visible.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { use_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
 import { board_poll } from './held_fetch'
@@ -134,25 +135,41 @@ export function use_multiplayer_me(enabled: boolean, board: string | null = null
   return state ?? (enabled ? { kind: 'loading' } : { kind: 'none' })
 }
 
+const profile_poll_ms = 5000
+
 export function use_profile_name(enabled: boolean) {
   const [name, set_name] = useState<string>('')
   const [loaded, set_loaded] = useState(false)
 
-  useEffect(() => {
+  use_visit((gone) => {
     if (!enabled) return
-    let alive = true
-    void fetch(`${path_multiplayer}/name`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { name?: string } | null) => {
-        if (!alive) return
-        set_name(typeof data?.name === 'string' ? data.name : '')
-        set_loaded(true)
-      })
-      .catch(() => {
-        if (alive) set_loaded(true)
-      })
+    let phase: 'idle' | 'reading' | 'closed' = 'idle'
+    const closed = () => phase === 'closed'
+    const read = async () => {
+      if (phase !== 'idle') return
+      phase = 'reading'
+      let next: string | null = null
+      try {
+        const res = await fetch(`${path_multiplayer}/name`, {
+          cache: 'no-store',
+          signal: signal_within(15_000, gone),
+        })
+        if (!res.ok) reply_unused(res)
+        else {
+          const data = (await res.json().catch(() => null)) as { name?: unknown } | null
+          if (data !== null && typeof data.name === 'string') next = data.name
+        }
+      } catch {}
+      if (closed()) return
+      phase = 'idle'
+      if (next !== null) set_name(next)
+      set_loaded(true)
+    }
+    void read()
+    const timer = window.setInterval(() => void read(), profile_poll_ms)
     return () => {
-      alive = false
+      phase = 'closed'
+      window.clearInterval(timer)
     }
   }, [enabled])
 

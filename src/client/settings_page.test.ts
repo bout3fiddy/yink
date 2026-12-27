@@ -68,3 +68,75 @@ test('a slower earlier voice choice does not undo the one just saved', async () 
     expect(page.said).toEqual(['here', 'openai'])
   } finally { await page.finish() }
 })
+
+
+test('an open Settings page follows name and agents changed on another device', async () => {
+  const env = browser_install()
+  const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: { childNodes: { nodeType: number }[] }) {
+      return this.childNodes.find((child) => child.nodeType === 1) ?? null
+    },
+  })
+  Object.defineProperty(proto, 'nodeValue', {
+    configurable: true,
+    get(this: { textContent: string }) { return this.textContent },
+    set(this: { textContent: string }, value: string) { this.textContent = value },
+  })
+  Object.assign(proto, {
+    getAnimations: () => [],
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }),
+    animate: () => ({ id: '', addEventListener() {}, cancel() {} }),
+  })
+  const win = globalThis.window as unknown as Record<string, unknown>
+  const timers: (() => void)[] = []
+  win.setInterval = ((run: () => void) => timers.push(run)) as unknown as typeof setInterval
+  win.clearInterval = (() => {}) as typeof clearInterval
+  const state = { name: 'Old Name', model: 'Model One', permissions: 'ask' }
+  const before = globalThis.fetch
+  const resize = globalThis.ResizeObserver
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === '/api/settings') {
+        return Response.json({
+          prompt: '',
+          agents: [{
+            name: 'Writer', model: state.model, permissions: state.permissions,
+            folder: '/boards/one',
+          }],
+          voice: { hear: null, keep: false }, link: null, version: '1.0.0',
+        })
+      }
+      if (path === '/api/multiplayer/name') return Response.json({ name: state.name })
+      if (path === '/api/devices') return Response.json({ devices: [] })
+      if (path === '/api/features') return Response.json({ features: { multiplayer: true } })
+      return Response.json({})
+    },
+    { preconnect: before.preconnect },
+  ) as typeof fetch
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const text = () => root_container(root).textContent
+  try {
+    await act(async () => root.render(createElement(SettingsPage, { entry: 0, onHome() {} })))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(text()).toContain('Old Name')
+    expect(text()).toContain('Model One, asks first')
+    Object.assign(state, { name: 'New Name', model: 'Model Two', permissions: 'never-ask' })
+    await act(async () => { for (const timer of timers) timer() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(text()).toContain('New Name')
+    expect(text()).toContain('Model Two, never asks')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    globalThis.ResizeObserver = resize
+    env.restore()
+  }
+})

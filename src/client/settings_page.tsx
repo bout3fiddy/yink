@@ -156,13 +156,28 @@ function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name>
 }
 
 // The settings as the Mac has them, and a way to read them again after one is changed.
+const settings_poll_ms = 5000
+
 function use_settings(): [Settings | null, () => void] {
   const [settings, settings_set] = useState<Settings | null>(null)
   const [asked, asked_set] = useState(0)
   use_visit((gone) => {
-    void settings_read(gone).then((read) => {
-      if (!gone.aborted && read !== null) settings_set(read)
-    })
+    let phase: 'idle' | 'reading' | 'closed' = 'idle'
+    const closed = () => phase === 'closed'
+    const read = async () => {
+      if (phase !== 'idle') return
+      phase = 'reading'
+      const next = await settings_read(gone)
+      if (closed()) return
+      phase = 'idle'
+      if (next !== null) settings_set(next)
+    }
+    void read()
+    const timer = window.setInterval(() => void read(), settings_poll_ms)
+    return () => {
+      phase = 'closed'
+      window.clearInterval(timer)
+    }
   }, [asked])
   return [settings, useCallback(() => asked_set((count) => count + 1), [])]
 }

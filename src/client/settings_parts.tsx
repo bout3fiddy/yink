@@ -135,6 +135,34 @@ type FieldProps = {
   shown?: (text: string) => ReactNode
 }
 
+function use_idle_save(text: string, state: Kept, save: () => Promise<void>) {
+  useEffect(() => {
+    if (state.phase !== 'typed') return
+
+    const timer = window.setTimeout(() => void save(), prompt_idle_ms)
+    return () => window.clearTimeout(timer)
+  }, [text, state, save])
+}
+
+function use_followed_kept(
+  kept: string,
+  based: { current: string },
+  text: string,
+  text_set: (value: string) => void,
+  state: Kept,
+  state_set: (state: Kept) => void,
+  words: KeptWords,
+) {
+  useEffect(() => {
+    if (kept === based.current || text !== words.saved || state.phase === 'writing') return
+    based.current = kept
+    words.latest = kept
+    words.saved = kept
+    text_set(kept)
+    state_set({ phase: 'saved' })
+  }, [kept, based, text, text_set, state, state_set, words])
+}
+
 // Words the person writes for agents. They are kept a moment after the typing stops, and when
 // the field is left; a tick says they are kept, and a refusal says why not.
 export function KeptField(props: FieldProps) {
@@ -144,18 +172,25 @@ export function KeptField(props: FieldProps) {
   const [words] = useState(() => new KeptWords(kept))
   const keep_ref = useRef(keep)
   keep_ref.current = keep
-  const save = useCallback(() => words.save(keep, state_set), [words, keep])
+  const kept_ref = useRef(kept)
+  kept_ref.current = kept
+  const based = useRef(kept)
+  const save = useCallback(
+    () =>
+      words.save(async (value, base) => {
+        const said = await keep_ref.current(value, base)
+        if (said === null) based.current = kept_ref.current
+        return said
+      }, state_set),
+    [words],
+  )
   const type = (value: string) => {
     words.latest = value
     text_set(value)
     state_set({ phase: 'typed' })
   }
-  useEffect(() => {
-    if (state.phase !== 'typed') return
-
-    const timer = window.setTimeout(() => void save(), prompt_idle_ms)
-    return () => window.clearTimeout(timer)
-  }, [text, state, save])
+  use_idle_save(text, state, save)
+  use_followed_kept(kept, based, text, text_set, state, state_set, words)
   useEffect(
     () => () => {
       void words.save(keep_ref.current, state_set)
