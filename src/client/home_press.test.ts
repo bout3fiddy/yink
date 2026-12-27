@@ -143,3 +143,65 @@ test('pointer clicks continue to replay at their viewport coordinates', () => {
   expect(points).toEqual([[64, 92]])
   expect(clicked).toBe(1)
 })
+
+test('a touch tap on cached Home with no click activates the live control once', () => {
+  const page = new EventTarget() as EventTarget & {
+    setTimeout: (fn: () => void, ms?: number) => number
+    clearTimeout: (id: number) => void
+  }
+  let now = 0
+  let next_id = 1
+  const timers = new Map<number, { at: number; fn: () => void }>()
+  page.setTimeout = (fn, ms = 0) => {
+    const id = next_id++
+    timers.set(id, { at: now + ms, fn })
+    return id
+  }
+  page.clearTimeout = (id) => {
+    timers.delete(id)
+  }
+  let clicks = 0
+  const live = new MockElement(() => {
+    clicks += 1
+  })
+  const doc = {
+    activeElement: null as unknown,
+    body: new MockElement(() => {}),
+    documentElement: new MockElement(() => {}),
+    elementFromPoint: () => live,
+  }
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+  }
+  Object.assign(globalThis, { window: page, document: doc, HTMLElement: MockElement })
+  const pointer = (type: string, fields: Record<string, unknown>) => {
+    const event = new Event(type)
+    for (const [key, value] of Object.entries(fields)) {
+      Object.defineProperty(event, key, { value })
+    }
+    page.dispatchEvent(event)
+  }
+  try {
+    home_press_hold()
+    pointer('pointerdown', {
+      pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0,
+      clientX: 40, clientY: 60, timeStamp: 100, target: live,
+    })
+    pointer('pointerup', {
+      pointerId: 7, clientX: 40, clientY: 60, timeStamp: 120, target: live,
+    })
+    home_press_give()
+    now += 600
+    for (const [id, one] of [...timers]) {
+      if (one.at > now) continue
+      timers.delete(id)
+      one.fn()
+    }
+    expect(clicks).toBe(1)
+  } finally {
+    home_press_give()
+    Object.assign(globalThis, previous)
+  }
+})
