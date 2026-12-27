@@ -764,3 +764,41 @@ test('check the list before repeating an unconfirmed add after rename', async ()
   })
   expect(registry!.todos.read(Date.now()).items).toHaveLength(1)
 })
+
+test('late actions cannot change a suggestion after its board is removed', async () => {
+  const { origin, env, board, agent_headers } = await setup_agent_board()
+  const suggested = await post(
+    origin,
+    { action: 'suggest', title: 'Idea from the removed board', key: 'removed' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(suggested.status).toBe(200)
+  const id = ((await suggested.json()) as { item: { id: string } }).item.id
+
+  env.disk.on_write = (name) => {
+    if (name === 'sessions.registry') env.disk.write_fault_armed = true
+  }
+  expect(() => registry!.remove(board)).toThrow()
+  env.disk.on_write = undefined
+  expect(registry!.find(board)).toBeNull()
+
+  for (const action of [
+    { action: 'keep', id },
+    { action: 'update', id, status: 'open' },
+    { action: 'skip', id },
+    { action: 'delete', id },
+  ]) {
+    const late = await post(origin, action)
+    expect(late.status).toBe(404)
+    expect(await late.json()).toMatchObject({ error: 'not_found' })
+  }
+
+  const reopened = BoardRegistry.open(env)
+  try {
+    expect(reopened.find(board)).toBeNull()
+    expect(reopened.todos.read(reopened.now_ms()).items.some((one) => one.id === id)).toBe(false)
+  } finally {
+    reopened.destroy()
+  }
+})

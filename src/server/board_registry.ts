@@ -397,7 +397,9 @@ export class BoardRegistry {
     private arranged: readonly string[],
     private readonly incarnation = environment.id_create(),
     readonly follow = new FollowStore(environment.disk, () => environment.id_create()),
-    readonly todos = new TodoStore(environment.disk),
+    readonly todos = new TodoStore(environment.disk, undefined, (board) =>
+      this.find(board) !== null,
+    ),
     readonly stream = new BoardStream(environment.disk),
   ) {}
 

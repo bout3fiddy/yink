@@ -76,9 +76,24 @@ export class TodoStore {
   constructor(
     private readonly disk: Disk,
     private readonly epoch_create: () => string = todo_epoch_random,
+    private readonly board_present: (board: string) => boolean = () => true,
   ) {
     assert(typeof disk.read === 'function', 'todo store has a disk')
     assert(typeof disk.write_atomic === 'function', 'todo store can write atomically')
+    assert(typeof board_present === 'function', 'todo store can check a board')
+  }
+
+  private removed_suggestion(state: TodoState, id: string): TodoMutation | null {
+    assert(todos_state_valid(state), 'a late-action check reads valid state')
+    const item = state.items.find((one) => one.id === id)
+    if (
+      item?.status !== 'suggested' ||
+      item.board === null ||
+      this.board_present(item.board)
+    ) {
+      return null
+    }
+    return { ok: false, code: 'not_found', message: 'That to-do is gone.' }
   }
 
   private load(): TodoState {
@@ -154,25 +169,37 @@ export class TodoStore {
   keep(id: string, now_ms: number): TodoMutation {
     assert(id.length > 0, 'keep names an item id')
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'keep timestamp is valid')
-    return this.commit(todos_keep(this.read(now_ms), id, now_ms))
+    const current = this.read(now_ms)
+    const refused = this.removed_suggestion(current, id)
+    if (refused !== null) return refused
+    return this.commit(todos_keep(current, id, now_ms))
   }
 
   skip(id: string, now_ms: number): TodoMutation {
     assert(id.length > 0, 'skip names an item id')
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'skip timestamp is valid')
-    return this.commit(todos_skip(this.read(now_ms), id, now_ms))
+    const current = this.read(now_ms)
+    const refused = this.removed_suggestion(current, id)
+    if (refused !== null) return refused
+    return this.commit(todos_skip(current, id, now_ms))
   }
 
   update(patch: TodoUpdatePatch, now_ms: number): TodoMutation {
     assert(patch.id.length > 0, 'update names an item id')
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'update timestamp is valid')
-    return this.commit(todos_update(this.read(now_ms), patch, now_ms))
+    const current = this.read(now_ms)
+    const refused = this.removed_suggestion(current, patch.id)
+    if (refused !== null) return refused
+    return this.commit(todos_update(current, patch, now_ms))
   }
 
   delete(id: string, now_ms: number): TodoMutation {
     assert(id.length > 0, 'delete names an item id')
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'delete timestamp is valid')
-    return this.commit(todos_delete(this.read(now_ms), id, now_ms))
+    const current = this.read(now_ms)
+    const refused = this.removed_suggestion(current, id)
+    if (refused !== null) return refused
+    return this.commit(todos_delete(current, id, now_ms))
   }
 
   mute_board(
