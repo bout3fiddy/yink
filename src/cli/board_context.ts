@@ -11,6 +11,7 @@
 //
 // All agents start here. Remembering a path neither changes that nor grants access to it.
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -199,11 +200,18 @@ const home_readme = [
   '',
 ].join('\n')
 
-// The words of a page's note, by the page's name, as a file of the board's folder.
-export function note_file(folder: string, page_name: string): string {
-  const file = path.join(folder, 'pages', `${name_cleaned(page_name)}.md`)
-  assert(file.startsWith(path.join(folder, 'pages')), 'a note stays in its folder')
+// The words of a page's note, by the page's id or key, as a file of the board's folder.
+export function note_file(folder: string, page_key: string): string {
+  const name = page_key.startsWith('page:') ? page_note_name(page_key) : name_cleaned(page_key)
+  const file = path.join(folder, 'pages', `${name}.md`)
+  assert(path.dirname(file) === path.join(folder, 'pages'), 'a note stays in its folder')
   return file
+}
+
+function page_note_name(page_id: string): string {
+  const id = page_id.slice('page:'.length)
+  if (/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/u.test(id)) return id
+  return `~${createHash('sha256').update(id).digest('hex')}`
 }
 
 export function text_read(file: string, chars_max: number): string | null {
@@ -219,16 +227,16 @@ function text_trimmed(text: string | null, chars_max: number): string | null {
   return words === undefined || words === '' ? null : words.slice(0, chars_max)
 }
 
-export const note_read = (folder: string, page_name: string) =>
-  board_text_read(folder, note_file(folder, page_name), note_chars_max)
+export const note_read = (folder: string, page_key: string) =>
+  board_text_read(folder, note_file(folder, page_key), note_chars_max)
 
 export const agents_md_read = (folder: string) =>
   board_text_read(folder, path.join(folder, 'AGENTS.md'), agents_chars_max)
 
-export function note_write(folder: string, page_name: string, text: string): void {
+export function note_write(folder: string, page_key: string, text: string): void {
   const note = text.trim().slice(0, note_chars_max)
   assert(note !== '', 'a note has words')
-  board_write(folder, note_file(folder, page_name), `${note}\n`)
+  board_write(folder, note_file(folder, page_key), `${note}\n`)
 }
 
 // ---- The brief: the board as it is now, from its records and its chat. ----

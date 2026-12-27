@@ -21,6 +21,8 @@ const page_words_min = 3
 const seen_pages_max = 512
 const seen_bytes_max = 256 * 1024
 
+const page_key = (id: string) => (id.startsWith('page:') ? id.slice('page:'.length) : id)
+
 // What a page's words were when its note was written, so a note is written again only when
 // they change.
 export function words_hash(page: PageSeen): string {
@@ -35,9 +37,10 @@ export function page_next(
   first: string | undefined,
 ): PageSeen | null {
   const wanted = pages.filter(
-    (page) => page.words.length >= page_words_min && seen[page.name] !== words_hash(page),
+    (page) => page.words.length >= page_words_min && seen[page_key(page.id)] !== words_hash(page),
   )
-  return wanted.find((page) => page.name === first) ?? wanted[0] ?? null
+  const first_key = first === undefined ? undefined : page_key(first)
+  return wanted.find((page) => page_key(page.id) === first_key) ?? wanted[0] ?? null
 }
 
 export function note_prompt(board: string, page: PageSeen, earlier: string | null): string {
@@ -90,8 +93,8 @@ function note_save(folder: string, page: PageSeen, out: string): boolean {
 
   // The board may have been deleted, and its folder with it, while the note was written.
   try {
-    note_write(folder, page.name, note)
-    seen_write(folder, { ...seen_read(folder), [page.name]: words_hash(page) })
+    note_write(folder, page.id, note)
+    seen_write(folder, { ...seen_read(folder), [page_key(page.id)]: words_hash(page) })
     return true
   } catch {
     return false
@@ -127,7 +130,7 @@ export function note_run(
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
     child.stdin!.on('error', () => {})
-    child.stdin!.end(note_prompt(board, page, note_read(folder, page.name)))
+    child.stdin!.end(note_prompt(board, page, note_read(folder, page.id)))
     child.on('error', () => {
       exited = true
       worker_ref?.stop()

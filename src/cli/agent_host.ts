@@ -1443,7 +1443,7 @@ class AgentHost {
     this.own_cuts = 0
     this.note?.stop()
 
-    if (request.page_name !== undefined) this.last_page = request.page_name
+    if (request.page !== undefined) this.last_page = request.page
 
     this.thinking_take(request.thinking)
 
@@ -1918,14 +1918,15 @@ class AgentHost {
       }
     }
 
-    const only = this.pages.length === 1 ? this.pages[0]!.name : undefined
-    const page = request.page_name ?? only
+    const only = this.pages.length === 1 ? this.pages[0] : undefined
+    const id = request.page ?? only?.id
 
-    if (page !== undefined && !said.pages.has(page)) {
-      said.pages.add(page)
-      const note = note_read(board.folder, page)
+    if (id !== undefined && !said.pages.has(id)) {
+      said.pages.add(id)
+      const name = this.pages.find((page) => page.id === id)?.name ?? request.page_name ?? id
+      const note = note_read(board.folder, id)
 
-      if (note !== null) told.push(`The note of page "${page}", from the board's pages/:`, note)
+      if (note !== null) told.push(`The note of page "${name}", from the board's pages/:`, note)
     }
 
     return told.length === 0 ? null : told.join('\n\n')

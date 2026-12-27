@@ -250,3 +250,37 @@ test('a note swapped for a link as it is read is never followed', () => {
   }
   expect(words).toBe('Words from the board note.')
 })
+
+test('pages with the same name keep separate notes', async () => {
+  const { note_run } = await import('./page_notes')
+  const home = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const records: SceneRecord[] = [
+      page('page:first', 'Plan'),
+      ...['First goal', 'First decision', 'First open question'].map((text, at) =>
+        shape(`shape:first-${at}`, 'page:first', 0, at * 100, text)),
+      page('page:second', 'Plan'),
+      ...['Second goal', 'Second decision', 'Second open question'].map((text, at) =>
+        shape(`shape:second-${at}`, 'page:second', 0, at * 100, text)),
+    ]
+    const [first, second] = pages_seen(records)
+    const program = (answer: string, capture?: string): string[] => [
+      process.execPath,
+      '-e',
+      `import fs from 'node:fs'\nlet input = ''\n` +
+        'for await (const chunk of process.stdin) input += chunk\n' +
+        `${capture === undefined ? '' : `fs.writeFileSync(${JSON.stringify(capture)}, input)\n`}` +
+        `console.log(${JSON.stringify(answer)})`,
+    ]
+    expect(await note_run(program('First page note.'), folder, 'Mechanics', first!).done).toBe(true)
+    const prompt = path.join(home, 'second-prompt.txt')
+    const second_run = note_run(program('Second page note.', prompt), folder, 'Mechanics', second!)
+    expect(await second_run.done).toBe(true)
+    expect(fs.readFileSync(prompt, 'utf8')).not.toContain('First page note.')
+    expect(note_read(folder, first!.id)).toBe('First page note.')
+    expect(note_read(folder, second!.id)).toBe('Second page note.')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
