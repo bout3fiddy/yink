@@ -16,6 +16,23 @@ const script = {
     JSON.stringify(frame) + ',' + JSON.stringify(prefix) + ')',
 }
 
+// A machine that stalls freezes every page on it, and this process too. A freeze says how long
+// this process last stood still, so a stalled runner is not taken for a slow page.
+const beat_ms = 50
+const beat = { at: performance.now(), stall_ms: 0, stalled_at: 0 }
+setInterval(() => {
+  const now = performance.now()
+  const late_ms = now - beat.at - beat_ms
+  if (late_ms > 4 * beat_ms) Object.assign(beat, { stall_ms: late_ms, stalled_at: now })
+  beat.at = now
+}, beat_ms).unref()
+
+function runner_stall(): string {
+  if (beat.stall_ms === 0) return ', runner never stalled'
+  const ago_ms = performance.now() - beat.stalled_at
+  return `, runner stalled ${Math.round(beat.stall_ms)} ms, ${Math.round(ago_ms)} ms ago`
+}
+
 function observe(page: Page, report: Report) {
   const meter = network_events(limits, report)
   const time = () => performance.timeOrigin + performance.now()
@@ -107,7 +124,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       context.on('page', (page) => {
         const index = ++pages
         const sample = observe(page, (check, detail) => {
-          if (check === 'freeze') detail = 'page ' + index + ' of ' + pages + ', ' + detail
+          if (check === 'freeze') detail = `page ${index} of ${pages}, ${detail}${runner_stall()}`
           report(check, detail)
         })
         samples.add(sample)
