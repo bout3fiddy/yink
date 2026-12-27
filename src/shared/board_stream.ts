@@ -63,7 +63,7 @@ function changes_of(state: StreamState, board: string, events: readonly BoardEve
 
   for (const event of events) {
     const ended = event_state_terminal(event.state)
-    const before = event.created_at_ms < state.started_at_ms
+    const before = state.noted[board] === undefined && event.created_at_ms < state.started_at_ms
     const prior = said[event.id] ?? (before ? 'ended' : undefined)
 
     if (prior === undefined) changes.push({ kind: 'request_arrived', event })

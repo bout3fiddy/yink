@@ -65,3 +65,22 @@ test('a reader resumes after its cursor, and is told of a gap when it fell behin
   expect(current.entries.map((e) => e.seq)).toEqual([count - 1, count])
   expect(stream_after(state, count, 10).entries).toEqual([])
 })
+
+test('requests made after the clock is put back are said, not taken for the past', () => {
+  const board = 'aaaaaaaaaaaaaaa2'
+  let state = stream_empty(1000)
+  state = stream_observe(state, board, [request('seen', { created_at_ms: 1000 })], 1000)
+  expect(state.entries.map((e) => e.kind)).toEqual(['request_arrived'])
+  const fresh = request('fresh', { created_at_ms: 900 })
+  state = stream_observe(state, board, [request('seen', { created_at_ms: 1000 }), fresh], 900)
+  expect(state.entries.slice(1).map((e) => [e.kind, e.request])).toEqual([
+    ['request_arrived', 'fresh'],
+  ])
+  state = stream_observe(
+    state,
+    board,
+    [{ ...fresh, state: 'updated', message: 'Done.' }],
+    910,
+  )
+  expect(state.entries.slice(2).map((e) => e.kind)).toEqual(['request_ended'])
+})
