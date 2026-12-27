@@ -3,40 +3,81 @@
 // once Home is up to date otherwise, so that a board pressed there opens as it did.
 // src/client/home_first.test.ts holds Home to it.
 
-import { lazy, Suspense, useEffect, useState, type ComponentProps, type ComponentType } from 'react'
+import { useEffect, useState, type ComponentProps, type ComponentType } from 'react'
+import { Button } from './button'
 import { canvas_css } from './canvas_css'
 
 type Late<P> = {
   (props: P): JSX.Element
   fetch: () => Promise<void>
-  // Settles when the page is first here, whoever fetched it.
   readonly here: Promise<void>
+}
+
+function late_part<P extends object>(load: () => Promise<ComponentType<P>>): Late<P> {
+  let found: ComponentType<P> | null = null
+  let arrived = () => {}
+  const here = new Promise<void>((done) => (arrived = done))
+  let pending: Promise<ComponentType<P>> | null = null
+  const loading = () => {
+    if (found !== null) return Promise.resolve(found)
+    pending ??= Promise.resolve().then(load).then(
+      (page) => {
+        found = page
+        pending = null
+        arrived()
+        return page
+      },
+      (error) => {
+        pending = null
+        throw error
+      },
+    )
+    return pending
+  }
+  const Shown = (props: P) => {
+    const [Page, page_set] = useState<ComponentType<P> | null>(() => found)
+    const [failed, failed_set] = useState(false)
+    const [tries, tries_set] = useState(0)
+    useEffect(() => {
+      if (Page !== null) return
+      let left = false
+      void loading().then(
+        (page) => {
+          if (!left) page_set(() => page)
+        },
+        () => {
+          if (!left) failed_set(true)
+        },
+      )
+      return () => {
+        left = true
+      }
+    }, [Page, tries])
+    if (Page !== null) return <Page {...props} />
+    if (!failed) return <></>
+    return (
+      <div className="notice" role="status" data-live-control="">
+        This part of the page could not load.
+        <Button
+          kind="action"
+          className="notice__reload"
+          onClick={() => {
+            failed_set(false)
+            tries_set((tries) => tries + 1)
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    )
+  }
+  const fetch = () => loading().then(() => undefined, () => undefined)
+  return Object.assign(Shown, { fetch, here })
 }
 
 // A page already fetched is drawn in the same turn, with no empty frame before it.
 function late<P extends object>(load: () => Promise<ComponentType<P>>): Late<P> {
-  let found: ComponentType<P> | null = null
-  let arrived = () => {}
-  const here = new Promise<void>((done) => (arrived = done))
-  const loading = () =>
-    Promise.all([load(), canvas_css()]).then(([page]) => {
-      found = page
-      arrived()
-      return page
-    })
-  const waited = lazy(() => loading().then((page) => ({ default: page })))
-  const Waited = waited as unknown as ComponentType<P>
-  const Shown = (props: P) => {
-    const [Page] = useState<ComponentType<P>>(() => found ?? Waited)
-    return (
-      <Suspense fallback={null}>
-        <Page {...props} />
-      </Suspense>
-    )
-  }
-  // A fetch that failed is tried again by the page that needs it.
-  const fetch = () => loading().then(() => undefined, () => undefined)
-  return Object.assign(Shown, { fetch, here })
+  return late_part(() => Promise.all([load(), canvas_css()]).then(([page]) => page))
 }
 
 type Draw = typeof import('./draw_page')

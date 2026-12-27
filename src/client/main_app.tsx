@@ -1,6 +1,6 @@
 // Home and board links open the same editor on every device.
 import './app_styles'
-import { StrictMode } from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { assert } from '../shared/assert'
 import { board_draw_path, board_page_parse } from '../shared/board_session'
@@ -10,6 +10,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { touch_wake_install } from './touch_wake'
 import { telemetry_install } from './telemetry'
+import { Button } from './button'
 import { Notice } from './notice'
 import { kept_page_install } from './kept_page'
 import { canvas_fetch } from './late_pages'
@@ -119,14 +120,34 @@ function pairing_retired(): void {
   assert(!/(^|[#&])enroll=/.test(location.hash), 'no enrollment code stays in the address')
 }
 
+class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  override render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="notice" role="status">
+        This part of the page could not load.
+        <Button kind="action" className="notice__reload" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </div>
+    )
+  }
+}
+
 const render = () =>
   createRoot(root).render(
     <StrictMode>
-      {native ? (
-        <App initial={page.id} />
-      ) : (
-        <Notice text="Unsupported board. Open a board on a computer running Yink." />
-      )}
+      <PageBoundary>
+        {native ? (
+          <App initial={page.id} />
+        ) : (
+          <Notice text="Unsupported board. Open a board on a computer running Yink." />
+        )}
+      </PageBoundary>
     </StrictMode>,
   )
 
