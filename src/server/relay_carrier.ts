@@ -122,7 +122,7 @@ export class RelayCarrier {
         this.live(a.id, a.path, a.headers)
         return
       case 'ws_send':
-        this.lives.get(a.id)?.send(a.data)
+        this.lives.get(a.id)?.send(a.data as string | Uint8Array<ArrayBuffer>)
         return
       case 'ws_close': {
         const live = this.lives.get(a.id)

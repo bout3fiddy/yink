@@ -332,7 +332,7 @@ export class Door {
       case 'mac': {
         const [mac] = this.open_sockets('mac')
         if (mac === undefined) return this.act(core.mac_closed())
-        mac.send(a.bytes)
+        mac.send(a.bytes as Uint8Array<ArrayBuffer>)
         return
       }
       case 'drop_mac':
@@ -376,7 +376,8 @@ export class Door {
         this.opening.get(a.id)?.(a.protocol)
         return
       case 'live':
-        for (const ws of this.open_sockets(`v:${a.id}`)) ws.send(a.data)
+        for (const ws of this.open_sockets(`v:${a.id}`))
+          ws.send(a.data as string | Uint8Array<ArrayBuffer>)
         return
       case 'shut':
         this.opening.get(a.id)?.(undefined)

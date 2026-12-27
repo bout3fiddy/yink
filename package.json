@@ -26,7 +26,7 @@
     "latency": "bun tests/latency.ts",
     "release": "bun src/dev/release.ts",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node_modules/typescript-native/bin/tsc --noEmit"
   },
   "dependencies": {
     "@chenglou/pretext": "^1.0.0",
@@ -69,6 +69,7 @@
     "jsqr": "^1.4.0",
     "prettier": "3.10.3",
     "typescript": "^5.5.0",
+    "typescript-native": "npm:typescript@^7.1.2",
     "vite": "^6.4.6"
   },
   "patchedDependencies": {

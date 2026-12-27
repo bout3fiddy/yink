@@ -475,7 +475,7 @@ async function mac_theirs(build: string | null) {
     socket.onopen = resolve
     socket.onerror = reject
   })
-  const said = (f: Frame) => socket.send(frame_encode(f))
+  const said = (f: Frame) => socket.send(frame_encode(f) as Uint8Array<ArrayBuffer>)
   if (build !== null) said({ type: frame.app, id: 0, app: build, generation: null })
   const device = createHash('sha256').update(token_theirs).digest('hex')
   said({ type: frame.keys, id: 0, devices: [device], codes: [] })

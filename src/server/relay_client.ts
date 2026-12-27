@@ -64,7 +64,7 @@ export class RelayClient {
       send: (bytes) => {
         const call = this.connection
         if (call.phase === 'connected' && call.socket.readyState === WebSocket.OPEN) {
-          call.socket.send(bytes)
+          call.socket.send(bytes as Uint8Array<ArrayBuffer>)
         }
       },
       left: (reason) => this.left(reason),
