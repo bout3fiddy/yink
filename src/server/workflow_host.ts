@@ -14,6 +14,7 @@ import type { BoardRegistry } from './board_registry'
 import {
   workflow_agent_default,
   workflow_agent_launch,
+  workflow_agent_warm,
   workflow_thinking_default,
 } from './http_agents'
 import { StorageError } from './storage'
@@ -34,6 +35,7 @@ export class WorkflowHost {
     this.workflows = new Workflows(registry.environment_disk(), registry.stream, {
       start: (run, workflow, text, held_for) => this.queue(run, workflow, text, held_for),
       launch: (run, thinking) => workflow_agent_launch(run.board, thinking, run.request_id),
+      warm: (_run, thinking) => workflow_agent_warm(thinking),
       lost: (board, request_id, member) => this.lost(board, request_id, member),
       agent_default: workflow_agent_default,
       stop: (board, request_id) => this.stop(board, request_id),

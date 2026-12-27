@@ -159,3 +159,45 @@ test('a workflow run on the Scratch pad fails without a fatal launch', async () 
   expect(saved?.outcome).toMatchObject({ outcome: 'failed' })
   registry.close()
 })
+
+test('a chosen model starts at once after the model book is cold', async () => {
+  const { agents_serve } = await import('./http_agents')
+  const { claude_listed } = await import('./agent_models')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { Devices } = await import('./devices')
+  const listed = claude_listed([{ value: 'opus' }, { value: 'fable' }])
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Agents')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+  const launched: string[] = []
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    (board, agent, _chat, model) => {
+      launched.push(`${board}:${agent}@${model}`)
+      return { ended: new Promise<void>(() => {}) }
+    },
+    () => [claude],
+    { ask: async () => listed, save: () => true, settings: () => '', thinking: () => true },
+  )
+  const post = (action: string, body: object) => {
+    const text = JSON.stringify(body)
+    return new Request(`http://mac.local/api/whiteboard/${action}?session=${session}`, {
+      method: 'POST',
+      body: text,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': `${Buffer.byteLength(text)}`,
+      },
+    })
+  }
+  const start = (body: object) =>
+    whiteboard_route(post('agent/start', body), registry, session, key, true)
+  expect((await start({ agent: 'Claude', model: 'fable' })).status).toBe(200)
+  expect(launched).toEqual([`${session}:Claude@fable`])
+  expect((await start({ agent: 'Claude', model: 'gpt-9' })).status).toBe(400)
+  expect(launched).toHaveLength(1)
+  registry.close()
+})

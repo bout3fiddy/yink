@@ -39,7 +39,7 @@ import { cli_entry, home_root } from '../cli/board_process'
 import { grant_open, type Grant } from './grant'
 import { worker_open } from './supervisor'
 import type { Time } from '../shared/time'
-import { body_grant, body_read, json_error } from './http_body'
+import { body_grant, body_read, body_revoked, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
 import { device_code_ms, device_name_length_max, devices_max, type Devices } from './devices'
@@ -322,6 +322,48 @@ function about_checked(about: unknown): WorkflowAbout | null | Response {
   return json_error(400, 'invalid_about', 'Name the workflow, and the run, by their ids.')
 }
 
+async function start_model_ready(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  local: boolean,
+  key: string,
+  agent: AgentConfig,
+  model: unknown,
+  effort: unknown,
+): Promise<Response | null> {
+  if (!(typeof model === 'string' && model_pattern.test(model) &&
+    (model !== agent.model || effort_valid(effort)))) return null
+
+  await offers_asked([agent], body_grant(request))
+  const denied = body_revoked(request)
+  if (denied) return denied
+  if (state === null || session === board_default_id || registry.find(session) === null) {
+    return json_error(404, 'unavailable', 'Agents cannot be started on this board.')
+  }
+  assert(state !== null, 'agents are served')
+  if (!agents_power(request, local, key)) return unpaired()
+  return null
+}
+
+function start_reserved(registry: BoardRegistry, session: string, agent: AgentConfig) {
+  if (agents_offer(registry, session).starting !== undefined) {
+    return json_error(409, 'starting', 'An agent is starting here already.')
+  }
+
+  assert(state !== null, 'agents are served')
+  assert(registry.find(session) !== null, 'an agent starts on a listed board')
+  const starting = {
+    agent: agent.name,
+    at_ms: state.devices.time.elapsed_ms(),
+    before: registry.members(session).map((member) => member.id),
+  }
+  state.starting.set(session, starting)
+  state.started.set(session, { agent: agent.name, before: labels(registry, session), label: null })
+  assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
+  return starting
+}
+
 export async function agent_start_route(
   request: Request,
   registry: BoardRegistry,
@@ -345,6 +387,11 @@ export async function agent_start_route(
 
   if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent here.')
 
+  const refused = await start_model_ready(
+    request, registry, session, local, key, agent, model, effort,
+  )
+  if (refused) return refused
+
   const pick = start_pick(agent, model, effort)
 
   if (pick === 'unknown_model') {
@@ -364,19 +411,8 @@ export async function agent_start_route(
 
   if (about instanceof Response) return about
 
-  if (agents_offer(registry, session).starting !== undefined) {
-    return json_error(409, 'starting', 'An agent is starting here already.')
-  }
-
-  assert(registry.find(session) !== null, 'an agent starts on a listed board')
-  const starting = {
-    agent: agent.name,
-    at_ms: state.devices.time.elapsed_ms(),
-    before: registry.members(session).map((member) => member.id),
-  }
-  state.starting.set(session, starting)
-  state.started.set(session, { agent: agent.name, before: labels(registry, session), label: null })
-  assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
+  const starting = start_reserved(registry, session, agent)
+  if (starting instanceof Response) return starting
 
   // A level travels with a model name. Starting at Medium must not pin the program's own
   // choice in agents.toml when the person left the model alone.
@@ -640,6 +676,20 @@ export async function workflow_thinking_default(grant?: Grant): Promise<Workflow
   return { agent: agent.name, model: offer.chosen, effort: null }
 }
 
+export function workflow_agent_warm(thinking: WorkflowThinking | null): void | Promise<void> {
+  if (thinking === null) return
+
+  assert(model_pattern.test(thinking.model), 'a run names its model')
+  if (state === null) return
+
+  const name = thinking.agent ?? agent_default_config()?.name
+  const agent = state.agents().find((known) => known.name === name)
+
+  if (agent === undefined || state.models.asked(agent).listed !== null) return
+
+  return offers_asked([agent]).then(() => {})
+}
+
 // An agent started for one workflow run, as Start starts one, at the run's model and level, or
 // the default agent at its own where the workflow names none, to take that run alone
 // (workflow_store.ts). Says why not when there is no such agent or its model or level is no
@@ -852,10 +902,23 @@ export async function thinking_want_route(
     return json_error(404, 'unknown_agent', 'That agent is not at work here.')
   }
 
-  const levels = state.models.levels(agent, work.model)
+  await offers_asked([agent], body_grant(request))
+  const denied = body_revoked(request)
+  if (denied) return denied
+  if (state === null) return json_error(404, 'unavailable', 'Not here.')
+  if (!agents_power(request, local, key)) return unpaired()
+  const stillKnown = registry.members(session).some((one) => one.id === member)
+  const stillWork = stillKnown ? state.at_work.get(session)?.get(member as string) : undefined
+  const stillAgent = state.agents().find((known) => known.name === stillWork?.agent)
+
+  if (stillWork === undefined || stillAgent === undefined) {
+    return json_error(404, 'unknown_agent', 'That agent is not at work here.')
+  }
+
+  const levels = state.models.levels(stillAgent, stillWork.model)
   assert(levels === null || levels.efforts.every(effort_valid), 'a model offers only levels')
   const pick = levels?.efforts.includes(effort)
-    ? state.models.resolve_effort(agent, levels.model, effort)
+    ? state.models.resolve_effort(stillAgent, levels.model, effort)
     : null
 
   if (!levels || !pick) {
@@ -863,10 +926,13 @@ export async function thinking_want_route(
   }
 
   assert(model_pattern.test(pick.model), 'the level is changed with its model')
-  const now = effort_at(agent, work.model, work.effort)
-  const same = now === effort && pick.model === (work.model ?? levels.model)
-  work.wanted = same ? undefined : { effort, pick: pick_wanted(pick) }
-  assert(work.wanted === undefined || levels.efforts.includes(work.wanted.effort), 'offered')
+  const now = effort_at(stillAgent, stillWork.model, stillWork.effort)
+  const same = now === effort && pick.model === (stillWork.model ?? levels.model)
+  stillWork.wanted = same ? undefined : { effort, pick: pick_wanted(pick) }
+  assert(
+    stillWork.wanted === undefined || levels.efforts.includes(stillWork.wanted.effort),
+    'offered',
+  )
   return json_no_store({ status: 'success', code: 'chosen', effort })
 }
 

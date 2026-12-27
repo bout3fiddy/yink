@@ -179,6 +179,10 @@ export type WorkflowPorts = {
     run: Run,
     thinking: WorkflowThinking | null,
   ) => string | { readonly said: string; readonly ended?: Promise<void> }
+  readonly warm?: (
+    run: Run,
+    thinking: WorkflowThinking | null,
+  ) => void | Promise<void>
   readonly lost?: (board: string, request_id: string, member: string) => void
   readonly agent_default: () => string | null
   readonly stop: (board: string, request_id: string) => void
@@ -487,20 +491,40 @@ export class Workflows {
     assert(this.read().runs.length > 0, 'a run started is kept')
   }
 
-  private launch_agent(run: Run, thinking: WorkflowThinking | null): string {
+  private launch_agent(
+    run: Run,
+    thinking: WorkflowThinking | null,
+    attempt: 0 | 1,
+    then: (launched: string) => void,
+  ): void {
     assert(run.phase === 'starting', 'only a decided run is launched')
-    const launched = this.ports.launch(run, thinking)
+    assert(attempt === 0 || attempt === 1, 'an attempt is the first or its fallback')
+    const launch = () => {
+      if (this.launched.get(run.id)?.attempt !== attempt) return
 
-    if (typeof launched === 'string') return launched
+      const launched = this.ports.launch(run, thinking)
 
-    assert(launched.said.length > 0, 'a launch says what became of it')
-    const active = this.launched.get(run.id)
+      if (typeof launched === 'string') {
+        then(launched)
+        return
+      }
 
-    if (active !== undefined && launched.ended !== undefined) {
-      this.launched.set(run.id, { ...active, ended: launched.ended })
+      assert(launched.said.length > 0, 'a launch says what became of it')
+      const active = this.launched.get(run.id)
+
+      if (active !== undefined && launched.ended !== undefined) {
+        this.launched.set(run.id, { ...active, ended: launched.ended })
+      }
+
+      then(launched.said)
     }
+    const warm = this.ports.warm?.(run, thinking)
 
-    return launched.said
+    if (warm instanceof Promise) {
+      void warm.then(launch, launch)
+    } else {
+      launch()
+    }
   }
 
   // An agent started for the run: counted, at the model it was actually started with, as the
@@ -565,20 +589,28 @@ export class Workflows {
       before: this.ports.members?.(run.board),
       primary_why,
     })
-    const launched = this.launch_agent(run, fallback)
+    this.launch_agent(
+      run,
+      fallback,
+      1,
+      (launched) => {
+        if (this.launched.get(run.id)?.attempt !== 1) return
 
-    if (launched === 'launched' || launched.startsWith('launched:')) {
-      this.began(run.id, launched, run.board)
-      return
-    }
+        assert(launched.length > 0, 'a launch says what became of it')
+        if (launched === 'launched' || launched.startsWith('launched:')) {
+          this.began(run.id, launched, run.board)
+          return
+        }
 
-    this.launched.delete(run.id)
-    const after = this.read().runs.find((r) => r.id === run.id)
+        this.launched.delete(run.id)
+        const after = this.read().runs.find((r) => r.id === run.id)
 
-    if (after?.phase !== 'starting') return
+        if (after?.phase !== 'starting') return
 
-    const why = `${primary_why} Fallback failed: ${launched}`
-    this.save(run_refused(this.read(), run.id, why, now_ms))
+        const why = `${primary_why} Fallback failed: ${launched}`
+        this.save(run_refused(this.read(), run.id, why, now_ms))
+      },
+    )
   }
 
   // A run: queued already (by an agent started before a restart), it has started; else an
@@ -613,14 +645,23 @@ export class Workflows {
         asked: 0,
         before: this.ports.members?.(run.board),
       })
-      const launched = this.launch_agent(run, thinking)
+      this.launch_agent(
+        run,
+        thinking,
+        0,
+        (launched) => {
+          if (this.launched.get(run.id)?.attempt !== 0) return
 
-      if (launched === 'launched' || launched.startsWith('launched:')) {
-        this.began(run.id, launched, run.board)
-        return
-      }
+          assert(launched.length > 0, 'a launch says what became of it')
+          if (launched === 'launched' || launched.startsWith('launched:')) {
+            this.began(run.id, launched, run.board)
+            return
+          }
 
-      return this.launch_fallback(run, fallback, launched, now_ms)
+          this.launch_fallback(run, fallback, launched, now_ms)
+        },
+      )
+      return
     }
 
     assert(active.at_ms <= now_ms, 'an agent was started in the past')
