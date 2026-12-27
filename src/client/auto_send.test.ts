@@ -814,3 +814,83 @@ test('a stopped take goes only after the board has its first piece', async () =>
     auto.dispose()
   }
 })
+
+function talking_globals() {
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: () => {} })
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+  class Recorder {
+    static isTypeSupported = () => true
+    onstop?: () => void
+    start() {}
+    stop() { this.onstop?.() }
+  }
+  const requests = [stream, stream].map((one) => Promise.resolve(one as unknown as MediaStream))
+  const put = (name: string, value: unknown): (() => void) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value, configurable: true })
+    return () => {
+      if (prior) Object.defineProperty(globalThis, name, prior)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+  const undos = [
+    put('document', new EventTarget()),
+    put('window', Object.assign(new EventTarget(), { isSecureContext: true })),
+    put('MediaRecorder', Recorder),
+    put('navigator', {
+      audioSession: { type: 'auto' },
+      mediaDevices: { getUserMedia: () => requests.shift() ?? Promise.reject(new Error()) },
+    }),
+  ]
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = Object.assign(async () => new Response(null), {
+    preconnect: fetch_before.preconnect,
+  }) as typeof fetch
+  return () => { globalThis.fetch = fetch_before; undos.forEach((undo) => undo()) }
+}
+
+test('an auto-sent take leaves the next one recording for its tool', async () => {
+  const modules = await Promise.all([
+    import('../simulation/virtual_time'), import('./chat_scope'),
+    import('./lasso'), import('./talk_take'),
+  ])
+  const [{ VirtualTime, microtasks_drain }, { chat_scope }, { Lasso }, { TalkTake }] = modules
+  const time = new VirtualTime()
+  const scope = chat_scope('default', time)
+  const restore = talking_globals()
+  let tool = 'select'
+  const editor = {
+    getCurrentToolId: () => tool,
+    setCurrentTool: (next: string) => { tool = next },
+    selectNone: () => {},
+    run: (run: () => void) => run(),
+    getCurrentPageId: () => 'page:test',
+    store: { listen: () => () => {} },
+  } as never
+  const take = new TalkTake('default', scope)
+  const lasso = new Lasso()
+  lasso.bind_take(take)
+  let judge: (() => void) | undefined
+  const heard: Heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+  const auto = new AutoSend('default', { editor, take }, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => scope.signal,
+    elapsed_ms: () => time.elapsed_ms(),
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
+  try {
+    lasso.toggle(editor)
+    await microtasks_drain()
+    judge!()
+    await microtasks_drain()
+    expect(take.mode.get()).toBe('lasso')
+    lasso.on_exit()
+    expect(take.phase.get()).toBe('idle')
+  } finally {
+    auto.dispose()
+    take.dispose()
+    scope.close()
+    restore()
+  }
+})

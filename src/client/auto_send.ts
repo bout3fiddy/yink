@@ -477,11 +477,12 @@ export class AutoSend {
     { take, editor }: NonNullable<AutoSend['board']>,
     on: boolean,
   ) {
+    const mode = take.mode?.get() ?? 'sketch'
     this.ear.forget()
     take.stop()
     this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
-    if (on) take.start(editor)
+    if (on) take.start(editor, mode)
 
     if (held !== undefined && !(await this.held_go(chat, take, held))) {
       if (!this.stopped.includes(held.id)) this.stopped.unshift(held.id)
