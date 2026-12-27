@@ -355,3 +355,27 @@ function restore_keys(prior: readonly (readonly [string, PropertyDescriptor | un
     if (was) Object.defineProperty(globalThis, key, was)
     else Reflect.deleteProperty(globalThis, key)
 }
+
+test('a connection with unanswered pings is made again', async () => {
+  const { reconnect_watch } = await import('./reconnect_watch')
+  const listeners = new Set<(event: { status: 'online' | 'offline' }) => void>()
+  let status: 'online' | 'offline' = 'online', restarts = 0
+  const socket: import('./reconnect_watch').Watched = {
+    get connectionStatus() { return status },
+    onStatusChange(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    onReceiveMessage: () => () => {},
+    sendMessage: () => {},
+    restart() {
+      restarts++
+      status = 'offline'
+      for (const listener of listeners) listener({ status })
+    },
+  }
+  const stop = reconnect_watch(socket, () => true, () => () => {}, () => () => {})
+  for (let i = 0; i < 4; i++) socket.sendMessage({ type: 'ping' })
+  expect(restarts).toBe(1)
+  stop()
+})

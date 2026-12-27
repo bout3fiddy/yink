@@ -43,6 +43,8 @@ export const unanswered_max_ms = 256_000
 // How long a connection held since before the page was out of sight has to show it is alive.
 export const alive_ms = 3_000
 
+const pings_unanswered_max = 2
+
 const after_timeout: After = (run, ms) => {
   const timer = setTimeout(run, ms)
   return () => clearTimeout(timer)
@@ -73,11 +75,39 @@ export function reconnect_watch(
 ): () => void {
   assert(typeof socket.restart === 'function', 'a watched connection can be made again')
   const watch = new Watch(socket, visible, after)
+  const send = socket.sendMessage
+  const restart = socket.restart
+  let unanswered = 0
+  socket.sendMessage = ((message: { type?: unknown }) => {
+    if (message.type === 'ping' && socket.connectionStatus === 'online') {
+      if (unanswered >= pings_unanswered_max) {
+        unanswered = 0
+        restart.call(socket)
+        return
+      }
+      unanswered++
+    }
+    send.call(socket, message as { type: 'ping' })
+  }) as typeof socket.sendMessage
+  socket.restart = () => {
+    unanswered = 0
+    restart.call(socket)
+  }
   const ends = [
-    socket.onStatusChange(({ status }) => watch.changed(status)),
-    socket.onReceiveMessage(() => watch.heard()),
+    socket.onStatusChange(({ status }) => {
+      if (status !== 'online') unanswered = 0
+      watch.changed(status)
+    }),
+    socket.onReceiveMessage(() => {
+      unanswered = 0
+      watch.heard()
+    }),
     returns(() => watch.returned()),
-    () => watch.disarm(),
+    () => {
+      socket.sendMessage = send
+      socket.restart = restart
+      watch.disarm()
+    },
   ]
   return () => ends.forEach((end) => end())
 }
