@@ -157,6 +157,22 @@ test.describe('Home and Settings beside an open chat', () => {
       // Settings lies behind the chat, which covers its right side: put away, all is in reach.
       await ipad.locator('.chat-toggle__button').click()
       await expect(ipad.locator('#board-chat')).toHaveCount(0)
+
+      // The canvas is squared until this device asks for plain; a board opened then has no lines.
+      const paper = settings.getByRole('radiogroup', { name: 'Canvas on this device' })
+      await expect(paper.getByRole('radio', { name: 'Squared' })).toBeChecked()
+      await paper.getByRole('radio', { name: 'Plain' }).click()
+      await expect(paper.getByRole('radio', { name: 'Plain' })).toBeChecked()
+      await rail.locator(`.rail__link[href="/s/${session}"]`).click()
+      await expect(ipad.locator('.tl-canvas')).toBeVisible()
+      await expect(ipad.locator('.surface__dots')).toHaveCount(0)
+      await shot(ipad, '2-plain-canvas')
+      await ipad.goBack()
+      await paper.getByRole('radio', { name: 'Squared' }).click()
+      await rail.locator(`.rail__link[href="/s/${session}"]`).click()
+      await expect(ipad.locator('.surface__dots')).toHaveCount(1)
+      await ipad.goBack()
+
       const told = ipad.waitForResponse('**/api/settings/voice-keep')
       await keep.click()
       await expect(keep).not.toBeChecked()

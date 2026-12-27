@@ -42,6 +42,7 @@ import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
 import { Presence } from './motion'
+import { canvas_paper_install } from './canvas_paper'
 import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
@@ -787,7 +788,8 @@ function use_draw_mount(
       editor.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
       pen_ink_set(editor)
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
-      editor.updateInstanceState({ isGridMode: true, isPenMode: touch_screen() && pencil_seen() })
+      editor.updateInstanceState({ isPenMode: touch_screen() && pencil_seen() })
+      const stop_paper = canvas_paper_install(editor)
       const revert = revert_request(session)
       const stop_contact = pencil_contact_install(editor)
       const stop_finger = finger_board_install(editor)
@@ -815,6 +817,7 @@ function use_draw_mount(
       editor_set(editor)
       return () => {
         stop_held()
+        stop_paper()
         stop_middle()
         stop_view()
         stop_page()

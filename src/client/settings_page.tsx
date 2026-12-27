@@ -17,6 +17,7 @@ import {
   type Hear,
   type Settings,
 } from './settings_data'
+import { canvas_paper_choose, paper_words, use_canvas_paper } from './canvas_paper'
 import { DevicesSection, PairPage } from './settings_devices'
 import {
   Choices,
@@ -89,25 +90,37 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
               save={(text) => write('/api/settings/prompt', { text })}
             />
           </Section>
-          <Section name="Agents">
-            <div className="settings__list">
-              {settings.agents.map(({ name, model, permissions }) => (
-                <OpenRow
-                  key={name}
-                  name={name}
-                  value={agent_said(model, permissions)}
-                  onOpen={() => view_set({ at: 'agent', name })}
-                />
-              ))}
-            </div>
-          </Section>
+          <AgentsSection
+            agents={settings.agents}
+            onOpen={(name) => view_set({ at: 'agent', name })}
+          />
         </div>
         <div className="settings__column">
           <DevicesSection onPair={() => view_set({ at: 'pair' })} />
+          <CanvasSection />
           <MacSection settings={settings} onView={view_set} onKept={reload} />
         </div>
       </div>
     </SettingsFrame>,
+  )
+}
+
+type AgentsProps = { agents: readonly AgentSet[]; onOpen: (name: string) => void }
+
+function AgentsSection({ agents, onOpen }: AgentsProps) {
+  return (
+    <Section name="Agents">
+      <div className="settings__list">
+        {agents.map(({ name, model, permissions }) => (
+          <OpenRow
+            key={name}
+            name={name}
+            value={agent_said(model, permissions)}
+            onOpen={() => onOpen(name)}
+          />
+        ))}
+      </div>
+    </Section>
   )
 }
 
@@ -270,6 +283,21 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
         {refusal !== null && <p className="settings__refusal">{refusal}</p>}
       </div>
     </SettingsFrame>
+  )
+}
+
+// The paper under every board on this device. An open board changes with the press.
+function CanvasSection() {
+  const paper = use_canvas_paper()
+  return (
+    <Section name="Canvas on this device">
+      <Choices
+        name="Canvas on this device"
+        chosen={paper}
+        words={paper_words}
+        onChoose={canvas_paper_choose}
+      />
+    </Section>
   )
 }
 
