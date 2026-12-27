@@ -251,7 +251,12 @@ class BoardFile {
     assert(board_file_holds(name), 'only a held name can reach the old reader')
     const change = this.pending?.get(name)
     if (change) return new Uint8Array(change.bytes)
-    if (this.state !== 'current') return this.old.read(name)
+    if (this.state !== 'current') {
+      const bytes = this.old.read(name)
+      if (name !== 'events.state' || bytes === null || imported_whole(name, bytes) ||
+          !this.db || !this.held_whole(this.db, name)) return bytes
+      return this.stored(this.db, name)
+    }
 
     const db = this.db
     assert(db !== undefined, 'a current board has a committed database')

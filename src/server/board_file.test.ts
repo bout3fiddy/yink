@@ -995,3 +995,26 @@ test('a cut-short mirror copy never hides the whole copy in the board file', () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a cut-short events state still opens the chat its board file holds', () => {
+  const root = directory_temporary('cut-events')
+  try {
+    const disk = disk_open(root)
+    Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+    expect(typeof BoardEvents.open(disk).say(key(1), 'Hello', now_ms)).toBe('object')
+    const file = path.join(root, 'events.state')
+    const whole = fs.readFileSync(file)
+    fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+    let reopened: string[] | 'unopened'
+    try {
+      const board = Board.open({ disk: disk_open(root), time: new VirtualTime() })
+      reopened = board.events.chat().messages.map((message) => message.text)
+      board.close()
+    } catch {
+      reopened = 'unopened'
+    }
+    expect(reopened).toEqual(['Hello'])
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
