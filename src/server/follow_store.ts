@@ -55,6 +55,7 @@ function place_retired_forget(value: unknown): unknown {
 
 export class FollowStore {
   private state: FollowState | null = null
+  private served_epoch: string | null = null
   private readonly watchers = new Set<() => void>()
 
   constructor(
@@ -93,6 +94,14 @@ export class FollowStore {
     assert(follow_state_valid(this.state), 'follow state in memory is valid')
     assert(this.watchers.size <= follow_watchers_max, 'watchers remain bounded')
     return this.state
+  }
+
+  served(state: FollowState = this.read()): FollowState {
+    assert(follow_state_valid(state), 'only valid follow state is served')
+    if (state.version === 0 || state.epoch !== undefined) return state
+    this.served_epoch ??= this.epoch_create()
+    assert(follow_epoch_pattern.test(this.served_epoch), 'a served legacy epoch is valid')
+    return { ...state, epoch: this.served_epoch }
   }
 
   apply(patch: FollowPatch): { readonly state: FollowState; readonly changed: boolean } {

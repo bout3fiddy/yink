@@ -74,3 +74,62 @@ test('oversized damaged follow and to-do files start fresh while non-files still
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+import { follow_empty, follow_epoch_pattern, path_follow } from '../shared/follow_state'
+import { time_real } from '../shared/time'
+import { BoardRegistry } from './board_registry'
+import { follow_route } from './http_follow'
+import { session_storage } from './storage'
+
+test('a non-empty pre-epoch follow file is served under a stable epoch', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-follow-legacy-'))
+  const env = {
+    time: time_real,
+    disk: disk_open(dir),
+    ...session_storage(dir),
+    id_create: () => 'a'.repeat(16),
+  }
+  try {
+    BoardRegistry.open(env).destroy()
+    const legacy = {
+      ...follow_empty(),
+      version: 1,
+      place: { ...follow_empty().place, place: 'settings', seq: 1, writer: 'tab_old_0001' },
+    }
+    const payload = new TextEncoder().encode(JSON.stringify(legacy))
+    env.disk.write_atomic('follow.state', envelope_encode({ kind: 'follow', label: '-', payload }))
+    const active = BoardRegistry.open(env)
+    try {
+      const url = new URL(`https://board.example${path_follow}`)
+      const read = await follow_route(new Request(url), url, active, 30)
+      const state = await read.json()
+      expect(follow_epoch_pattern.test(state.epoch)).toBe(true)
+      expect(state.version).toBe(1)
+      expect(state.place.place).toBe('settings')
+
+      const patch = { kind: 'place', board: null, place: 'home', writer: 'tab_new_0001' }
+      const body = JSON.stringify(patch)
+      const wrote = await follow_route(
+        new Request(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': String(Buffer.byteLength(body)),
+          },
+          body,
+        }),
+        url,
+        active,
+        30,
+      )
+      const answered = await wrote.json()
+      expect(answered.state.version).toBe(2)
+      expect(answered.state.epoch).toBe(state.epoch)
+      expect(answered.state.place.place).toBe('home')
+    } finally {
+      active.destroy()
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

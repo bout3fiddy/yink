@@ -63,7 +63,7 @@ async function follow_get(
   }
 
   const wanted = since === null ? null : Number(since)
-  const current = registry.follow.read()
+  const current = registry.follow.served()
   const empty_recovery = epoch !== null && current.version === 0 && current.epoch === undefined
   const same_epoch = epoch === null || epoch === current.epoch
 
@@ -71,7 +71,7 @@ async function follow_get(
     await wait_for_change(request, registry.follow, wait_ms)
   }
 
-  const latest = registry.follow.read()
+  const latest = registry.follow.served()
   assert(latest.version >= current.version, 'follow state version never decreases')
 
   if (
@@ -113,7 +113,8 @@ async function follow_post(request: Request, registry: BoardRegistry): Promise<R
     return json_error(404, 'unknown_session', 'No board has that session id.')
   }
 
-  const { state, changed } = registry.follow.apply(body.value)
+  const applied = registry.follow.apply(body.value)
+  const state = registry.follow.served(applied.state)
   assert(state.version >= 0, 'applied follow state has a version')
-  return json_no_store({ version: state.version, changed, state })
+  return json_no_store({ version: state.version, changed: applied.changed, state })
 }
