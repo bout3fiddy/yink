@@ -651,7 +651,16 @@ class AgentHost {
   private unechoed = false
 
   // The board's folder, and what the agent has been told from it.
-  private board: BoardPlace | null = null
+  private board_saved: BoardPlace | null = null
+  private get board(): BoardPlace | null {
+    const board = this.board_saved
+    if (board !== null && !fs.existsSync(board.folder)) {
+      const home = path.dirname(path.dirname(board.folder))
+      const found = folder_find(home, this.place.session)
+      if (found !== null) board.folder = found
+    }
+    return board
+  }
   private pages: PageSeen[] = []
   private readonly told_agent: Told = { phase: 'first', pages: new Set() }
   private brief: BriefWrite | null = null
@@ -709,7 +718,7 @@ class AgentHost {
     const title = listing?.names.get(this.place.session) ?? null
     const elsewhere = await names_elsewhere(this.place, listing)
     const earlier = await earlier_read(this.place, roster?.members ?? [])
-    this.board = this.board_open(title)
+    this.board_saved = this.board_open(title)
     if (this.board === null) {
       this.end(1, 'could not open board folder', 'kept')
       return 1
@@ -2485,6 +2494,8 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
 
   if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log })
 
+  const exits = engine_exits(child, argv[0]!, log)
+
   if (thread === null) {
     let session_id: string | null = null
     const message_read = (message: Record<string, unknown>) => {
@@ -2500,7 +2511,7 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
       started_ms,
       resume_id: () => session_id,
       write: send,
-      exits: (done) => child.on('exit', done),
+      exits,
     }
   }
 
@@ -2530,8 +2541,60 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
     started_ms,
     resume_id: () => bridge.session_id(),
     write,
-    exits: (done) => child.on('exit', done),
+    exits,
   }
+}
+
+function exits_latch(): { finish: (code: number | null) => void; exits: Engine['exits'] } {
+  const waiting: ((code: number | null) => void)[] = []
+  let ended = false
+  let ended_code: number | null = null
+  return {
+    finish: (code) => {
+      if (ended) return
+      ended = true
+      ended_code = code
+      waiting.splice(0).forEach((done) => done(code))
+    },
+    exits: (done) => {
+      if (ended) done(ended_code)
+      else waiting.push(done)
+    },
+  }
+}
+
+// A program that cannot be started ends as one that ran and exited, so it is tried again and
+// finally let go by the same path.
+function engine_exits(
+  child: ChildProcess,
+  program: string,
+  log: (line: string) => void,
+): Engine['exits'] {
+  const { finish, exits } = exits_latch()
+  child.once('exit', (code) => finish(code))
+  child.once('error', (error) => {
+    log(`${program} could not start: ${String(error)}`)
+    finish(1)
+  })
+  return exits
+}
+
+function agy_restart(
+  argv: string[],
+  cwd: string,
+  log_fd: number,
+  env: NodeJS.ProcessEnv,
+  conversation: string,
+): ChildProcess {
+  const clean = argv
+    .slice(1)
+    .filter((arg, i, list) => arg !== '--conversation' && list[i - 1] !== '--conversation')
+  return spawn(argv[0]!, [...clean, '--conversation', conversation], {
+    cwd,
+    detached: true,
+    stdio: ['pipe', 'pipe', log_fd],
+    env,
+  })
 }
 
 // Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
@@ -2563,7 +2626,7 @@ export function agy_engine(
   start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'>,
 ): Engine {
   const { argv, cwd, log_fd, env, read, log } = start
-  const ended: ((code: number | null) => void)[] = []
+  const { finish, exits } = exits_latch()
   let child = first
   let started_ms = Date.now()
   let stopping = false
@@ -2577,25 +2640,25 @@ export function agy_engine(
 
       apply(agy.agy(event))
     })
-    one.on('exit', (code) => {
+    let ended_one = false
+    const one_ended = (code: number | null) => {
+      if (ended_one) return
+      ended_one = true
       const conversation = agy.conversation()
 
-      if (!stopping || conversation === null || one !== child) return ended.forEach((f) => f(code))
+      if (!stopping || conversation === null || one !== child) return finish(code)
 
       stopping = false
       started_ms = Date.now()
       log(`agy stopped; starting it again in conversation ${conversation}`)
-      const clean = argv
-        .slice(1)
-        .filter((arg, i, list) => arg !== '--conversation' && list[i - 1] !== '--conversation')
-      child = spawn(argv[0]!, [...clean, '--conversation', conversation], {
-        cwd,
-        detached: true,
-        stdio: ['pipe', 'pipe', log_fd],
-        env,
-      })
+      child = agy_restart(argv, cwd, log_fd, env, conversation)
       watch(child)
       apply(agy.resumed())
+    }
+    one.on('exit', (code) => one_ended(code))
+    one.once('error', (error) => {
+      log(`${argv[0]} could not start: ${String(error)}`)
+      one_ended(1)
     })
   }
   watch(child)
@@ -2617,7 +2680,7 @@ export function agy_engine(
     },
     resume_id: () => agy.conversation(),
     write,
-    exits: (done) => void ended.push(done),
+    exits,
   }
 }
 

@@ -283,3 +283,64 @@ test('an answer kept past a board restart reaches the board when its agent ends'
     child.kill('SIGKILL')
   }
 }, 120_000)
+
+test('a host finds its renamed board folder and starts its program again', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Mechanics')).session.id as string
+  const pidfile = path.join(board.dir, 'pid'), cwdfile = path.join(board.dir, 'cwd')
+  const at = (name: string) => path.join(board.dir, name)
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    "const p = (o) => console.log(JSON.stringify({ ...o, session_id:",
+    "  '44444444-4444-4444-8444-444444444444' }))",
+    "if (process.argv.includes('--replay-user-messages')) {",
+    `  fs.writeFileSync(${JSON.stringify(pidfile)}, String(process.pid))`,
+    `  fs.writeFileSync(${JSON.stringify(cwdfile)}, process.cwd())`, '}',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line); if (m.type !== "user") continue',
+    "  p({ type: 'user', isReplay: true, uuid: m.uuid })",
+    "  const t = m.message.content.map((part) => part.text ?? '').join(' ')",
+    "  p({ type: 'result', subtype: 'success',",
+    "    result: t.includes('Choose') ? 'Wren' : 'Answered.' })",
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    const agents = at('agents'), log = path.join(agents, `${session}-${child.pid}.log`)
+    const logged = (text: string) =>
+      fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes(text)
+    expect(await until(async () => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((n) => n.endsWith('.binding')) : []
+      return names.length === 1 && fs.existsSync(pidfile) && logged('joined as')
+    })).toBe(true)
+    const { context_home, folder_ensure } = await import('./board_context')
+    expect((await board.run('session-rename', '--session', session, '--name', 'Physics')))
+      .toMatchObject({ code: 'session_renamed' })
+    const home = context_home(board.dir, path.join(board.dir, 'own'))
+    const moved = folder_ensure(home, session, 'Physics')
+    process.kill(Number(fs.readFileSync(pidfile, 'utf8')), 'SIGKILL')
+    expect(await until(() => logged('stopped from outside'))).toBe(true)
+    const request = '00000000-0001-7aaa-8000-000000000061'
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'sketch_notify', text: 'Are you there?',
+        include_sketch: false, request_id: request }) })).status).toBe(200)
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    const item = async () => ((await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat)
+      .items?.find((one) => one.request_id === request)
+    expect(await until(async () => (await item())?.reply === 'Answered.', 5_000)).toBe(true)
+    expect(fs.readFileSync(cwdfile, 'utf8')).toBe(moved.folder)
+  } finally {
+    child.kill('SIGKILL')
+  }
+}, 60_000)
