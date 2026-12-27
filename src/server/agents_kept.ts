@@ -90,6 +90,18 @@ export function kept_write(
 
   if (text.length > kept_text_max) return
 
+  // An agent says its model, its level and its gauges again each time it listens. While the
+  // store holds this exact text already there is nothing new to show after a restart, so the
+  // file is left as it is instead of committing the same words anew. A store that cannot be
+  // read is written to all the same: whether the write worked is the write's own answer.
+  let held: string | null = null
+  try {
+    held = kept.read()
+  } catch {
+    held = null
+  }
+  if (held === text) return
+
   try {
     kept.write(text)
   } catch {
