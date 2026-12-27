@@ -587,6 +587,19 @@ export class Workflows {
     this.save(run_refused(this.read(), run.id, why, now_ms))
   }
 
+  private take_again(run: Run, workflow: Workflow, member: BoardMember): 'taken' | 'refused' {
+    assert(run.phase === 'started', 'only a started run is taken again')
+
+    if (run.agent !== member.label || this.ports.journal(run.board, run.request_id) !== 'open') {
+      return 'refused'
+    }
+
+    const text = workflow_request_text(workflow)
+    const replay = this.ports.start(run, workflow, text, member)
+    assert(replay.length > 0, 'a replay says whether the request was queued')
+    return replay === 'queued' ? 'taken' : 'refused'
+  }
+
   // An agent started for a run asks to take it, by its request id. The first ask of a run still
   // starting queues it, held for that agent; any other is refused. Its agent must be the one
   // the workflow names for the current attempt (primary, or fallback if primary failed), or the
@@ -612,6 +625,7 @@ export class Workflows {
     const run = this.read().runs.find((r) => r.request_id === request_id)
     const workflow = this.read().workflows.find((w) => w.id === run?.workflow)
 
+    if (run?.phase === 'started' && workflow) return this.take_again(run, workflow, member)
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
     const active = this.launched.get(run.id)

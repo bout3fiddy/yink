@@ -865,3 +865,29 @@ test('a workflow run ends when its agent host dies', async () => {
     agents_none()
   }
 })
+
+test('a run taker asking again is taken without queueing again', () => {
+  const disk = new SimulatedDisk()
+  const time = new VirtualTime()
+  const host = bench(disk, time, () => true, undefined, false)
+  const id = own(host)
+  const played = host.workflows.play(id, 'k', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  const request_id = played.run.request_id
+  expect(host.workflows.take(request_id, fresh, 'Claude', 'opus')).toBe('taken')
+  const version = host.workflows.read().version
+
+  expect(host.workflows.take(request_id, fresh, 'Claude', 'opus')).toBe('taken')
+  expect(host.workflows.take(request_id, second, 'Claude', 'opus')).toBe('refused')
+  expect(host.workflows.read().version).toBe(version)
+  expect(host.events.chat().events.filter((e) => e.request_id === request_id)).toHaveLength(1)
+
+  const again = bench(disk, time, () => true, undefined, false)
+  again.workflows.recover()
+  const recovered = again.workflows.read().version
+  expect(again.workflows.take(request_id, fresh, 'Claude', 'opus')).toBe('taken')
+  expect(again.workflows.take(request_id, second, 'Claude', 'opus')).toBe('refused')
+  expect(again.workflows.read().version).toBe(recovered)
+  expect(again.events.chat().events.filter((e) => e.request_id === request_id)).toHaveLength(1)
+  expect(again.events.chat().events[0]?.held_for).toEqual(fresh)
+})
