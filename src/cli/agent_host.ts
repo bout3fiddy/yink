@@ -671,7 +671,7 @@ class AgentHost {
 
   // Only while all is quiet: a page note or a tidy of AGENTS.md at a time.
   private last_page: string | undefined
-  private quiet_since_ms = Date.now()
+  private quiet_since_ms = performance.now()
 
   // The host keeps its workflow's place until the board has its ending.
   private run_phase: 'none' | 'taken' | 'settled' = 'none'
@@ -683,7 +683,7 @@ class AgentHost {
   private own_cuts = 0
   private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
-  private notes_hour = { from_ms: Date.now(), count: 0 }
+  private notes_hour = { from_ms: performance.now(), count: 0 }
 
   // Idle lifecycle: helper shedding, thinker hibernation, and safe retirement.
   private readonly idle_policy: IdlePolicy = idle_policy_from_env()
@@ -691,7 +691,7 @@ class AgentHost {
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
   private readonly heartbeat_ms = 60_000
   private last_activity_ms = Date.now()
-  private last_step_ms = Date.now()
+  private last_step_ms = performance.now()
   private drawer_used_ms = 0
   private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
 
@@ -970,7 +970,7 @@ class AgentHost {
     }
 
     const stepped = message.type !== 'system' || message.subtype === 'background_tasks_changed'
-    if (stepped) this.last_step_ms = Date.now()
+    if (stepped) this.last_step_ms = performance.now()
     this.thinker_pace(stepped)
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
@@ -982,7 +982,7 @@ class AgentHost {
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
-    this.quiet_since_ms = now
+    this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
     void Promise.all(this.acks.values()).then(() => this.brief_write())
   }
@@ -1008,7 +1008,7 @@ class AgentHost {
     assert('engine' in this.thinker, 'only a program that ran is gone')
     const { engine } = this.thinker
     const id = this.thinker_resume()
-    const returns = returns_after(this.returns, Math.max(0, Date.now() - engine.started_ms))
+    const returns = returns_after(this.returns, Math.max(0, performance.now() - engine.started_ms))
     if (this.admission.phase !== 'joined' || id === undefined || returns === null) return false
 
     this.returns = returns
@@ -1059,7 +1059,7 @@ class AgentHost {
   private async join(first: string, taken: readonly string[]): Promise<string | null> {
     assert(this.admission.phase === 'joining', 'choose a name before joining')
     const { session } = this.place
-    const until_ms = Date.now() + start_wait_ms_max
+    const until_ms = performance.now() + start_wait_ms_max
     const tried = [...taken]
     let name = first
 
@@ -1074,7 +1074,7 @@ class AgentHost {
       while (
         joined.kind === 'failure' &&
         joined.code === 'not_responding' &&
-        Date.now() < until_ms
+        performance.now() < until_ms
       ) {
         await sleep(poll_interval_ms)
         joined = await membership_command('join', membership_options(fields))
@@ -1123,7 +1123,7 @@ class AgentHost {
   private drawer_ensure(): Lane | null {
     if (!this.draws()) return null
 
-    this.drawer_used_ms = Date.now()
+    this.drawer_used_ms = performance.now()
     if (this.drawer === null) this.drawer = this.lane_start(false)
     return this.drawer
   }
@@ -1287,11 +1287,12 @@ class AgentHost {
     const drawing = this.drawings.get(action.id)
     this.drawings.delete(action.id)
     const now = Date.now()
-    this.quiet_since_ms = now
+    const mono = performance.now()
+    this.quiet_since_ms = mono
     this.last_activity_ms = now
-    this.drawer_used_ms = now
-    const since_ms = drawing?.since_ms ?? now
-    this.log(`drawer: ${action.kind} ${action.id} in ${Date.now() - since_ms} ms`)
+    this.drawer_used_ms = mono
+    const since_ms = drawing?.since_ms ?? mono
+    this.log(`drawer: ${action.kind} ${action.id} in ${mono - since_ms} ms`)
 
     if (drawing?.phase === 'detached') return this.loose_ended(action)
     const waiting = drawing?.answer
@@ -1368,7 +1369,7 @@ class AgentHost {
 
     const id = crypto.randomUUID()
     const words = `${this.name} hands you this to draw (job ${id}):\n\n${text}`
-    const since_ms = Date.now()
+    const since_ms = performance.now()
     if (wait) this.drawings.set(id, { phase: 'attached', since_ms, answer })
     else {
       this.drawings.set(id, { phase: 'detached', since_ms })
@@ -1386,7 +1387,7 @@ class AgentHost {
     // and told again each time it listens anew, as a board that restarted has forgotten it.
     this.gauges_told = ''
     void this.gauges_report()
-    const born_ms = Date.now()
+    const born_ms = performance.now()
     const listener = listen_hosted(
       this.binding_file,
       this.place.agent.transcriber ?? null,
@@ -1403,7 +1404,11 @@ class AgentHost {
     // One that was stopped and replaced is gone already, as far as the host knows.
     void listener.ended.catch(failed).then((reason) => {
       if (this.listener !== listener) return
-      this.listener_gone({ code: reason === '' ? 0 : 1, reason, ran_ms: Date.now() - born_ms })
+      this.listener_gone({
+        code: reason === '' ? 0 : 1,
+        reason,
+        ran_ms: performance.now() - born_ms,
+      })
     })
   }
 
@@ -1438,7 +1443,7 @@ class AgentHost {
   private request(request: HostRequest) {
     if (this.ending || this.leaving_board) return
     const now = Date.now()
-    this.quiet_since_ms = now
+    this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
     this.own_cuts = 0
     this.note?.stop()
@@ -1745,7 +1750,7 @@ class AgentHost {
     if (!changed) return false
 
     this.last_activity_ms = now_ms
-    this.quiet_since_ms = now_ms
+    this.quiet_since_ms = performance.now()
     void this.helpers_tell()
     return true
   }
@@ -1986,7 +1991,7 @@ class AgentHost {
 
   private back_office() {
     const board = this.board
-    const now = Date.now()
+    const now = performance.now()
     const drawers_idle = this.lanes().every((lane) => lane.core.idle())
 
     if (
@@ -2017,7 +2022,7 @@ class AgentHost {
       void tidy.done.then((written) => {
         this.note = null
         this.tidy_failed = written || tidy.interrupted() ? null : before
-        this.quiet_since_ms = Date.now()
+        this.quiet_since_ms = performance.now()
         this.log(`AGENTS.md ${written ? 'tidied' : 'not tidied'}`)
       })
       return
@@ -2034,7 +2039,7 @@ class AgentHost {
     this.note = run
     void run.done.then((written) => {
       this.note = null
-      this.quiet_since_ms = Date.now()
+      this.quiet_since_ms = performance.now()
       this.log(`page note "${page.name}" ${written ? 'written' : 'not written'}`)
     })
   }
@@ -2057,7 +2062,7 @@ class AgentHost {
   private heartbeat_tick() {
     if (this.ending || this.binding === null || !this.core.busy()) return
 
-    const now = Date.now()
+    const now = performance.now()
     if (now - this.last_step_ms < this.heartbeat_ms) return
 
     const line = child_job_heartbeat(this.thinker_child_jobs(now))
@@ -2163,11 +2168,12 @@ class AgentHost {
     }
 
     const now = Date.now()
-    if (this.drawer !== null && now - this.drawer_used_ms >= this.idle_policy.helper_idle_ms) {
+    const mono = performance.now()
+    if (this.drawer !== null && mono - this.drawer_used_ms >= this.idle_policy.helper_idle_ms) {
       this.drawer_shed()
     }
 
-    const idle_ms = now - this.last_activity_ms
+    const idle_ms = Math.max(0, now - this.last_activity_ms)
     const may_sleep = this.claude !== null && idle_ms >= this.idle_policy.hibernate_idle_ms
     const may_retire = idle_ms >= this.idle_policy.retire_idle_ms
     if ((!may_sleep && !may_retire) || this.local_busy()) return
@@ -2185,9 +2191,9 @@ class AgentHost {
       const decision = idle_decide(
         {
           now_ms: after_ms,
-          idle_ms: after_ms - this.last_activity_ms,
+          idle_ms: Math.max(0, after_ms - this.last_activity_ms),
           local_busy: this.local_busy(),
-          live_jobs: this.thinker_has_jobs(after_ms),
+          live_jobs: this.thinker_has_jobs(performance.now()),
           has_thinker: this.claude !== null,
           can_resume: this.thinker.resume !== null,
           verdict,
@@ -2527,7 +2533,7 @@ type EngineStart = {
 }
 
 function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: EngineStart): Engine {
-  const started_ms = Date.now()
+  const started_ms = performance.now()
   const child = spawn(argv[0]!, argv.slice(1), {
     cwd,
     detached: true,
@@ -2563,10 +2569,10 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
   }
 
   const bridge = new CodexBridge(thread)
-  let turn_born_ms = Date.now()
+  let turn_born_ms = performance.now()
   bridge.open().forEach(send)
   lines(child.stdout!, (message) => {
-    if (message.method === 'turn/started') turn_born_ms = Date.now()
+    if (message.method === 'turn/started') turn_born_ms = performance.now()
 
     const bridged = bridge.codex(message)
     bridged.codex.forEach(send)
@@ -2671,7 +2677,7 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
   assert(Number.isInteger(codex) && codex > 0, 'Codex is a running process')
   const listed = run_sync(['ps', '-A', '-o', 'pid=,ppid=,etime=']).stdout
 
-  for (const pid of commands_begun(listed, codex, since_ms, Date.now())) {
+  for (const pid of commands_begun(listed, codex, since_ms, performance.now())) {
     log(`stopping Codex's command ${pid}`)
 
     for (const target of [-pid, pid]) {
@@ -2697,7 +2703,7 @@ export function agy_engine(
   const { argv, cwd, log_fd, env, read, log } = start
   const { finish, exits } = exits_latch()
   let child = first
-  let started_ms = Date.now()
+  let started_ms = performance.now()
   let stopping = false
   const apply = (bridged: AgyBridged) => {
     bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
@@ -2715,7 +2721,7 @@ export function agy_engine(
       if (!stopping || conversation === null || one !== child) return finish(code)
 
       stopping = false
-      started_ms = Date.now()
+      started_ms = performance.now()
       log(`agy stopped; starting it again in conversation ${conversation}`)
       child = agy_restart(argv, cwd, log_fd, env, conversation)
       watch(child)

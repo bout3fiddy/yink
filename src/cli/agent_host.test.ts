@@ -728,3 +728,74 @@ test('a woken agent resumes on the model it slept with', async () => {
     else process.env.TLDRAW_SYNC_WARM_AGENTS = previous
   }
 }, 60_000)
+
+test('a backward clock correction leaves the host listening', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Clock')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const answer = 'Answered.'
+  const first = '00000000-0001-7aaa-8000-0000000000d1'
+  const second = '00000000-0001-7aaa-8000-0000000000d2'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'\nimport { createInterface } from 'node:readline'",
+    'const p = (o) => console.log(JSON.stringify(o))',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line)',
+    "  if (m.type !== 'user') continue",
+    '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+    '  const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    '  const result = t.includes("Choose") ? "Wren" : "Answered."',
+    '  if (t.includes("Choose")) { p({ type: "result", subtype: "success", result }); continue }',
+    `  fs.writeFileSync(${JSON.stringify(at('seen'))}, 'seen')`,
+    `  while (!fs.existsSync(${JSON.stringify(at('go'))})) await Bun.sleep(10)`,
+    '  p({ type: "result", subtype: "success", result })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  fs.writeFileSync(at('offset'), '0')
+  fs.writeFileSync(at('clock.mjs'), [
+    "import fs from 'node:fs'",
+    'const real = Date.now.bind(Date)',
+    `Date.now = () => real() + Number(fs.readFileSync(${JSON.stringify(at('offset'))}, 'utf8'))`,
+  ].join('\n'))
+  const host = Bun.spawn(
+    [process.execPath, '--preload', at('clock.mjs'), path.join(import.meta.dir, 'main.ts'),
+     'agent-host', '--session', session, '--agent', 'Claude'],
+    { cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}`,
+      TLDRAW_SYNC_DAEMON_GONE_MS: '100' },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    expect(await until(async () => {
+      const names = fs.existsSync(at('agents')) ? fs.readdirSync(at('agents')) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      return names.some((name) => name.endsWith('.binding')) && members.listening?.length === 1
+    })).toBe(true)
+    const send = (request_id: string, text: string) =>
+      fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'sketch_notify', text, include_sketch: false, request_id }) })
+    expect((await send(first, 'Hold this.')).status).toBe(200)
+    expect(await until(() => fs.existsSync(at('seen')))).toBe(true)
+    fs.writeFileSync(at('offset'), String(-60 * 60 * 1000))
+    await board.run('stop')
+    await Bun.sleep(1_500)
+    expect(host.exitCode).toBeNull()
+    fs.writeFileSync(at('go'), 'go')
+    await board.start()
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    const chat = async () =>
+      (await (await fetch(`${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat
+    const replied = async (id: string) =>
+      (await chat()).items?.some((one) => one.request_id === id && one.reply === answer) === true
+    expect(await until(() => replied(first))).toBe(true)
+    expect((await send(second, 'Still listening?')).status).toBe(200)
+    expect(await until(() => replied(second))).toBe(true)
+  } finally {
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 60_000)
