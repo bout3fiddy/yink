@@ -7,7 +7,7 @@
 // then `started`. One run per workflow and key, whoever plays it.
 
 import { assert } from './assert'
-import { board_id_pattern } from './board_session'
+import { board_id_pattern, text_shows_words } from './board_session'
 import { effort_valid, model_pattern, type Effort } from './agent_models'
 import { member_label_valid } from './board_member'
 import { run_outcome_valid, type RunOutcome } from './run_outcome'
@@ -183,7 +183,7 @@ export function workflow_name_clean(value: unknown): string | null {
   const name = value.replace(/\s+/gu, ' ').trim()
   assert(!/\s\s|\n/u.test(name), 'a name is one line, singly spaced')
   const fits = name !== '' && code_points(name) <= workflow_name_code_points_max
-  return fits && request_text_valid(name) ? name : null
+  return fits && request_text_valid(name) && text_shows_words(name) ? name : null
 }
 
 export function workflow_recipe_clean(value: unknown): string | null {
@@ -192,7 +192,7 @@ export function workflow_recipe_clean(value: unknown): string | null {
   const recipe = value.trim()
   assert(recipe.length <= value.length, 'cleaning only takes away')
   const fits = recipe !== '' && code_points(recipe) <= workflow_recipe_code_points_max
-  return fits && request_text_valid(recipe) ? recipe : null
+  return fits && request_text_valid(recipe) && text_shows_words(recipe) ? recipe : null
 }
 
 // What done means, or why it is done: one short line.
@@ -203,7 +203,7 @@ export function workflow_done_clean(value: unknown): string | null {
   assert(!/\s\s|\n/u.test(line), 'a line is one line, singly spaced')
   assert(line.length <= value.length, 'cleaning only takes away')
   const fits = line !== '' && code_points(line) <= workflow_done_code_points_max
-  return fits && request_text_valid(line) ? line : null
+  return fits && request_text_valid(line) && text_shows_words(line) ? line : null
 }
 
 export type WorkflowAddInput = {

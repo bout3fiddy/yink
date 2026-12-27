@@ -11,7 +11,7 @@ import { member_id_valid, member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
 import { yes_asks_max, yes_text_valid } from './answer_yes'
 import { answer_asks } from './drawn_asks'
-import { board_id_pattern } from './board_session'
+import { board_id_pattern, text_shows_words } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern, take_words, takes_named } from './take'
@@ -75,11 +75,15 @@ const ask_title_strip =
 export function ask_title(event: Pick<BoardEvent, 'title' | 'heard' | 'text'>): string {
   assert(event.title === undefined || title_valid(event.title), 'a kept title is a title')
 
-  if (event.title !== undefined) return event.title
+  if (event.title !== undefined && text_shows_words(event.title)) return event.title
 
   const text = event.text ?? ''
   const said = event.heard ?? (takes_named(text).length > 0 ? take_words(text) : text)
-  const words = (said ?? '').replace(ask_title_strip, ' ').trim().split(' ').filter(Boolean)
+  const words = (said ?? '')
+    .replace(ask_title_strip, ' ')
+    .trim()
+    .split(' ')
+    .filter((word) => text_shows_words(word))
 
   if (words.length === 0) return 'A drawing'
 
@@ -157,7 +161,9 @@ const ask_named = (event: BoardEvent) => ({
   ...(event.workflow && { workflow: true as const }),
   id: event.id,
   title:
-    event.workflow && title_valid(event.workflow.name) ? event.workflow.name : ask_title(event),
+    event.workflow && title_valid(event.workflow.name) && text_shows_words(event.workflow.name)
+      ? event.workflow.name
+      : ask_title(event),
   who: event.claim?.label ?? null,
   ...(event.claim && { who_id: event.claim.id }),
   page: event.page ?? null,
