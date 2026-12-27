@@ -19,6 +19,7 @@ import { ConfirmDelete, use_dialog } from './confirm_delete'
 import { Grow, motion_ms } from './motion'
 import type { InviteInfo } from './multiplayer_data'
 import { PeopleComposer, PeopleThread, names_said, type PeopleLine } from './people_chat'
+import { plain_text_focus } from './plain_text'
 import { QrCode, qr_modules } from './qr_code'
 import { icon_lock } from './icons'
 import './multiplayer.css'
@@ -81,7 +82,14 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
   const { board_title, invite, knocks, guests, error, ask, onClose } = props
   const minted = useRef(false)
   const title_id = useId()
-  const { dialog, leave } = use_dialog(onClose, true)
+  const came = useRef<HTMLElement | null>(
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  )
+  const close = () => {
+    people_words_back(came.current)
+    onClose()
+  }
+  const { dialog, leave } = use_dialog(close, true)
 
   useEffect(() => {
     if (invite !== null || minted.current) return
@@ -128,7 +136,7 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
             ) : (
               <span />
             )}
-            <Button kind="quiet" onClick={() => leave(onClose)}>
+            <Button kind="quiet" onClick={() => leave(close)}>
               Done
             </Button>
           </div>
@@ -136,6 +144,13 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
       </div>
     </dialog>
   )
+}
+
+function people_words_back(came: HTMLElement | null): void {
+  const field = document.querySelector<HTMLElement>('.mp-field-box .chat__field')
+
+  if (field !== null && came !== null && (came === field || came.closest('.mp-line') !== null))
+    plain_text_focus(field)
 }
 
 // The code, crisp, inside green crop marks on white; under it the same code as words, how long
