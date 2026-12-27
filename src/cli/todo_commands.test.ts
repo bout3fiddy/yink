@@ -65,3 +65,25 @@ test('an empty binding path in todo-add is refused, not treated as the person', 
   const listed = await todo_list(opts({}))
   expect(listed.kind === 'success' ? (listed.data.items as unknown[]).length : -1).toBe(0)
 })
+
+test('a gone or malformed binding file fails as one invalid_binding outcome', async () => {
+  const { todo_suggest } = await import('./todo_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-binding-')))
+  try {
+    const gone = path.join(root, 'gone.binding')
+    const malformed = path.join(root, 'malformed.binding')
+    fs.writeFileSync(malformed, 'not json', { mode: 0o600 })
+    for (const binding of [gone, malformed]) {
+      const outcome = await todo_suggest(
+        opts({ binding, title: 'Agent task', note: 'Open the page and check it.' }),
+      )
+      expect(outcome.kind).toBe('failure')
+      if (outcome.kind === 'failure') {
+        expect(outcome.code).toBe('invalid_binding')
+        expect(outcome.message.endsWith('.')).toBe(true)
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
