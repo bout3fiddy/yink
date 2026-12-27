@@ -304,6 +304,83 @@ test.describe('places on another board', () => {
       await expect(place(ipad, 'taken away')).toHaveAttribute('data-place', 'gone')
     })
   })
+
+  // Pressed again and again on Home and beside other boards, Show on canvas did nothing there.
+  test('Show on canvas and a button an agent made open their board from anywhere', async ({
+    browser,
+  }) => {
+    await board_pad(browser, async ({ ipad, root, cli, bound, session }) => {
+      await ipad.setViewportSize(ipad_landscape)
+      const few = path.join(root, 'few.ts')
+      fs.writeFileSync(few, source(4))
+      const other_file = path.join(root, 'other.json')
+      const link = ['--protocol', '4', '--owner', 'other', '--out', other_file]
+      const other = String(cli('whiteboard-link', ...link).session)
+      cli('session-rename', '--session', other, '--name', 'Second')
+      const at = ['--binding', other_file, '--file', few, '--x=5000', '--y=3000']
+      const second = cli('whiteboard-show', ...at)
+
+      const drawn = async (words: string, answer: (shape: string) => string) => {
+        await chat_send(ipad, words)
+        const { id } = bound('poll').events.at(-1)
+        expect(bound('ack', '--event', id, '--state', 'received').status).toBe('success')
+        const { shape } = bound('show', '--file', few, '--x=9000', '--y=7000')
+        const told = ['--state', 'updated', '--message', answer(shape)]
+        expect(bound('ack', '--event', id, ...told).status).toBe('success')
+        return String(shape)
+      }
+      const show = ipad.getByRole('button', { name: 'Show on canvas', exact: true })
+      const made = ipad.getByRole('button', { name: 'See the second board', exact: true })
+      const first = await drawn('Draw it.', () => 'Drawn.')
+      await expect(show).toHaveCount(1)
+
+      // An answer with a button of its own has no other under it.
+      const props = { label: 'See the second board', of: `board:${other} ${second.shape}` }
+      const visual = JSON.stringify({ root: 'a', elements: { a: { type: 'Button', props } } })
+      await drawn('And there?', () => `There too.\n\n\`\`\`visual\n${visual}\n\`\`\``)
+      await expect(made).toBeVisible()
+      await expect(show).toHaveCount(1)
+
+      await made.click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${other}$`))
+      await expect.poll(async () => (await seen(ipad, second.shape)).part).toBeGreaterThan(0.99)
+
+      // Beside another board, it opens the chat's own.
+      await show.click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${session}$`))
+      await expect.poll(async () => (await seen(ipad, first)).part).toBeGreaterThan(0.99)
+      await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
+
+      // And from Home, both.
+      const home = async () => {
+        await board_home_open(ipad)
+        await ipad
+          .getByRole('link', { name: 'Home' })
+          .or(ipad.getByRole('button', { name: 'Home', exact: true }))
+          .first()
+          .click()
+        await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
+      }
+      await home()
+      await show.click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${session}$`))
+      await expect.poll(async () => (await seen(ipad, first)).part).toBeGreaterThan(0.99)
+      await home()
+      await made.click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${other}$`))
+
+      // A phone's chat pulled up makes room for the canvas.
+      await ipad.setViewportSize({ width: 390, height: 844 })
+      const grip = ipad.getByRole('separator', { name: 'Chat height' })
+      await grip.press('ArrowUp')
+      await expect(grip).toHaveAttribute('aria-valuenow', '100')
+      await show.click()
+      await expect(ipad).toHaveURL(new RegExp(`/s/${session}$`))
+      await expect(grip).not.toHaveAttribute('aria-valuenow', '100')
+      await expect.poll(async () => (await seen(ipad, first)).part).toBeGreaterThan(0.99)
+      await ipad.screenshot({ path: test.info().outputPath('phone_show.png') })
+    })
+  })
 })
 
 test('words an answer links to shapes are pressed where they are said, and walked', async ({

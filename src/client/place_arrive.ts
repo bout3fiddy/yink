@@ -9,7 +9,10 @@ import { drawing_fit } from './tool_strip'
 // A place pressed where its board is not on screen, in an answer opened from Home or a project's
 // page, or in a chat beside another board: it is carried to its board's page, which goes there
 // once the drawing has arrived. So is the page of an ask opened in chat from there.
-type Carried = { readonly board: string } & ({ readonly place: Place } | { readonly page: string })
+type Carried = { readonly board: string } & (
+  | { readonly place: Place }
+  | { readonly page: string; readonly fit: boolean }
+)
 let carried: Carried | null = null
 
 export function place_carry(board: string, place: Place): void {
@@ -18,10 +21,11 @@ export function place_carry(board: string, place: Place): void {
 }
 
 // The page an ask was worked on, or none: then the board opens as this device left it, and
-// nothing carried for an earlier press is left to move it.
-export function page_carry(board: string, page: string | null): void {
+// nothing carried for an earlier press is left to move it. `fit`: the drawing is what was asked
+// for, so it is brought into view even where its page is already in front.
+export function page_carry(board: string, page: string | null, fit = false): void {
   assert(board.length > 0, 'a page carried names its board')
-  carried = page === null ? null : { board, page }
+  carried = page === null ? null : { board, page, fit }
 }
 
 export function use_place_arrive(
@@ -47,7 +51,11 @@ export function use_place_arrive(
 
       // A page since deleted, or already in front, leaves this screen's view as it is.
       const page = target.page as TLPageId
-      if (page === editor.getCurrentPageId() || editor.getPage(page) === undefined) return
+      if (editor.getPage(page) === undefined) return
+      if (page === editor.getCurrentPageId()) {
+        if (target.fit) drawing_fit(editor)
+        return
+      }
 
       editor.setCurrentPage(page)
       drawing_fit(editor)

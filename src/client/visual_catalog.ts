@@ -9,6 +9,7 @@ import { resolveElementProps, VisibilityConditionSchema, type Spec } from '@json
 import { z } from 'zod'
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
+import { place_named } from '../shared/shape_comments'
 import { drawn_ask_valid, drawn_says_max } from '../shared/drawn_asks'
 import { visual_drafted } from './visual_draft'
 import { place_put, place_read, place_safe, props_filled } from './visual_live'
@@ -221,12 +222,20 @@ const parts_build = {
       said: short.optional(),
     })
     .refine(({ min, max }) => min < max, 'a slider goes from less to more'),
-  Button: z.object({
-    label: short,
-    set: z.record(z.string(), z.unknown()),
-    icon: z.enum(visual_icon_names).optional(),
-    quiet: z.boolean().optional(),
-  }),
+  // Sets places in the state, or goes to the shapes it is `of` on the canvas.
+  Button: z
+    .object({
+      label: short.min(1),
+      set: z.record(z.string(), z.unknown()).optional(),
+      of: shapes_named.optional(),
+      icon: z.enum(visual_icon_names).optional(),
+      quiet: z.boolean().optional(),
+    })
+    .refine(({ set, of }) => (set === undefined) !== (of === undefined), 'a button does one thing')
+    .refine(
+      ({ label, of }) => of === undefined || place_named(label, of) !== null,
+      'no such place',
+    ),
   Ask: z.object({ ask: z.string().refine(drawn_ask_valid, 'a short question') }),
   Send: z.object({
     ask: z.string().refine(drawn_ask_valid, 'a short question'),
@@ -302,7 +311,7 @@ function part_problem(key: string, one: Element, state: State, builds: boolean):
   const filled = props_filled(resolveElementProps(props, { stateModel: state }), state, props_kept)
   const now = parts[type].safeParse(filled)
   if (!now.success) return `"${key}": ${z.prettifyError(now.error)}`
-  const sets = type === 'Button' ? Object.keys(props.set as object) : []
+  const sets = type === 'Button' ? Object.keys((props.set ?? {}) as object) : []
   return sets.every(place_safe) ? null : `"${key}" sets a place it may not.`
 }
 

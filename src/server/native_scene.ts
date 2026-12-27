@@ -183,8 +183,9 @@ export class NativeScene {
   }
 
   // An answer may be on a page the agent made, far from the page the person asked from.
-  // Look back only through this agent's edits while the request was open.
-  answer_page(event: BoardEvent, end = event.revision_answered): string | undefined {
+  // Look back only through this agent's edits while the request was open. Null when every edit
+  // made meanwhile is still kept and none is this agent's: others drew, and it did not.
+  answer_page(event: BoardEvent, end = event.revision_answered): string | null | undefined {
     const start = event.revision_sent
 
     if (start === undefined || end === undefined || start >= end) return undefined
@@ -193,6 +194,7 @@ export class NativeScene {
 
     const entries = this.journal.entries
     assert(entries.length <= revisions_retained_max, 'the search is bounded')
+    let drew = false
 
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i]!
@@ -201,12 +203,15 @@ export class NativeScene {
       if (entry.sequence > end || entry.reverts !== null) continue
       if ((entry.author?.id ?? 'initial') !== (event.claim?.id ?? 'initial')) continue
 
+      drew = true
       const page = this.edit_page(entry)
 
       if (page !== undefined) return page
     }
 
-    return event.page
+    const oldest = entries[0]?.sequence
+    const all_kept = oldest !== undefined && oldest <= start + 1
+    return !drew && all_kept ? null : event.page
   }
 
   private edit_page(entry: RevisionEntry): string | undefined {

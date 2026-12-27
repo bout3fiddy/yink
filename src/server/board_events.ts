@@ -199,15 +199,19 @@ type AnswerStamp = {
   rebind?: boolean
   revision: number
   now_ms: number
-  page?: (event: BoardEvent) => string | undefined
+
+  // The page the agent drew on for the request; null when it drew nothing.
+  page?: (event: BoardEvent) => string | null | undefined
 }
 
 const answer_stamp = (event: BoardEvent, answered: AnswerStamp) => {
   const page = answered.page?.(event)
+  // What others drew meanwhile is not the answer's: for it, the canvas stands where it was.
+  const revision = page === null ? (event.revision_sent ?? answered.revision) : answered.revision
   return {
-    revision_answered: answered.revision,
+    revision_answered: revision,
     answered_at_ms: answered.now_ms,
-    ...(page !== undefined && { canvas_page: page }),
+    ...(typeof page === 'string' && { canvas_page: page }),
   }
 }
 

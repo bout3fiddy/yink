@@ -17,9 +17,10 @@ const fence_pattern = /^ {0,3}```visual[ \t]*\r?\n([\s\S]*?)\r?\n {0,3}```[ \t]*
 export const drawn_ask_valid = (value: unknown): value is string =>
   yes_text_valid(value) && !value.startsWith('@')
 
-type Part = { readonly type?: unknown; readonly props?: { readonly ask?: unknown } | null } | null
+type PartProps = { readonly ask?: unknown; readonly of?: unknown }
+type Part = { readonly type?: unknown; readonly props?: PartProps | null } | null
 
-function block_asks(text: string): DrawnAsk[] {
+function block_parts(text: string): Part[] {
   let read: { elements?: Record<string, Part> } | null
   try {
     read = JSON.parse(text)
@@ -27,15 +28,30 @@ function block_asks(text: string): DrawnAsk[] {
     return []
   }
   assert(!text.includes('\n```'), 'a visual is read without its fence')
-  const elements = read === null || typeof read !== 'object' ? null : read.elements
-  if (elements === null || typeof elements !== 'object') return []
+  const elements = read === null || typeof read !== 'object' ? null : (read.elements ?? null)
+  return elements === null || typeof elements !== 'object' ? [] : Object.values(elements)
+}
 
-  return Object.values(elements).flatMap((part): DrawnAsk[] => {
+// Every part of an answer's visuals, as written; none of a visual that is not JSON.
+export function drawn_parts(text: string): Part[] {
+  assert(typeof text === 'string', 'an answer is text')
+  if (!text.includes('```visual')) return []
+
+  const parts = [...text.matchAll(fence_pattern)].flatMap((match) => block_parts(match[1]!))
+  assert(parts.length <= text.length, 'each part was written')
+  return parts
+}
+
+function parts_asks(parts: readonly Part[]): DrawnAsk[] {
+  const asks = parts.flatMap((part): DrawnAsk[] => {
     const ask = part?.props?.ask
     if (!drawn_ask_valid(ask)) return []
     if (part!.type === 'Ask') return [{ text: ask }]
     return part!.type === 'Send' ? [{ text: ask, free: true }] : []
   })
+  assert(asks.length <= parts.length, 'a part asks one thing at most')
+  assert(asks.every((ask) => ask.text !== ''), 'a question says something')
+  return asks
 }
 
 // Read again for each drawing of the thread, so the last few answers are remembered.
@@ -49,7 +65,7 @@ export function drawn_asks(text: string): readonly DrawnAsk[] {
   const known = read.get(text)
   if (known !== undefined) return known
 
-  const all = [...text.matchAll(fence_pattern)].flatMap((match) => block_asks(match[1]!))
+  const all = parts_asks(drawn_parts(text))
   const asks = all
     .filter((ask, at) => all.findIndex((one) => one.text === ask.text) === at)
     .slice(0, drawn_asks_max)

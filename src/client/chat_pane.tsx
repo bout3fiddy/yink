@@ -10,6 +10,7 @@
 // A question the agent asks stays in the thread, where it was asked. A line also stands under
 // a recording while it is being heard.
 
+import { answer_leads } from '../shared/answer_places'
 import { answer_yes } from '../shared/answer_yes'
 import { MineMessage, receipt_words, time_of } from './chat_mine'
 import { agent_tint } from './agent_color'
@@ -19,6 +20,7 @@ import type { AgentGauges } from '../shared/agent_gauges'
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -913,6 +915,9 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
   const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
   const steps = answer.steps ?? no_steps
+  // Yink's own way to the canvas, for an answer that drew and leads nowhere itself.
+  const drew = answer.canvas_revision !== null
+  const unled = useMemo(() => drew && !answer_leads(answer.text ?? ''), [drew, answer.text])
   // Written here, its words grow in a region that glides to each new height, and the thread's
   // follow rides it; one already whole stands as it is.
   const [written] = useState(answer.writing === true)
@@ -956,7 +961,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
           choose={(choice) => actions.choose(request, question.key, choice)}
         />
       )}
-      {answer.canvas_revision !== null && (
+      {unled && (
         <div className="chat__canvas">
           <span className="chat__canvas-text">Revision {answer.canvas_revision}</span>
           <Button

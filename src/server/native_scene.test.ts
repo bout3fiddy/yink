@@ -1,3 +1,4 @@
+import { chat_item } from '../shared/board_chat'
 // A native board through the routes a host and a paired iPad use: one shared scene, edited by
 // the agent with its binding and taken back by the iPad's Undo through its pairing. Boards run
 // on simulated disks in virtual time, so every crash point below is replayed exactly.
@@ -1263,6 +1264,37 @@ test('a chat link keeps its page past undo expiry and restart', async () => {
   expect(board_of(native).native.answer_page(older)).toBe(page_id)
   const chat = await native.run(request(`chat?session=${native.session}`, ''))
   expect((await chat.json()).items[0]).toMatchObject({ canvas_revision: 1, canvas_page: second.id })
+})
+
+test('an answer offers no way to the canvas for what only others drew', async () => {
+  const native = await native_linked()
+  const board = board_of(native)
+  const sent = board.queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000001',
+    include_sketch: false, text: 'Only look.', page: page_id,
+  })
+  if (typeof sent === 'string') throw Error(sent)
+
+  const id = board.events.poll()[0]!.id
+  board.event_ack(id, 'received')
+  const run = edit_run(native)
+  const draw = (base_sequence: number) => run({
+    request_id: `draw-only-${base_sequence}`, base_sequence, updates: [], deletes: [],
+    adds: [{ id: 'shape:new-box', type: 'geo', parentId: page_id }],
+  })
+  expect(await draw(1)).toMatchObject({ result: 'written' })
+
+  // The one edit is the first agent's; asked of another, it is not that one's.
+  const event = { ...board.events.latest()!, revision_answered: 1 }
+  const another = { ...event, claim: { id: 'm-0123456789abcdef-1', label: 'Wren' } }
+  expect(board.native.answer_page(event)).toBe(page_id)
+  expect(board.native.answer_page(another)).toBeNull()
+  expect(chat_item(event, undefined, page_id)).toMatchObject({ canvas_revision: 1 })
+  expect(chat_item(another, undefined, null).canvas_revision).toBeNull()
+
+  // Once the edits made meanwhile are no longer kept, who drew is not known.
+  for (let i = 0; i <= revisions_retained_max; i++) await draw(i + 2)
+  expect(board.native.answer_page(another)).toBe(page_id)
 })
 
 test('a native edit and sync push refuse a packed stroke with an unreadable path', async () => {

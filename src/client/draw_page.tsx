@@ -15,7 +15,7 @@ import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
 import { use_canvas_open } from './canvas_open'
-import { place_carry, use_place_arrive } from './place_arrive'
+import { page_carry, place_carry, use_place_arrive } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
 import { chat_lowered, PlaceWash, use_place_go } from './place_go'
 import { local_editor, use_board_store } from './board_store'
@@ -623,6 +623,15 @@ function use_chat_place_go(props: DrawChatProps, close: () => void, reveal: () =
   )
 }
 
+// Show on canvas where the chat's own board is not on screen: it is opened at the page drawn
+// on, the chat still beside it, as a place in the chat is.
+function canvas_go({ chat, onGoPlace }: DrawChatProps, page?: string): void {
+  chat_lowered(() => {
+    page_carry(chat.session, page ?? null, true)
+    onGoPlace(chat.session)
+  })
+}
+
 function DrawChat(props: DrawChatProps) {
   const { chat, board_session, board_ready, canvas, title, other_board, setOpen, slot } = props
   // Only as it takes the place of the chat before it, not each time it is opened again.
@@ -680,8 +689,9 @@ function DrawChat(props: DrawChatProps) {
           extra={canvas?.extra?.(talk.chat.crew)}
           people={canvas?.people}
           onOpenCanvas={(page) => {
+            if (canvas === null) return canvas_go(props, page)
             reveal()
-            canvas?.open_canvas(page)
+            canvas.open_canvas(page)
           }}
         />,
         slot,

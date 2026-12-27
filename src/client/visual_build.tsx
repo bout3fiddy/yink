@@ -188,19 +188,35 @@ export function SliderPart({ label, bind, min, max, step = 1, said }: PartProps<
   )
 }
 
-export function ButtonPart({ label, set: sets, icon, quiet }: PartProps<'Button'>) {
+export function ButtonPart({ of, set: sets, ...look }: PartProps<'Button'>) {
   const { update } = useStateStore()
+  const place = of === undefined ? null : place_named(look.label, of)
+  if (place !== null) return <PlaceButton place={place} {...look} />
+  return <ButtonDrawn {...look} press={() => update(sets ?? {})} />
+}
+
+type ButtonLook = Pick<PartProps<'Button'>, 'label' | 'icon' | 'quiet'>
+
+function ButtonDrawn({ label, icon, quiet, press }: ButtonLook & { press: () => void }) {
   return (
     <Button
       kind={quiet ? 'quiet' : 'action'}
       className="visual-button"
-      onClick={() => update(sets)}
+      onClick={press}
       onKeyDown={keys_kept}
     >
       {icon && visual_icon(icon)}
       {label}
     </Button>
   )
+}
+
+// Goes where a link in the answer would, from any board. Where there is no way to go, there is
+// no button: one that did nothing is what it replaced.
+function PlaceButton({ place, label, ...look }: ButtonLook & { place: ShapeComment }) {
+  const { press, lost } = use_place_press(place)
+  if (press === null) return null
+  return <ButtonDrawn {...look} label={`${label}${lost ?? ''}`} press={press} />
 }
 
 // Sends once: while one is on its way nothing is pressed again. Refused, it can be.

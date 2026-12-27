@@ -121,6 +121,17 @@ test('a picture names the shapes it is of, and one named badly is still shown', 
   expect(place_named('The dial', 'the dial')).toBeNull()
 })
 
+test('a button sets something or goes to a place, one of the two', () => {
+  const button = (props: object) =>
+    build({ a: { type: 'Button', props: { label: 'See the plan', ...props } } }).ok
+  expect(button({ of: 'shape:a shape:b' })).toBe(true)
+  expect(button({ of: 'board:0123456789abcdef shape:a' })).toBe(true)
+  expect(button({ set: { '/pick': 1 } })).toBe(true)
+  expect(button({ of: 'the plan' })).toBe(false)
+  expect(button({ of: 'shape:a', set: { '/pick': 1 } })).toBe(false)
+  expect(button({})).toBe(false)
+})
+
 test('nothing pressed stands inside something pressed, and no place is unsafe', () => {
   const option = { type: 'Option', props: { bind: '/pick', value: 'x' }, children: ['b'] }
   expect(build({ a: option, b: { type: 'Text', props: { text: 'x' } } }).ok).toBe(true)

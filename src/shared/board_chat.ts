@@ -226,13 +226,14 @@ const count_max = 2 ** 48
 export function chat_item(
   event: BoardEvent,
   read: ChatsRead = (member) => member,
-  page = event.canvas_page ?? event.page,
+  page: string | null | undefined = event.canvas_page ?? event.page,
 ): ChatItem {
   const terminal = event_state_terminal(event.state)
   const sketch = event.include_sketch !== false
   const sent = event.revision_sent
   const answered = event.revision_answered
-  const moved = sent !== undefined && answered !== undefined && answered > sent
+  // A null page says that others drew while this was asked, and its agent did not.
+  const moved = page !== null && sent !== undefined && answered !== undefined && answered > sent
   const item: ChatItem = {
     id: event.id,
     ...(event.claim && { claim: read(event.claim) }),
