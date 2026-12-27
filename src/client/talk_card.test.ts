@@ -144,3 +144,76 @@ test('an open card says a take is no longer kept once the board has let it go', 
     registry.close()
   }
 })
+
+test('a take card keeps its words while the board cannot be reached', async () => {
+  const env = browser_install()
+  const before = globalThis.fetch
+  const good = view([phrase(1, 'heard', 'first words')], true, 5)
+  let asks = 0
+  globalThis.fetch = (async () => {
+    asks += 1
+    return asks === 1
+      ? Response.json(good)
+      : new Response('Not now.', { status: 503, headers: { 'content-type': 'text/plain' } })
+  }) as unknown as typeof fetch
+  const box = env.win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          TalkBoard.Provider,
+          { value: { session, editor: null, take: null, chat_open: true } },
+          createElement(TalkSlip, { text: `Talked while sketching: take ${id}` }),
+        ),
+      )
+    })
+    for (let turn = 0; turn < 12; turn += 1) {
+      await act(async () => new Promise<void>((done) => setTimeout(done, 0)))
+    }
+    expect(box.textContent).toContain('first words')
+    expect(box.textContent).not.toContain('No longer kept')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})
+
+test('a take card waits for a take the board has not kept yet', async () => {
+  const env = browser_install()
+  const before = globalThis.fetch
+  const good = view([phrase(1, 'heard', 'first words')], true, 5)
+  let asks = 0
+  globalThis.fetch = (async () => {
+    asks += 1
+    return asks === 1
+      ? Response.json(
+        { code: 'take_gone', message: 'The board no longer keeps this take.' },
+        { status: 404 },
+      )
+      : Response.json(good)
+  }) as unknown as typeof fetch
+  const box = env.win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          TalkBoard.Provider,
+          { value: { session, editor: null, take: null, chat_open: true } },
+          createElement(TalkSlip, { text: `Talked while sketching: take ${id}` }),
+        ),
+      )
+    })
+    for (let turn = 0; turn < 40 && !box.textContent?.includes('first words'); turn += 1) {
+      await act(async () => new Promise<void>((done) => setTimeout(done, 50)))
+    }
+    expect(box.textContent).toContain('first words')
+    expect(box.textContent).not.toContain('No longer kept')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})

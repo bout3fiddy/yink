@@ -38,6 +38,7 @@ const thumb_px = 48
 const thumb_pad_px = 8
 const view_timeout_ms = 15_000
 const view_retry_ms = 1000
+const absent_tries_max = 5
 
 // A phrase's strokes, fitted to a small tile. Where there are none to show, nothing having been
 // drawn or the strokes being gone, the tile says that it was spoken.
@@ -376,6 +377,30 @@ function pause_for(signal: AbortSignal, ms: number): Promise<void> {
   })
 }
 
+async function refusal_code(response: Response): Promise<string | null> {
+  try {
+    const said = (await response.json()) as { code?: unknown } | null
+    return typeof said?.code === 'string' ? said.code : null
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return null
+  }
+}
+
+async function read_view(
+  response: Response,
+  session: string,
+  id: string,
+): Promise<TakeView | null> {
+  try {
+    const body: unknown = await response.json()
+    return take_view_valid(body, session) && body.id === id ? body : null
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return null
+  }
+}
+
 // The take a sent message names, read from the board for as long as the card is shown: again
 // as its words come, and again once it has stopped so that the board letting it go is seen.
 // Null until read; false when the board no longer keeps it.
@@ -387,14 +412,14 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
     const stop = new AbortController()
     const read = async () => {
       let rev = -1
+      let absent_tries = absent_tries_max
 
       while (!stop.signal.aborted) {
-        let body: unknown = null
+        let response: Response
         try {
           const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
           const signal = signal_within(view_timeout_ms, stop.signal)
-          const response = await held_fetch(`${whiteboard_path}take/view?${query}`, { signal })
-          body = response.ok ? await response.json() : null
+          response = await held_fetch(`${whiteboard_path}take/view?${query}`, { signal })
         } catch (error) {
           if (!(error instanceof Error)) throw error
           if (stop.signal.aborted) return
@@ -402,7 +427,23 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
           continue
         }
 
-        if (!take_view_valid(body, session) || body.id !== id) return view_set(false)
+        if (!response.ok) {
+          const code = await refusal_code(response)
+          if (stop.signal.aborted) return
+          if (response.status === 404 && code === 'take_gone') {
+            if (rev !== -1) return view_set(false)
+            absent_tries -= 1
+            if (absent_tries === 0) return view_set(false)
+          }
+          await pause_for(stop.signal, view_retry_ms)
+          continue
+        }
+
+        const body = await read_view(response, session, id)
+        if (body === null) {
+          await pause_for(stop.signal, view_retry_ms)
+          continue
+        }
 
         const settled = body.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
         const same = body.rev === rev
