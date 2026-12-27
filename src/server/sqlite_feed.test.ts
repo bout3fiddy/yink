@@ -78,3 +78,32 @@ test('SqliteFeedStore does not evaluate rows beyond the response bound', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('SqliteFeedStore stops an endless query and answers it as an error', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-endless-'))
+  const database = new Database(path.join(directory, 'live.sqlite'))
+  database.exec('CREATE TABLE runs (n INTEGER); INSERT INTO runs VALUES (1);')
+  database.close()
+  const script = `
+    import { SqliteFeedStore } from ${JSON.stringify(path.join(import.meta.dir, 'sqlite_feed'))}
+    const store = new SqliteFeedStore(${JSON.stringify(directory)})
+    const sql = 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) ' +
+      'SELECT COUNT(*) AS count FROM n'
+    const response = store.query_batch('live', [{ id: 'q', sql }])
+    store.close()
+    console.log(JSON.stringify(response.results.q))
+  `
+  try {
+    const run = Bun.spawnSync([process.execPath, '-e', script], {
+      timeout: 4000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    expect(run.exitCode).toBe(0)
+    const answer = JSON.parse(run.stdout.toString()) as { ok: boolean; error?: string }
+    expect(answer.ok).toBe(false)
+    expect(typeof answer.error).toBe('string')
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}, 15000)

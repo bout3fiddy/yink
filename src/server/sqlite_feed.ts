@@ -10,7 +10,7 @@ import {
   feed_file_sig,
   type FeedDirWatch,
 } from '../runtime/feed_fs'
-import { sqlite_open_readonly, type Sqlite } from '../runtime/sqlite'
+import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import {
   compile_readonly_sql,
@@ -125,9 +125,22 @@ export class SqliteFeedStore {
       return { feed: name, rev: handle.rev, updated_ms: handle.updated_ms, results }
     }
 
-    for (const q of slice) {
-      results[q.id] = this.run_query(handle.db, q)
+    const db = handle.db
+    const compiled = slice.map((q) => compile_readonly_sql(q.sql, q.params))
+    const wanted = compiled.flatMap((one) =>
+      one.ok ? [{ sql: one.sql, args: one.args, rows_max: feed_rows_max }] : [])
+    const ran = wanted.length === 0 ? [] : sqlite_work_run(handle.file, wanted)
+    let at = 0
+    for (let i = 0; i < slice.length; i += 1) {
+      const one = compiled[i]!
+      if (!one.ok) { results[slice[i]!.id] = { ok: false, error: one.error }; continue }
+      const told = ran === null ? null : ran[at]!
+      if (ran !== null) at += 1
+      results[slice[i]!.id] = told === null ? this.run_query(db, slice[i]!)
+        : told.ok ? { ok: true, rows: told.rows as SqlRow[] }
+        : { ok: false, error: told.error }
     }
+    assert(Object.keys(results).length <= slice.length, 'each query yields at most one result')
     return { feed: name, rev: handle.rev, updated_ms: handle.updated_ms, results }
   }
 

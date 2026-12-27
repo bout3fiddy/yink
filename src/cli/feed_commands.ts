@@ -7,7 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { sqlite_open_readonly, type Sqlite } from '../runtime/sqlite'
+import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
 import {
   compile_readonly_sql,
   data_bound_read,
@@ -358,6 +358,18 @@ function run_single_sql(
 
   const full = path.join(feeds_dir(), `${feed}.sqlite`)
   if (!fs.existsSync(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
+
+  const bounded = sqlite_work_run(full, [
+    { sql: compiled.sql, args: compiled.args, rows_max: feed_rows_max + 1 },
+  ])
+  if (bounded !== null) {
+    const one = bounded[0]!
+    if (!one.ok) return { ok: false, error: one.error }
+    const rows = one.rows.slice(0, feed_rows_max) as SqlRow[]
+    const columns = rows.length > 0 ? Object.keys(rows[0]!) : []
+    const truncated = one.rows.length > feed_rows_max
+    return { ok: true, rows, columns, truncated, param_names: compiled.param_names }
+  }
 
   let db: Sqlite | undefined
   try {

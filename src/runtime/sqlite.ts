@@ -1,6 +1,8 @@
 // The release runs under Node or Bun. Only this small common surface is
 // used, including the positional bindings supported by both runtimes.
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { assert } from '../shared/assert'
 import { runtime } from './runtime'
 
 type Value = string | number | Uint8Array | null
@@ -62,4 +64,75 @@ export function sqlite_write(db: Sqlite, change: () => void): void {
     db.exec('ROLLBACK')
     throw error
   }
+}
+
+type QueryValue = string | number | null
+type QueryRow = Readonly<Record<string, QueryValue>>
+export type QueryWork = {
+  readonly sql: string; readonly args: readonly QueryValue[]; readonly rows_max: number
+}
+export type QueryOutcome = { readonly ok: true; readonly rows: readonly QueryRow[] } |
+  { readonly ok: false; readonly error: string }
+
+export const query_timeout_ms = 1000
+
+const runner_source = `
+const fs = require('node:fs'), bun = typeof Bun !== 'undefined';
+const driver = require(bun ? 'bun:sqlite' : 'node:sqlite');
+const Db = bun ? driver.Database : driver.DatabaseSync;
+const ask = JSON.parse(fs.readFileSync(0, 'utf8'));
+const db = bun ? new Db(ask.file, { readonly: true }) : new Db(ask.file, { readOnly: true });
+db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
+const norm = (v) => v === null || v === undefined ? null
+  : typeof v === 'string' || typeof v === 'number' ? v
+  : typeof v === 'bigint' ? Number(v) : typeof v === 'boolean' ? (v ? 1 : 0) : String(v);
+for (let i = 0; i < ask.items.length; i += 1) {
+  const item = ask.items[i];
+  try {
+    const rows = [];
+    for (const raw of db.prepare(item.sql).iterate(...item.args)) {
+      const row = Object.create(null);
+      for (const [k, v] of Object.entries(raw)) row[k] = norm(v);
+      rows.push(row); if (rows.length === item.rows_max) break;
+    }
+    console.log(JSON.stringify({ i, ok: true, rows }));
+  } catch (err) {
+    console.log(JSON.stringify({ i, ok: false, error: String(err?.message || err).slice(0, 240) }));
+  }
+}
+db.close();
+`
+
+export function sqlite_work_run(
+  file: string, items: readonly QueryWork[],
+): readonly QueryOutcome[] | null {
+  assert(file.length > 0, 'a bounded query names a database file')
+  assert(items.length > 0, 'a bounded batch holds a query')
+  let ran: ReturnType<typeof spawnSync> | null = null
+  try {
+    ran = spawnSync(process.execPath, ['-e', runner_source], {
+      input: JSON.stringify({ file, items }), encoding: 'utf8',
+      timeout: query_timeout_ms, maxBuffer: 64 * 1024 * 1024,
+    })
+  } catch {}
+  if (ran === null) return null
+  const code = (ran.error as { readonly code?: string } | undefined)?.code
+  if (code !== undefined && code !== 'ETIMEDOUT' && code !== 'ENOBUFS') return null
+  const outcomes = items.map((): QueryOutcome => ({
+    ok: false, error: code === 'ETIMEDOUT' ? 'Query did not finish in time.' : 'Query failed.',
+  }))
+  for (const line of (typeof ran.stdout === 'string' ? ran.stdout : '').split('\n')) {
+    if (line.length === 0) continue
+    let told: Record<string, unknown>
+    try { told = JSON.parse(line) as Record<string, unknown> } catch { continue }
+    const i = told.i
+    if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= items.length) continue
+    if (told.ok === true && Array.isArray(told.rows)) {
+      outcomes[i] = { ok: true, rows: told.rows as QueryRow[] }
+    } else if (told.ok === false && typeof told.error === 'string') {
+      outcomes[i] = { ok: false, error: told.error.slice(0, 240) }
+    }
+  }
+  assert(outcomes.length === items.length, 'every query in the batch has an outcome')
+  return outcomes
 }
