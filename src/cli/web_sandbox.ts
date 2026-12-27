@@ -209,6 +209,12 @@ export function sandbox_plan(ctx: SandboxContext): SandboxPlan {
   assert(path.isAbsolute(ctx.scratch_dir), 'scratch_dir is absolute')
   const env = clean_env(ctx.scratch_dir)
 
+  if (ctx.allow_unsandboxed) {
+    return {
+      ok: true,
+      spec: { command: ctx.binary_path, args: [...ctx.binary_args], env, sandbox: 'none' },
+    }
+  }
   if (ctx.platform === 'darwin' && ctx.sandbox_exec_path !== null) {
     const profile_path = path.join(ctx.scratch_dir, 'blood-browser.sb')
     return {
@@ -228,18 +234,12 @@ export function sandbox_plan(ctx: SandboxContext): SandboxPlan {
       spec: { command: ctx.bwrap_path, args: linux_bwrap_args(ctx), env, sandbox: 'bwrap' },
     }
   }
-  if (!ctx.allow_unsandboxed) {
-    const message =
-      ctx.platform === 'linux'
-        ? 'Linux bubblewrap (bwrap) was not found. Install bubblewrap ' +
-          '(e.g. apt install bubblewrap) or set YINK_WEB_UNSANDBOXED=1.'
-        : `No OS sandbox is available for platform "${ctx.platform}".`
-    return { ok: false, code: 'sandbox_unavailable', message }
-  }
-  return {
-    ok: true,
-    spec: { command: ctx.binary_path, args: [...ctx.binary_args], env, sandbox: 'none' },
-  }
+  const message =
+    ctx.platform === 'linux'
+      ? 'Linux bubblewrap (bwrap) was not found. Install bubblewrap ' +
+        '(e.g. apt install bubblewrap) or set YINK_WEB_UNSANDBOXED=1.'
+      : `No OS sandbox is available for platform "${ctx.platform}".`
+  return { ok: false, code: 'sandbox_unavailable', message }
 }
 
 export function executable_find(

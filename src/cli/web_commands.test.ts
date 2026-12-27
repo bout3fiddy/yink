@@ -344,3 +344,59 @@ test('web_research flag is on by default and a local switch can hide it', () => 
   })
   expect(primer('a', home)).not.toContain('web-search')
 })
+
+test('web commands return a full-sentence failure for a reason without a full stop', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'cmd="$1"; shift',
+      'if [ "$cmd" = "screenshot" ]; then',
+      '  while [ $# -gt 0 ]; do',
+      '    if [ "$1" = "-o" ]; then printf PNGDATA > "$2"; shift 2; else shift; fi',
+      '  done',
+      '  exit 0',
+      'fi',
+      'echo "net::ERR_CONNECTION_REFUSED" >&2',
+      'exit 1',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  let threw: unknown = null
+  const read = await web_read(base_options({ url: 'https://example.com' })).catch(
+    (err: unknown) => {
+      threw = err
+      return null
+    },
+  )
+  expect(threw).toBeNull()
+  expect(read?.kind).toBe('failure')
+  if (read?.kind === 'failure') {
+    expect(read.code).toBe('web_failed')
+    expect(read.message).toContain('net::ERR_CONNECTION_REFUSED')
+  }
+
+  const search = await web_search(base_options({ query: 'example' }))
+  expect(search.kind).toBe('failure')
+  if (search.kind === 'failure') {
+    expect(search.code).toBe('web_failed')
+    expect(search.message).toContain('net::ERR_CONNECTION_REFUSED')
+  }
+
+  const blocker = path.join(tmp_root, 'blocker')
+  fs.writeFileSync(blocker, 'not a folder')
+  threw = null
+  const shot = await web_shot(
+    base_options({ url: 'https://example.com', out: path.join(blocker, 'shot.png') }),
+  ).catch((err: unknown) => {
+    threw = err
+    return null
+  })
+  expect(threw).toBeNull()
+  expect(shot?.kind).toBe('failure')
+  if (shot?.kind === 'failure') expect(shot.code).toBe('web_failed')
+})

@@ -96,6 +96,19 @@ function usage_fail(message: string, help_command: string): Outcome {
   return failure('usage_error', message, { action: 'fix_usage', command: help_command })
 }
 
+function sentence(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed === '') return 'Unexpected error.'
+  return trimmed.endsWith('.') ? trimmed : `${trimmed}.`
+}
+
+function scratch_remove(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+  }
+}
+
 // Detects client-side SPA crash screens or near-empty JS renders so web-read can retry --no-js.
 export function looks_like_spa_failure(markdown: string): boolean {
   const trimmed = markdown.trim()
@@ -198,7 +211,8 @@ function spawn_sandboxed(spec: SpawnSpec, timeout_ms: number): Promise<BrowserRu
         return
       }
       if (code !== 0) {
-        const detail = stderr === '' ? `blood-browser exited with code ${code ?? '?'}.` : stderr
+        const detail =
+          stderr === '' ? `blood-browser exited with code ${code ?? '?'}.` : sentence(stderr)
         const outcome = failure('web_failed', detail, {
           action: 'retry',
           command: 'yink web-read --help',
@@ -300,7 +314,7 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
       untrusted_content: true,
     })
   } finally {
-    fs.rmSync(scratch_dir, { recursive: true, force: true })
+    scratch_remove(scratch_dir)
   }
 }
 
@@ -379,7 +393,7 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
       untrusted_content: true,
     })
   } finally {
-    fs.rmSync(scratch_dir, { recursive: true, force: true })
+    scratch_remove(scratch_dir)
   }
 }
 
@@ -418,14 +432,23 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
         action: 'retry', command: help,
       })
     }
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.copyFileSync(staged, dest)
-    const bytes = fs.statSync(dest).size
+    let bytes = 0
+    try {
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      fs.copyFileSync(staged, dest)
+      bytes = fs.statSync(dest).size
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      return failure('web_failed', sentence(`Could not save screenshot to ${dest}: ${reason}`), {
+        action: 'ask_human',
+        message: `Check that ${dest} can be written.`,
+      })
+    }
     const human = `Saved ${dest} (${bytes} bytes, ${run.duration_ms} ms, sandbox=${run.sandbox}).`
     return success('web_shot', human, dest, {
       url: checked.url, file: dest, bytes, duration_ms: run.duration_ms, sandbox: run.sandbox,
     })
   } finally {
-    fs.rmSync(scratch_dir, { recursive: true, force: true })
+    scratch_remove(scratch_dir)
   }
 }
