@@ -318,7 +318,8 @@ export function ear_open(
       if (transcript === null) return `${JSON.stringify({ ...request, state: 'received' })}\n`
 
       // The words are kept with the request: the person reads them under their recording.
-      await told(request.id, 'received', transcript)
+      const kept = await told(request.id, 'received', transcript)
+      if (!kept) return `${JSON.stringify({ ...request, state: 'received' })}\n`
       return `${JSON.stringify({ ...request, state: 'received', transcript })}\n`
     } finally {
       fs.rmSync(directory, { recursive: true, force: true })
