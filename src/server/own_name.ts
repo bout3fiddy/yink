@@ -75,7 +75,7 @@ export function private_write(file: string, text: string): void {
   assert(path.isAbsolute(file), 'a private file is written by its full path')
   assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
   const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'w' })
   fs.renameSync(temporary, file)
 }
 

@@ -80,3 +80,19 @@ test('damaged or non-object identity JSON is refused instead of throwing', async
     expect(await handshake_ensure(dir, book.client)).toBeNull()
   }
 })
+
+test('a failed private write does not block the next attempt', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-retry-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const handshake = `${'b'.repeat(26)}.yink.app`
+  const names = { claim: async () => identity, handshake: async () => handshake }
+  const file = path.join(dir, handshake_file)
+  identity_write(dir, identity)
+  fs.mkdirSync(file)
+
+  await expect(handshake_ensure(dir, names)).rejects.toThrow()
+  fs.rmSync(file, { recursive: true })
+
+  await expect(handshake_ensure(dir, names)).resolves.toBe(handshake)
+  expect(fs.readFileSync(file, 'utf8')).toBe(`${handshake}\n`)
+})
