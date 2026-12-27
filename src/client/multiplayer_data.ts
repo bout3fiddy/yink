@@ -356,12 +356,29 @@ export function use_board_multiplayer(session: string, enabled: boolean) {
   }
 }
 
-export async function invite_info_fetch(code: string) {
-  const res = await fetch(`${path_multiplayer}/invite-info?code=${encodeURIComponent(code)}`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) return null
-  return (await res.json()) as { board: string; board_name: string; owner_name: string }
+type InviteFound = { board: string; board_name: string; owner_name: string }
+
+export type InviteInfoResult =
+  | { ok: true; data: InviteFound }
+  | { ok: false; retryable: boolean }
+
+export async function invite_info_fetch(
+  code: string,
+  gone?: AbortSignal,
+): Promise<InviteInfoResult> {
+  const signal = gone === undefined ? undefined : signal_within(15_000, gone)
+  try {
+    const res = await fetch(`${path_multiplayer}/invite-info?code=${encodeURIComponent(code)}`, {
+      cache: 'no-store',
+      signal,
+    })
+    if (!res.ok) return { ok: false, retryable: res.status !== 404 }
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    if (payload === null) return { ok: false, retryable: true }
+    return { ok: true, data: payload as InviteFound }
+  } catch {
+    return { ok: false, retryable: true }
+  }
 }
 
 export async function guest_knock_send(code: string, name: string) {

@@ -138,16 +138,29 @@ function use_knock_state(code: string) {
     const kept = keep_read(code)
     if (kept !== null) {
       set_entry(kept)
-    } else {
-      set_entry({ phase: 'checking' })
-      void invite_info_fetch(code).then((found) => {
+      return () => {
+        alive = false
+      }
+    }
+    set_entry({ phase: 'checking' })
+    const gone = new AbortController()
+    let timer: number | undefined
+    const load = (): void => {
+      void invite_info_fetch(code, gone.signal).then((found) => {
         if (!alive) return
-        if (found === null) return set_entry({ phase: 'missing' })
-        set_entry({ phase: 'idle', board_name: found.board_name, owner_name: found.owner_name })
+        if (found.ok) {
+          const { board_name, owner_name } = found.data
+          return set_entry({ phase: 'idle', board_name, owner_name })
+        }
+        if (!found.retryable) return set_entry({ phase: 'missing' })
+        timer = window.setTimeout(load, 1000)
       })
     }
+    load()
     return () => {
       alive = false
+      window.clearTimeout(timer)
+      gone.abort()
     }
   }, [code])
 

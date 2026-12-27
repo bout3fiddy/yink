@@ -104,3 +104,51 @@ function react_props(node: object): Record<string, (...args: never[]) => unknown
   if (key === undefined) throw new Error('React props not found')
   return (node as unknown as Record<string, Record<string, (...args: never[]) => unknown>>)[key]!
 }
+
+test('the door retries an invite lookup that failed before showing the board', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestKnockPage } = await import('./guest_page')
+  const { Window } = await import('happy-dom')
+  const code = '0123456789abcdef0123456789abcdef'
+  const win = new Window({ url: `http://localhost/?guest=${code}` })
+  const real_set_timeout = globalThis.setTimeout
+  Object.defineProperty(win, 'setTimeout', {
+    configurable: true,
+    value: (run: () => void) => real_set_timeout(run, 0),
+  })
+  const entries: Record<string, unknown> = {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: (run: () => void) => real_set_timeout(run, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  }
+  const saved = Object.entries(entries).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  let calls = 0
+  const before = globalThis.fetch
+  globalThis.fetch = (async () => {
+    calls += 1
+    if (calls === 1) return new Response('busy', { status: 503 })
+    if (calls === 2) throw new TypeError('Failed to fetch')
+    return Response.json({ board: code, board_name: 'Plans', owner_name: 'Ada' })
+  }) as unknown as typeof fetch
+  const container = win.document.createElement('div')
+  const root = createRoot(container as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(GuestKnockPage, { code })))
+    await act(async () => new Promise((done) => real_set_timeout(done, 40)))
+    expect(calls).toBeGreaterThan(1)
+    expect(container.textContent).not.toContain('Finding the board')
+    expect(container.textContent).toContain('Plans')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior)
+      : Reflect.deleteProperty(globalThis, key)
+    win.close()
+  }
+})
