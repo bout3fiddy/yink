@@ -284,3 +284,57 @@ test('a recording whose microphone opens after a chat appears is kept in that ch
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a recording is kept when the chat list opens over it', async () => {
+  const { doc, saved } = browser_install()
+  const session = 'abcdabcdabcdabcd'
+  let voice: Voice | null = null
+  const piece: VoiceDraft = {
+    session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  const held: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: async () => piece, cancel() {},
+  }
+  const scope = {
+    primed: {}, after: () => () => {}, every: () => () => {}, record: async () => held,
+  } as unknown as ChatScope
+  function Page({ listed }: { listed: boolean }) {
+    const props = {
+      composer: {
+        at: undefined, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {},
+      },
+      composer_props: { session, linked: true, online: true },
+      listed,
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size },
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { listed: false })) })
+    await act(async () => { voice!.press() })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => {
+      root.render(createElement(Page, { listed: true }))
+      await Bun.sleep(0)
+    })
+    expect(slot_get(session, undefined).view.draft.voice).toBeDefined()
+  } finally {
+    await act(async () => { root.unmount() })
+    slot_release(slot_get(session, undefined))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

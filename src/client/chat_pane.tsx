@@ -116,6 +116,7 @@ export type ChatProps = {
   // The thread above the composer shows the message that waits, with its ways on. Where none
   // does, as in an ask's sheet, the composer shows it itself.
   waiting_shown?: boolean
+  listed?: boolean
 
   // The people's chat, on a board with guests: a chat of the list, which no agent hears.
   people?: PeopleRoom
@@ -246,7 +247,7 @@ function Conversation(props: ChatProps) {
       <Newest away={!in_people && follow.away} fresh={follow.fresh} press={follow.newest} />
       {!in_people && <Grow stands>{tray}</Grow>}
       {!in_people && <PlaceWalk turn={`${lane}:${entries.length}`} />}
-      <ChatFoot props={{ ...props, waiting_shown }} carry={carry} />
+      <ChatFoot props={{ ...props, waiting_shown, listed: listing }} carry={carry} />
     </div>
   )
 }

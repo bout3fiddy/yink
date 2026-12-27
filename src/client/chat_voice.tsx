@@ -231,7 +231,7 @@ async function recording_kept(owner: Owner, save: () => Promise<boolean>) {
 // One recording at a time, from the press that starts it to the end that keeps it or
 // throws it away. The row opens with the press: its bars move once the microphone has opened
 // and sound is being recorded.
-function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope | null) {
+function use_recorder({ composer, composer_props, listed }: ChatProps, scope: ChatScope | null) {
   const [owner] = useState<Owner>(() => atom<Capture>('chat recorder', { phase: 'idle' }))
   const capture = useValue(owner)
   useEffect(() => page_holds(() => owner.get().phase !== 'idle'), [owner])
@@ -273,7 +273,7 @@ function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope 
     then()
   }
 
-  use_leaving(session, composer.at, owner, leave)
+  use_leaving(session, composer.at, owner, leave, listed === true)
   use_watched(capture.phase === 'recording', scope, () => {
     dead_set(recording()?.dead() ?? false)
     waking_set(recording()?.waking() ?? false)
@@ -300,7 +300,13 @@ function use_recorder({ composer, composer_props }: ChatProps, scope: ChatScope 
 
 // Turned to another chat, the composer closed, or, on a touch screen, the app put away: the
 // recording is kept with its chat. A tablet may end an app it has put away at any time.
-function use_leaving(session: string, at: string | undefined, owner: Owner, leave: () => void) {
+function use_leaving(
+  session: string,
+  at: string | undefined,
+  owner: Owner,
+  leave: () => void,
+  listed: boolean,
+) {
   const latest = useRef(leave)
   latest.current = leave
   const was = useRef(at)
@@ -319,6 +325,9 @@ function use_leaving(session: string, at: string | undefined, owner: Owner, leav
       owner.set({ ...current, chat: at })
     }
   }, [at, owner, session])
+  useEffect(() => {
+    if (listed) latest.current()
+  }, [listed])
   useEffect(() => {
     const away = () => {
       if (document.visibilityState === 'hidden' && touch_screen()) latest.current()
