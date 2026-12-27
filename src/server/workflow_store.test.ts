@@ -891,3 +891,43 @@ test('a run taker asking again is taken without queueing again', () => {
   expect(again.events.chat().events.filter((e) => e.request_id === request_id)).toHaveLength(1)
   expect(again.events.chat().events[0]?.held_for).toEqual(fresh)
 })
+
+test('a run waiting for its agent waits out its time on the elapsed clock', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const made = registry.create('Runs')
+    assert(made.kind === 'created', 'the board is made')
+    agents_serve(
+      Devices.open(new SimulatedDisk(), time),
+      () => ({ ended: new Promise(() => {}) }),
+      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }],
+    )
+    const workflows = registry.workflows()
+    const added = workflows.add({
+      name: 'Nightly', board: made.session.id, recipe: 'Do the work.', schedule: null,
+    })
+    assert(added.ok && added.workflow !== undefined, 'the workflow is added')
+    const played = workflows.play(added.workflow.id, 'k', you)
+    assert(played.ok && played.run !== undefined, 'the run is played')
+    expect(played.run.phase).toBe('starting')
+
+    time.wall_step(-60_000)
+    expect(() => workflows.pump()).not.toThrow()
+    expect(workflows.read().runs[0]).toMatchObject({ phase: 'starting' })
+
+    time.wall_step(3 * 24 * 60 * 60_000)
+    expect(() => workflows.pump()).not.toThrow()
+    expect(workflows.read().runs[0]).toMatchObject({ phase: 'starting' })
+
+    time.advance(workflow_take_ms)
+    workflows.pump()
+    expect(workflows.read().runs[0]).toMatchObject({
+      phase: 'ended',
+      outcome: { outcome: 'failed' },
+    })
+  } finally {
+    registry.destroy()
+    agents_none()
+  }
+})

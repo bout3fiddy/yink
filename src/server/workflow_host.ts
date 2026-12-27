@@ -44,6 +44,7 @@ export class WorkflowHost {
       members: (board) => registry.members(board).map((member) => member.id),
       on: () => registry.workflows_on(),
       now_ms: () => registry.now_ms(),
+      elapsed_ms: () => registry.clock().elapsed_ms(),
       zone: zone_local,
       ids: () => ({ id: registry.id_create(), request_id: registry.run_request_id() }),
       saved: () => registry.news.ring(),

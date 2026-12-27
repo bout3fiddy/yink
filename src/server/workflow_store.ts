@@ -191,6 +191,7 @@ export type WorkflowPorts = {
   readonly members?: (board: string) => readonly string[]
   readonly on: () => boolean
   readonly now_ms: () => number
+  readonly elapsed_ms?: () => number
   readonly zone: ZoneOffset
   readonly ids: () => { id: string; request_id: string }
 
@@ -562,6 +563,7 @@ export class Workflows {
   ): void {
     assert(primary_why.length > 0, 'a fallback follows a primary refusal')
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a fallback is placed in time')
+    const elapsed_ms = this.ports.elapsed_ms?.() ?? now_ms
     const now = this.read().runs.find((r) => r.id === run.id)
 
     if (now?.phase !== 'starting') {
@@ -580,7 +582,7 @@ export class Workflows {
     assert(prior !== undefined, 'a fallback follows an attempt')
     // Marked first: the fallback agent may take it before its start is told.
     this.launched.set(run.id, {
-      at_ms: now_ms,
+      at_ms: elapsed_ms,
       attempt: 1,
       agent: fallback.agent,
       model: fallback.model,
@@ -623,6 +625,7 @@ export class Workflows {
   ): void {
     assert(run.phase === 'starting', 'only a decided run gets an agent')
     const now_ms = this.ports.now_ms()
+    const elapsed_ms = this.ports.elapsed_ms?.() ?? now_ms
 
     if (this.ports.journal(run.board, run.request_id) !== 'missing') {
       this.launched.delete(run.id)
@@ -637,7 +640,7 @@ export class Workflows {
       // Marked first: the agent may take it before its start is told.
       const agent = thinking?.agent ?? this.ports.agent_default()
       this.launched.set(run.id, {
-        at_ms: now_ms,
+        at_ms: elapsed_ms,
         attempt: 0,
         agent,
         model: thinking?.model ?? null,
@@ -664,9 +667,9 @@ export class Workflows {
       return
     }
 
-    assert(active.at_ms <= now_ms, 'an agent was started in the past')
+    assert(active.at_ms <= elapsed_ms, 'an agent was started in the past')
 
-    if (now_ms - active.at_ms < workflow_take_ms) return
+    if (elapsed_ms - active.at_ms < workflow_take_ms) return
 
     if (active.attempt === 0 && fallback !== null) {
       return this.launch_fallback(run, fallback, 'No primary agent took the run in time.', now_ms)
