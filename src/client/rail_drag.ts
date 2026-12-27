@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { assert } from '../shared/assert'
 import type { Filing } from '../shared/board_project'
+import { contacts_listen, type EndReason } from './contacts'
 import { laid_top, reflow } from './motion'
 import {
   filing_with,
@@ -118,7 +119,12 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
     nav.addEventListener(type, listener as EventListener, options)
   }
 
+  const uncontact = contacts_listen({
+    ended: ({ contact, reason }) => slide.contact_ended(contact.id, reason),
+  })
+
   return () => {
+    uncontact()
     slide.end(false, true)
 
     for (const [type, listener, options] of heard) {
@@ -180,13 +186,19 @@ class Slide {
 
     if (press === null || press.pointer !== pointer) return
 
+    try {
+      this.nav.setPointerCapture(pointer)
+    } catch {
+      this.end(false)
+      return
+    }
+
     press.phase = 'held'
     const { filing } = this.wired.current
     this.lifted = filing
     this.from = place_of(filing, press.held)
     this.at = this.from
     this.y = press.y
-    this.nav.setPointerCapture(pointer)
     this.shown = { held: press.held, filing, target: null, rising: false }
     this.show(this.shown, () => this.wired.current.menu(null))
     this.frame = window.requestAnimationFrame(() => this.step())
@@ -331,7 +343,22 @@ class Slide {
   up(event: PointerEvent): void {
     if (this.press === null || event.pointerId !== this.press.pointer) return
 
-    this.dropped = this.press.phase !== 'waiting'
+    this.lift()
+  }
+
+  // A contact the list itself did not hear the end of: a lift heard elsewhere keeps the place,
+  // and any other ending lets go where it was.
+  contact_ended(pointer: number, reason: EndReason): void {
+    if (this.press === null || this.press.pointer !== pointer) return
+
+    if (reason === 'up') this.lift()
+    else this.end(false)
+  }
+
+  private lift(): void {
+    const press = this.press
+    assert(press !== null, 'a lift ends a live press')
+    this.dropped = press.phase !== 'waiting'
     window.setTimeout(() => (this.dropped = false), 0)
     this.end(true)
   }
