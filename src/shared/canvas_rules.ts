@@ -118,6 +118,21 @@ export function record_stays(record: CanvasRuleRecord, session: string, kept: Re
 
 const refused = { kind: 'refused' } as const
 
+function holds_proto_key(value: unknown): boolean {
+  assert(value !== undefined, 'a record was offered for inspection')
+  const pending: unknown[] = [value]
+  while (pending.length > 0) {
+    const item = pending.pop()
+    if (item === null || typeof item !== 'object') continue
+    for (const key of Object.keys(item)) {
+      if (key === '__proto__') return true
+      pending.push((item as Record<string, unknown>)[key])
+    }
+  }
+  assert(pending.length === 0, 'the key scan leaves no value unread')
+  return false
+}
+
 function reserved(id: unknown): boolean {
   assert(typeof id === 'string' || id === undefined || id === null, 'a record id is a string')
   assert(scene_placeholder_pattern instanceof RegExp, 'placeholder ids have a pattern')
@@ -147,6 +162,17 @@ function guest_parent_problem(
   return held.typeName !== 'shape' || !guest_owns_shape(held, guest)
 }
 
+function shape_content_problem(next: CanvasRuleRecord, context: RecordAuthContext): boolean {
+  assert(next.typeName === 'shape', 'only a shape shows pictures or ink')
+  const kept = (hash: string) => picture_kept(hash, context)
+  const shown = (hash: string) => video_shown(hash, context) !== null
+  const picture = picture_shape_problem(next, kept, false, shown)
+  const ink = record_ink_problem(next)
+  assert(picture === null || picture.length > 0, 'a picture problem says why')
+  assert(ink === null || ink.length > 0, 'an ink problem says why')
+  return picture !== null || ink !== null
+}
+
 export function record_authorize<T extends CanvasRuleRecord>(
   write: RecordWrite<T>,
   context: RecordAuthContext,
@@ -154,6 +180,9 @@ export function record_authorize<T extends CanvasRuleRecord>(
   const { guest, prev, next } = write
   const record = next ?? prev
   assert(record !== null, 'a write puts or removes a record')
+  if (next !== null && (holds_proto_key(next) || (prev !== null && holds_proto_key(prev)))) {
+    return refused
+  }
 
   switch (record.typeName) {
     case 'document':
@@ -203,10 +232,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
     if (guest_parent_problem(next, guest, context)) return refused
   }
 
-  const kept = (hash: string) => picture_kept(hash, context)
-  const shown = (hash: string) => video_shown(hash, context) !== null
-  if (picture_shape_problem(next, kept, false, shown)) return refused
-  if (record_ink_problem(next) !== null) return refused
+  if (shape_content_problem(next, context)) return refused
   if (guest === null || prev !== null) return { kind: 'kept', record: next }
 
   const stamped = shape_as_guest(next, guest)

@@ -78,7 +78,9 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
     else if (record.typeName === 'binding') schema.types.binding.validate(record)
     else return false
 
-    return record_ink_problem(record) === null && record_rich_text_problem(record) === null
+    return record_ink_problem(record) === null &&
+      record_rich_text_problem(record) === null &&
+      proto_key_problem(record) === null
   } catch (error) {
     if (!quiet) console.error(error)
 
@@ -103,10 +105,27 @@ export function record_schema_problem(record: TLRecord, before?: TLRecord): stri
     const ink = record_ink_problem(record)
     if (ink !== null) return ink
 
+    const proto = proto_key_problem(record)
+    if (proto !== null) return proto
+
     return record_rich_text_problem(record)
   } catch (error) {
     return error_reason(error)
   }
+}
+
+function proto_key_problem(value: unknown): string | null {
+  assert(value !== undefined, 'a record was offered for inspection')
+  const pending: unknown[] = [value]
+  while (pending.length > 0) {
+    const item = pending.pop()
+    if (item === null || typeof item !== 'object') continue
+    for (const key of Object.keys(item)) {
+      if (key === '__proto__') return 'A record may not hold a __proto__ key.'
+      pending.push((item as Record<string, unknown>)[key])
+    }
+  }
+  return null
 }
 
 // tldraw draws rich text with its own node and mark types. Its record schema checks only the

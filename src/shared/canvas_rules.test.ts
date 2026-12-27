@@ -407,3 +407,49 @@ test('record_stays keeps non-assets and only referenced own assets', async () =>
     })
   }
 })
+
+test('record_authorize refuses a record holding an own __proto__ key', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => seed.records.length,
+  }
+  const proto = { ['__proto__']: { length: 3 } }
+  const created = geo_record('shape:proto_new', 'P', proto)
+  expect(record_authorize({ guest: guest_sam, prev: null, next: created }, context)).toEqual({
+    kind: 'refused',
+  })
+
+  const nested = geo_record(seed.shape_sam.id, 'Moved', { guest: guest_sam, deep: { proto } }, 30)
+  expect(
+    record_authorize({ guest: guest_sam, prev: seed.shape_sam, next: nested }, context),
+  ).toEqual({ kind: 'refused' })
+
+  const shaped = geo_record(seed.shape_sam.id, 'P', { guest: guest_sam })
+  const with_props = { ...shaped, props: { ...shaped.props, extra: proto } }
+  expect(
+    record_authorize({ guest: guest_sam, prev: seed.shape_sam, next: with_props }, context),
+  ).toEqual({ kind: 'refused' })
+
+  const owner_made = geo_record('shape:proto_owner', 'O', proto)
+  expect(record_authorize({ guest: null, prev: null, next: owner_made }, context)).toEqual({
+    kind: 'refused',
+  })
+
+  const legacy = geo_record(seed.shape_sam.id, 'Moved', { ...proto, guest: guest_sam }, 30)
+  const cleaned = geo_record(seed.shape_sam.id, 'Moved', { guest: guest_sam }, 30)
+  const legacy_by_id = new Map(by_id)
+  legacy_by_id.set(legacy.id, legacy)
+  const legacy_context: RecordAuthContext = {
+    ...context,
+    record_get: (id) => legacy_by_id.get(id),
+  }
+  expect(
+    record_authorize({ guest: guest_sam, prev: legacy, next: cleaned }, legacy_context),
+  ).toEqual({ kind: 'refused' })
+})
