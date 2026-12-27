@@ -5,7 +5,7 @@
 
 import { createHash } from 'node:crypto'
 import { pdf_head, pdf_type } from '../shared/artifact'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
   video_bytes_max,
@@ -132,7 +132,15 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
 
     // From here the disk owns the atomic rename. Never race it with discard.
     release()
-    await lookup.board.videos.keep(upload, received.video.sha256, signal)
+    try {
+      await lookup.board.videos.keep(upload, received.video.sha256, signal)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+      const after = registry.board(session)
+      if (after.kind !== 'board') return lookup_error(after)
+      throw error
+    }
     if (signal?.aborted) return body_revoked(request)!
     kept = true
     if (received.video.type === pdf_type) {
