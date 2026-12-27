@@ -21,6 +21,7 @@ import {
 import { loadings, type BoardLoading } from './board_loading'
 export { board_loading } from './board_loading'
 import * as sync_core from '@tldraw/sync-core'
+import { FpsScheduler } from '@tldraw/utils'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
 import { after_paint } from './after_paint'
 import { reconnect_watch } from './reconnect_watch'
@@ -78,6 +79,19 @@ class ClockAdapter extends sdk.ClientWebSocketAdapter {
   }
 }
 const ClientWebSocketAdapter = gzip_adapter(quiet_close_adapter(ClockAdapter), gzip)
+
+type Scheduler = {
+  lastFlushTime: number
+  targetTimePerFrame: number
+  tick: (isOnNextFrame?: boolean) => void
+}
+const scheduler = FpsScheduler.prototype as unknown as Scheduler
+const scheduler_tick = scheduler.tick
+scheduler.tick = function (this: Scheduler, isOnNextFrame?: boolean) {
+  const now = Date.now()
+  if (now < this.lastFlushTime) this.lastFlushTime = now - this.targetTimePerFrame
+  scheduler_tick.call(this, isOnNextFrame)
+}
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()

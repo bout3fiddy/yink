@@ -278,3 +278,80 @@ test('a board connection retries after its clock moves backwards', async () => {
     }
   }
 }, 15_000)
+
+test('a board still sends and shows after the clock is put back', async () => {
+  const React = await import('react'), { createRoot } = await import('react-dom/client')
+  const h = await import('happy-dom'), parts = await import('../server/opening_parts')
+  const t = await import('tldraw'), { TLSocketRoom } = await import('@tldraw/sync-core')
+  const { use_board_store } = await import('./board_store')
+  const board = '0123456789abcdef', schema = t.createTLSchema(), P = t.PageRecordType
+  const page = P.createId('board'), remote = P.createId('remote'), local = P.createId('local')
+  const snapshot = {
+    clock: 1, documentClock: 1, schema: schema.serialize(), tombstones: {},
+    documents: [t.DocumentRecordType.create({ id: t.TLDOCUMENT_ID }),
+      P.create({ id: page, name: 'Board', index: 'a1' as never }),
+      P.create({ id: remote, name: 'Remote', index: 'a2' as never }),
+      P.create({ id: local, name: 'Local', index: 'a3' as never }),
+    ].map((state) => ({ state, lastChangedClock: 1 })),
+  }
+  const room = new TLSocketRoom({ schema, initialSnapshot: snapshot as never })
+  const win = new h.Window({ url: 'http://192.168.1.9:8080/' })
+  const realNow = Date.now, frames = new Map<number, FrameRequestCallback>()
+  let wall = realNow(), next = 1
+  Date.now = () => wall
+  const advance = async (turns: number) => {
+    for (let i = 0; i < turns; i++) {
+      await new Promise<void>((done) => setTimeout(done, 1))
+      wall += 40; const run = [...frames.values()]; frames.clear()
+      await React.act(async () => run.forEach((frame) => frame(wall)))
+    }
+  }
+  const keys = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT', 'WebSocket',
+    'requestAnimationFrame', 'cancelAnimationFrame', '__FORCE_RAF_IN_TESTS__', 'tlsync'] as const
+  const prior = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  Object.assign(globalThis, {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    WebSocket: socket_class(room, parts.opening_parts),
+    requestAnimationFrame: (run: FrameRequestCallback) => (frames.set(next, run), next++),
+    cancelAnimationFrame: (id: number) => void frames.delete(id), __FORCE_RAF_IN_TESTS__: true,
+  })
+  let state: { status: string; store?: import('tldraw').TLStore } = { status: 'loading' }
+  const Harness = () => { state = use_board_store('draw', board); return null }
+  const root = createRoot(win.document.createElement('div') as unknown as Element)
+  let store: import('tldraw').TLStore | null = null
+  try {
+    await React.act(async () => root.render(React.createElement(Harness)))
+    for (let i = 0; i < 100 && store === null; i++) {
+      await advance(1); if (state.status === 'synced-remote') store = state.store ?? null
+    }
+    expect(store).not.toBeNull()
+    await room.updateStore((s) => s.put({ ...(s.get(remote) as object), name: '11' } as never))
+    await advance(26)
+    store!.put([{ ...(store!.get(local) as object), name: '22' } as never])
+    store!._flushHistory()
+    await advance(26)
+    const shown = () => [
+      (store!.get(remote) as { name?: string }).name,
+      (room.getRecord(local) as { name?: string }).name,
+    ]
+    expect(shown()).toEqual(['11', '22'])
+    wall -= 60 * 60 * 1000
+    await room.updateStore((s) => s.put({ ...(s.get(remote) as object), name: '33' } as never))
+    await advance(26)
+    store!.put([{ ...(store!.get(local) as object), name: '44' } as never])
+    store!._flushHistory()
+    await advance(26)
+    expect(shown()).toEqual(['33', '44'])
+  } finally {
+    Date.now = realNow
+    try { await React.act(async () => root.unmount()) } catch {}
+    room.close()
+    restore_keys(prior)
+  }
+}, 15_000)
+
+function restore_keys(prior: readonly (readonly [string, PropertyDescriptor | undefined])[]) {
+  for (const [key, was] of [...prior].reverse())
+    if (was) Object.defineProperty(globalThis, key, was)
+    else Reflect.deleteProperty(globalThis, key)
+}
