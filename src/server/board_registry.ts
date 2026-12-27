@@ -827,8 +827,8 @@ export class BoardRegistry {
       this.detach(id, remove)
       this.gone(id, remove)
       this.reconcile(room.board)
+      this.requests_ready(id)
     }
-
     assert(!remove || !this.member_owner(id, remove), 'a revoked term cannot authenticate')
     assert(!member || this.member_owner(id, member.id) === member.id, 'durable new identity')
     // Joining and ending a member need not open or close a listener.

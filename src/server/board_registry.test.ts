@@ -717,3 +717,30 @@ test('a board keeps the namer of the name it carries', () => {
   expect(titled.session.named_by).toBe('agent')
   registry.close()
 })
+
+test('a request named for an agent is offered to waiting listeners once it leaves', () => {
+  const { registry } = fixture()
+  const key = 'a'.repeat(64)
+  const id = create(registry)
+  const join = (label: string) => {
+    const result = registry.change_members(key, id, label)
+
+    if (typeof result === 'string' || result.member === null) throw Error('expected member')
+
+    return result.member
+  }
+  const ash = join('Ash')
+  const bee = join('Bee')
+  const notified: boolean[] = []
+  const unsubscribe = registry.subscribe(id, (detached) => notified.push(detached), bee.id)
+  const event = requested(registry, id, '@Ash draw the room')
+  registry.requests_ready(id)
+  expect(room(registry, id).events.eligible(bee.id, true).map((e) => e.id)).toEqual([])
+  notified.length = 0
+  const proof = registry.membership_revision(key, id)
+  expect(registry.change_members(key, id, null, ash.id, proof)).toEqual({ member: null })
+  expect(notified).toEqual([false])
+  expect(room(registry, id).events.eligible(bee.id, true).map((e) => e.id)).toEqual([event.id])
+  unsubscribe?.()
+  registry.close()
+})
