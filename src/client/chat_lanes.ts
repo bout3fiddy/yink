@@ -58,7 +58,7 @@ export function chat_rooms(entries: readonly Entry[], joined: Joined, reads: Rea
           ? entry.visiting
             ? entry.to
             : entry.by
-          : null
+          : entry.claim ?? null
 
     if (name !== undefined && name !== null && !room.names.includes(name)) room.names.push(name)
 

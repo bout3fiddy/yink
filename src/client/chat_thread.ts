@@ -37,6 +37,7 @@ export type Mine = {
 
   // The chat it belongs to, by its lane: null when it is for no chat, and is shown in each.
   readonly lane: string | null;
+  readonly claim?: string;
   readonly text: string | null;
 
   // Sent by a workflow's run, not by the person: the chat names the workflow as who asked.
@@ -323,6 +324,7 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     type: "mine",
     key: item.id,
     lane,
+    ...(item.claim && { claim: item.claim.label }),
     text: retired ? (item.text ?? "Interpret my sketch") : item.text,
     ...(item.workflow && { workflow: item.workflow }),
     ...(item.agent_sent && { agent_sent: true }),

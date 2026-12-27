@@ -722,3 +722,17 @@ test("a workflow's panel keeps its own of the board's chats, and names even one"
   const none = chat_kept(chat, [])
   expect([none.items, none.crew, none.members]).toEqual([[], [], []])
 })
+
+test('a chat keeps the name of an agent that took a request and left without answering', () => {
+  const ada = { id: id_of('Fern'), label: 'Ada' }
+  const failed = item(1, {
+    text: '@Ada fix it',
+    claim: ada,
+    state: 'failed',
+    status: 'Interrupted by handoff',
+  })
+  const here: Joined = [member('Builder')]
+  const entries = thread_entries([failed], [], 0, [], here)
+  const rooms = chat_rooms(entries, here, reads_none)
+  expect(rooms.find((room) => room.lane === ada.id)?.names).toEqual(['Ada'])
+})
