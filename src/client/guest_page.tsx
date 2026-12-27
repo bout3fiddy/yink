@@ -9,7 +9,6 @@ import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tld
 import { guest_owns_shape } from '../shared/canvas_rules'
 import {
   guest_shape_meta,
-  invite_ttl_ms,
   person_name_length_max,
   type GuestDraftView,
   type PeopleMessage,
@@ -50,7 +49,6 @@ type Knock =
       owner_name: string
       id: string
       secret: string
-      expires_at: number
     }
 
 type WaitingKnock = Extract<Knock, { phase: 'waiting' }>
@@ -66,7 +64,6 @@ function keep_read(code: string): WaitingKnock | null {
     if (typeof entry.board_name !== 'string' || typeof entry.owner_name !== 'string') return null
     if (!/^[0-9a-f]{16}$/.test(entry.id)) return null
     if (!/^[0-9a-f]{64}$/.test(entry.secret)) return null
-    if (!Number.isFinite(entry.expires_at)) return null
     return { ...entry }
   } catch {
     return null
@@ -90,11 +87,6 @@ function use_knock_poll(code: string, entry: Knock, set_entry: (next: Knock) => 
     const gone = new AbortController()
     const timer = window.setInterval(() => {
       if (phase !== 'ready') return
-      if (Date.now() >= current.expires_at) {
-        phase = 'ended'
-        keep_clear()
-        return set_entry({ phase: 'missing' })
-      }
       phase = 'reading'
       void guest_knock_poll(current.id, current.secret, gone.signal).then((res) => {
         if (phase !== 'reading') return
@@ -183,7 +175,6 @@ function use_knock_state(code: string) {
       code,
       id: out.data.id,
       secret: out.data.secret,
-      expires_at: Date.now() + invite_ttl_ms,
     }
     keep_write(code, next)
     set_entry(next)

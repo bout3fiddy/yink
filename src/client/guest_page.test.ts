@@ -219,3 +219,70 @@ test('the door follows a board rename while the guest waits to be let in', async
     guests_reset()
   }
 })
+
+test('a knock ends on the server’s word and never on a wall clock step', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestKnockPage } = await import('./guest_page')
+  const code = '0123456789abcdef0123456789abcdef'
+  const page = await refused_page(code)
+  const ticks: (() => void)[] = []
+  page.win.setInterval = ((run: () => void) => {
+    ticks.push(run)
+    return ticks.length
+  }) as unknown as typeof page.win.setInterval
+  const real_now = Date.now
+  let now = 1_700_000_000_000
+  Date.now = () => now
+  const before = globalThis.fetch
+  let polls = 0
+  let ended = false
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/invite-info')) {
+      return Response.json({ board: code, board_name: 'Plans', owner_name: 'Ada' })
+    }
+    if (url.endsWith('/knock')) {
+      return Response.json({ id: '0123456789abcdef', secret: 'a'.repeat(64) })
+    }
+    if (url.includes('/knock/poll')) {
+      polls += 1
+      if (ended) return new Response('gone', { status: 404 })
+    }
+    return Response.json({ state: 'waiting' })
+  }) as typeof fetch
+  const container = page.win.document.createElement('div')
+  const root = createRoot(container as unknown as Element)
+  const tick = async () => {
+    const armed = ticks.at(-1)
+    if (armed === undefined) throw new Error('knock polling was not armed')
+    await act(async () => {
+      armed()
+      for (let n = 0; n < 16; n += 1) await Promise.resolve()
+    })
+  }
+  try {
+    await act(async () => root.render(createElement(GuestKnockPage, { code })))
+    await act(async () => { for (let n = 0; n < 16; n += 1) await Promise.resolve() })
+    const input = container.querySelector('#mp-door-name')!
+    const form = container.querySelector('form')!
+    await act(async () => react_props(input).onChange!({ target: { value: 'Sam' } } as never))
+    await act(async () => {
+      form.dispatchEvent(new page.win.Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await act(async () => { for (let n = 0; n < 16; n += 1) await Promise.resolve() })
+    expect(container.textContent).toContain('Knocking')
+    now += invite_ttl_ms + 1
+    await tick()
+    expect(polls).toBe(1)
+    expect(container.textContent).toContain('Knocking')
+    ended = true
+    await tick()
+    expect(container.textContent).toContain('This invite has run out')
+  } finally {
+    await act(async () => root.unmount())
+    Date.now = real_now
+    globalThis.fetch = before
+    page.restore()
+  }
+})
