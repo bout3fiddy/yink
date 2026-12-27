@@ -5,6 +5,7 @@ import { NodeSqliteWrapper, SQLiteSyncStorage, type RoomSnapshot } from '@tldraw
 import type { TLRecord } from '@tldraw/tlschema'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
+import { wyhash } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
 import type { RevisionJournal } from './native_edit_revision'
 import { revision_rows_read, revision_rows_write, revision_schema } from './revision_rows'
@@ -66,6 +67,8 @@ const stamp_names = new Set<string>([...board_file_held, 'board.snapshot', 'nati
 type BoardLayout = {
   readonly receipts: 'absent' | 'unscoped' | 'current'
   readonly has_chat_retired: boolean
+  readonly canvas: boolean
+  readonly digest: boolean
   readonly stamps: Map<string, string | null>
 }
 
@@ -117,8 +120,57 @@ function board_layout_check(db: Sqlite, version: number): BoardLayout {
   if (stamps.has('native.journal') && !has(revision_tables)) {
     throw Error('Incomplete revision tables.')
   }
+  const canvas = has(canvas_tables)
+  const digest_columns = canvas
+    ? (['canvas_documents', 'canvas_tombstones', 'canvas_metadata'] as const).map((table) =>
+        db.prepare(`PRAGMA table_info(${table})`).all().find((column) => column.name === 'digest'))
+    : []
+  if (digest_columns.some((column) => column !== undefined && column.type !== 'TEXT') ||
+      (digest_columns.some(Boolean) && !digest_columns.every(Boolean))) {
+    throw Error('Invalid canvas digest.')
+  }
   assert(stamps.size >= board_file_held.length, 'every held file has a stamp')
-  return { receipts, has_chat_retired, stamps }
+  return {
+    receipts, has_chat_retired, canvas, digest: canvas && digest_columns.every(Boolean), stamps,
+  }
+}
+
+const text_encoder = new TextEncoder()
+const metadata_select = `SELECT migrationVersion, documentClock, tombstoneHistoryStartsAtClock,
+  schema, digest, (SELECT COUNT(*) FROM canvas_documents) AS document_count,
+  (SELECT COUNT(*) FROM canvas_tombstones) AS tombstone_count FROM canvas_metadata`
+const hash_hex = (bytes: Uint8Array): string => {
+  assert(bytes instanceof Uint8Array, 'a digest reads bytes')
+  return wyhash(bytes).toString(16).padStart(16, '0')
+}
+function row_digest(kind: 'd' | 't', id: unknown, clock: unknown, state?: unknown): string {
+  if (typeof id !== 'string' || typeof clock !== 'number' || !Number.isSafeInteger(clock) ||
+      clock < 0 || (kind === 'd' && !(state instanceof Uint8Array))) {
+    throw Error('Invalid canvas row.')
+  }
+  assert(id.length > 0, 'a canvas row has an id')
+  assert(clock >= 0, 'a canvas row clock is not negative')
+  const head = hash_hex(text_encoder.encode(`${kind}\n${id}\n${clock}`))
+  return kind === 'd' ? `${head}:${hash_hex(state as Uint8Array)}` : head
+}
+function canvas_metadata_digest(meta: Record<string, unknown> | null | undefined): string {
+  if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
+  assert(meta.document_count !== undefined && meta.tombstone_count !== undefined, 'row counts')
+  return hash_hex(text_encoder.encode(JSON.stringify([
+    meta.migrationVersion, meta.documentClock, meta.tombstoneHistoryStartsAtClock, meta.schema,
+    meta.document_count, meta.tombstone_count,
+  ])))
+}
+function canvas_digest_columns_add(db: Sqlite): boolean {
+  assert(db !== undefined, 'canvas columns belong to a database')
+  let added = false
+  for (const table of ['canvas_documents', 'canvas_tombstones', 'canvas_metadata']) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all()
+    if (columns.some((column) => column.name === 'digest')) continue
+    db.exec(`ALTER TABLE ${table} ADD COLUMN digest TEXT`)
+    added = true
+  }
+  return added
 }
 
 // A null header stamps absence. An incomplete header never matches a stamp.
@@ -216,7 +268,7 @@ class BoardFile {
         throw Error('Unknown board file version.')
       }
       const layout = board_layout_check(db, version)
-      if (version < board_file_version) {
+      if (version < board_file_version || (layout.canvas && !layout.digest)) {
         sqlite_write(db, () => {
           if (!layout.has_chat_retired) {
             journal_board_migrate_v1(db, board_file_limits['events.state'])
@@ -230,6 +282,10 @@ class BoardFile {
             // Keep the accepted operations and their clocks in the same eviction order.
             db.exec(`UPDATE canvas_receipts SET outcomes=json_remove(outcomes, '$.pushRewrites')
               WHERE json_type(outcomes, '$.pushRewrites') IS NOT NULL`)
+          }
+          if (layout.canvas && !layout.digest) {
+            canvas_digest_columns_add(db)
+            this.canvas_digest_refresh(db, -1)
           }
           db.exec(`PRAGMA user_version=${board_file_version}`)
         })
@@ -373,6 +429,46 @@ class BoardFile {
     revision_rows_write(this.db, journal, board_file_header(bytes), previous)
   }
 
+  private canvas_digest_refresh(db: Sqlite, since_clock: number): void {
+    assert(db === this.db, 'the canvas digest belongs to this board database')
+    assert(!this.closed, 'canvas digests end when the board file closes')
+    for (const [kind, table, clock] of [
+      ['d', 'canvas_documents', 'lastChangedClock'],
+      ['t', 'canvas_tombstones', 'clock'],
+    ] as const) {
+      const rows = db.prepare(`SELECT id, ${clock}${kind === 'd' ? ', state' : ''} FROM ${table}
+        WHERE ${clock} > ?`)
+      const update = db.prepare(`UPDATE ${table} SET digest=? WHERE id=?`)
+      for (const row of rows.iterate(since_clock)) {
+        const digest = row_digest(kind, row.id, row[clock], row.state)
+        assert(typeof row.id === 'string', 'a canvas row has an id')
+        update.run(digest, row.id)
+      }
+    }
+    const meta = db.prepare(metadata_select).get()
+    const digest = canvas_metadata_digest(meta)
+    if (meta?.digest !== digest) db.prepare('UPDATE canvas_metadata SET digest=?').run(digest)
+  }
+
+  private canvas_digest_verify(db: Sqlite): void {
+    assert(db === this.db, 'the canvas digest belongs to this board database')
+    assert(!this.closed, 'canvas digests end when the board file closes')
+    const documents = db.prepare(`SELECT id, state, lastChangedClock, digest FROM canvas_documents`)
+    for (const row of documents.iterate()) {
+      if (row.digest === row_digest('d', row.id, row.lastChangedClock, row.state)) continue
+      throw Error('Canvas document digest mismatch.')
+    }
+    const tombstones = db.prepare('SELECT id, clock, digest FROM canvas_tombstones')
+    for (const row of tombstones.iterate()) {
+      if (row.digest === row_digest('t', row.id, row.clock)) continue
+      throw Error('Canvas tombstone digest mismatch.')
+    }
+    const meta = db.prepare(metadata_select).get()
+    if (typeof meta?.digest !== 'string' || meta.digest !== canvas_metadata_digest(meta)) {
+      throw Error('Canvas metadata digest mismatch.')
+    }
+  }
+
   // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
   // its migration version, so read the same snapshot directly on a cold board.
   canvas_records_count(): number {
@@ -388,6 +484,7 @@ class BoardFile {
       if (!this.canvas && !this.mirror_current('board.snapshot')) return null
       const db = this.db
       assert(db !== undefined, 'a current snapshot has a board file')
+      this.canvas_digest_verify(db)
       const meta = db.prepare('SELECT * FROM canvas_metadata').get()
       if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
       let records: string
@@ -449,6 +546,7 @@ class BoardFile {
     const open = () => this.transaction(() => {
       const db = this.db
       assert(db !== undefined, 'the room opens inside the board transaction')
+      if (current) this.canvas_digest_verify(db)
       const sql = new NodeSqliteWrapper(db, { tablePrefix: 'canvas_' })
       db.exec('PRAGMA wal_autocheckpoint=0')
       // An authorizer can call room.getRecord in the middle of a push.
@@ -456,6 +554,8 @@ class BoardFile {
       const storage = new SQLiteSyncStorage<TLRecord>({
         sql, snapshot: current ? undefined : snapshot,
       })
+      const added = canvas_digest_columns_add(db)
+      const prior_clock = storage.getClock()
       Object.assign(storage, push_receipts(db))
       // Only sync-core's handlePushRequest tags its transaction with this id.
       // Enter the board transaction here, before the SQL wrapper loses the tag.
@@ -478,7 +578,9 @@ class BoardFile {
       db.exec('DELETE FROM canvas_tombstones')
       assert(storage.getClock() === clock, 'migration starts at the persisted restart clock')
       this.canvas = { storage, ...notify }
-      return connect(storage)
+      const result = connect(storage)
+      this.canvas_digest_refresh(db, !current || added ? -1 : prior_clock)
+      return result
     }, 'open')
     try {
       return open()
@@ -534,8 +636,7 @@ class BoardFile {
     this.pending = pending
     const room = this.canvas
     const opening = kind === 'open'
-    let changed = false
-    let result!: T
+    let changed = false, result!: T
     try {
       if (!room && !opening) {
         result = work()
@@ -566,6 +667,7 @@ class BoardFile {
             const after = room?.storage.getClock()
             assert(before === undefined || after! >= before, 'a room write never rewinds the clock')
             changed = opening || before !== after
+            if (room) this.canvas_digest_refresh(db, before ?? -1)
             if (changed) this.old.before_canvas_commit?.()
           }
           assert(!push || !pending.size, 'a page push cannot write events, asks or takes')

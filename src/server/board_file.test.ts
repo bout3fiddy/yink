@@ -1045,3 +1045,39 @@ test('a damaged canvas schema opens as damaged storage', () => {
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a single flipped bit in a saved canvas is refused as damaged storage', () => {
+  const root = directory_temporary('canvas-bit')
+  try {
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const time = new VirtualTime()
+    const board = Board.open({ disk: disk_open(root), time })
+    const shape = sketch_square('shape:bit', 12345)
+    board['room'].storage.transaction((tx) => tx.set(shape.id, shape))
+    board.close()
+
+    const file = path.join(root, board_file_name)
+    const db = sqlite_open(file)
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    } finally {
+      db.close()
+    }
+    const bytes = fs.readFileSync(file)
+    const needle = Buffer.from('"x":12345')
+    const at = bytes.indexOf(needle)
+    expect(at).toBeGreaterThan(-1)
+    bytes[at + needle.length - 1] = bytes[at + needle.length - 1]! ^ 1
+    fs.writeFileSync(file, bytes)
+
+    let damaged: unknown
+    try {
+      Board.open({ disk: disk_open(root), time }).close()
+    } catch (error) {
+      damaged = error
+    }
+    expect(damaged).toBeInstanceOf(StorageError)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
