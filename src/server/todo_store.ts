@@ -5,8 +5,13 @@
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
+import { unplain_pattern } from '../shared/multiplayer'
 import {
   todo_epoch_pattern,
+  todo_note_clean,
+  todo_note_length_max,
+  todo_title_clean,
+  todo_title_length_max,
   todos_add,
   todos_board_mute,
   todos_delete,
@@ -20,6 +25,7 @@ import {
   todos_suggest,
   todos_update,
   type TodoAddInput,
+  type TodoItem,
   type TodoMutation,
   type TodoState,
   type TodoSuggestInput,
@@ -37,6 +43,52 @@ function todo_epoch_random(): string {
   const epoch = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
   assert(todo_epoch_pattern.test(epoch), 'a generated todo epoch is sixteen hex digits')
   return epoch
+}
+
+const title_stand_in = 'Untitled to-do'
+const legacy_strip_pattern = /[\x80-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
+
+function saved_title_repaired(plain: string): string {
+  assert(typeof plain === 'string', 'a repaired todo title is a string')
+  const cleaned = todo_title_clean(plain)
+  assert(cleaned === null || todo_title_clean(cleaned) === cleaned, 'a repaired title is clean')
+  return cleaned ?? title_stand_in
+}
+
+function saved_note_repaired(plain: string | null): string | null {
+  assert(plain === null || typeof plain === 'string', 'a repaired todo note is a string or null')
+  if (plain === null) return null
+  const cleaned = todo_note_clean(plain)
+  assert(cleaned === null || todo_note_clean(cleaned) === cleaned, 'a repaired note is clean')
+  return cleaned
+}
+
+function state_repaired(value: unknown): TodoState | null {
+  assert(value !== undefined, 'a parsed todo state is defined')
+  if (todos_state_valid(value)) return value
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const state = value as Partial<TodoState>
+  if (!Array.isArray(state.items)) return null
+  const items: TodoItem[] = []
+  for (const raw of state.items) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const item = raw as Partial<TodoItem>
+    if (typeof item.title !== 'string' || item.title.length > todo_title_length_max) return null
+    if (item.note !== null && typeof item.note !== 'string') return null
+    if (typeof item.note === 'string' && item.note.length > todo_note_length_max) return null
+    const title_plain = item.title.replace(legacy_strip_pattern, '')
+    const note_plain = item.note === null ? null : item.note.replace(legacy_strip_pattern, '')
+    if (unplain_pattern.test(title_plain)) return null
+    if (note_plain !== null && unplain_pattern.test(note_plain)) return null
+    items.push({
+      ...(item as TodoItem),
+      title: saved_title_repaired(title_plain),
+      note: saved_note_repaired(note_plain),
+    })
+  }
+  assert(items.length === state.items.length, 'repair keeps every saved item')
+  const repaired = { ...(state as TodoState), items }
+  return todos_state_valid(repaired) ? repaired : null
 }
 
 type StateRead = {
@@ -61,10 +113,11 @@ function state_read(disk: Disk): StateRead {
   } catch {
     throw new StorageError(`${file_name} is not JSON.`)
   }
-  if (!todos_state_valid(parsed)) {
+  const state = state_repaired(parsed)
+  if (state === null) {
     throw new StorageError(`${file_name} holds what it may not.`)
   }
-  return { state: parsed, recovered: false, present: true }
+  return { state, recovered: false, present: true }
 }
 
 export class TodoStore {

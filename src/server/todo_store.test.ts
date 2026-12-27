@@ -25,3 +25,67 @@ test('a damaged todo file is refused and kept instead of being emptied and repla
     expect(disk.read('todos.state')).toEqual(damaged)
   }
 })
+
+test('a saved title or note with a disallowed mark is repaired and kept', async () => {
+  const { todo_note_clean, todo_title_clean, todos_state_valid } = await import('../shared/todos')
+  const { envelope_decode, envelope_encode } = await import('./storage')
+  const milk = '00000000-0000-0000-0000-000000000011'
+  const roof = '00000000-0000-0000-0000-000000000012'
+  const fresh = '00000000-0000-0000-0000-000000000013'
+  const disk = new SimulatedDisk()
+  const store = new TodoStore(disk, () => '0123456789abcdef')
+  expect(store.add({ id: milk, title: 'Buy milk', board }, 10).ok).toBe(true)
+  expect(store.add({ id: roof, title: 'Fix roof', board, note: 'Ask about tiles' }, 20).ok).toBe(
+    true,
+  )
+  const saved = disk.read('todos.state')
+  expect(saved).not.toBeNull()
+  if (saved === null) return
+  const decoded = envelope_decode(saved, 'todos')
+  expect(decoded.ok).toBe(true)
+  if (!decoded.ok) return
+  const parsed = JSON.parse(
+    new TextDecoder().decode(decoded.envelope.payload),
+  ) as ReturnType<TodoStore['read']>
+  const edited = {
+    ...parsed,
+    items: parsed.items.map((one) =>
+      one.id === milk
+        ? { ...one, title: 'Buy milk\u{e0067}\u{e007f}' }
+        : { ...one, title: '\u200e', note: 'Ask about tiles\u200f' },
+    ),
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(edited))
+  disk.write_atomic('todos.state', envelope_encode({ kind: 'todos', label: '-', payload }))
+  const resumed = new TodoStore(disk, () => '0123456789abcdef')
+  let loaded: ReturnType<TodoStore['read']> | null = null
+  try {
+    loaded = resumed.read(30)
+  } catch {
+    loaded = null
+  }
+  expect(loaded).not.toBeNull()
+  if (loaded === null) return
+  expect(todos_state_valid(loaded)).toBe(true)
+  expect(loaded.items.map((one) => one.id).sort()).toEqual([milk, roof].sort())
+  const kept_milk = loaded.items.find((one) => one.id === milk)!
+  const kept_roof = loaded.items.find((one) => one.id === roof)!
+  expect(kept_milk.title).toBe('Buy milk')
+  expect(kept_roof.title.length).toBeGreaterThan(0)
+  expect(todo_title_clean(kept_roof.title)).toBe(kept_roof.title)
+  expect(kept_roof.note).toBe('Ask about tiles')
+  expect(todo_note_clean(kept_roof.note)).toBe(kept_roof.note)
+  expect(resumed.add({ id: fresh, title: 'Fresh task', board }, 40).ok).toBe(true)
+  const restarted = new TodoStore(disk, () => 'fedcba9876543210')
+  const after = restarted.read(50)
+  expect(after.items.length).toBe(3)
+  expect(after.items.find((one) => one.id === milk)?.title).toBe('Buy milk')
+  expect(after.items.find((one) => one.id === roof)?.title).toBe(kept_roof.title)
+  const current = disk.read('todos.state')
+  expect(current).not.toBeNull()
+  if (current === null) return
+  const damaged = current.slice()
+  damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+  disk.write_atomic('todos.state', damaged)
+  expect(() => new TodoStore(disk).read(60)).toThrow(StorageError)
+})
