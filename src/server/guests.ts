@@ -245,6 +245,21 @@ export class Guests {
     return list
   }
 
+  knock_board(id: unknown, secret: unknown): string | null {
+    if (typeof id !== 'string' || !id_pattern.test(id)) return null
+    if (typeof secret !== 'string' || !token_pattern.test(secret)) return null
+    this.sweep()
+
+    const knock = this.knocks.get(id)
+    if (knock === undefined) return null
+    const expected = Buffer.from(knock.secret_digest, 'hex')
+    const actual = Buffer.from(sha256(secret), 'hex')
+    if (!timingSafeEqual(expected, actual)) return null
+    assert(knock.id === id, 'a knock is found by its own id')
+    assert(board_id_pattern.test(knock.board), 'a knock belongs to one board')
+    return knock.board
+  }
+
   // Guest polls its own knock using its one-time knock secret. Ordinary admission pickup clears
   // the token; a retrying browser can ask again without making another guest.
   knock_poll(id: unknown, secret: unknown, delivery: 'once' | 'retry' = 'once'): KnockPoll | null {

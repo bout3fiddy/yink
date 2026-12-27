@@ -154,7 +154,16 @@ async function knock_poll_route(request: Request, ctx: MultiplayerContext): Prom
   const polled = guests_store().knock_poll(id, secret, 'retry')
   if (polled === null) return json_error(404, 'unknown_knock', 'No such knock is waiting.')
 
-  if (polled.state !== 'admitted') return json_no_store(polled)
+  if (polled.state !== 'admitted') {
+    const board_id = guests_store().knock_board(id, secret)
+    const listed = board_id === null ? null : ctx.registry.find(board_id)
+    const owner_name = profile_name_read(ctx.home, ctx.home_file) || 'Host'
+    return json_no_store({
+      ...polled,
+      board_name: listed ? board_label(listed) : 'Board',
+      owner_name,
+    })
+  }
 
   const board_url = board_draw_path(polled.guest.board)
   assert(board_url.startsWith('/'), 'board path is absolute')
@@ -322,10 +331,13 @@ async function people_chat_route(
     const messages = board.multiplayer.list_messages(ctx.guest?.admitted_order)
     const drafts = board.multiplayer.list_drafts(ctx.guest?.id ?? null)
     const owner_name = profile_name_read(ctx.home, ctx.home_file) || 'Host'
+    const listed = ctx.registry.find(session)
+    const board_name = listed ? board_label(listed) : 'Board'
     const guest_shapes_count = board.shapes().filter(shape_is_guest).length
     if (ctx.guest !== null) {
       return json_no_store({
         changes: board.multiplayer.changes,
+        board_name,
         owner_name,
         messages,
         drafts,
@@ -334,6 +346,7 @@ async function people_chat_route(
     }
     return json_no_store({
       changes: board.multiplayer.changes,
+      board_name,
       owner_name,
       messages,
       drafts,

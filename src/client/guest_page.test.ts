@@ -152,3 +152,70 @@ test('the door retries an invite lookup that failed before showing the board', a
     win.close()
   }
 })
+
+
+test('the door follows a board rename while the guest waits to be let in', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestKnockPage } = await import('./guest_page')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { guests_reset } = await import('../server/http_guest_gate')
+  const { multiplayer_route } = await import('../server/http_multiplayer')
+  const { pairing_create } = await import('../server/pairing')
+  const time = new VirtualTime()
+  const guests = guests_reset(new Guests(time))
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Plans')
+  if (created.kind !== 'created') throw new Error('expected board')
+  const board = created.session.id
+  const { code } = guests.invite_create(board)
+  const page = await refused_page(code)
+  const real_set_interval = globalThis.setInterval
+  Object.defineProperty(page.win, 'setInterval', {
+    configurable: true,
+    value: (run: () => void) => real_set_interval(run, 5),
+  })
+  Object.defineProperty(page.win, 'clearInterval', {
+    configurable: true,
+    value: (id: ReturnType<typeof setInterval>) => clearInterval(id),
+  })
+  const before = globalThis.fetch
+  const ctx = {
+    registry, home: null, owner: false, guest: null, secure: false,
+    pairing: pairing_create('127.0.0.1', 5173),
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost')
+    const headers = new Headers(init?.headers)
+    if (typeof init?.body === 'string') headers.set('content-length', String(init.body.length))
+    return multiplayer_route(new Request(url, { ...init, headers }), url, ctx)
+  }) as typeof fetch
+  const container = page.win.document.createElement('div')
+  const root = createRoot(container as unknown as Element)
+  const settles = async (text: string) => {
+    for (let n = 0; n < 300 && !container.textContent?.includes(text); n += 1) {
+      await act(async () => new Promise<void>((done) => setTimeout(done, 10)))
+    }
+    expect(container.textContent).toContain(text)
+  }
+  try {
+    await act(async () => root.render(createElement(GuestKnockPage, { code })))
+    await settles('Plans')
+    const input = container.querySelector('#mp-door-name')!
+    const form = container.querySelector('form')!
+    await act(async () => react_props(input).onChange!({ target: { value: 'Sam' } } as never))
+    await act(async () => {
+      form.dispatchEvent(new page.win.Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await settles('Knocking')
+    expect(registry.rename(board, 'Renamed', 'person').kind).toBe('renamed')
+    await settles('Renamed')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    page.restore()
+    registry.destroy()
+    guests_reset()
+  }
+})

@@ -34,6 +34,7 @@ export type InviteInfo = {
 
 export type BoardMultiplayerState = {
   readonly owner_name: string
+  readonly board_name: string
   readonly messages: readonly PeopleMessage[]
   readonly drafts: readonly GuestDraftView[]
   readonly guests: readonly GuestListed[]
@@ -47,7 +48,8 @@ type PostResult<T> =
   | { ok: false; error: string; retryable: boolean }
 
 const empty_state: BoardMultiplayerState = {
-  owner_name: 'Host',
+  owner_name: '',
+  board_name: '',
   messages: [],
   drafts: [],
   guests: [],
@@ -201,6 +203,7 @@ function use_mp_poll(session: string, enabled: boolean) {
       if (gone.signal.aborted) return
       set_state({
         owner_name: data.owner_name ?? 'Host',
+        board_name: data.board_name ?? '',
         messages: data.messages ?? [],
         drafts: data.drafts ?? [],
         guests: data.guests ?? [],
@@ -388,7 +391,12 @@ export async function guest_knock_send(code: string, name: string) {
   )
 }
 
-type KnockAnswer = { state: 'waiting' | 'denied' | 'admitted'; board_url?: string }
+type KnockAnswer = {
+  state: 'waiting' | 'denied' | 'admitted'
+  board_url?: string
+  board_name?: string
+  owner_name?: string
+}
 
 export async function guest_knock_poll(id: string, secret: string, gone?: AbortSignal) {
   const signal = gone === undefined ? undefined : signal_within(5000, gone)

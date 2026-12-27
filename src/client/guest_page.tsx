@@ -114,10 +114,17 @@ function use_knock_poll(code: string, entry: Knock, set_entry: (next: Knock) => 
           window.location.replace(res.data.board_url)
           return
         }
+        const { board_name: polled_board, owner_name: polled_owner } = res.data
+        const board_name = typeof polled_board === 'string' ? polled_board : current.board_name
+        const owner_name = typeof polled_owner === 'string' ? polled_owner : current.owner_name
         if (res.data.state === 'denied') {
-          const { board_name, owner_name } = current
           keep_clear()
           return set_entry({ phase: 'denied', board_name, owner_name })
+        }
+        const next: WaitingKnock = { ...current, board_name, owner_name }
+        if (next.board_name !== current.board_name || next.owner_name !== current.owner_name) {
+          keep_write(code, next)
+          return set_entry(next)
         }
         phase = 'ready'
       })
@@ -417,7 +424,7 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
         </Surface>
         <div className="mp-guest-bar">
           <PersonDisc name={guest.name} />
-          <span className="mp-guest-bar__board">{board_name}</span>
+          <span className="mp-guest-bar__board">{mp.state.board_name || board_name}</span>
           <span className="mp-guest-bar__badge">Guest</span>
         </div>
         <div className="corner">
@@ -431,7 +438,7 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
         <ChatDrawer role="draw" half open={chat_open} onClose={() => chat_open_set(false)}>
           <GuestChat
             guest_id={guest.id}
-            owner_name={owner_name}
+            owner_name={mp.state.owner_name || owner_name}
             messages={mp.state.messages}
             drafts={mp.state.drafts}
             onPost={mp.post_people}
