@@ -217,8 +217,15 @@ export type ScheduleAsked = {
   readonly on: boolean
 }
 
+// A key of its own each press, from getRandomValues: on the computer's plain http address a
+// browser gives no `randomUUID`.
+function play_key(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 export const workflow_play = (id: string) =>
-  workflow_post({ action: 'play', id, key: crypto.randomUUID() })
+  workflow_post({ action: 'play', id, key: play_key() })
 
 export const workflow_stop = async (run: string) => {
   const stopped = await workflow_post({ action: 'stop', run })
