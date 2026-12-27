@@ -3,7 +3,7 @@
 // switched off, so no command of its own need ask.
 
 import path from 'node:path'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import {
   feature_named,
   feature_names,
@@ -70,7 +70,17 @@ export function feature_switched(options: Options, on: boolean): Outcome {
     return failure('usage_error', message, { action: 'run', command: command_list })
   }
 
-  const now = feature_switch(home(), name, on)
+  let now: boolean
+  try {
+    now = feature_switch(home(), name, on)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    const message = `The ${name} switch could not be saved on this computer.`
+    return failure('feature_not_saved', message, {
+      action: 'ask_human',
+      message: 'Check that the data folder is writable, then try again.',
+    })
+  }
   assert(!now || on, 'a feature switched off is off')
   const needs = features[name].needs
   const held = on && !now ? `, but stays off while ${needs} is off` : ''

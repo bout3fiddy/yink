@@ -66,6 +66,7 @@ export function feature_switch(home: string, name: Feature, on: boolean): boolea
   const switched = { ...features_switched(home), [name]: on }
   fs.mkdirSync(home, { recursive: true })
   text_write(features_file(home), `${JSON.stringify(switched, null, 2)}\n`)
-  assert(features_switched(home)[name] === on, 'the switch reads back')
-  return feature_on(name, features_switched(home))
+  const read = features_switched(home)
+  if (read[name] !== on) throw new Error('the switch did not read back')
+  return feature_on(name, read)
 }
