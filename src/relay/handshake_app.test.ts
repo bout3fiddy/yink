@@ -243,3 +243,73 @@ test('a kept copy whose files are not the ones its name says is not served', asy
   const env = env_with(new Map([[`app:${ours.id}`, theirs.pack.slice().buffer]]))
   expect(await app_pack(env, ours.id, 40_000_000)).toBeNull()
 })
+
+type DirectMacSocket = {
+  readyState: number
+  attachment: unknown
+  sent: Uint8Array[]
+  serializeAttachment(value: unknown): void
+  deserializeAttachment(): unknown
+  send(bytes: Uint8Array): void
+  close(): void
+}
+
+test('a reconnecting legacy direct Mac still has board traffic refused', async () => {
+  const { Door } = await import('./worker')
+  const { device_cookie } = await import('../shared/relay_frames')
+  const origin = 'https://example.yink.app'
+  const sock = (attachment: unknown): DirectMacSocket => {
+    const ws: DirectMacSocket = {
+      readyState: WebSocket.OPEN, attachment, sent: [],
+      serializeAttachment(value) { ws.attachment = value },
+      deserializeAttachment: () => ws.attachment,
+      send(bytes) { ws.sent.push(bytes) },
+      close() { ws.readyState = WebSocket.CLOSED },
+    }
+    return ws
+  }
+  const old_mac = sock({ id: 'a'.repeat(64), generation: null, direct: true })
+  old_mac.readyState = WebSocket.CLOSING
+  const fresh = sock(null)
+  const sockets = [old_mac], tags = new WeakMap<object, string[]>()
+  tags.set(old_mac, ['mac'])
+  const values = new Map<string, unknown>([['origin', origin]])
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+      delete: async (key: string) => void values.delete(key),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket(ws: object, names?: string[]) {
+      tags.set(ws, names ?? []); sockets.push(ws as DirectMacSocket)
+    },
+    getWebSockets: (tag?: string) =>
+      sockets.filter((ws) => !tag || (tags.get(ws) ?? []).includes(tag)),
+    getTags: (ws: object) => tags.get(ws) ?? [],
+  } as unknown as DurableObjectState
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class { 0 = sock(null); 1 = fresh }
+  try {
+    const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+    await ready
+    const up = await door.fetch(new Request('https://handshake.internal/mac', {
+      headers: { upgrade: 'websocket', 'x-relay-origin': origin },
+    }))
+    expect(up.status).toBe(101)
+    const visit = door.fetch(new Request(`${origin}/api/status?session=0123456789abcdef`, {
+      headers: { 'x-relay-origin': origin, cookie: `${device_cookie}=${'a'.repeat(64)}` },
+    }))
+    expect(fresh.sent).toEqual([])
+    expect((await visit).status).toBe(404)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})

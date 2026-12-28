@@ -9,7 +9,7 @@ import { time_real, type Time } from '../shared/time'
 import type { App } from '../shared/app_pack'
 import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
-import { app_file, app_page, app_pack, mac_state_said } from './handshake_app'
+import { app_file, app_page, app_pack, direct_said, mac_state_said } from './handshake_app'
 import { build_unknown, handshake_headers } from './handshake_app'
 import { pair_first } from './handshake_app'
 import type { AppEnv } from './handshake_app'
@@ -145,6 +145,8 @@ export class Door {
 
   private core_make(origin: string): HandshakeCore {
     if (this.core !== null) return this.core
+    const kept = this.ctx.getWebSockets('mac').map((ws) => ws.deserializeAttachment())
+    this.direct_seen ||= direct_said(kept)
     const core = new HandshakeCore(origin, this.direct_seen)
     const macs = this.open_sockets('mac')
     const state = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))

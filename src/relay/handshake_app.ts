@@ -236,6 +236,15 @@ export function app_said(kept: unknown[]): App | null {
   return new Set(apps.map((a) => JSON.stringify(a))).size === 1 ? apps[0]! : null
 }
 
+// Whether any socket, in its kept state or a legacy raw build, named a direct build.
+export function direct_said(kept: unknown[]): boolean {
+  return kept.some((item) => {
+    if (typeof item !== 'object' || item === null) return false
+    const app = 'app' in item ? (item as { app?: unknown }).app : item
+    return app_valid(app) && app.direct === true
+  })
+}
+
 // The state kept on the Mac's socket: { app, epoch }. Any socket without it returns null so the
 // worker closes the connection and the Mac reconnects cleanly at epoch 0.
 export function mac_state_said(kept: unknown[]): MacState | null {
