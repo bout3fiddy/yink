@@ -162,6 +162,39 @@ function hold(head: HTMLElement, id: number) {
 // How far a finger has drawn the sheet down, past the slop that a press is allowed.
 const down_px = (event: PointerEvent, press: Press) => event.clientY - press.y - press_slop_px
 
+function reset_pull(
+  press: { current: Press | null },
+  sheet: { current: HTMLElement | null },
+) {
+  const at = press.current
+  press.current = null
+  if (at === null || at.pull === null || sheet.current === null) return
+
+  pull_show(sheet.current, null)
+}
+
+function use_pull_release(
+  press: { current: Press | null },
+  enabled: boolean,
+  sheet: { current: HTMLElement | null },
+) {
+  useLayoutEffect(() => {
+    if (!enabled) reset_pull(press, sheet)
+  }, [enabled, press, sheet])
+
+  useEffect(() => {
+    const reset = () => reset_pull(press, sheet)
+    if (window.parent === window) window.addEventListener('blur', reset)
+    window.addEventListener('pagehide', reset)
+    document.addEventListener('visibilitychange', reset)
+    return () => {
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('pagehide', reset)
+      document.removeEventListener('visibilitychange', reset)
+    }
+  }, [press, sheet])
+}
+
 // A finger on the head draws the sheet down after it; let go far or fast enough, the sheet is
 // put away, and else it goes back up.
 function use_pull_down(
@@ -171,15 +204,7 @@ function use_pull_down(
 ) {
   const press = useRef<Press | null>(null)
 
-  useLayoutEffect(() => {
-    if (enabled) return
-
-    const at = press.current
-    press.current = null
-    if (at === null || at.pull === null || sheet.current === null) return
-
-    pull_show(sheet.current, null)
-  }, [enabled, sheet])
+  use_pull_release(press, enabled, sheet)
 
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -224,6 +249,12 @@ function use_pull_down(
       pull_show(sheet_of(event.currentTarget), null)
     },
     onPointerCancel: (event: PointerEvent<HTMLElement>) => {
+      if (press.current?.id !== event.pointerId) return
+
+      press.current = null
+      pull_show(sheet_of(event.currentTarget), null)
+    },
+    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => {
       if (press.current?.id !== event.pointerId) return
 
       press.current = null
