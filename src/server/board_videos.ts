@@ -19,37 +19,86 @@ import {
 import type { Time } from '../shared/time'
 import { video_part_pattern, type Disk, type VideoFile, type VideoUpload } from './storage'
 
-function retention(file: VideoFile, named: ReadonlySet<string>, now_ms: number) {
-  assert(Number.isSafeInteger(now_ms), 'the clock supplies whole milliseconds')
-  assert(Number.isFinite(file.modified_ms), 'a saved video has a date')
-  if (named.has(file.name)) return 'retained'
-  return now_ms - file.modified_ms < video_unsent_ms_max ? 'grace' : 'eligible'
+function retention(age_ms: number) {
+  assert(Number.isSafeInteger(age_ms), 'a video ages in whole milliseconds')
+  return age_ms < video_unsent_ms_max ? 'grace' : 'eligible'
 }
 
+type Age = { readonly modified_ms: number; readonly started: number }
+
+const ages_by_directory = new Map<string, Map<string, Age>>()
+const ages_by_disk = new WeakMap<Disk, Map<string, Age>>()
+
 export class BoardVideos {
+  private readonly ages: Map<string, Age>
+
   constructor(
     private readonly disk: Disk,
     private readonly time: Time,
 
     // The videos the board's open requests name, or its canvas shows, by hash.
     private readonly named: () => ReadonlySet<string>,
-  ) {}
+  ) {
+    const directory = disk.board_directory?.()
+    assert(directory === undefined || directory.length > 0, 'a board directory is named')
+    let ages = directory === undefined ? ages_by_disk.get(disk) : ages_by_directory.get(directory)
+
+    if (ages === undefined) {
+      ages = new Map()
+      if (directory === undefined) ages_by_disk.set(disk, ages)
+      else ages_by_directory.set(directory, ages)
+    }
+
+    this.ages = ages
+  }
+
+  private steady_now(): number {
+    const steady = this.time.steady_ms?.() ?? this.time.elapsed_ms?.() ?? this.time.now_ms()
+    assert(Number.isSafeInteger(steady), 'a video ages on a whole clock')
+    assert(steady >= 0, 'a video ages forward')
+    return steady
+  }
+
+  private age_started(file: VideoFile, steady_ms: number): number {
+    const known = this.ages.get(file.name)
+    if (known !== undefined && known.modified_ms === file.modified_ms) return known.started
+
+    assert(Number.isFinite(file.modified_ms), 'a saved video has a date')
+    const now_ms = this.time.now_ms()
+    assert(Number.isSafeInteger(now_ms), 'the clock supplies whole milliseconds')
+    const wall_ms = Math.max(0, Math.floor(now_ms - file.modified_ms))
+    const started = steady_ms - Math.min(wall_ms, video_unsent_ms_max)
+    assert(Number.isSafeInteger(started), 'a video starts aging at a whole millisecond')
+    assert(started <= steady_ms, 'a video cannot start aging in the future')
+    assert(started >= steady_ms - video_unsent_ms_max, 'a recovered video is at most a day old')
+    this.ages.set(file.name, { modified_ms: file.modified_ms, started })
+    return started
+  }
 
   // Lets go of what has waited past its day with no open request naming it. Returns how many.
   sweep(keep_hash?: string): number {
-    const now_ms = this.time.now_ms()
     const named = this.named()
+    const files = new Set<string>()
+    const steady_ms = this.steady_now()
     let removed = 0
 
     for (const file of this.disk.video_files()) {
-      if (file.name === keep_hash || retention(file, named, now_ms) !== 'eligible') continue
+      files.add(file.name)
+      const started = this.age_started(file, steady_ms)
+      if (file.name === keep_hash || named.has(file.name)) continue
+      if (retention(steady_ms - started) !== 'eligible') continue
 
       this.disk.video_remove(file.name)
+      this.ages.delete(file.name)
       removed += 1
     }
 
+    for (const name of this.ages.keys()) {
+      if (!files.has(name)) this.ages.delete(name)
+    }
+
     assert(removed >= 0, 'a sweep never adds a video')
-    assert(Number.isSafeInteger(now_ms), 'a sweep happens at a time')
+    assert(removed <= files.size, 'a sweep removes only videos it saw')
     return removed
   }
 
@@ -117,6 +166,9 @@ export class BoardVideos {
     assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
     await upload.keep(sha256, this.time.now_ms(), signal, () => this.time.now_ms())
     if (signal?.aborted) return
+    const kept = this.disk.video_info(sha256)
+    assert(kept !== null, 'a kept video is on disk')
+    this.ages.set(sha256, { modified_ms: kept.modified_ms, started: this.steady_now() })
     this.sweep(sha256)
     assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
   }

@@ -30,6 +30,7 @@ import { asks_kept_max } from '../shared/board_asks'
 export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
   board_active(active: boolean): BoardFile | undefined
+  board_directory?(): string
   transaction<T>(work: () => T): T
   journal_write(state: JournalState, bytes: Uint8Array, approval?: boolean): void
   read(name: FileName): Uint8Array | null
@@ -335,6 +336,7 @@ export function disk_open(directory: string): Disk {
 
   return {
     ...media,
+    board_directory: () => directory,
     board_active(active) {
       assert(!active_tx, 'board lifecycle changes outside a transaction')
       assert(active === !held, 'a board holds one file from opening until close')
