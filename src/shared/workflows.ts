@@ -128,7 +128,11 @@ export type Run = {
 
   // The agent started for it that took it, by its name on the board; none until taken.
   readonly agent?: string
+
+  readonly event_id?: string
 }
+
+export const event_id_pattern = /^[0-9a-f-]{36}$/u
 
 export type WorkflowState = {
   readonly version: number
@@ -506,6 +510,7 @@ function run_valid(value: unknown): value is Run {
     (r.phase === 'starting' || r.phase === 'started' || r.phase === 'ended') &&
     (r.phase === 'ended') === (r.outcome !== null && run_outcome_valid(r.outcome)) &&
     (r.agent === undefined || member_label_valid(r.agent)) &&
+    (r.event_id === undefined || event_id_pattern.test(r.event_id)) &&
     Number.isSafeInteger(r.started_at_ms)
   )
 }

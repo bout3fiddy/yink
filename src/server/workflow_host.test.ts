@@ -77,3 +77,73 @@ test('a run is not taken when its request id expired before it was queued', () =
     registry.destroy()
   }
 })
+test('a renamed workflow is shown under its new name on the board it runs', () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', new TextEncoder().encode(machine))
+    const made = registry.create('Runs')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const board = made.session.id
+    let joined = 0
+    agents_serve(
+      Devices.open(new SimulatedDisk()),
+      (session, agent, _chat, _model, _effort, _asleep, request_id) => {
+        const change = registry.change_members(machine, session, `Fresh${++joined}`)
+        if (typeof change !== 'object' || change.member === null) throw new Error('no member')
+        registry.workflows().take(request_id!, change.member, agent)
+        return { ended: new Promise(() => {}) }
+      },
+      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }],
+    )
+    const workflows = registry.workflows()
+    const one = workflows.add({ name: 'Alpha', board, recipe: 'Do it.', schedule: null })
+    const two = workflows.add({ name: 'Alpha', board, recipe: 'Do it.', schedule: null })
+    if (!one.ok || one.workflow === undefined) throw new Error('workflow not added')
+    if (!two.ok || two.workflow === undefined) throw new Error('workflow not added')
+    const played = (id: string, key: string) => {
+      const run = workflows.play(id, key, { kind: 'person' })
+      if (!run.ok || run.run === undefined) throw new Error('run not played')
+      return run.run
+    }
+    const first = workflows.stop(played(one.workflow.id, 'monday').id)
+    const open = played(one.workflow.id, 'tuesday')
+    const third = workflows.stop(played(two.workflow.id, 'wednesday').id)
+    if (first === 'not_found' || first === 'ended' || third === 'not_found' || third === 'ended') {
+      throw new Error('runs not stopped')
+    }
+    const lookup = registry.board(board)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const events = lookup.board.events
+    const hash = 'a'.repeat(16)
+    for (let n = 1; n <= events_count_max + 2; n++) {
+      time.advance(1_000)
+      const now_ms = time.now_ms()
+      const id = (1_000 + n).toString(16).padStart(36, '0')
+      const queued = events.queue('sketch_notify', hash, now_ms, id, {
+        request_id: replay_id(now_ms, n),
+        text: `fill ${n}`,
+        include_sketch: false,
+      })
+      if (typeof queued === 'string') throw new Error(queued)
+      events.stop(id, now_ms + 1)
+    }
+    const marked = () =>
+      events.chat().events.find((e) => e.request_id === open.request_id)?.workflow?.name
+    const titled = () =>
+      events.asks_kept().filter((ask) => ask.workflow === true).map((ask) => ask.title).sort()
+    expect(workflows.change(one.workflow.id, { name: 'Beta' }).ok).toBe(true)
+    expect(marked()).toBe('Beta')
+    expect(titled()).toEqual(['Alpha', 'Beta'])
+    expect(workflows.change(one.workflow.id, { name: 'Beta' }).ok).toBe(true)
+    expect(workflows.change(one.workflow.id, { name: 'A\u0080B' }).ok).toBe(true)
+    expect(registry.summary(board) !== null).toBe(true)
+    expect(titled()).toEqual(['AB', 'Alpha'])
+    expect(workflows.change(one.workflow.id, { name: 'Gamma' }).ok).toBe(true)
+    expect(marked()).toBe('Gamma')
+    expect(titled()).toEqual(['Alpha', 'Gamma'])
+  } finally {
+    registry.destroy()
+  }
+})

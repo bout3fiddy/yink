@@ -48,6 +48,7 @@ import {
   workflow_done_clean,
   workflow_id_pattern,
   workflow_name_clean,
+  event_id_pattern,
   workflow_recipe_clean,
   workflow_remove,
   workflow_request_text,
@@ -244,6 +245,7 @@ export type WorkflowPorts = {
   readonly agent_default: () => string | null
   readonly stop: (board: string, request_id: string) => void
   readonly journal: (board: string, request_id: string) => JournalRead
+  readonly renamed?: (board: string, id: string, to: string) => void
   readonly open: (board: string) => void
   readonly members?: (board: string) => readonly string[]
   readonly on: () => boolean
@@ -424,9 +426,39 @@ export class Workflows {
       thinking: edit.thinking,
       fallback: edit.fallback,
     }
-    const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
-    assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
-    return change
+    const prior = this.read().workflows.find((w) => w.id === id) ?? null
+    const change = workflow_change(this.read(), id, { ...words, schedule })
+
+    if (
+      change.ok &&
+      prior !== null &&
+      change.workflow !== undefined &&
+      change.workflow.name !== prior.name
+    ) {
+      this.ports.renamed?.(prior.board, id, change.workflow.name)
+    }
+
+    const changed = this.commit(change)
+    assert(!changed.ok || changed.workflow?.id === id, 'the workflow changed is the one asked')
+    return changed
+  }
+
+  queued(run_id: string, event_id: string): void {
+    assert(event_id_pattern.test(event_id), 'a queued run names its receipt')
+    const run = this.read().runs.find((r) => r.id === run_id)
+
+    if (run === undefined || run.event_id === event_id) return
+
+    const state = this.read()
+    this.save({
+      ...state,
+      version: state.version + 1,
+      runs: state.runs.map((r) => (r.id === run_id ? { ...r, event_id } : r)),
+    })
+    assert(
+      this.read().runs.find((r) => r.id === run_id)?.event_id === event_id,
+      'the receipt is kept with the run',
+    )
   }
 
   // Its agent says the work is done: the schedule has ended, and why.

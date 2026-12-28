@@ -50,7 +50,7 @@ import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError
 import type { Disk } from './storage'
 import { journal_assemble, type JournalState } from './approval_journal'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
-import { asks_kept_max, type AskKept } from '../shared/board_asks'
+import { ask_kept_valid, asks_kept_max, type AskKept } from '../shared/board_asks'
 
 import {
   crop_images_read,
@@ -538,6 +538,42 @@ export class BoardEvents {
     this.commit(next)
     assert(!this.events.some(orphan), 'only current members can have outstanding work')
     assert(!this.events.some(unanswerable), 'nothing waits on an agent that has gone')
+  }
+
+  workflow_renamed(id: string, events: readonly string[], to: string): void {
+    assert(workflow_mark_valid({ id, name: to }), 'a rename carries a whole mark')
+    const next = this.events.map((event) =>
+      event.workflow?.id === id && event.workflow.name !== to
+        ? { ...event, workflow: { id, name: to } }
+        : event,
+    )
+    const titled = title_valid(to) ? to : (title_saved(to) ?? 'A drawing')
+    const held = this.kept
+    let kept: readonly AskKept[] | undefined
+
+    if (held !== null) {
+      const named = held.map((one) =>
+        one.workflow === true && events.includes(one.id) && one.title !== titled
+          ? { ...one, title: titled }
+          : one,
+      )
+      if (named.some((one, i) => one !== held[i])) kept = named
+    }
+
+    const moved = next.some((event, i) => event !== this.events[i])
+
+    if (!moved && kept === undefined) return
+
+    assert(kept === undefined || kept.every(ask_kept_valid), 'a retitled ask is read back')
+    assert(next.every(event_valid), 'a renamed request stays replayable')
+    this.commit(
+      next,
+      this.counts.retired_through_ms,
+      this.counts.answers_count,
+      this.log,
+      this.images,
+      kept,
+    )
   }
 
   // One picture of a request, for the member it was delivered to, until it is answered.

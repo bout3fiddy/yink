@@ -6,6 +6,7 @@
 import { assert } from '../shared/assert'
 import { run_outcome_of } from '../shared/run_outcome'
 import type { TimerHandle } from '../shared/time'
+import { workflow_id_pattern } from '../shared/workflows'
 import { request_id_pattern } from '../shared/whiteboard'
 import { zone_local } from '../shared/workflow_schedule'
 import type { BoardMember } from '../shared/board_member'
@@ -40,6 +41,7 @@ export class WorkflowHost {
       agent_default: workflow_agent_default,
       stop: (board, request_id) => this.stop(board, request_id),
       journal: (board, request_id) => this.journal(board, request_id),
+      renamed: (board, id, to) => this.renamed(board, id, to),
       open: (board) => void registry.board(board),
       members: (board) => registry.members(board).map((member) => member.id),
       on: () => registry.workflows_on(),
@@ -141,6 +143,7 @@ export class WorkflowHost {
     if (typeof result === 'string') return `The board refused the run (${result}).`
 
     assert(result.request_id === run.request_id, 'the run is queued by its own id')
+    this.workflows.queued(run.id, result.id)
 
     // Queued before, held for another agent: this one does not take it.
     if (result.held_for?.id !== held_for.id) return 'The run was taken already.'
@@ -148,6 +151,20 @@ export class WorkflowHost {
     if (result.unpolled) this.registry.requests_ready(run.board)
 
     return 'queued'
+  }
+
+  private renamed(board: string, id: string, to: string): void {
+    assert(workflow_id_pattern.test(id), 'a renamed workflow is named by its id')
+    const lookup = this.registry.board(board)
+
+    if (lookup.kind !== 'board') return
+
+    const events = this.workflows
+      .read()
+      .runs.filter((one) => one.workflow === id)
+      .flatMap((one) => (one.event_id === undefined ? [] : [one.event_id]))
+
+    lookup.board.events.workflow_renamed(id, events, to)
   }
 
   private lost(board: string, request_id: string, member: string): void {
