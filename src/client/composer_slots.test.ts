@@ -376,3 +376,29 @@ test('a board draft given to its chats clears the follow board key', async () =>
     Reflect.deleteProperty(globalThis, 'document')
   }
 })
+
+test('a second instance keeps a waiting request and a settled one stays gone', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const other = await load('second-instance')
+  const theirs = other.slot_get(session, moss.id)
+
+  const request = send_prepare('Uncertain words')
+  const home = slot_get(session, moss.id)
+  slot_keep(home, { ...draft_empty, text: 'from A', pending: request })
+  other.slot_keep(theirs, { ...theirs.view.draft, text: 'from B' })
+
+  const reloaded = await load('reloaded-instance')
+  expect(reloaded.slot_get(session, moss.id).view.draft.pending).toEqual(request)
+
+  const waiting = send_prepare('Settled words')
+  const kept = slot_get(session, pip.id)
+  slot_keep(kept, { ...draft_empty, text: 'mine', pending: waiting })
+  const stale = other.slot_get(session, pip.id)
+  slot_keep(kept, { ...draft_empty, text: 'settled' })
+  other.slot_keep(stale, { ...stale.view.draft, text: 'late words' })
+
+  const after = await load('settled-instance')
+  const draft = after.slot_get(session, pip.id).view.draft
+  expect(draft).toMatchObject({ text: 'late words', pending: null })
+})

@@ -414,7 +414,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   return { ...fields, pending: send, ...(draft.aside === true && { aside: true as const }) }
 }
 
-function send_valid(value: Partial<Send>): value is Send {
+export function send_valid(value: Partial<Send>): value is Send {
   const sketch = value.include_sketch
   const text = value.text
   const yes = value.yes_lines

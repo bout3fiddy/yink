@@ -13,15 +13,18 @@ import {
   draft_chat_load,
   draft_chat_save,
   draft_empty,
+  draft_key,
   draft_length_max,
   draft_load,
   draft_save,
   draft_written,
+  send_valid,
   type Draft,
   type DraftStores,
   type Receipt,
   type Send,
 } from './chat_delivery'
+import { event_kind_retired } from '../shared/whiteboard'
 import { film_carried } from './chat_film'
 import { follow_hub } from './follow_client'
 
@@ -132,11 +135,64 @@ export function slot_set(slot: Slot, change: Partial<SlotView>): void {
   for (const watch of slot.watchers) watch()
 }
 
+const settled_max = 32
+const settled_key = (session: string, chat: string) => `tldraw-sync.settled.${session}.${chat}`
+
+function draft_waiting(session: string, chat: string | undefined): Send | null {
+  const key = chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
+
+  try {
+    const raw = stores.local.getItem(key)
+    if (raw === null) return null
+
+    const { pending } = JSON.parse(raw) as Partial<Draft>
+    if (pending === null || pending === undefined) return null
+    if (event_kind_retired(pending.kind)) return null
+
+    return send_valid(pending) ? pending : null
+  } catch {
+    return null
+  }
+}
+
+function settled_ids(session: string, chat: string): string[] {
+  try {
+    const raw = stores.local.getItem(settled_key(session, chat))
+    if (raw === null) return []
+
+    const ids: unknown = JSON.parse(raw)
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function settled_keep(session: string, chat: string, id: string): void {
+  const ids = [...new Set([...settled_ids(session, chat), id])].slice(-settled_max)
+
+  try {
+    stores.local.setItem(settled_key(session, chat), JSON.stringify(ids))
+  } catch {}
+}
+
 // Strict: throws where the device cannot keep it.
 export function slot_store(slot: Slot, draft: Draft): void {
-  if (slot.chat === undefined) return draft_save(slot.session, stores, draft)
+  const chat = slot.chat ?? ''
+  const pending = draft.pending
+  const waiting = draft_waiting(slot.session, slot.chat)
+  const stale = pending !== null && settled_ids(slot.session, chat).includes(pending.request_id)
+  const keeping = waiting !== null && waiting.request_id !== pending?.request_id
+  const settling =
+    keeping &&
+    !stale &&
+    pending === null &&
+    slot.view.draft.pending?.request_id === waiting?.request_id
+  const kept = stale || keeping ? { ...draft, pending: settling ? null : waiting } : draft
 
-  draft_chat_save(slot.session, stores, { ...draft, chat: slot.chat })
+  if (slot.chat === undefined) draft_save(slot.session, stores, kept)
+  else draft_chat_save(slot.session, stores, { ...kept, chat: slot.chat })
+
+  if (settling && waiting !== null) settled_keep(slot.session, chat, waiting.request_id)
 }
 
 // Lenient: a change is kept for this visit even when the device cannot save it. What else it
