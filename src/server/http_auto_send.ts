@@ -76,12 +76,14 @@ function worker_start(time: Time): void {
 // page its sound belongs to, whether its message was taken, and the sound itself. Refused here,
 // where the body is known to be the caller's own mistake, rather than sent on to fail as if the
 // models were away or starting.
+const sound_base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
 const sound_form = (value: unknown): boolean => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const { page, taken, sound } = value as Record<string, unknown>
   return (
     typeof page === 'string' && page.length > 0 &&
-    typeof sound === 'string' &&
+    typeof sound === 'string' && sound_base64.test(sound) &&
     (taken === undefined || typeof taken === 'boolean')
   )
 }

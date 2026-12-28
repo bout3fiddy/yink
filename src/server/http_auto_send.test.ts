@@ -59,3 +59,28 @@ test('a body that is not a page sound is refused without saying the models are a
     else process.env.AUTO_SEND_PORT = port
   }
 })
+
+test('a sound that is not base64 is refused rather than blamed on the models', async () => {
+  const port = process.env.AUTO_SEND_PORT
+  process.env.AUTO_SEND_PORT = '0'
+  try {
+    const wrong: unknown[] = [
+      { page: 'voice-1', taken: false, sound: 'not base64!' },
+      { page: 'voice-1', taken: false, sound: 'AA' },
+      { page: 'voice-1', taken: false, sound: 'A===' },
+      { page: 'voice-1', taken: false, sound: '====' },
+      { page: 'voice-1', taken: false, sound: 'AA-_AA==' },
+      { page: 'voice-1', taken: false, sound: 'AA=A' },
+    ]
+    for (const body of wrong) {
+      expect(await answer(body)).toEqual({ status: 400, code: 'invalid_sound' })
+    }
+    expect(await answer({ page: 'voice-1', taken: false, sound: 'AA==' })).toEqual({
+      status: 503,
+      code: 'auto_send_away',
+    })
+  } finally {
+    if (port === undefined) delete process.env.AUTO_SEND_PORT
+    else process.env.AUTO_SEND_PORT = port
+  }
+})
