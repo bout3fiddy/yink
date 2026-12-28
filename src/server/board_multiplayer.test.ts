@@ -213,3 +213,70 @@ test('a guest draft saved under an old agent name loads with the name repaired',
     'Birch',
   ])
 })
+
+test('a saved board repairs refused marks in chat and draft text', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { envelope_encode } = require('./storage')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const flags = 'See 🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}'
+  const draft = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, guest_id: 'guest-1', guest_name: 'Guest', agent: null, text: 'hello',
+    shapes: [], shape_ids: [], shape_count: 0, extracted_texts: [],
+    bundle_hash: 'a'.repeat(16), created_at_ms: 10, state: 'pending', ...extra,
+  })
+  const state = {
+    changes: 3,
+    messages: [
+      {
+        order: 1,
+        message: {
+          id: 'message-1', author_kind: 'guest', author_id: 'guest-1',
+          author_name: 'Sa\u200fm', text: 'Hello\u200fSam', created_at_ms: 5,
+        },
+      },
+      {
+        order: 2,
+        message: {
+          id: 'message-2', author_kind: 'owner', author_id: null,
+          author_name: 'Owner', text: flags, created_at_ms: 6,
+        },
+      },
+    ],
+    drafts: [
+      draft('draft-agent', { agent: 'Bir\u200fch' }),
+      draft('draft-text', { agent: 'Birch', text: 'Please\u200fdraw' }),
+      draft('draft-half', { agent: 'Birch', text: 'half\ud800sign' }),
+      draft('draft-extracted', {
+        agent: 'Birch', text: 'safe', extracted_texts: ['line\u200f', '\u200f', 'ok'],
+      }),
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic(
+    'multiplayer.state',
+    envelope_encode({ kind: 'multiplayer', label: '-', payload }),
+  )
+  let loaded: InstanceType<typeof BoardMultiplayer> | null = null
+  try {
+    loaded = new BoardMultiplayer(new VirtualTime(), disk)
+  } catch {
+    loaded = null
+  }
+  expect(loaded).not.toBeNull()
+  if (loaded === null) return
+  const drafts = loaded.list_drafts()
+  expect(drafts.map((one: { id: string }) => one.id)).toEqual([
+    'draft-agent', 'draft-text', 'draft-half', 'draft-extracted',
+  ])
+  expect(drafts.find((one: { id: string }) => one.id === 'draft-agent').agent).toBe('Birch')
+  expect(drafts.find((one: { id: string }) => one.id === 'draft-text').text)
+    .toBe('Pleasedraw')
+  expect(drafts.find((one: { id: string }) => one.id === 'draft-half').text)
+    .toBe('halfsign')
+  expect(drafts.find((one: { id: string }) => one.id === 'draft-extracted').extracted_texts)
+    .toEqual(['line', 'ok'])
+  const messages = loaded.list_messages()
+  expect(messages.map((one: { text: string }) => one.text)).toEqual(['HelloSam', flags])
+  expect(messages[0]?.author_name).toBe('Sam')
+})

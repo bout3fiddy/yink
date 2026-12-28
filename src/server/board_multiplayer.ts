@@ -100,18 +100,102 @@ function state_valid(value: unknown): value is MultiplayerState {
   return state.drafts.filter((draft) => draft.state === 'pending').length <= guest_drafts_max
 }
 
+const legacy_unplain_pattern = new RegExp(unplain_pattern.source, 'gu')
+const hidden_text_removed = 'Hidden text removed.'
+
+const legacy_signs_removed = (value: string): string =>
+  value.replace(legacy_unplain_pattern, '')
+
+const plain_words_ok = (value: unknown): boolean => plain_words_valid(value)
+const people_words_ok = (value: unknown, author_kind: 'owner' | 'guest'): boolean =>
+  people_words_valid(value, author_kind)
+
+const saved_agent = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value
+  const saved = board_name_saved(legacy_signs_removed(value), 64)
+  return saved !== null && member_label_valid(saved) && plain_words_valid(saved) ? saved : null
+}
+
+const saved_name = (value: unknown, fallback: string): unknown => {
+  if (typeof value !== 'string') return value
+  const plain = legacy_signs_removed(value)
+  if (plain.trim().length > 0) return plain
+  return plain !== value ? fallback : value
+}
+
+const saved_words = (value: unknown): unknown => {
+  if (plain_words_ok(value)) return value
+  if (typeof value !== 'string') return value
+  const plain = legacy_signs_removed(value)
+  if (plain_words_ok(plain)) return plain
+  return plain.trim().length === 0 && plain !== value ? hidden_text_removed : plain
+}
+
+const saved_extracted_texts = (value: unknown): unknown => {
+  if (!Array.isArray(value)) return value
+  return value.flatMap((line) => {
+    if (typeof line !== 'string') return [line]
+    const plain = legacy_signs_removed(line)
+    return plain.length === 0 && line.length > 0 ? [] : [plain]
+  })
+}
+
+const saved_message_text = (value: unknown, author_kind: unknown): unknown => {
+  if (author_kind !== 'owner' && author_kind !== 'guest') return value
+  if (people_words_ok(value, author_kind)) return value
+  if (typeof value !== 'string') return value
+  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value) ||
+    (value.includes('\u200e') && value.includes('\u200f'))
+  const keep = visible_flag_pattern.source + (marks_kept ? '|[\u200e\u200f]' : '')
+  const cleaned = value.replace(
+    new RegExp(`(${keep})|${unplain_pattern.source}`, 'gu'),
+    (whole: string, kept: string | undefined) => (kept === undefined ? '' : whole),
+  )
+  if (people_words_ok(cleaned, author_kind)) return cleaned
+  const visible = cleaned.replace(visible_flag_pattern, '').replace(direction_mark_pattern, '')
+  return visible.trim().length === 0 && unplain_pattern.test(value)
+    ? hidden_text_removed
+    : cleaned
+}
+
+const draft_saved = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const draft = value as Partial<FrozenDraft>
+  return {
+    ...draft,
+    agent: saved_agent(draft.agent),
+    guest_name: saved_name(draft.guest_name, 'Guest'),
+    text: saved_words(draft.text),
+    extracted_texts: saved_extracted_texts(draft.extracted_texts),
+  }
+}
+
+const message_saved = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const entry = value as Partial<MessageEntry>
+  const message = entry.message
+  if (message === null || typeof message !== 'object' || Array.isArray(message)) return value
+  const fallback = message.author_kind === 'owner' ? 'Owner' : 'Guest'
+  return {
+    ...entry,
+    message: {
+      ...message,
+      author_name: saved_name(message.author_name, fallback),
+      text: saved_message_text(message.text, message.author_kind),
+    },
+  }
+}
+
 // Names saved by an older release may hold signs new names refuse: repair them the way member
 // and project labels are repaired, so one old agent name cannot make the whole board damaged.
 function multiplayer_state_clean(value: unknown): unknown {
   const state = value as Partial<MultiplayerState> | null
-  if (state === null || typeof state !== 'object' || !Array.isArray(state.drafts)) return value
+  if (state === null || typeof state !== 'object' || !Array.isArray(state.drafts) ||
+      !Array.isArray(state.messages)) return value
   return {
     ...state,
-    drafts: state.drafts.map((draft) => {
-      const agent = (draft as Partial<FrozenDraft> | null)?.agent
-      if (typeof agent !== 'string') return draft
-      return { ...draft, agent: board_name_saved(agent, 64) }
-    }),
+    drafts: state.drafts.map(draft_saved),
+    messages: state.messages.map(message_saved),
   }
 }
 
