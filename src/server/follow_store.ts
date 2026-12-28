@@ -3,7 +3,8 @@
 // I/O when follow is off, and a damaged file starts fresh rather than blocking any board.
 
 import { assert } from '../shared/assert'
-import { board_id_pattern } from '../shared/board_session'
+import { member_label_valid } from '../shared/board_member'
+import { board_id_pattern, board_name_saved } from '../shared/board_session'
 import {
   follow_apply,
   follow_empty,
@@ -37,7 +38,7 @@ function state_read(disk: Disk): FollowState | null {
   if (!decoded.ok) return null
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
-    const parsed = place_retired_forget(JSON.parse(text))
+    const parsed = saved_names(place_retired_forget(JSON.parse(text)))
     const ok = follow_state_valid(parsed)
     assert(!ok || parsed.version >= 0, 'loaded follow state carries a version')
     return ok ? parsed : null
@@ -51,6 +52,94 @@ function place_retired_forget(value: unknown): unknown {
   const at = (value as { place?: { place?: unknown } } | null)?.place
   if (typeof at?.place !== 'string' || follow_place_name_valid(at.place)) return value
   return { ...(value as object), place: { ...at, place: null } }
+}
+
+const saved_count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+const saved_name = (value: string): string | null => {
+  const clean = board_name_saved(value, 64)
+  assert(clean === null || clean.length <= 64, 'a cleaned saved name is bounded')
+  return clean !== null && member_label_valid(clean) ? clean : null
+}
+
+const saved_lanes = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const lanes: Record<string, unknown> = Object.create(null)
+  for (const [raw, mark] of Object.entries(value as Record<string, unknown>)) {
+    const key = saved_name(raw)
+    if (key === null) continue
+    const previous = lanes[key]
+    if (previous === undefined) lanes[key] = mark
+    else if (!saved_count(previous)) continue
+    else lanes[key] = saved_count(mark) ? Math.max(previous, mark) : mark
+  }
+  return { ...lanes }
+}
+
+const saved_reads = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const reads: Record<string, unknown> = Object.create(null)
+  for (const [board, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      reads[board] = entry
+      continue
+    }
+    const record = entry as Record<string, unknown>
+    reads[board] = 'lanes' in record ? { ...record, lanes: saved_lanes(record.lanes) } : entry
+  }
+  return { ...reads }
+}
+
+const saved_draft_seq = (entry: unknown): number | null => {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return null
+  const seq = (entry as Record<string, unknown>).seq
+  return saved_count(seq) ? seq : null
+}
+
+const saved_drafts = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const drafts: Record<string, unknown> = Object.create(null)
+  for (const [raw, entry] of Object.entries(value as Record<string, unknown>)) {
+    const colon = raw.indexOf(':')
+    const board = colon < 0 ? '' : raw.slice(0, colon)
+    if (colon < 0 || !board_id_pattern.test(board)) {
+      drafts[raw] = entry
+      continue
+    }
+    const chat = saved_name(raw.slice(colon + 1))
+    if (chat === null) continue
+    const key = `${board}:${chat}`
+    if (!(key in drafts)) {
+      drafts[key] = entry
+      continue
+    }
+    const previous = drafts[key]
+    const previous_seq = saved_draft_seq(previous)
+    const next_seq = saved_draft_seq(entry)
+    if (previous_seq !== null && next_seq !== null) {
+      drafts[key] = next_seq > previous_seq ? entry : previous
+    } else if (previous_seq !== null) drafts[key] = entry
+  }
+  return { ...drafts }
+}
+
+const saved_place = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const place = value as Record<string, unknown>
+  const lane = typeof place.lane === 'string' ? saved_name(place.lane) : place.lane
+  return { ...place, lane }
+}
+
+const saved_names = (value: unknown): unknown => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const state = value as Record<string, unknown>
+  return {
+    ...state,
+    place: saved_place(state.place),
+    reads: saved_reads(state.reads),
+    drafts: saved_drafts(state.drafts),
+  }
 }
 
 export class FollowStore {

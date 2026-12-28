@@ -133,3 +133,32 @@ test('a non-empty pre-epoch follow file is served under a stable epoch', async (
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a saved old agent name keeps every follow draft and read mark', () => {
+  const disk = new SimulatedDisk()
+  const name = 'Bir\u200fch'
+  const writer = 'tab_kept'
+  const state = {
+    version: 19,
+    place: {
+      board: 'default', place: null, page: null, chat_open: true, lane: name, seq: 4, writer,
+    },
+    reads: {
+      default: { all: 2, lanes: { [name]: 5, constructor: 6, ['__proto__']: 7 } },
+    },
+    drafts: {
+      default: { text: 'still writing', seq: 15, writer },
+      [`default:${name}`]: { text: 'another lane', seq: 16, writer },
+    },
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic('follow.state', envelope_encode({ kind: 'follow', label: '-', payload }))
+  const store = new FollowStore(disk)
+  expect(store.read().drafts.default?.text).toBe('still writing')
+  expect(store.read().reads.default?.all).toBe(2)
+  store.apply({ kind: 'place', board: 'default', page: 'page:two', writer: 'tab_new_0001' })
+  const again = new FollowStore(disk).read()
+  expect(again.drafts.default?.text).toBe('still writing')
+  expect(again.reads.default?.all).toBe(2)
+  expect((again.reads.default?.lanes as Record<string, number>)['constructor']).toBe(6)
+})
