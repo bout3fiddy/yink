@@ -461,6 +461,7 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
 
     if (joined !== null && base !== null && move_part(board, left, home, joined, base)) {
       film_carried(session, homes.message)
+      follow_hub.push_draft(session, homes.message, home.view.draft.text)
       moved = true
     }
     slot_release(home)
