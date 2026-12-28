@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util'
 import { createTLSchema, toRichText } from '@tldraw/tlschema'
 import '../shared/card_geo' // the card is a geo value the schema here reads
 import { assert } from '../shared/assert'
+import { record_ink_problem } from '../shared/ink_points'
 import { shape_extent, type Extent } from '../shared/board_block'
 import {
   budget_full,
@@ -359,12 +360,8 @@ export class Drawing {
     for (const record of changed) {
       if (laid_props_unchanged(record, this.records.get(record.id)!)) continue
 
-      try {
-        shape_schema.validate(record)
-      } catch (error) {
-        const said = String(error instanceof Error ? error.message : error).slice(0, 300)
-        return { ok: false, reason: `${script_edit_refused.props}: ${said}` }
-      }
+      const refused = props_refused(record)
+      if (refused !== null) return { ok: false, reason: `${script_edit_refused.props}: ${refused}` }
     }
 
     for (const record of changed) this.records.set(record.id, record)
@@ -391,6 +388,15 @@ export class Drawing {
 const shape_schema = createTLSchema().types.shape
 const laid_props_unchanged = (record: Json, held: Json) =>
   record.props === held.props || JSON.stringify(record.props) === JSON.stringify(held.props)
+
+function props_refused(record: Json): string | null {
+  try {
+    shape_schema.validate(record)
+    return record_ink_problem(record)
+  } catch (error) {
+    return String(error instanceof Error ? error.message : error).slice(0, 300)
+  }
+}
 
 // The box a shape takes from a corner: a group's is all that is in it, and a note's its paper.
 // Text is not measured here: its height is a guess from its lines.

@@ -442,3 +442,73 @@ test('a script edit leaves a live component shape alone', async () => {
   expect(edit_apply(editor as never, { ...none, remove: ['shape:plain'] })).toEqual({ ok: true })
   expect(shapes.has('shape:plain')).toBe(false)
 })
+
+test('a script edit refuses a stroke whose packed path cannot be read', async () => {
+  const [{ edit_apply }, { script_edit_refused }, { createTLSchema }, ink] = await Promise.all([
+    import('../client/board_scripts'),
+    import('./board_script'),
+    import('@tldraw/tlschema'),
+    import('./ink_points'),
+  ])
+  const good = () => ink.segments_free([{ x: 0, y: 0, z: 0.5 }, { x: 10, y: 10, z: 0.5 }])
+  const base = {
+    typeName: 'shape', parentId: 'page:p', isLocked: false, x: 0, y: 0, rotation: 0,
+    index: 'a1', opacity: 1, meta: {},
+  }
+  const draw = {
+    ...base,
+    id: 'shape:draw',
+    type: 'draw',
+    props: {
+      segments: good(), color: 'black', fill: 'none', dash: 'draw', size: 'm',
+      isComplete: true, isClosed: false, isPen: false, scale: 1, scaleX: 1, scaleY: 1,
+    },
+  }
+  const highlight = {
+    ...base,
+    id: 'shape:highlight',
+    type: 'highlight',
+    props: {
+      segments: good(), color: 'black', size: 'm', isComplete: true, isPen: false,
+      scale: 1, scaleX: 1, scaleY: 1,
+    },
+  }
+  const shapes = new Map([[draw.id, draw], [highlight.id, highlight]])
+  const editor = {
+    store: { schema: createTLSchema() },
+    getShape: (id: string) => shapes.get(id),
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getBindingsInvolvingShape: () => [],
+    markHistoryStoppingPoint: () => {},
+    run: (fn: () => void) => fn(),
+    updateShape: (change: { id: string; props?: Record<string, unknown> }) => {
+      const held = shapes.get(change.id)
+      if (held) Object.assign(held, change, { props: { ...held.props, ...change.props } })
+    },
+    deleteShapes: () => {},
+    createShape: () => {},
+  }
+  for (const id of [draw.id, highlight.id]) {
+    const before = structuredClone(shapes.get(id))
+    const request = script_request_read({
+      kind: 'edit',
+      call: 1,
+      edit: { update: [{ id, props: { segments: [{ type: 'free', path: 'A' }] } }] },
+    })
+    expect(request?.kind).toBe('edit')
+    if (request?.kind !== 'edit') return
+    const refused = edit_apply(editor as never, request.edit)
+    expect(refused.ok).toBe(false)
+    expect(refused.reason).toContain(script_edit_refused.props)
+    expect(shapes.get(id)).toEqual(before)
+  }
+  const updated = edit_apply(editor as never, {
+    update: [{ id: draw.id, props: { segments: good() } }],
+    remove: [],
+    add: [],
+  })
+  expect(updated).toEqual({ ok: true })
+})

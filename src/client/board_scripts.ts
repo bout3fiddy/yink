@@ -16,6 +16,7 @@ import {
   type TLShapePartial,
 } from 'tldraw'
 import { assert } from '../shared/assert'
+import { record_ink_problem } from '../shared/ink_points'
 import { in_front } from './page_in_front'
 import {
   budget_full,
@@ -250,7 +251,7 @@ function props_problem(editor: Editor, change: TLShapePartial): string | null {
   try {
     const props = { ...shape.props, ...change.props }
     editor.store.schema.types.shape.validate({ ...shape, props })
-    return null
+    return record_ink_problem({ ...shape, props })
   } catch (error) {
     return String(error instanceof Error ? error.message : error).slice(0, 300)
   }
