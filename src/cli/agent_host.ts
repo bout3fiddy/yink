@@ -732,6 +732,9 @@ class AgentHost {
     const earlier = await earlier_read(this.place, roster?.members ?? [])
     this.board_saved = this.board_open(title)
     if (this.board === null) {
+      if (adopt?.claimed !== undefined && fs.existsSync(adopt.binding_file)) {
+        sleep_write(adopt.binding_file, adopt.claimed)
+      }
       this.end(1, 'could not open board folder', 'kept')
       return 1
     }

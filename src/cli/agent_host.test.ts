@@ -1211,3 +1211,59 @@ test('a second ending signal does not revoke an answer already kept for wake', a
     host.kill('SIGKILL')
   }
 }, 120_000)
+
+test('a woken host whose board folder cannot open keeps its sleep record', async () => {
+  const { sleep_file, sleep_write } = await import('../server/agent_sleep')
+  const { binding_read } = await import('./whiteboard_file')
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Folder')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const q = '00000000-0001-7000-8000-000000000141'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import { createInterface } from 'node:readline'",
+    "const p = (o) => console.log(JSON.stringify({ ...o,",
+    "  session_id: '21212121-2121-4121-8121-212121212121' }))",
+    'p({ type: "system", subtype: "init" })',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line); if (m.type !== "user") continue',
+    '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+    '  p({ type: "result", subtype: "success", result: "Wren" })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const spawn_host = (adopt?: string) => Bun.spawn(
+    [process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host', '--session', session,
+     ...(adopt === undefined ? [] : ['--adopt', adopt])], {
+      cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+        XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  const agents = at('agents'), boards = at('home/boards'), first = spawn_host()
+  let second: ReturnType<typeof spawn_host> | undefined
+  try {
+    expect(await until(async () =>
+      ((await board.run('whiteboard-members', '--session', session)).listening ?? []).length === 1,
+      25_000)).toBe(true)
+    const binding = path.join(agents, fs.readdirSync(agents).find((n) => n.endsWith('.binding'))!)
+    const owner = binding_read(binding).owner
+    first.kill('SIGKILL'); await first.exited
+    work_store(work_kept_file(binding)).write([{ id: q, cut: 1 }])
+    sleep_write(binding, { session, member: owner, owner, agent: 'Claude',
+      resume: '21212121-2121-4121-8121-212121212121', last_active_ms: Date.now() })
+    const named = fs.readdirSync(boards).find((n) => n.endsWith(` (${session})`))!
+    fs.rmSync(path.join(boards, named), { recursive: true, force: true })
+    fs.chmodSync(boards, 0o500)
+    second = spawn_host(sleep_file(binding))
+    expect(await until(() => second!.exitCode !== null || second!.signalCode !== null, 15_000))
+      .toBe(true)
+    const sleeps = fs.readdirSync(agents).filter((n) => n.endsWith('.sleep'))
+    expect(sleeps.length).toBe(1)
+    expect(JSON.parse(fs.readFileSync(path.join(agents, sleeps[0]!), 'utf8')).resume)
+      .toBe('21212121-2121-4121-8121-212121212121')
+    expect(work_store(work_kept_file(binding)).read()).toEqual([{ id: q, cut: 1 }])
+  } finally {
+    fs.chmodSync(boards, 0o700)
+    first.kill('SIGKILL'); second?.kill('SIGKILL')
+  }
+}, 120_000)
