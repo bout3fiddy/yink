@@ -370,7 +370,10 @@ export class BoardMultiplayer {
     const at = this.drafts.findIndex((draft) => draft.id === draft_id)
     if (at < 0) return
     const draft = this.drafts[at]!
-    assert(draft.state === 'accepted', 'a saved approval retires an accepted draft')
+    assert(
+      draft.state === 'accepted' || draft.state === 'pending',
+      'a saved approval retires an accepted draft',
+    )
     const next = this.drafts.filter((entry) => entry.id !== draft_id)
     assert(next.length === this.drafts.length - 1, 'one draft retires')
     this.commit(this.messages, next, this.changes_count + 1)

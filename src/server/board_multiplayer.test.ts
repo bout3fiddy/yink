@@ -112,3 +112,72 @@ test('guest chat posts never evict other people history', () => {
     registry.destroy()
   }
 })
+
+test('retiring an approved guest draft whose state write failed removes it', async () => {
+  const { multiplayer_route } = await import('./http_multiplayer')
+  const { pairing_create } = await import('./pairing')
+  const { events_count_max } = await import('../shared/whiteboard')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from('a'.repeat(64)))
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error('board link failed')
+    const session = linked.session.id
+    const opened = registry.board(session)
+    if (opened.kind !== 'board') throw new Error('board not open')
+    const board = opened.board
+    const draft = board.multiplayer.draft_create({
+      guest_id: 'guest-sam', guest_name: 'Sam', agent: null,
+      text: 'Please draw', shapes: [], now_ms: time.now_ms(),
+    })
+    if (typeof draft === 'string') throw new Error('draft create failed')
+    const disk = env.disks.get(session)!
+    disk.on_write = (name) => {
+      if (name === 'events.state') disk.write_fault_armed = true
+    }
+    const url = new URL(`http://board.test/api/multiplayer/draft/decide?session=${session}`)
+    const text = JSON.stringify({
+      draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept',
+    })
+    try {
+      await multiplayer_route(new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+        body: text,
+      }), url, {
+        registry, home: null, owner: true, guest: null, secure: false,
+        pairing: pairing_create('127.0.0.1', 5173),
+      })
+    } catch {}
+    disk.on_write = undefined
+    disk.write_fault_armed = false
+    const approval = board.events.chat().events.find((event) => event.approval)
+    if (!approval) throw new Error('approval not recorded')
+    board.events.poll()
+    expect(board.event_ack(approval.id, 'received')).toMatchObject({ state: 'received' })
+    expect(board.event_ack(approval.id, 'updated', 'Done')).toMatchObject({ state: 'updated' })
+    const now = time.now_ms()
+    const stamp = now.toString(16).padStart(12, '0')
+    const key = (n: number) => {
+      const tail = n.toString(16).padStart(12, '0')
+      return `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${tail}`
+    }
+    const id = (n: number) => n.toString(16).padStart(36, '0')
+    let failure: unknown
+    try {
+      for (let n = 1; n <= events_count_max; n += 1) {
+        board.events.queue('sketch_notify', 'a'.repeat(16), now, id(n), {
+          request_id: key(n), text: `Question ${n}`, include_sketch: false,
+        })
+      }
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeUndefined()
+    expect(board.multiplayer.list_drafts().some((one) => one.id === draft.id)).toBe(false)
+  } finally {
+    registry.destroy()
+  }
+})
