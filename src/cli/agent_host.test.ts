@@ -1267,3 +1267,65 @@ test('a woken host whose board folder cannot open keeps its sleep record', async
     first.kill('SIGKILL'); second?.kill('SIGKILL')
   }
 }, 120_000)
+
+test('a woken leaving host that sleeps when the daemon goes keeps its leaving record', async () => {
+  const { binding_read } = await import('./whiteboard_file')
+  const { sleep_file, sleep_write } = await import('../server/agent_sleep')
+  const previous = process.env.TLDRAW_SYNC_DAEMON_GONE_MS
+  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '100'
+  const board = await daemon()
+  if (previous === undefined) delete process.env.TLDRAW_SYNC_DAEMON_GONE_MS
+  else process.env.TLDRAW_SYNC_DAEMON_GONE_MS = previous
+  const session = (await board.run('session-create', '--name', 'LeavingSleep')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  hydrate_fake(at)
+  const agents = at('agents'), root = board.origin
+  const first = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    expect(await until(async () =>
+      ((await board.run('whiteboard-members', '--session', session)).listening ?? []).length === 1,
+      25_000)).toBe(true)
+    const binding = path.join(agents, fs.readdirSync(agents).find((n) => n.endsWith('.binding'))!)
+    const owner = binding_read(binding).owner
+    first.kill('SIGKILL')
+    await first.exited
+    let held = false
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${root}${url.pathname}${url.search}`
+      try {
+        if (url.pathname === '/api/status') {
+          const status = await (await fetch(`${root}/api/status?server=1`)).json() as
+            Record<string, unknown>
+          return Response.json({ ...status, port: proxy!.port })
+        }
+        if (url.pathname === '/api/whiteboard/chat') {
+          held = true
+          await new Promise(() => {})
+        }
+        if (url.pathname === '/api/whiteboard/binding') return new Response(null, { status: 503 })
+        const body = request.method === 'GET' ? undefined : await request.text()
+        return await fetch(target, { method: request.method, headers: request.headers, body })
+      } catch {
+        return new Response(null, { status: 503 })
+      }
+    } })
+    const file = at('server.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...saved, port: proxy.port }))
+    sleep_write(binding, { session, member: owner, owner, agent: 'Claude',
+      resume: '17171717-1717-4717-8717-171717171717', last_active_ms: Date.now(),
+      leaving: true })
+    expect(await until(() => !fs.existsSync(sleep_file(binding)), 15_000)).toBe(true)
+    expect(await until(() => held, 25_000)).toBe(true)
+    await board.run('stop')
+    expect(await until(() => fs.existsSync(sleep_file(binding)), 15_000)).toBe(true)
+    expect(JSON.parse(fs.readFileSync(sleep_file(binding), 'utf8')).leaving).toBe(true)
+  } finally {
+    proxy?.stop(true)
+    first.kill('SIGKILL')
+  }
+}, 120_000)

@@ -2146,7 +2146,7 @@ class AgentHost {
     if (this.ending || id === undefined || this.binding === null || this.local_busy()) return
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
 
-    this.asleep_end(id, 'asleep', board)
+    this.asleep_end(id, 'asleep', board, this.place.adopt?.leaving === true)
   }
 
   private asleep_end(
