@@ -58,6 +58,10 @@ type SectionProps = {
   children: ReactNode
 }
 
+// What was typed is said again, so that it is not lost with the field.
+export const not_renamed = (name: string) =>
+  `Not renamed “${name}”: the computer did not answer.`
+
 export function ProjectSection(props: SectionProps) {
   const { project, open, empty, sessions, creating, held, target, carried } = props
   const { onToggle, onCreate, onProblem, children } = props
@@ -70,7 +74,7 @@ export function ProjectSection(props: SectionProps) {
     if (name === null || name === project.name) return
 
     const renamed = await project_rename(project.id, name)
-    onProblem(renamed === null ? 'Not renamed: the computer did not answer.' : null)
+    onProblem(renamed === null ? not_renamed(name) : null)
 
     if (renamed !== null) sessions.file((all) => projects_with(all, renamed))
   }

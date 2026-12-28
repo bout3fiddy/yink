@@ -61,7 +61,7 @@ import {
   icon_step_back,
 } from './icons'
 import { use_name_finish } from './name_finish'
-import { NameField, ProjectSection } from './rail_projects'
+import { NameField, not_renamed, ProjectSection } from './rail_projects'
 import { mark_words, RailMark, tally_none, tally_sum, type Tally } from './rail_mark'
 import { relist_within, use_rail_drag, type Drag } from './rail_drag'
 import type { Held, Place } from './rail_place'
@@ -616,6 +616,9 @@ function use_rail_focus(rail: RefObject<HTMLElement>, focus: boolean, empty: boo
   }, [rail, focus, empty])
 }
 
+const not_made = (name: string | null) =>
+  `${name === null ? 'The board' : `“${name}”`} was not made: the computer did not answer.`
+
 // Making a board, in a project or in none, and making a project where the list stands: what is
 // in hand, and what went wrong with the last one.
 function use_making(
@@ -639,7 +642,7 @@ function use_making(
 
     if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
 
-    if (outcome.kind === 'failed') return problem_set('The computer did not answer. Try again.')
+    if (outcome.kind === 'failed') return problem_set(not_made(name))
 
     const id = outcome.session.id
     made_set((count) => count + 1)
@@ -659,7 +662,7 @@ function use_making(
     change({ kind: 'project', phase: 'creating' })
     const project = await project_create(name, stand)
     change({ kind: 'idle' })
-    problem_set(project === null ? 'Project not made. Check the list and try again.' : null)
+    problem_set(project === null ? `“${name}” was not made. Check the list and try again.` : null)
 
     if (project === null) return
 
@@ -1248,9 +1251,10 @@ function RailItem(props: ItemProps) {
   const marks = { 'data-active': active, 'data-board': session.id, 'data-held': held || undefined }
   const renamed = (outcome: Renamed) => {
     editing_set(false)
-    problem_set(outcome === 'failed' ? 'Not renamed: the computer did not answer.' : null)
+    const failed = typeof outcome === 'string'
+    problem_set(failed ? not_renamed(outcome) : null)
 
-    if (outcome !== null && outcome !== 'failed') onRenamed(outcome)
+    if (outcome !== null && !failed) onRenamed(outcome)
 
     window.requestAnimationFrame(() => {
       if (document.activeElement === document.body) link.current?.focus()
@@ -1333,7 +1337,8 @@ function BoardLink(props: LinkProps) {
   )
 }
 
-type Renamed = BoardSession | 'failed' | null
+// The board as it is named now, or the name that could not be kept.
+type Renamed = BoardSession | string | null
 
 // Enter or leaving the field saves; Escape, or a name left empty or unchanged, keeps the old.
 function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: Renamed) => void }) {
@@ -1345,7 +1350,7 @@ function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: R
 
     const outcome = await session_rename(session.id, name)
     assert(outcome.kind === 'failed' || outcome.session.id === session.id, 'renamed in place')
-    onDone(outcome.kind === 'renamed' ? outcome.session : 'failed')
+    onDone(outcome.kind === 'renamed' ? outcome.session : name)
   })
 
   return (

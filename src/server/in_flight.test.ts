@@ -298,6 +298,7 @@ async function world() {
         registry.list(),
         registry.todos.read(0),
         registry.workflows().read(),
+        registry.starts().shown(),
         registry.board_open(made.session.id)?.native.scene_read().base_sequence,
         registry.board_open(made.session.id)?.events.chat().changes_count,
       ].map((one, at) => `${at} ${JSON.stringify(one)}`),
@@ -321,6 +322,26 @@ const version = (route: string) => async (at: World) =>
   `since=${(await json_of(at.as_mac(route))).version}`
 const renamed = (at: World) => at.registry.rename(at.id, 'Tides')
 const piece = { take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 0 }
+
+// An agent whose models are asked of its program, which takes a while. None is ever launched.
+const agents_listed = (at: World) => agents_serve(
+  at.paired.devices,
+  () => ({ ended: new Promise(() => {}) }),
+  () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: at.home }],
+  {
+    ask: async () => {
+      await later()
+      await later()
+      return claude_listed([{ value: 'opus', supportedEffortLevels: ['high'] }])
+    },
+    save: () => true,
+    settings: () => '',
+    thinking: () => true,
+  },
+)
+const offered = (at: World) => ({
+  key: 'an answer s', from: at.id, board: at.id, title: 'Look', task: 'Find why.', model: 'opus',
+})
 
 // One of each kind of request that a paired device can have under way.
 const kinds: Record<string, Kind> = {
@@ -386,22 +407,17 @@ const kinds: Record<string, Kind> = {
   'a board deleted': { path: '/api/sessions/delete', body: (at) => ({ session: at.id }) },
   'a workflow added': {
     path: '/api/workflows',
-    before: (at) => agents_serve(
-      at.paired.devices,
-      undefined,
-      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: at.home }],
-      {
-        ask: async () => {
-          await later()
-          await later()
-          return claude_listed([{ value: 'opus', supportedEffortLevels: ['high'] }])
-        },
-        save: () => true,
-        settings: () => '',
-        thinking: () => true,
-      },
-    ),
+    before: agents_listed,
     body: (at) => ({ action: 'add', name: 'Read', board: at.id, recipe: 'Read.' }),
+  },
+  'the agents offered, held': {
+    path: '/api/starts',
+    query: version('/api/starts'),
+    before: agents_listed,
+    wake: (at) => at.registry.starts().press(offered(at)),
+  },
+  'an agent offered is started': {
+    path: '/api/starts', before: agents_listed, body: offered,
   },
   'a to-do added': {
     path: '/api/todos', body: (at) => ({ action: 'mute_board', board: at.id, muted: true }),

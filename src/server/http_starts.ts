@@ -6,7 +6,14 @@ import { assert, AssertionError } from '../shared/assert'
 import { start_ask_valid, starts_body_bytes_max } from '../shared/starts'
 import type { BoardRegistry } from './board_registry'
 import { agents_power, unpaired } from './http_agents'
-import { body_discard, body_grant, body_read, body_revoked, json_error } from './http_body'
+import {
+  admission_revoked,
+  body_discard,
+  body_grant,
+  body_read,
+  body_revoked,
+  json_error,
+} from './http_body'
 import { news_get } from './http_news'
 import { json_no_store } from './http_sessions'
 import { agent_header_claimed, bound_agent } from './http_todos'
@@ -23,6 +30,7 @@ type Context = {
 
 const refusals: Record<Exclude<Pressed, 'starting'>, readonly [number, string]> = {
   busy: [409, 'An agent is starting there already. Try again in a moment.'],
+  ended: [403, 'Board access ended while it was starting.'],
   no_board: [404, 'That board is gone.'],
   no_agent: [404, 'No agent is set up on this computer.'],
   full: [409, 'Too many agents are starting. Try again in a moment.'],
@@ -68,7 +76,8 @@ async function start_press(request: Request, context: Context): Promise<Response
     return json_error(400, 'invalid_start', 'Name the board, the title and the task.')
   }
 
-  const pressed = await registry.starts().press(body.value, body_grant(request))
+  const stands = () => !admission_revoked(request)
+  const pressed = await registry.starts().press(body.value, body_grant(request), stands)
   const denied = body_revoked(request)
 
   if (denied) return denied

@@ -38,7 +38,7 @@ type Start = {
   readonly end: { readonly phase: 'done' | 'stopped'; readonly said: string | null } | null
 }
 
-export type Pressed = 'starting' | 'busy' | 'no_board' | 'no_agent' | 'full'
+export type Pressed = 'starting' | 'ended' | 'busy' | 'no_board' | 'no_agent' | 'full'
 
 const same = (a: StartAsk, b: Pick<StartAsk, 'key' | 'from'>) =>
   a.key === b.key && a.from === b.from
@@ -83,11 +83,13 @@ export class Starts {
   }
 
   // The person pressed Start. Pressed again, on this device or another, it is the same start.
-  async press(ask: StartAsk, grant?: Grant): Promise<Pressed> {
+  // One whose access ended while the models were asked, as `stands` says, starts nothing.
+  async press(ask: StartAsk, grant?: Grant, stands = () => true): Promise<Pressed> {
     assert(start_ask_valid(ask), 'an offer pressed is whole')
     const pick = await start_wished(ask, grant)
 
     // From here to the launch nothing waits, so two presses are one after the other.
+    if (!stands()) return 'ended'
     if (this.closed || pick === null) return 'no_agent'
     if (this.registry.find(ask.board) === null) return 'no_board'
 
