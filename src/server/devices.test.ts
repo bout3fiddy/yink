@@ -377,3 +377,19 @@ test('a name given now holds no half a sign, while a stored one keeps it', () =>
   registry_write(held, [{ digest: sha('b'.repeat(64)), name: half, paired_ms: 500, seen_ms: 500 }])
   expect(Devices.open(held).list(null).map((device) => device.name)).toEqual([half])
 })
+
+test('a saved device name with a refused sign opens, its name repaired', () => {
+  const disk = new SimulatedDisk()
+  registry_write(disk, [
+    { digest: sha('b'.repeat(64)), name: 'Kitchen\u200fiPad', paired_ms: 500, seen_ms: 500 },
+    { digest: sha('c'.repeat(64)), name: 'Tag\u{e0041}', paired_ms: 600, seen_ms: 600 },
+    { digest: sha('d'.repeat(64)), name: '\u200b', paired_ms: 700, seen_ms: 700 },
+  ])
+  let names: string[] | null = null
+  try {
+    names = Devices.open(disk).list(null).map((device) => device.name)
+  } catch {
+    names = null
+  }
+  expect(names).toEqual(['Device', 'Tag', 'KitcheniPad'])
+})
