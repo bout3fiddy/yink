@@ -9,6 +9,7 @@
 // The waiter reads files alone and needs no socket, so it runs where the network is closed.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { process_alive } from '../server/server_state'
@@ -31,14 +32,53 @@ const claims_of = (directory: string) => path.join(directory, 'claims')
 const taken_of = (directory: string) => path.join(directory, 'taken')
 const claim_of = (directory: string, id: string) => path.join(claims_of(directory), `${id}.claim`)
 const beat_of = (directory: string) => path.join(directory, 'listening')
+const drafts_of = (directory: string) => path.join(directory, 'drafts')
 const code_of = (error: unknown) => (error as NodeJS.ErrnoException).code
+const uptime_ms = () => Math.floor(os.uptime() * 1000)
+const timestamp_ms_max = 8_640_000_000_000_000
+
+function draft_write(directory: string, text: string, at_ms: number): string {
+  const draft = path.join(drafts_of(directory), `${process.pid}-${crypto.randomUUID()}`)
+  try {
+    fs.writeFileSync(draft, text, { mode: 0o600 })
+    const stamp = new Date(at_ms)
+    fs.utimesSync(draft, stamp, stamp)
+    return draft
+  } catch (error) {
+    fs.rmSync(draft, { force: true })
+    throw error
+  }
+}
+
+function file_replace(directory: string, file: string, text: string, at_ms: number): void {
+  const draft = draft_write(directory, text, at_ms)
+  try {
+    fs.renameSync(draft, file)
+  } finally {
+    fs.rmSync(draft, { force: true })
+  }
+}
+
+function file_create(directory: string, file: string, text: string, at_ms: number): boolean {
+  const draft = draft_write(directory, text, at_ms)
+  try {
+    fs.linkSync(draft, file)
+    return true
+  } catch (error) {
+    if (code_of(error) !== 'EEXIST') throw error
+    return false
+  } finally {
+    fs.rmSync(draft, { force: true })
+  }
+}
 
 // Whether a listener is writing here: it touches one file every second while it lives.
-export function spool_listening(directory: string, now_ms: number): boolean {
+export function spool_listening(directory: string, up_now_ms: number): boolean {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
   try {
-    return now_ms - fs.statSync(beat_of(directory)).mtimeMs < spool_stale_ms
+    const age_ms = Math.max(up_now_ms, uptime_ms()) - fs.statSync(beat_of(directory)).mtimeMs
+    return age_ms >= 0 && age_ms < spool_stale_ms
   } catch {
     return false
   }
@@ -52,15 +92,16 @@ export function spool_open(directory: string): (() => void) | null {
   for (const part of [directory, ready_of(directory), claims_of(directory), taken_of(directory)]) {
     fs.mkdirSync(part, { recursive: true, mode: 0o700 })
   }
+  fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
 
-  if (spool_listening(directory, Date.now())) return null
+  if (spool_listening(directory, uptime_ms())) return null
 
   const beat = beat_of(directory)
-  fs.writeFileSync(beat, `${process.pid}\n`, { mode: 0o600 })
-  const timer = setInterval(() => {
-    const now = new Date()
-    fs.utimesSync(beat, now, now)
-  }, beat_ms)
+  file_replace(directory, beat, `${process.pid}\n`, uptime_ms())
+  const timer = setInterval(
+    () => file_replace(directory, beat, `${process.pid}\n`, uptime_ms()),
+    beat_ms,
+  )
 
   return () => {
     clearInterval(timer)
@@ -98,7 +139,7 @@ export function spool_put(directory: string, line: string): void {
 }
 
 function taken_prune(directory: string): void {
-  claims_prune(directory, Date.now())
+  claims_prune(directory, uptime_ms())
   const taken = taken_of(directory)
   const names = fs.readdirSync(taken)
 
@@ -135,9 +176,11 @@ function claim_inspect(file: string): ClaimInfo | null {
   }
 }
 
-function claim_expired(held: ClaimInfo, now_ms: number): boolean {
-  if (held.parsed === null) return now_ms - held.mtime_ms >= spool_stale_ms
-  return !process_alive(held.parsed.pid) || now_ms - held.mtime_ms >= spool_claim_stale_ms
+function claim_expired(held: ClaimInfo, up_now_ms: number): boolean {
+  const age_ms = Math.max(up_now_ms, uptime_ms()) - held.mtime_ms
+  if (age_ms < 0) return true
+  if (held.parsed === null) return age_ms >= spool_stale_ms
+  return !process_alive(held.parsed.pid) || age_ms >= spool_claim_stale_ms
 }
 
 function claim_drop(file: string, mine: string): void {
@@ -148,7 +191,7 @@ function claim_drop(file: string, mine: string): void {
   }
 }
 
-function lock_stale(lock: string, now_ms: number): boolean {
+function lock_stale(lock: string, up_now_ms: number): boolean {
   const stat = fs.statSync(lock, { throwIfNoEntry: false })
   if (stat === undefined) return true
   try {
@@ -158,18 +201,14 @@ function lock_stale(lock: string, now_ms: number): boolean {
     if (code_of(error) === 'ENOENT') return true
     throw error
   }
-  return now_ms - stat.mtimeMs >= spool_stale_ms
+  const age_ms = Math.max(up_now_ms, uptime_ms()) - stat.mtimeMs
+  return age_ms < 0 || age_ms >= spool_stale_ms
 }
 
-function reclaim_lock_acquire(lock: string, now_ms: number): boolean {
+function reclaim_lock_acquire(directory: string, lock: string, up_now_ms: number): boolean {
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      fs.writeFileSync(lock, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
-      return true
-    } catch (error) {
-      if (code_of(error) !== 'EEXIST') throw error
-    }
-    if (attempt === 1 || !lock_stale(lock, now_ms)) return false
+    if (file_create(directory, lock, `${process.pid}\n`, uptime_ms())) return true
+    if (attempt === 1 || !lock_stale(lock, up_now_ms)) return false
     fs.rmSync(lock, { force: true })
   }
   return false
@@ -177,14 +216,14 @@ function reclaim_lock_acquire(lock: string, now_ms: number): boolean {
 
 // Reclaim a claim whose waiter died or timed out, gated by a per-token lock so two waiters never
 // unlink a newly acquired replacement claim.
-function claim_reclaim(directory: string, id: string, claim: string, now_ms: number): boolean {
+function claim_reclaim(directory: string, id: string, claim: string, up_now_ms: number): boolean {
   const held = claim_inspect(claim)
   if (held === null) return true
-  if (!claim_expired(held, now_ms)) return false
+  if (!claim_expired(held, up_now_ms)) return false
 
   const key = held.parsed?.token ?? 'corrupt'
   const lock = path.join(claims_of(directory), `${id}.reclaim-${key}`)
-  if (!reclaim_lock_acquire(lock, now_ms)) return false
+  if (!reclaim_lock_acquire(directory, lock, up_now_ms)) return false
   try {
     const again = claim_inspect(claim)
     if (again !== null && again.raw === held.raw) fs.rmSync(claim, { force: true })
@@ -194,21 +233,16 @@ function claim_reclaim(directory: string, id: string, claim: string, now_ms: num
   return true
 }
 
-function claim_acquire(directory: string, id: string, mine: string, now_ms: number): boolean {
+function claim_acquire(directory: string, id: string, mine: string, up_now_ms: number): boolean {
   const claim = claim_of(directory, id)
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      fs.writeFileSync(claim, mine, { flag: 'wx', mode: 0o600 })
-      return true
-    } catch (error) {
-      if (code_of(error) !== 'EEXIST') throw error
-    }
-    if (attempt === 1 || !claim_reclaim(directory, id, claim, now_ms)) return false
+    if (file_create(directory, claim, mine, uptime_ms())) return true
+    if (attempt === 1 || !claim_reclaim(directory, id, claim, up_now_ms)) return false
   }
   return false
 }
 
-function claims_prune(directory: string, now_ms: number): void {
+function claims_prune(directory: string, up_now_ms: number): void {
   const claims = claims_of(directory)
   let names: string[]
   try {
@@ -222,7 +256,7 @@ function claims_prune(directory: string, now_ms: number): void {
   for (const name of names) {
     const file = path.join(claims, name)
     if (name.includes('.reclaim-')) {
-      if (lock_stale(file, now_ms)) fs.rmSync(file, { force: true })
+      if (lock_stale(file, up_now_ms)) fs.rmSync(file, { force: true })
       continue
     }
     if (!name.endsWith('.claim')) continue
@@ -230,27 +264,30 @@ function claims_prune(directory: string, now_ms: number): void {
     const done = !ready_ids.has(id) || fs.existsSync(path.join(taken_of(directory), `${id}.json`))
     if (!id_pattern.test(id) || !done) continue
     const held = claim_inspect(file)
-    if (held !== null && claim_expired(held, now_ms)) fs.rmSync(file, { force: true })
+    if (held !== null && claim_expired(held, up_now_ms)) fs.rmSync(file, { force: true })
   }
 }
 
-function taken_record(file: string, kept: string, line: string): void {
-  try {
-    fs.linkSync(file, kept)
-  } catch (error) {
-    if (code_of(error) !== 'EEXIST') {
-      if (code_of(error) !== 'ENOENT') throw error
-      try {
-        fs.writeFileSync(kept, line, { flag: 'wx', mode: 0o600 })
-      } catch (write_error) {
-        if (code_of(write_error) !== 'EEXIST') throw write_error
-      }
-    }
+function taken_stamp_ms(directory: string): number {
+  const taken = taken_of(directory)
+  let newest = 0
+  for (const name of fs.readdirSync(taken)) {
+    const at_ms = fs.statSync(path.join(taken, name), { throwIfNoEntry: false })?.mtimeMs ?? 0
+    if (at_ms > newest) newest = at_ms
   }
-  // Counted from the handing over, so that the oldest forgotten is the oldest handed over.
-  const now = new Date()
+  const after = Math.floor(newest) + 1
+  return Math.min(timestamp_ms_max, Math.max(uptime_ms(), after))
+}
+
+function taken_record(directory: string, kept: string, line: string): void {
+  const stamp_ms = taken_stamp_ms(directory)
+  if (file_create(directory, kept, line, stamp_ms)) return
+
+  const prior = fs.statSync(kept, { throwIfNoEntry: false })?.mtimeMs ?? 0
+  const at_ms = Math.min(timestamp_ms_max, Math.max(stamp_ms, Math.floor(prior) + 1))
+  const stamp = new Date(at_ms)
   try {
-    fs.utimesSync(kept, now, now)
+    fs.utimesSync(kept, stamp, stamp)
   } catch (error) {
     if (code_of(error) !== 'ENOENT') throw error
   }
@@ -261,9 +298,11 @@ export type Taken = { line: string; done: () => void; release: () => void }
 // Claim the oldest waiting request. An exclusive file in claims/ is the in-flight claim (reclaimed
 // if its waiter dies); taken/ records only completed hand-overs so a dead waiter never hides a
 // request from future waiters or board replays.
-export function spool_take(directory: string, now_ms = Date.now()): Taken | null {
+export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
   fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(taken_of(directory), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
 
   for (const name of fs.readdirSync(ready_of(directory)).sort()) {
     const id = name.slice(17, -5)
@@ -280,7 +319,7 @@ export function spool_take(directory: string, now_ms = Date.now()): Taken | null
 
     const claim = claim_of(directory, id)
     const mine = `${process.pid} ${crypto.randomUUID()}\n`
-    if (!claim_acquire(directory, id, mine, now_ms)) continue
+    if (!claim_acquire(directory, id, mine, up_now_ms)) continue
 
     if (fs.existsSync(kept)) {
       fs.rmSync(file, { force: true })
@@ -303,7 +342,7 @@ export function spool_take(directory: string, now_ms = Date.now()): Taken | null
       if (phase !== 'claimed') return
       phase = end
       if (end === 'handed') {
-        taken_record(file, kept, line)
+        taken_record(directory, kept, line)
         fs.rmSync(file, { force: true })
       }
       claim_drop(claim, mine)
@@ -409,7 +448,7 @@ async function next_wait(directory: string, signal: AbortSignal, watch: Watch) {
     }
 
     // What was waiting is handed over first, even after its listener has gone.
-    if (!spool_listening(directory, Date.now())) return fail('listener_stopped')
+    if (!spool_listening(directory, uptime_ms())) return fail('listener_stopped')
 
     await watch.changed(signal)
   }

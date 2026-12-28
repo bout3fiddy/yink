@@ -94,3 +94,68 @@ test('a replay during a live claim does not double-deliver; an expired claim is 
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a wall-clock step neither admits a second listener nor expires a live claim', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-'))
+  const date_now = Date.now
+  const close = spool_open(directory)!
+  try {
+    const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10, text: 'held' })
+    spool_put(directory, line)
+    const before = Math.floor(os.uptime() * 1000)
+    const held = spool_take(directory)!
+    expect(held.line).toBe(line)
+
+    Date.now = () => date_now() + 600_000
+    const forward = spool_open(directory)
+    if (forward !== null) forward()
+    expect(forward).toBeNull()
+    expect(spool_take(directory)).toBeNull()
+    expect(spool_take(directory, before)).toBeNull()
+    expect(spool_listening(directory, before)).toBe(true)
+
+    Date.now = () => date_now() - 600_000
+    const backward = spool_open(directory)
+    if (backward !== null) backward()
+    expect(backward).toBeNull()
+    expect(spool_take(directory)).toBeNull()
+  } finally {
+    Date.now = date_now
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('at the hand-over limit the spool forgets an earlier epoch before the newest print', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-'))
+  const future = new Date(Math.floor(os.uptime() * 1000) + spool_claim_stale_ms * 2)
+  const close = spool_open(directory)!
+  try {
+    for (let i = 0; i < spool_taken_max; i += 1) {
+      const file = path.join(directory, 'taken', `${String(i).padStart(6, '0')}.json`)
+      const stamp = i % 2 === 0 ? new Date() : future
+      fs.writeFileSync(file, '{}', { mode: 0o600 })
+      fs.utimesSync(file, stamp, stamp)
+    }
+
+    const first = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10, text: 'first' })
+    spool_put(directory, first)
+    const one = spool_take(directory)!
+    expect(one.line).toBe(first)
+    one.done()
+
+    const second = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 11, text: 'second' })
+    spool_put(directory, second)
+    const two = spool_take(directory)!
+    expect(two.line).toBe(second)
+    two.done()
+
+    spool_put(directory, first)
+    expect(spool_take(directory)).toBeNull()
+  } finally {
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+import { spool_listening, spool_taken_max } from './listen_spool'
