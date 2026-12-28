@@ -284,9 +284,10 @@ function page_sound({ registry, session, url, request, action }: ScopedRequest, 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === session, 'sound stays on its board')
+  const current = () => registry.board(session)
   return early
-    ? early_page_route(lookup.board, request)
-    : take_page_route(action, lookup.board, url, request)
+    ? early_page_route(lookup.board, request, current)
+    : take_page_route(action, lookup.board, url, request, current)
 }
 
 // The video of a request, as it was sent, for the member it was delivered to. It is read from
@@ -340,7 +341,7 @@ function take_hosted({ registry, session, url, request, action }: ScopedRequest)
   assert(lookup.board.session === session, 'sound stays on its board')
   return early
     ? early_host_route(lookup.board, url, request)
-    : take_host_route(action, lookup.board, url, request)
+    : take_host_route(action, lookup.board, url, request, () => registry.board(session))
 }
 
 function idle_get_route({ registry, session, url, request }: ScopedRequest, member: string) {

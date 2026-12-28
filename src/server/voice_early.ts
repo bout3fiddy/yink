@@ -16,7 +16,8 @@ import {
 } from '../shared/chat_voice'
 import { piece_base64_max, piece_bytes_max } from '../shared/take'
 import type { Board } from './board'
-import { body_read, body_revoked, json_error } from './http_body'
+import type { BoardLookup } from './board_registry'
+import { body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const early_drafts_max = 4
@@ -143,11 +144,23 @@ export class VoiceEarly {
 }
 
 // A page gives the board a piece of what is being recorded.
-export async function early_page_route(board: Board, request: Request): Promise<Response> {
+export async function early_page_route(
+  board: Board,
+  request: Request,
+  current?: () => BoardLookup,
+): Promise<Response> {
   assert(board.early instanceof VoiceEarly, 'a board keeps early sound')
   const body = await body_read(request, piece_base64_max + 1024)
 
   if (!body.ok) return body.response
+
+  let live = board
+
+  if (current !== undefined) {
+    const lookup = current()
+    if (lookup.kind !== 'board') return lookup_error(lookup)
+    live = lookup.board
+  }
 
   const { draft, n, audio, ...rest } = (body.value ?? {}) as Record<string, unknown>
   const text = typeof audio === 'string' && audio.length <= piece_base64_max ? audio : ''
@@ -158,7 +171,7 @@ export async function early_page_route(board: Board, request: Request): Promise<
     return json_error(400, 'invalid_early', 'Check the recording piece.')
   }
 
-  const outcome = board.early.put(draft, n, bytes)
+  const outcome = live.early.put(draft, n, bytes)
   assert(['kept', 'invalid', 'order', 'full'].includes(outcome), 'a piece is kept or refused')
   return outcome === 'kept'
     ? json_no_store({ kept: true })

@@ -10,8 +10,16 @@ import { record_plain } from '../shared/ink_points'
 import { shape_is_guest } from '../shared/multiplayer'
 import { piece_base64_max, takes_held_max, takes_named, type TakeView } from '../shared/take'
 import type { Board } from './board'
+import type { BoardLookup } from './board_registry'
 import type { TakeRead } from './board_takes'
-import { admission_revoked, body_discard, body_read, body_revoked, json_error } from './http_body'
+import {
+  admission_revoked,
+  body_discard,
+  body_read,
+  body_revoked,
+  json_error,
+  lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
 
@@ -81,6 +89,7 @@ export async function take_page_route(
   board: Board,
   url: URL,
   request: Request,
+  current?: () => BoardLookup,
 ): Promise<Response> {
   assert(take_page_actions.some((known) => known === action), 'only a take route is routed here')
 
@@ -100,18 +109,26 @@ export async function take_page_route(
 
   if (!body.ok) return body.response
 
-  if (piece) return settled(board.takes.piece(body.value))
+  let live = board
+
+  if (current !== undefined) {
+    const lookup = current()
+    if (lookup.kind !== 'board') return lookup_error(lookup)
+    live = lookup.board
+  }
+
+  if (piece) return settled(live.takes.piece(body.value))
 
   const { take, length_ms, discard, ...rest } = (body.value ?? {}) as Record<string, unknown>
   assert(action === 'take/stop', 'the other writing route stops a take')
 
   if (typeof take !== 'string' || Object.keys(rest).length > 0) return refused('invalid')
 
-  if (discard === true && length_ms === undefined) return settled(board.takes.drop(take))
+  if (discard === true && length_ms === undefined) return settled(live.takes.drop(take))
 
   if (discard !== undefined) return refused('invalid')
 
-  return settled(board.takes.stop(take, length_ms as number))
+  return settled(live.takes.stop(take, length_ms as number))
 }
 
 // Sound for the listener to hear, held until there is some. No content means nothing yet.
@@ -149,6 +166,7 @@ export async function take_host_route(
   board: Board,
   url: URL,
   request: Request,
+  current?: () => BoardLookup,
 ): Promise<Response> {
   assert(take_host_actions.some((known) => known === action), 'only a take route is routed here')
 
@@ -168,6 +186,14 @@ export async function take_host_route(
 
   if (!body.ok) return body.response
 
+  let live = board
+
+  if (current !== undefined) {
+    const lookup = current()
+    if (lookup.kind !== 'board') return lookup_error(lookup)
+    live = lookup.board
+  }
+
   const fields = (body.value ?? {}) as Record<string, unknown>
   const { take, phrase, pieces, words, whole, ...rest } = fields
 
@@ -179,9 +205,9 @@ export async function take_host_route(
 
   // A listener started before it said whether it heard the whole is taken at its count.
   const of_whole = whole ?? true
-  const outcome = board.takes.heard(take, phrase as number, pieces as number, words, of_whole)
+  const outcome = live.takes.heard(take, phrase as number, pieces as number, words, of_whole)
 
-  if (outcome === 'kept') board.takes_words_keep()
+  if (outcome === 'kept') live.takes_words_keep()
 
   return settled(outcome)
 }

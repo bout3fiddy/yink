@@ -78,3 +78,59 @@ test('an agent take read never carries unapproved guest shapes', async () => {
     registry.close()
   }
 })
+
+test('a slow take piece does not overwrite a reopened board', async () => {
+  const { board_idle_close_ms } = await import('./board_registry')
+  const { whiteboard_route } = await import('./http_whiteboard')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    const created = registry.create('Talk board')
+    if (created.kind !== 'created') throw new Error('board create failed')
+    const id = created.session.id
+    const before = registry.board(id)
+    if (before.kind !== 'board') throw new Error('board open failed')
+    const piece = (takeId: string, n: number, closed: boolean) =>
+      JSON.stringify({
+        take: takeId,
+        page: 'page:page',
+        phrase: 1,
+        piece: n,
+        start_ms: 0,
+        end_ms: 1000,
+        ids: [],
+        closed,
+        audio: '',
+      })
+    const first = '11111111-2222-4333-8444-555555555555'
+    const second = '22222222-2222-4333-8444-555555555555'
+    expect(before.board.takes.piece(JSON.parse(piece(first, 0, false)))).toBe('kept')
+    const url = new URL(`http://127.0.0.1/api/whiteboard/take/piece?session=${id}`)
+    const body = piece(first, 1, true)
+    const request = new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+      body,
+    })
+    const pending = whiteboard_route(request, registry, id, '3'.repeat(64), true)
+    time.advance(board_idle_close_ms)
+    expect(registry.boards_close_idle()).toEqual([])
+    const reopened = registry.board(id)
+    if (reopened.kind !== 'board') throw new Error('board reopen failed')
+    expect(reopened.board).not.toBe(before.board)
+    expect(reopened.board.takes.piece(JSON.parse(piece(second, 0, true)))).toBe('kept')
+    await pending
+    registry.destroy()
+    const again = BoardRegistry.open(env)
+    try {
+      const after = again.board(id)
+      if (after.kind !== 'board') throw new Error('board reread failed')
+      expect(after.board.takes.view(second)).not.toBeNull()
+    } finally {
+      again.destroy()
+    }
+  } finally {
+    registry.destroy()
+  }
+})
