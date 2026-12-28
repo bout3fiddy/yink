@@ -882,6 +882,7 @@ class AgentHost {
   private engine_launch(
     resume: string | undefined,
     read: (message: Record<string, unknown>) => void,
+    live: () => boolean,
   ): Engine {
     const { agent, session } = this.place
     const system = host_system(
@@ -912,6 +913,7 @@ class AgentHost {
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read,
+      live,
     })
   }
 
@@ -922,10 +924,14 @@ class AgentHost {
     worker_ref = worker_open(this.grant, 'agent', agent_quiet_ms, (run) => {
       const use = started_once ? (this.thinker_resume() ?? resume) : resume
       started_once = true
-      const claude = this.engine_launch(use, (message) => {
-        if (!run.grant.live) return
-        this.claude_read(message)
-      })
+      const claude = this.engine_launch(
+        use,
+        (message) => {
+          if (!run.grant.live) return
+          this.claude_read(message)
+        },
+        () => run.grant.live,
+      )
       current = { engine: claude, run }
       if ('worker' in this.thinker && this.thinker.worker === worker_ref) {
         this.thinker.engine = claude
@@ -1163,6 +1169,7 @@ class AgentHost {
   private drawer_engine_launch(
     spare: boolean,
     read: (message: Record<string, unknown>) => void,
+    live: () => boolean,
   ): Engine {
     const { agent, session } = this.place
     const speaks = agent_speaks(agent)
@@ -1187,6 +1194,7 @@ class AgentHost {
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read,
+      live,
     })
     this.log(`${said} started in ${cwd}`)
     return engine
@@ -1200,13 +1208,17 @@ class AgentHost {
     let lane: Lane | null = null
     let worker_ref: Worker | null = null
     worker_ref = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
-      const engine = this.drawer_engine_launch(spare, (message) => {
-        if (!run.grant.live || lane === null) return
-        const failed = step_failed(message)
-        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
-        this.drawer_act(core.claude(message), lane)
-        this.lane_pace(lane, message.type !== 'system')
-      })
+      const engine = this.drawer_engine_launch(
+        spare,
+        (message) => {
+          if (!run.grant.live || lane === null) return
+          const failed = step_failed(message)
+          if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
+          this.drawer_act(core.claude(message), lane)
+          this.lane_pace(lane, message.type !== 'system')
+        },
+        () => run.grant.live,
+      )
       if (lane !== null) {
         lane.engine = engine
         lane.run = run
@@ -2559,9 +2571,12 @@ type EngineStart = {
   log_fd: number
   env: NodeJS.ProcessEnv
   read: (message: Record<string, unknown>) => void
+  live: () => boolean
 }
 
-function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: EngineStart): Engine {
+function engine_start({
+  argv, thread, agy, cwd, log, log_fd, env, read, live,
+}: EngineStart): Engine {
   const started_ms = performance.now()
   const child = spawn(argv[0]!, argv.slice(1), {
     cwd,
@@ -2574,7 +2589,7 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
     child.stdin?.write(`${line}\n`)
   }
 
-  if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log })
+  if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log, live })
 
   const exits = engine_exits(child, argv[0]!, log)
 
@@ -2727,15 +2742,17 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
 export function agy_engine(
   first: ChildProcess,
   agy: AgyBridge,
-  start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'>,
+  start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'> & {
+    live?: () => boolean
+  },
 ): Engine {
-  const { argv, cwd, log_fd, env, read, log } = start
+  const { argv, cwd, log_fd, env, read, log, live = () => true } = start
   const { finish, exits } = exits_latch()
   let child = first
   let started_ms = performance.now()
   let stopping = false
   const apply = (bridged: AgyBridged) => {
-    bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
+    if (live()) bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
     bridged.host.forEach(read)
   }
   const watch = (one: ChildProcess) => {
@@ -2747,7 +2764,7 @@ export function agy_engine(
     const one_ended = (code: number | null) => {
       const conversation = agy.conversation()
 
-      if (!stopping || conversation === null || one !== child) return finish(code)
+      if (!stopping || conversation === null || one !== child || !live()) return finish(code)
 
       stopping = false
       started_ms = performance.now()

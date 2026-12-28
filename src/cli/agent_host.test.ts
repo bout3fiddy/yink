@@ -1007,3 +1007,63 @@ test('a host leaving while the roster changes still removes its member', async (
     expect(fs.readdirSync(at('agents')).filter((name) => name.endsWith('.sleep'))).toEqual([])
   } finally { proxy?.stop(true); host.kill('SIGKILL') }
 }, 90_000)
+
+test('an engine whose host has ended is neither restarted nor written to', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  const { agy_engine } = await import('./agent_host')
+  const { AgyBridge } = await import('./agy_bridge')
+  const fake = () => {
+    const emitter = new EventEmitter()
+    const stdout = new PassThrough()
+    const stdin = new PassThrough()
+    const written: string[] = []
+    stdin.on('data', (chunk) => written.push(String(chunk)))
+    Object.assign(emitter, {
+      stdout, stdin, pid: 424242, exitCode: 0, signalCode: null, kill: () => true,
+    })
+    return { emitter, stdout, written }
+  }
+  const user = (uuid: string, text: string) =>
+    JSON.stringify({ type: 'user', uuid, message: { content: [{ type: 'text', text }] } })
+  const argv = [process.execPath, '-e', 'setInterval(() => {}, 1000)']
+  const options = (live: () => boolean) => ({
+    argv, cwd: process.cwd(), log_fd: 2, env: process.env,
+    read: () => {}, log: () => {}, live,
+  })
+  let live = true
+  const first = fake()
+  const gone: (number | null)[] = []
+  const bridge = new AgyBridge('x')
+  const engine = agy_engine(
+    first.emitter as unknown as Parameters<typeof agy_engine>[0],
+    bridge,
+    options(() => live),
+  )
+  engine.exits((code) => gone.push(code))
+  try {
+    first.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-1' })}\n`)
+    await Bun.sleep(20)
+    engine.write(user('u1', 'Hold the turn.'))
+    engine.write(JSON.stringify({ type: 'control_request', request_id: 'stop' }))
+    engine.write(user('u2', 'Do the second job.'))
+    live = false
+    first.emitter.emit('close', 0)
+    await Bun.sleep(20)
+    expect(engine.process as unknown as ReturnType<typeof fake>['emitter']).toBe(first.emitter)
+    expect(gone).toEqual([0])
+
+    const dead = fake()
+    const sleeping = agy_engine(
+      dead.emitter as unknown as Parameters<typeof agy_engine>[0],
+      new AgyBridge('x'),
+      options(() => false),
+    )
+    sleeping.write(user('u3', 'Said to an engine whose host has ended.'))
+    expect(dead.written).toEqual([])
+  } finally {
+    if (engine.process !== first.emitter && engine.process.pid !== undefined) {
+      try { process.kill(-engine.process.pid, 'SIGKILL') } catch {}
+    }
+  }
+})
