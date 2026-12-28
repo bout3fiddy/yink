@@ -1110,7 +1110,7 @@ function gate(
     return null
   }
 
-  if (!feature_closed(path_multiplayer, settings_home()) &&
+  if (relay === null && !feature_closed(path_multiplayer, settings_home()) &&
     guest_knock_allowed(request, url)) {
     return null
   }
@@ -1689,7 +1689,7 @@ function route_access(
   const mac = local && relay === null && key !== undefined && authorized(request, key)
   const paired = mac ? null : device_token(request, relay !== null, device_paired)
   const multiplayer = !feature_closed(path_multiplayer, settings_home())
-  const knock = multiplayer && guest_knock_allowed(request, url)
+  const knock = relay === null && multiplayer && guest_knock_allowed(request, url)
   const board = guest_board_from_request(request)
   const guest = multiplayer && !mac && paired === null && !knock
     ? guest_from_request(request, relay !== null, board)

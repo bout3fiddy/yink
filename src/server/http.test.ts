@@ -719,3 +719,58 @@ test('unmatched guest codes open no board page to a machine from away', async ()
   expect(named.status).toBe(200)
   expect(await named.text()).toContain('<title>Board</title>')
 })
+
+test('a stranger through the handshake server finds no guest invite or knock route', async () => {
+  const { device_cookie, headers_crossing } = await import('../shared/relay_frames')
+  const { guests_store } = await import('./http_guest_gate')
+  const handshake = 'https://handshake.test'
+  const relay = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    static_files: static_files_load(directory),
+    pairing: pairing_create('test.local', 5173),
+    relay_origin: handshake,
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const crossing = (...entries: [string, string][]) => {
+    const headers = new Headers()
+    for (const [name, value] of headers_crossing(entries)) headers.append(name, value)
+    return headers
+  }
+  const dummy: [string, string] = ['cookie', `${device_cookie}=${'00'.repeat(32)}`]
+  try {
+    const at = `http://127.0.0.1:${relay.port}`
+    const invite = guests_store().invite_create(board_default_id)
+    const info = await fetch(`${at}/api/multiplayer/invite-info?code=${invite.code}`, {
+      headers: crossing(dummy, ['origin', handshake]),
+    })
+    expect(info.status).toBe(403)
+    await info.arrayBuffer()
+
+    const body = JSON.stringify({ code: invite.code, name: 'Mallory' })
+    const knock = await fetch(`${at}/api/multiplayer/knock`, {
+      method: 'POST',
+      headers: crossing(dummy, ['origin', handshake], ['content-type', 'application/json']),
+      body,
+    })
+    expect(knock.status).toBe(403)
+    await knock.arrayBuffer()
+
+    const page = await fetch(
+      `${at}/s/${board_default_id}?guest=${invite.code}`,
+      { headers: crossing(dummy) },
+    )
+    expect(page.status).toBe(403)
+    await page.arrayBuffer()
+    expect(guests_store().invite_board(invite.code)).not.toBeNull()
+
+    const here = await fetch(`${origin}/api/multiplayer/invite-info?code=${invite.code}`)
+    expect(here.status).toBe(200)
+    expect(await here.json()).toMatchObject({ board: board_default_id })
+  } finally {
+    await relay.stop(true)
+  }
+})
