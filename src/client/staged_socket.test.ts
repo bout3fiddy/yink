@@ -712,3 +712,31 @@ test('a hurried staged opening stays connected while batches arrive, and restart
     staged.close()
   }
 })
+
+test('a page that cannot take the whole drawing asks for it again', async () => {
+  const world = opened()
+  const { page } = world
+  world.finish()
+  page.drop()
+  const refused = createShapeId('refused')
+  let thrown = false
+  page.store.sideEffects.registerBeforeCreateHandler('shape', (shape, source) => {
+    if (thrown || source !== 'remote' || shape.id !== refused) return shape
+    thrown = true
+    throw new Error('this build will not take that shape')
+  })
+  await world.room.updateStore((store) => store.put(made(refused, index_of(cards_count))))
+  page.connect()
+  const asked = page.sent.filter((message) => message.type === 'connect').at(-1)!
+  asked.lastServerClock = -1
+  page.to_server = page.sent.slice(-1).map((message) => JSON.stringify(message))
+  try {
+    world.settle()
+  } catch {
+  }
+  expect(page.restarts).toBeGreaterThan(0)
+  page.drop()
+  page.connect()
+  world.settle()
+  expect(world.page_documents()).toEqual(world.documents())
+})

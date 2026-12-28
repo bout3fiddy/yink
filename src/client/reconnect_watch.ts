@@ -77,7 +77,17 @@ export function reconnect_watch(
   const watch = new Watch(socket, visible, after)
   const send = socket.sendMessage
   const restart = socket.restart
+  const listen = socket.onReceiveMessage
   let unanswered = 0
+  socket.onReceiveMessage = (listener) =>
+    listen.call(socket, (...args: Parameters<typeof listener>) => {
+      try {
+        listener(...args)
+      } catch (error) {
+        if (socket.connectionStatus === 'online') socket.restart()
+        throw error
+      }
+    })
   socket.sendMessage = ((message: { type?: unknown }) => {
     if (message.type === 'ping' && socket.connectionStatus === 'online') {
       if (unanswered >= pings_unanswered_max) {
@@ -106,6 +116,7 @@ export function reconnect_watch(
     () => {
       socket.sendMessage = send
       socket.restart = restart
+      socket.onReceiveMessage = listen
       watch.disarm()
     },
   ]

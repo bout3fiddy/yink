@@ -282,3 +282,38 @@ test('visibility and online events share one wake probe and its original deadlin
   expect(state.restarts).toBe(1)
   stop()
 })
+
+test('a listener that throws leaves the connection to be made again', () => {
+  const status_listeners = new Set<(event: { status: 'online' | 'offline' }) => void>()
+  const hearers = new Set<() => void>()
+  let status: 'online' | 'offline' = 'online'
+  let restarts = 0
+  const socket: Watched = {
+    get connectionStatus() {
+      return status
+    },
+    onStatusChange(listener) {
+      status_listeners.add(listener)
+      return () => void status_listeners.delete(listener)
+    },
+    onReceiveMessage(listener) {
+      hearers.add(listener)
+      return () => void hearers.delete(listener)
+    },
+    sendMessage: () => {},
+    restart() {
+      restarts += 1
+      status = 'offline'
+      for (const listener of status_listeners) listener({ status })
+    },
+  }
+  const stop = reconnect_watch(socket, () => true, () => () => {}, () => () => {})
+  socket.onReceiveMessage(() => {
+    throw new Error('the page cannot take this record')
+  })
+  expect(() => hearers.forEach((listener) => listener())).toThrow(
+    'the page cannot take this record',
+  )
+  expect(restarts).toBeGreaterThan(0)
+  stop()
+})

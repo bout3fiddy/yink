@@ -185,7 +185,7 @@ export class StagedSocket implements Socket {
     try {
       for (const listener of [...this.listeners]) listener(message)
     } catch (error) {
-      if (this.partial && this.visit === visit) this.restart()
+      if (this.visit === visit) this.restart()
       throw error
     }
 
