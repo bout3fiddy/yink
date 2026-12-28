@@ -188,11 +188,14 @@ function displaced_save(
   }
 }
 
+const draft_chat_key = (session: string, chat: string | undefined) =>
+  chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
+
 function draft_waiting(
   session: string,
   chat: string | undefined,
 ): { pending: Send; aside: true | undefined } | null {
-  const key = chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
+  const key = draft_chat_key(session, chat)
 
   try {
     const raw = stores.local.getItem(key)
@@ -237,8 +240,37 @@ function draft_cleared(session: string, chat: string | undefined, draft: Draft):
   return { ...draft, pending: null, aside: undefined }
 }
 
-// Strict: throws where the device cannot keep it.
+const slot_store_tries_max = 8
+
+type StoreLook = { draft: string | null; settled: string | null; displaced: string | null }
+
+function store_look(session: string, chat: string | undefined): StoreLook {
+  try {
+    return {
+      draft: stores.local.getItem(draft_chat_key(session, chat)),
+      settled: stores.local.getItem(settled_key(session, chat ?? '')),
+      displaced: stores.local.getItem(displaced_key(session, chat ?? '')),
+    }
+  } catch {
+    return { draft: null, settled: null, displaced: null }
+  }
+}
+
+function store_look_same(one: StoreLook, two: StoreLook): boolean {
+  return one.draft === two.draft && one.settled === two.settled && one.displaced === two.displaced
+}
+
+// Strict: throws where the device cannot keep it. Another tab may save the same chat between
+// this store's read and its write: it reads again and decides anew, bounded.
 export function slot_store(slot: Slot, draft: Draft): void {
+  for (let turn = 0; turn < slot_store_tries_max; turn += 1) {
+    const looked = store_look(slot.session, slot.chat)
+    if (slot_store_once(slot, draft, looked)) return
+  }
+  throw Error('this chat kept changing while its draft was saved')
+}
+
+function slot_store_once(slot: Slot, draft: Draft, looked: StoreLook): boolean {
   const chat = slot.chat ?? ''
   const pending = draft.pending
   const waiting_draft = draft_waiting(slot.session, slot.chat)
@@ -268,6 +300,8 @@ export function slot_store(slot: Slot, draft: Draft): void {
     slot.view.draft.pending?.request_id === waiting?.request_id
   let displaced = displaced_list(slot.session, chat)
 
+  if (!store_look_same(looked, store_look(slot.session, slot.chat))) return false
+
   if (fresh && pending !== null && waiting !== null) {
     displaced = displaced.filter(
       (entry) =>
@@ -294,11 +328,9 @@ export function slot_store(slot: Slot, draft: Draft): void {
   }
 
   if (settling && waiting !== null) {
-    displaced = displaced.filter((entry) => entry.send.request_id !== waiting.request_id)
-    let restored = displaced.pop()
-    while (restored !== undefined && settled.includes(restored.send.request_id))
-      restored = displaced.pop()
-    kept = { ...kept, pending: restored?.send ?? null, aside: restored?.aside }
+    const taken = displaced_take(displaced, waiting.request_id, settled)
+    displaced = taken.displaced
+    kept = { ...kept, pending: taken.restored?.send ?? null, aside: taken.restored?.aside }
   }
 
   if (slot.chat === undefined) draft_save(slot.session, stores, kept)
@@ -306,6 +338,20 @@ export function slot_store(slot: Slot, draft: Draft): void {
 
   if (settling && waiting !== null) settled_keep(slot.session, chat, waiting.request_id)
   if (own !== null || settling) displaced_save(slot.session, chat, displaced, false)
+  return true
+}
+
+function displaced_take(
+  list: readonly Displaced[],
+  request_id: string,
+  settled: readonly string[],
+): { displaced: Displaced[]; restored: Displaced | undefined } {
+  const displaced = list.filter((entry) => entry.send.request_id !== request_id)
+  let restored = displaced.pop()
+  while (restored !== undefined && settled.includes(restored.send.request_id)) {
+    restored = displaced.pop()
+  }
+  return { displaced, restored }
 }
 
 // Lenient: a change is kept for this visit even when the device cannot save it. What else it

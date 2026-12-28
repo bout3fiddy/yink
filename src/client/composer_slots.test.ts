@@ -657,3 +657,34 @@ test('a remote draft replacing local typing supersedes its waiting draft', async
     Reflect.deleteProperty(globalThis, 'document')
   }
 })
+
+test('a new request from another tab survives an older request settling', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const settler = await load('fresh-settle-settler')
+  const sender = await load('fresh-settle-sender')
+  const old = send_prepare('older request')
+  const fresh = send_prepare('new request from the other tab')
+  const settled_slot = settler.slot_get(session, moss.id)
+  settler.slot_keep(settled_slot, { ...draft_empty, pending: old, chat: moss.id })
+  const sender_slot = sender.slot_get(session, moss.id)
+  const settled_name = `tldraw-sync.settled.${session}.${moss.id}`
+  const get = storage.getItem
+  let once = true
+  storage.getItem = (name: string) => {
+    const value = get(name)
+    if (once && name === settled_name) {
+      once = false
+      sender.slot_store(sender_slot, { ...draft_empty, pending: fresh, chat: moss.id })
+      sender.slot_set(sender_slot, { draft: { ...draft_empty, pending: fresh, chat: moss.id } })
+    }
+    return value
+  }
+  try {
+    settler.slot_keep(settled_slot, { ...draft_empty, text: 'settled', chat: moss.id })
+  } finally {
+    storage.getItem = get
+  }
+  const reloaded = await load('fresh-settle-reloaded')
+  expect(reloaded.slot_get(session, moss.id).view.draft.pending).toEqual(fresh)
+})
