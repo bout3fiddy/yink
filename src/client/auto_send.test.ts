@@ -1109,3 +1109,53 @@ test('a take keeps to the chat it was recorded in, not one shown meanwhile', asy
     auto.dispose()
   }
 })
+
+test('a message linger belongs only to its own chat', async () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  let heard: Heard | null = { quiet: 2, speaking: false, done: 0.9, words: 'said' }
+  const closes: string[] = []
+  const microphone = (name: string) => ({
+    send: () => {}, restart: () => {}, close: () => closes.push(name),
+    keep: async () => false,
+  })
+  const auto = new AutoSend('default', null, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const chat = (chat_id: string, lane: string) => ({
+    free: true, agents: [], lane, voice: null, chat_id, aside: went_aside,
+  })
+  const tick = async (at: number) => { now = at; judge!(); await microtasks_drain() }
+  try {
+    auto.chat = chat('chat-moss', 'Moss')
+    auto.microphone = microphone('moss')
+    await tick(1000)
+    auto.chat = chat('chat-pip', 'Pip')
+    auto.microphone = microphone('pip')
+    heard = null
+    await tick(1500)
+    await tick(3600)
+    expect(closes).toEqual([])
+
+    auto.chat = chat('chat-moss', 'Moss')
+    auto.microphone = microphone('moss-again')
+    await tick(4000)
+    await tick(6100)
+    expect(closes).toEqual([])
+
+    heard = { quiet: 2, speaking: false, done: 0.9, words: 'said' }
+    auto.microphone = microphone('moss-message')
+    await tick(7000)
+    auto.chat = chat('chat-moss', 'Fern')
+    auto.microphone = microphone('moss-lane')
+    heard = null
+    await tick(7500)
+    await tick(9600)
+    expect(closes).toEqual(['moss-lane'])
+  } finally {
+    auto.dispose()
+  }
+})

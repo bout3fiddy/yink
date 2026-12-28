@@ -94,6 +94,11 @@ export type ChatMicrophone = {
   readonly keep: () => Promise<boolean | string>
 }
 
+type Linger = {
+  readonly seconds: number
+  readonly chat_id: string | null
+}
+
 // A chat's recording put away as a take began, with what was drawn for it: it goes before the
 // take. `kept_ms` is when its chat had it.
 type Owed = {
@@ -136,7 +141,7 @@ export class AutoSend {
   private sending = false
 
   // After a message went: how long the microphone waits for more before it closes.
-  private lingers: number | null = null
+  private lingers: Linger | null = null
   private sent_ms = 0
   // The takes held at the last look. Takes stopped by hand are held besides them and go by
   // themselves, in turn.
@@ -272,6 +277,7 @@ export class AutoSend {
       this.stop_seen(board.take, phase, chat)
       this.one_recording(board.take, microphone, chat)
     }
+    if (this.lingers !== null && !chat_same(this.lingers.chat_id, chat)) this.lingers = null
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting' || page_hidden()) return
 
@@ -322,7 +328,7 @@ export class AutoSend {
       if (sig.aborted || !this.active) return
 
       this.forget(sent, microphone !== null && said && !(board && phase === 'running'))
-      this.lingers = talking && on ? lingers : null
+      this.lingers = talking && on ? { seconds: lingers, chat_id: chat.chat_id ?? null } : null
       this.sent_ms = this.host.elapsed_ms()
     } finally {
       this.sending = false
@@ -357,9 +363,11 @@ export class AutoSend {
   // Nothing has followed the last message for as long as it was given: the microphone closes.
   // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
   private lingered(heard: Heard | null, now: number): boolean {
+    const linger = this.lingers
+    if (linger === null) return false
     const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
     const still = this.ink.size === 0 && (heard === null || !voiced(heard))
-    return this.lingers !== null && still && idle >= this.lingers
+    return still && idle >= linger.seconds
   }
 
   // Whether the microphone was closed: away longer than a new recording takes to begin. One asked
