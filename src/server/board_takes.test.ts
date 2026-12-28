@@ -428,3 +428,32 @@ test('a guest take does not replace a take another sender keeps', () => {
   expect(takes.view(id(9))).not.toBeNull()
   expect(takes.view(id(3))).not.toBeNull()
 })
+
+test('a guest recording sound cannot settle a phrase another sender waits to hear', () => {
+  const { open } = board()
+  const takes = open()
+  const guest = 'a'.repeat(32)
+  const audio = sound(piece_bytes_max).toString('base64')
+
+  // A listener came to hear before the words were said, and stays while the guest records.
+  expect(takes.hear_next()).toBeNull()
+  expect(takes.piece(piece(1, 0, { closed: true }))).toBe('kept')
+  expect(takes.hear_next()).toMatchObject({ take: id(1), whole: true })
+
+  // The guest fills the board's waiting sound with its own take, just within the bound.
+  for (let n = 1; n <= 21; n += 1) {
+    expect(takes.piece(piece(n, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
+  }
+
+  // One piece more goes over: only the guest's own oldest sound gives way for it.
+  expect(takes.piece(piece(22, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
+  expect(takes.view(id(2))!.phrases[0]!.state).toBe('unheard')
+  expect(takes.view(id(1))!.phrases[0]!.state).toBe('closed')
+
+  // The waiting words are still there for the listener to keep.
+  expect(takes.heard(id(1), 1, 1, 'so the request comes in', true)).toBe('kept')
+  expect(takes.view(id(1))!.phrases[0]).toMatchObject({
+    state: 'heard',
+    text: 'so the request comes in',
+  })
+})

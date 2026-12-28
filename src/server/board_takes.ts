@@ -185,15 +185,18 @@ function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: 
   return grown
 }
 
-// The takes with no more sound waiting than the board keeps: the oldest waiting phrases are
-// settled unheard, and one still being said goes on without its sound.
-function backlog_trimmed(takes: readonly TakeKept[]): TakeKept[] {
+// The takes with no more sound waiting than the board keeps: the oldest waiting phrases of the
+// sender itself are settled unheard, and one still being said goes on without its sound. Sound
+// another sender is waiting to hear is never let go; a guest whose own sound cannot bring the
+// board back within its bound keeps none of the piece it just sent.
+function backlog_trimmed(takes: readonly TakeKept[], guest_id: string | null): TakeKept[] | null {
   let over = takes.flatMap((t) => t.phrases).reduce((sum, p) => sum + kept_bytes(p), 0)
   over -= Math.ceil(take_backlog_bytes_max / 3) * 4
   assert(takes.length <= takes_kept_max + 1, 'the takes are bounded')
   const trimmed = takes.map((take) => {
+    const own = guest_id === null || take.guest_id === guest_id
     const phrases = take.phrases.map((phrase): Kept => {
-      if (over <= 0 || phrase.audio.length === 0) return phrase
+      if (over <= 0 || !own || phrase.audio.length === 0) return phrase
 
       over -= kept_bytes(phrase)
       const state = phrase.state === 'closed' ? 'unheard' : phrase.state
@@ -201,6 +204,7 @@ function backlog_trimmed(takes: readonly TakeKept[]): TakeKept[] {
     })
     return { ...take, phrases }
   })
+  if (guest_id !== null && over > 0) return null
   assert(over <= 0, 'the sound still waiting fits its bound')
   return trimmed
 }
@@ -409,7 +413,9 @@ export class BoardTakes {
     const others = at < 0 ? takes.filter((_, i) => i !== evict).slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
-    this.commit(backlog_trimmed(next), { id: value.take, elapsed_ms: this.time.elapsed_ms() })
+    const trimmed = backlog_trimmed(next, guest_id)
+    if (trimmed === null) return 'full'
+    this.commit(trimmed, { id: value.take, elapsed_ms: this.time.elapsed_ms() })
     return 'kept'
   }
 
