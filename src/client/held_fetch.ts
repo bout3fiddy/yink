@@ -17,6 +17,7 @@ import {
   path_held,
   type HeldSaid,
 } from '../shared/held'
+import { time_real } from '../shared/time'
 import { on_return } from './reconnect_watch'
 import { poll_fetch } from './poll_fetch'
 
@@ -443,7 +444,7 @@ function held_page(): HeldSocket | null {
       href,
       connect: (href) => new WebSocket(href),
       plain: poll_fetch,
-      now_ms: () => Date.now(),
+      now_ms: () => time_real.elapsed_ms(),
     },
     reads,
   )

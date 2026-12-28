@@ -482,3 +482,73 @@ test('a pinned chat keeps chat and status reads across switches; Home stops unpi
   from_home.resolve(Response.json({ stale: true }))
   await expect(leaving_home).rejects.toMatchObject({ name: 'AbortError' })
 })
+
+test('the held connection keeps its backoff through wall steps and machine sleep', async () => {
+  const keys = ['window', 'document', 'WebSocket', 'performance', 'fetch'] as const
+  const saved: Record<string, PropertyDescriptor | undefined> = Object.fromEntries(
+    keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const),
+  )
+  const wires: Wire[] = []
+  const today = Date.now()
+  const before_now = Date.now
+  const before_perf = performance.now.bind(performance)
+  let shift = 11 * 60_000
+  let stopped: number | null = null
+  let now = 5_000_000_000
+  Date.now = () => now
+  const stub = function () {
+    const wire = new Wire()
+    wires.push(wire)
+    queueMicrotask(() => wire.open())
+    return wire
+  } as unknown as typeof WebSocket
+  const listen = { addEventListener: () => undefined, removeEventListener: () => undefined }
+  const stubs: Record<string, unknown> = {
+    window: { ...listen, location: { protocol: 'http:', host: '127.0.0.1:7357' } },
+    document: { ...listen, hidden: false },
+    performance: { now: () => (stopped ?? before_perf()) + shift },
+    WebSocket: stub,
+    fetch: async () => Response.json({ plain: true }),
+  }
+  for (const [key, value] of Object.entries(stubs)) {
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+  }
+  try {
+    const first = held_fetch(chat)
+    const old = wires[0]!
+    await old.first.promise
+    expect(wires).toHaveLength(1)
+    const ask = old.said.at(-1)
+    if (ask === null || ask === undefined || !('ask' in ask)) throw new Error('the read was asked')
+    old.answer(ask.ask, 200, '{}')
+    expect((await first).status).toBe(200)
+    now += 60_000
+    old.end()
+    const second = held_fetch(chat)
+    expect(wires).toHaveLength(1)
+    expect((await second).status).toBe(200)
+    for (const step of [2 * 60 * 60_000, -3 * 60 * 60_000]) {
+      now += step
+      const next = held_fetch(chat)
+      expect(wires).toHaveLength(1)
+      expect((await next).status).toBe(200)
+    }
+    stopped = before_perf()
+    now = today + 30 * 60_000
+    void held_fetch(chat)
+    expect(wires).toHaveLength(2)
+    const closing = wires[1]!
+    await closing.first.promise
+    const last_ask = closing.said.at(-1)
+    if (last_ask === undefined || !('ask' in last_ask)) throw new Error('the read was asked')
+    closing.answer(last_ask.ask, 200, '{}')
+    now += 6_000
+    closing.end()
+  } finally {
+    Date.now = before_now
+    for (const [key, prior] of Object.entries(saved)) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})
