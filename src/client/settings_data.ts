@@ -33,7 +33,7 @@ export type Device = {
 export type PairCode = { readonly code: string; readonly until_ms: number }
 export type ReadResult<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly code: string | null }
+  | { readonly ok: false; readonly code: string | null; readonly message?: string | null }
 
 export const asks_words: Readonly<Record<Asks, string>> = {
   ask: 'Asks first',
@@ -55,8 +55,12 @@ async function read(path: string, gone: AbortSignal): Promise<ReadResult<unknown
     const signal = signal_within(request_timeout_ms, gone)
     const response = await fetch(path, { cache: 'no-store', signal })
     if (!response.ok) {
-      reply_unused(response)
-      return { ok: false, code: response.status === 403 ? 'unpaired' : null }
+      const said = (await response.json().catch(() => null)) as { message?: unknown } | null
+      return {
+        ok: false,
+        code: response.status === 403 ? 'unpaired' : null,
+        message: typeof said?.message === 'string' ? said.message : null,
+      }
     }
     if (signal.aborted) {
       reply_unused(response)
@@ -128,14 +132,22 @@ export async function devices_read(gone: AbortSignal): Promise<ReadResult<readon
     : { ok: false, code: null }
 }
 
+export type BoardPromptUnread = { readonly code: string | null; readonly message: string }
+
+const board_prompt_unread_words = "The board's prompt could not be read. Check the computer."
+
+function unread(code: string | null, message: string | null): BoardPromptUnread {
+  return { code, message: message ?? board_prompt_unread_words }
+}
+
 export async function board_prompt_read(
   session: string, gone: AbortSignal,
-): Promise<string | null> {
+): Promise<string | BoardPromptUnread> {
   const address = `/api/board/prompt?session=${encodeURIComponent(session)}`
   const result = await read(address, gone)
-  if (!result.ok) return null
+  if (!result.ok) return unread(result.code ?? null, result.message ?? null)
   const value = result.value as { text?: unknown } | null
-  return typeof value?.text === 'string' ? value.text : null
+  return typeof value?.text === 'string' ? value.text : unread(null, null)
 }
 
 // `base` is what was read: the Mac refuses the write if an agent has changed the words since.

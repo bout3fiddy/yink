@@ -5,7 +5,10 @@
 
 import { useId, useState } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { board_prompt_length_max, board_prompt_read, board_prompt_write } from './settings_data'
+import {
+  board_prompt_length_max, board_prompt_read, board_prompt_write,
+  type BoardPromptUnread,
+} from './settings_data'
 import { use_visit } from './visit'
 import { Button } from './button'
 import { use_dialog } from './confirm_delete'
@@ -17,17 +20,31 @@ type Props = { session: BoardSession; onClose: () => void }
 
 export function BoardPrompt({ session, onClose }: Props) {
   const [kept, kept_set] = useState<string | null>(null)
+  const [unread, unread_set] = useState<BoardPromptUnread | null>(null)
+  const [asked, asked_set] = useState(0)
   const id = useId()
   const { dialog, leave } = use_dialog(onClose, false)
   use_visit((gone) => {
-    void board_prompt_read(session.id, gone).then((text) => {
-      if (!gone.aborted) kept_set(text ?? '')
+    void board_prompt_read(session.id, gone).then((read) => {
+      if (gone.aborted) return
+      if (typeof read === 'string') {
+        kept_set(read)
+        unread_set(null)
+      } else unread_set(read)
     })
-  }, [session.id])
+  }, [session.id, asked])
   return (
     <dialog className="rail__confirm board-prompt" aria-labelledby={id} {...dialog}>
       <h3 id={id}>{board_label(session)}</h3>
       <Grow>
+        {unread !== null && (
+          <div>
+            <p className="settings__refusal" role="alert">{unread.message}</p>
+            <Button kind="action" onClick={() => asked_set((count) => count + 1)}>
+              Retry
+            </Button>
+          </div>
+        )}
         {kept !== null && (
           <KeptField
             label="Board prompt"
