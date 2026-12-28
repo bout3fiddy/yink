@@ -273,7 +273,6 @@ export class BoardTakes {
   // recorded until its page sends again.
   private readonly pieced_ms = new Map<string, number>()
   private readonly dropped = new Map<string, number>()
-  private dropped_until = Number.NEGATIVE_INFINITY
   private rev: number
 
   constructor(
@@ -342,7 +341,7 @@ export class BoardTakes {
     assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
     const now = this.time.elapsed_ms()
     this.expire_dropped(now)
-    return this.dropped.has(id) || now <= this.dropped_until
+    return this.dropped.has(id)
   }
 
   private retire(id: string): void {
@@ -353,7 +352,10 @@ export class BoardTakes {
     if (this.dropped.delete(id) || this.dropped.size < takes_dropped_max) {
       this.dropped.set(id, now)
     } else {
-      this.dropped_until = Math.max(this.dropped_until, now + takes_dropped_ms)
+      const oldest = this.dropped.keys().next().value
+      assert(typeof oldest === 'string', 'a full list has a first id to release')
+      this.dropped.delete(oldest)
+      this.dropped.set(id, now)
     }
   }
 

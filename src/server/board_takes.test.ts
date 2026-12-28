@@ -386,3 +386,24 @@ test('a lasso snapshot replaces the last, survives retry and reads back after re
   expect(open().read(id(1))!.phrases[0]!.lasso).toEqual(lasso)
   expect(open().view(id(1))!.phrases[0]!.lasso).toEqual(lasso)
 })
+
+test('a long list of thrown-away takes never closes a new take', () => {
+  const { open } = board()
+  const takes = open()
+  const fresh = (n: number) => piece(1, 0, { take: id(n), audio: '', closed: true })
+
+  for (let n = 1000; n <= 1255; n += 1) expect(takes.drop(id(n))).toBe('kept')
+  expect(takes.piece(fresh(900))).toBe('kept')
+
+  expect(takes.drop(id(1256))).toBe('kept')
+  expect(takes.piece(fresh(901))).toBe('kept')
+
+  for (let n = 2000; n <= 2256; n += 1) {
+    expect(takes.piece(fresh(n))).toBe('kept')
+    expect(takes.drop(id(n))).toBe('kept')
+  }
+
+  expect(takes.piece(fresh(902))).toBe('kept')
+  expect(takes.drop(id(2500))).toBe('kept')
+  expect(takes.piece(fresh(2500))).toBe('gone')
+})
