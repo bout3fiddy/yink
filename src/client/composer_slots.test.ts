@@ -586,3 +586,74 @@ test('migrated chat words reach other devices through follow', async () => {
     Reflect.deleteProperty(globalThis, 'document')
   }
 })
+
+test('a remote draft replacing local typing supersedes its waiting draft', async () => {
+  const { follow_apply, follow_draft_key, follow_empty } = await import('../shared/follow_state')
+  const { follow_hub } = await import('./follow_client')
+  const hub = follow_hub as any
+  const held = [hub.state, new Map(hub.applied_draft_seq), hub.applied_place_seq] as const
+  const fetch_before = globalThis.fetch
+  const page = globalThis.window
+  const document = Object.assign(new EventTarget(), { hidden: false })
+  const window = Object.assign(new EventTarget(), {
+    document, localStorage: storage, sessionStorage: storage,
+    location: { protocol: 'https:', host: 'board.example' }, setTimeout, clearTimeout,
+  })
+  let server = follow_empty()
+  let first = true
+  let blocked: ReturnType<typeof Promise.withResolvers<Response>> | null = null
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  globalThis.fetch = Object.assign(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const applied = follow_apply(server, JSON.parse(String(init.body)))
+      if (applied.changed) server = applied.state
+      return Response.json({ state: server })
+    }
+    if (first) {
+      first = false
+      return Response.json(server)
+    }
+    blocked = Promise.withResolvers<Response>()
+    return blocked.promise
+  }, { preconnect: fetch_before.preconnect }) as typeof fetch
+  const until = async (done: () => boolean) => {
+    for (let turn = 0; turn < 200 && !done(); turn += 1) await Bun.sleep(2)
+  }
+  let stop: (() => void) | null = null
+  try {
+    stop = follow_hub.on_draft(({ board, chat, text }, initial) => {
+      draft_remote_apply(board, chat, text, initial)
+    })
+    hub.state = null
+    hub.applied_draft_seq.clear()
+    hub.applied_place_seq = 0
+    follow_hub.enable(true)
+    await until(() => follow_hub.latest() !== null)
+    const slot = slot_get(session, undefined)
+    slot_keep(slot, { ...draft_empty, text: 'local words' })
+    await until(() => blocked !== null)
+    server = follow_apply(server, {
+      kind: 'draft', board: session, text: 'remote words', writer: 'tab_other_writer',
+    }).state
+    blocked!.resolve(Response.json(server))
+    await until(() => slot.view.draft.text === 'remote words')
+    expect(slot.view.draft.text).toBe('remote words')
+    await Bun.sleep(260)
+    expect(server.drafts[follow_draft_key(session)]?.text).toBe('remote words')
+
+    slot_keep(slot, { ...slot.view.draft, text: 'typed after' })
+    await until(() => server.drafts[follow_draft_key(session)]?.text === 'typed after')
+    expect(server.drafts[follow_draft_key(session)]?.text).toBe('typed after')
+  } finally {
+    stop?.()
+    follow_hub.enable(false)
+    await until(() => hub.writing === null)
+    hub.state = held[0]
+    hub.applied_draft_seq = held[1]
+    hub.applied_place_seq = held[2]
+    globalThis.fetch = fetch_before
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+    Reflect.deleteProperty(globalThis, 'document')
+  }
+})

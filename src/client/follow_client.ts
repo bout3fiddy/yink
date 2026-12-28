@@ -346,6 +346,21 @@ export class FollowHub {
     this.drafts.set(key, { timer, patch })
   }
 
+  cancel_draft(board: string, chat: string | null | undefined): void {
+    const key = follow_draft_key(board, chat)
+    const pending = this.drafts.get(key)
+    if (pending) window.clearTimeout(pending.timer)
+    this.drafts.delete(key)
+    this.failed_drafts.delete(key)
+    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
+      const item = this.queue[index]
+      if (item === undefined) continue
+      if (item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key) {
+        this.queue.splice(index, 1)
+      }
+    }
+  }
+
   private stop(): void {
     const watch = this.watch
     if (!watch) return

@@ -417,8 +417,12 @@ export function draft_remote_apply(
 
   if (text.length > draft_length_max || (chat !== null && !member_label_valid(chat))) return
 
-  slot_update(session, chat ?? undefined, (draft, phase) =>
-    phase !== 'editing' || draft.text === text ? null : { ...draft, text }, false)
+  const slot = slot_get(session, chat ?? undefined)
+  if (slot_phase(slot) === 'editing' && slot.view.draft.text !== text) {
+    follow_hub.cancel_draft(session, chat)
+    slot_keep(slot, { ...slot.view.draft, text }, {}, false)
+  }
+  slot_release(slot)
 }
 
 // Where each part of the board's one draft belongs, as a page kept it before each chat kept its
