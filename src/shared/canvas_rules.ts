@@ -13,7 +13,7 @@ import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video
 import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
 import { record_ink_problem } from './ink_points'
-import { scene_placeholder_pattern } from './native_scene'
+import { scene_minted_pattern, scene_placeholder_pattern } from './native_scene'
 import { pages_max } from './page_name'
 import {
   guest_shape_id_pattern,
@@ -229,7 +229,10 @@ function holds_proto_key(value: unknown): boolean {
 function reserved(id: unknown): boolean {
   assert(typeof id === 'string' || id === undefined || id === null, 'a record id is a string')
   assert(scene_placeholder_pattern instanceof RegExp, 'placeholder ids have a pattern')
-  return typeof id === 'string' && scene_placeholder_pattern.test(id)
+  return (
+    typeof id === 'string' &&
+    (scene_placeholder_pattern.test(id) || scene_minted_pattern.test(id))
+  )
 }
 
 function canvas_records_full(context: RecordAuthContext): boolean {

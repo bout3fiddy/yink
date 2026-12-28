@@ -248,7 +248,7 @@ export function revision_edit_plan(
   }
 
   const filled = edit_filled(view, request, defaults ?? null)
-  const minted = ids_mint(journal, filled.adds)
+  const { minted, id_sequence_next } = ids_mint(journal, view, filled.adds)
   const mapping = new Map(minted.map((pair) => [pair.placeholder, pair.id]))
   const adds = filled.adds.map((record) => references_rewrite(record, mapping))
   const updates = filled.updates.map((update) => ({
@@ -289,7 +289,7 @@ export function revision_edit_plan(
     updates.map((update) => update.record),
   )
   const meta = { request_id, request_hash: hash, reverts: null, author }
-  return plan_build(journal, checking, changes, { ...meta, minted })
+  return plan_build(journal, checking, changes, { ...meta, minted, id_sequence_next })
 }
 
 export function revision_revert_plan(
@@ -335,7 +335,11 @@ export function revision_revert_plan(
     after: change.before,
   }))
   const meta = { request_id: null, request_hash: null, reverts: target.sequence }
-  return plan_build(journal, checking, changes, { ...meta, minted: [] })
+  return plan_build(journal, checking, changes, {
+    ...meta,
+    minted: [],
+    id_sequence_next: journal.id_sequence_next,
+  })
 }
 
 function journal_live_edits(
@@ -477,15 +481,26 @@ function refused(checking: Checking): RevisionPlanOutcome {
   }
 }
 
-function ids_mint(journal: RevisionJournal, adds: readonly SceneRecord[]): RevisionMinted[] {
+function ids_mint(
+  journal: RevisionJournal,
+  view: RoomView,
+  adds: readonly SceneRecord[],
+): { minted: RevisionMinted[]; id_sequence_next: number } {
   assert(adds.length <= scene_operations_max, 'adds are bounded')
-
-  const minted = adds.map((record, index) => ({
-    placeholder: record.id,
-    id: `${record.typeName}:edit-${journal.id_namespace}-${journal.id_sequence_next + index}`,
-  }))
+  let next = journal.id_sequence_next
+  const occupied = (id: string) => view.documents.has(id) || view.tombstones.has(id)
+  const minted = adds.map((record) => {
+    let id = `${record.typeName}:edit-${journal.id_namespace}-${next}`
+    while (occupied(id)) {
+      next += 1
+      id = `${record.typeName}:edit-${journal.id_namespace}-${next}`
+    }
+    next += 1
+    return { placeholder: record.id, id }
+  })
   assert(minted.length === adds.length, 'every add gets one id')
-  return minted
+  assert(Number.isSafeInteger(next), 'minted ids stay exact')
+  return { minted, id_sequence_next: next }
 }
 
 function references_rewrite(
@@ -986,6 +1001,7 @@ type EntryMeta = {
   readonly request_hash: string | null
   readonly reverts: number | null
   readonly minted: readonly RevisionMinted[]
+  readonly id_sequence_next: number
 }
 
 function plan_build(
@@ -1019,7 +1035,7 @@ function plan_build(
     entry,
     guards: [...checking.guards].map(([id, hash]) => ({ id, hash })),
     minted: meta.minted,
-    id_sequence_next: journal.id_sequence_next + meta.minted.length,
+    id_sequence_next: meta.id_sequence_next,
   }
   assert(plan.guards.length >= changes.length, 'every changed record is guarded')
   assert(Number.isSafeInteger(entry.write_clock), 'the write clock is exact')

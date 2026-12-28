@@ -1189,3 +1189,19 @@ test('an add beside a delete or update of the id it mints is refused', async () 
     { id: minted, reason: 'record_missing', related_id: null },
   ])
 })
+
+test('minted ids skip records and tombstones already holding the next id', async () => {
+  const board = board_open()
+  const tombstoned = `shape:edit-${id_namespace}-1`
+  board.human_put(geo(tombstoned))
+  board.human_remove(tombstoned)
+  written(await board.edit(request({ adds: [geo('shape:new-box')] })))
+  expect(board.room.getRecord(tombstoned)).toBeUndefined()
+  expect(board.room.getRecord(`shape:edit-${id_namespace}-2`)).toBeDefined()
+
+  const live = `shape:edit-${id_namespace}-3`
+  board.human_put(geo(live, { x: 60 }))
+  written(await board.edit(request({ adds: [geo('shape:new-other')] })))
+  expect(board.record(live).x).toBe(60)
+  expect(board.room.getRecord(`shape:edit-${id_namespace}-4`)).toBeDefined()
+})
