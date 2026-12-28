@@ -659,3 +659,62 @@ test('the installer is not shown a kept release left half deleted', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a kept release missing a page asset is discarded before the installer sees it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tldraw-sync-update-'))
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const data = path.join(home, 'data')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    fs.mkdirSync(data, { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    for (const [entry, present] of [
+      ['1.13.0.half00', false],
+      ['1.13.0.kept00', true],
+    ] as const) {
+      const folder = path.join(home, 'releases', entry)
+      fs.mkdirSync(path.join(folder, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(folder, 'dist', 'assets'), { recursive: true })
+      fs.writeFileSync(
+        path.join(folder, 'package.json'),
+        JSON.stringify({ name: 'yink', version: '1.13.0' }),
+      )
+      fs.writeFileSync(path.join(folder, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(
+        path.join(folder, 'dist', 'index.html'),
+        '<script type="module" src="/assets/index-abc123.js"></script>\n',
+      )
+      if (present) fs.writeFileSync(path.join(folder, 'dist', 'assets', 'index-abc123.js'), 'x\n')
+    }
+    const mark = path.join(root, 'seen')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(install, '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n', {
+      mode: 0o700,
+    })
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: data,
+          MARK: mark,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const seen = fs.readFileSync(mark, 'utf8')
+    expect(seen).not.toContain('1.13.0.half00')
+    expect(seen).toContain('1.13.0.kept00')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)

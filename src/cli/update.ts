@@ -383,6 +383,11 @@ function kept_release_whole(folder: string, version: string): boolean {
       const stat = fs.statSync(file, { throwIfNoEntry: false })
       if (stat === undefined || !stat.isFile() || stat.size === 0) return false
     }
+    const html = fs.readFileSync(path.join(folder, 'dist', 'index.html'), 'utf8')
+    for (const asset of html.match(/\/assets\/[A-Za-z0-9._~@+-]+/g) ?? []) {
+      const stat = fs.statSync(path.join(folder, 'dist', asset), { throwIfNoEntry: false })
+      if (stat === undefined || !stat.isFile() || stat.size === 0) return false
+    }
     return true
   } catch {
     return false
@@ -394,13 +399,24 @@ function kept_release_discard(home: string, version: string): void {
   const prefix = `${version}.`
   const suffix_chars = 6
   const entries = fs.existsSync(releases) ? fs.readdirSync(releases) : []
+  const folders: string[] = []
   for (const entry of entries) {
     if (!entry.startsWith(prefix) || entry.length !== prefix.length + suffix_chars) continue
     const folder = path.join(releases, entry)
     const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
     if (stat === undefined || !stat.isDirectory()) continue
+    folders.push(folder)
+  }
+  const whole = folders.some((folder) => kept_release_whole(folder, version))
+  for (const folder of folders) {
     if (kept_release_whole(folder, version)) continue
-    fs.rmSync(folder, { recursive: true, force: true })
+    if (whole) {
+      fs.rmSync(folder, { recursive: true, force: true })
+      continue
+    }
+    const quarantined = `${folder}.incomplete`
+    fs.rmSync(quarantined, { recursive: true, force: true })
+    fs.renameSync(folder, quarantined)
   }
 }
 
