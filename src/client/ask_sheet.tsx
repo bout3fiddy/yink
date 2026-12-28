@@ -631,6 +631,7 @@ function Reply({ ask, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
         title=""
         linked={linked}
         online
+        threadless
         {...talk}
         onOpenCanvas={no_canvas}
       />

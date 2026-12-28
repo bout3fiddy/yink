@@ -497,6 +497,9 @@ export async function chat_send(page: Page, words: string, with_selection = fals
   await send_button(page).click()
   await field_holds(field(page), '')
   await expect(attached).toHaveCount(0)
+
+  // The field is empty at once, and free again when the computer has the message.
+  await expect(field(page)).toHaveAttribute('aria-readonly', 'false')
 }
 
 export type Rect = Box & { width: number; height: number }

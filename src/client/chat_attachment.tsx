@@ -15,7 +15,8 @@ import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import type { GifGiphy } from '../shared/gif_giphy'
-import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
+import { pictures_full, selection_capture, SendError } from './chat_delivery'
+import { held_shown } from './chat_state'
 import { icon_delete } from './icons'
 import { Presence } from './motion'
 import { use_popover } from './popover'
@@ -49,7 +50,7 @@ export function use_attachment(props: ChatProps) {
   const count = useValue('attachable shapes', () => editor?.getSelectedShapeIds().length ?? 0, [
     editor,
   ])
-  const { attached, picture, label, pictures_count } = attached_read(composer, count)
+  const { attached, picture, label, pictures_count } = attached_read(props, count)
   const close = () => {
     ticket.current++
     show(null)
@@ -106,11 +107,9 @@ export function use_attachment(props: ChatProps) {
 }
 
 // What is attached, as the button shows and names it.
-function attached_read(composer: ChatProps['composer'], count: number) {
+function attached_read({ composer, threadless }: ChatProps, count: number) {
   const { selection } = composer
-
-  // A message on its way has taken its pictures with it, and shows them in the thread.
-  const pictures = pictures_of(composer)
+  const { pictures } = held_shown(composer, threadless)
   const crop = pictures[0]
   const shapes = selection?.ids.length ?? count
   const picture = crop ? `data:image/png;base64,${crop.png}` : composer.preview

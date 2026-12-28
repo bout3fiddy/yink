@@ -1104,6 +1104,24 @@ type AsideFlight = {
   slot: Slot
 }
 
+// What the message box shows as held for its message. A message on its way is in the thread, and
+// has left the box; where there is no thread over it, on Home, it stays to be seen and let go of.
+export function held_shown(
+  composer: Pick<Composer, 'crop' | 'crops' | 'voice' | 'video' | 'pending'>, threadless = false,
+) {
+  const { crop, crops, voice, video } = composer
+  const own = { pictures: pictures_of({ crop, crops }), voice, video }
+  if (!threadless || composer.pending === null) return own
+
+  const { pending } = composer
+  assert(pending.request_id !== '', 'what is on its way is a request')
+  return {
+    pictures: crop ? own.pictures : pictures_of(pending),
+    voice: voice ?? pending.voice,
+    video: video ?? pending.video,
+  }
+}
+
 // A pinned selection is a complete message even without words or a live editor selection.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props

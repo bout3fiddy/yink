@@ -107,6 +107,9 @@ export type ChatProps = {
   composer_props: Parameters<typeof composer_ready>[1]
   onOpenCanvas: (page?: string) => void
 
+  // No thread stands over the message box, as on Home: it shows what is on its way itself.
+  threadless?: boolean
+
   // Stops a request not yet answered.
   stop: (id: string) => void
 

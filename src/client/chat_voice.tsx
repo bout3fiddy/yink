@@ -18,6 +18,7 @@ import { atom, useValue, type Atom } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
+import { held_shown } from './chat_state'
 import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
 import { icon_microphone, icon_pause, icon_stop } from './icons'
@@ -517,7 +518,7 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     blocked,
     // A recording may be made while the last message is on its way, and goes once that has.
     unsendable: blocked || composer.busy || !!composer.pending,
-    held: composer.voice,
+    held: held_shown(composer, props.threadless).voice,
     sending: composer.busy,
 
     remove: () => voice_remove(composer),

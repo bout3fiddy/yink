@@ -27,10 +27,9 @@ import { ChatScopeHost, TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
 import { gif_shown } from './gif_held'
 import { picture_among, pictures_among } from './picture_attach'
-import { pictures_of } from './chat_delivery'
 import { Waiting } from './chat_mine'
 import type { ChatProps } from './chat_pane'
-import { composer_ready } from './chat_state'
+import { composer_ready, held_shown } from './chat_state'
 import { lift_presses } from './contacts'
 import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
@@ -307,7 +306,7 @@ function Held(props: ChatProps & { voice: Voice }) {
   return (
     <>
       <PictureRows {...props} />
-      <VideoTake composer={props.composer} />
+      <VideoTake {...props} />
       <VoiceTake voice={props.voice} />
     </>
   )
@@ -317,8 +316,8 @@ function Held(props: ChatProps & { voice: Voice }) {
 // there. One alone is named by its size; several are also numbered.
 // More rows than fit are scrolled, so the field stays on the screen above a keyboard, and
 // the row just added is brought into view.
-function PictureRows({ composer }: ChatProps) {
-  const pictures = pictures_of(composer)
+function PictureRows({ composer, threadless }: ChatProps) {
+  const { pictures } = held_shown(composer, threadless)
   const count = pictures.length
   const held = use_scroll_ends<HTMLDivElement>('y', count)
   const rows = held.ref
@@ -369,8 +368,8 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
 
 // The message's video, in a row of its own as a picture's is: a frame of it where this browser
 // can play it, how far it has gone to the Mac while it goes, and why it did not get there.
-function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
-  const { video } = composer
+function VideoTake({ composer, threadless }: ChatProps) {
+  const { video } = held_shown(composer, threadless)
   const shown = composer.film.arriving !== null || video !== undefined
   return <Fold open={shown}>{shown && <VideoRow composer={composer} video={video} />}</Fold>
 }
