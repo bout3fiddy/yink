@@ -147,3 +147,79 @@ test('a retired panel does not put its schedule over one saved after it', async 
     env.restore()
   }
 })
+
+function stub(env: ReturnType<typeof browser_install>) {
+  const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: { childNodes: { nodeType: number }[] }) {
+      return this.childNodes.find((child) => child.nodeType === 1) ?? null
+    },
+  })
+  Object.assign(proto, {
+    getAnimations: () => [],
+    getBoundingClientRect: () => ({ height: 0, width: 0 }),
+  })
+}
+
+test('a retired panel yields its retry while a newer save is pending', async () => {
+  const env = browser_install()
+  stub(env)
+  const wf = { ...workflow, id: '000000000000000b' }
+  let applied: number[] = [], posts = 0
+  let fail: (error: unknown) => void = () => {}
+  let answer: () => void = () => {}
+  const failing = new Promise<Response>((_, reject) => (fail = reject))
+  const newest = new Promise<Response>((ok) => (answer = () => ok(Response.json({}))))
+  const fetch0 = globalThis.fetch, resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    posts += 1
+    if (posts === 1) return failing
+    const asked = JSON.parse(String(init.body)) as { schedule: { days: number[] } }
+    applied = asked.schedule.days
+    return posts === 2 ? newest : Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const panel = (open: boolean) =>
+    createElement(WhenChoices, {
+      workflow: wf,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const roots: ReturnType<typeof createRoot>[] = []
+  const opened = async () => {
+    const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+    roots.push(root)
+    await act(async () => root.render(panel(true)))
+    return root
+  }
+  const settle = (go: () => void) =>
+    act(async () => {
+      go()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+  try {
+    const old = await opened()
+    await press(old, 'On a schedule')
+    await press(old, 'weekday')
+    await press(old, 'Every day')
+    await act(async () => old.render(panel(false)))
+    roots.pop()
+    await act(async () => old.unmount())
+    const next = await opened()
+    await press(next, 'On a schedule')
+    await press(next, 'weekday')
+    await press(next, 'Weekends')
+    await press(next, 'Done')
+    await act(async () => next.render(panel(false)))
+    await settle(() => fail(new TypeError('offline')))
+    expect(applied).toEqual([0, 6])
+    await settle(answer)
+  } finally {
+    for (const root of roots) await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})

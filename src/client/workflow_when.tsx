@@ -173,9 +173,9 @@ type Current = { key: string; write: ScheduleWrite; full: ScheduleWrite }
 
 const sendable = (write: ScheduleWrite) => write.kind === 'set' || write.kind === 'switch'
 
-// Sends numbered for the whole file, and the newest send each workflow had confirmed: what a
+// Sends numbered for the whole file, and the newest send each workflow has begun: what a
 // retired panel left behind yields its retry to a save begun after its own attempt.
-const confirmed = new Map<string, number>()
+const begun = new Map<string, number>()
 let sends = 0
 
 // What was set is saved as the panel goes, however it goes: put away, another tab, another
@@ -197,13 +197,14 @@ function use_saved_on_leave(
     const send = sent(id, write)
     if (send === null) return null
     const attempt: Attempt = { key, order: ++sends, watch, status: 'pending' }
+    begun.set(id, attempt.order)
     attempts.current.push(attempt)
     const request = send()
     void request.then((done) => {
       attempt.status = done.ok ? 'ok' : 'failed'
-      if (done.ok) return confirmed.set(id, Math.max(confirmed.get(id) ?? 0, attempt.order))
+      if (done.ok) return
       if (!flags.current.gone || !attempt.watch || flags.current.retried) return
-      if ((confirmed.get(id) ?? 0) > attempt.order) return
+      if ((begun.get(id) ?? 0) > attempt.order) return
       const current = latest.current
       if (current.key !== attempt.key || live().at(-1)?.key === current.key) return
       flags.current.retried = true
