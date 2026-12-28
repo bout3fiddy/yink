@@ -50,7 +50,7 @@ const poster_edge_max = 720
 const poster_quality = 0.85
 
 // Videos chosen this visit, kept until their message is sent; a second takes the first's place.
-// As many may be on their way at once, across the page's chats and boards.
+// As many may be on their way at once, in each board's chats.
 const films_max = 4
 
 const megabytes = video_bytes_max / (1024 * 1024)
@@ -319,15 +319,17 @@ async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null>
   return blob === null ? null : { blob, ...drawn }
 }
 
-// A video arrived, held for the message it goes with; the oldest held are let go.
-function film_remembered<T>(films: Map<string, T>, sha256: string, film: T) {
-  films.set(sha256, film)
+// A video arrived, held for the message it goes with; the oldest held for that board are let go.
+function film_remembered<T>(session: string, films: Map<string, T>, sha256: string, film: T) {
+  films.set(flight_key(session, sha256), film)
+  const prefix = `${session}\n`
+  const held = [...films.keys()].filter((key) => key.startsWith(prefix))
 
-  for (const old of [...films.keys()].slice(0, -films_max)) films.delete(old)
+  for (const old of held.slice(0, -films_max)) films.delete(old)
 }
 
-// Frames drawn and videos arrived this visit, by hash, for the tile to show and the sent message
-// to remember. The page holds them, not a board: a message may wait in another chat or board.
+// Frames drawn and videos arrived this visit, by board and hash, for the tile to show and the sent
+// message to remember. The page holds them, not the board: a message may wait in another chat.
 const frames = new Map<string, string>()
 const films = new Map<string, KeptFilm>()
 
@@ -397,8 +399,11 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
   const flight: Flight = { chat, arriving, look, abort: send.abort }
   flights.set(key, flight)
 
-  // As many as a page keeps arrived: the oldest on its way is let go for the newest.
-  for (const old of [...flights.keys()].slice(0, -films_max)) flight_drop(old)
+  // As many as a board keeps on its way: its oldest is let go for the newest.
+  const prefix = `${session}\n`
+  const held = [...flights.keys()].filter((key) => key.startsWith(prefix))
+
+  for (const old of held.slice(0, -films_max)) flight_drop(old)
 
   flights_changed()
   void look.then(({ frame }) => {
@@ -416,9 +421,9 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
       flights.delete(held)
       flights_changed()
 
-      if (frame !== null) film_remembered(frames, kept.sha256, frame)
+      if (frame !== null) film_remembered(session, frames, kept.sha256, frame)
 
-      film_remembered(films, kept.sha256, { blob: file, poster })
+      film_remembered(session, films, kept.sha256, { blob: file, poster })
       const video = { session, ...kept, ...(seconds !== undefined && { seconds }) }
       landed(session, flight.chat, video)
     },
@@ -474,8 +479,8 @@ export function use_film(
     drop()
     video_set(undefined)
   }
-  const frame_of = (sha256: string) => frames.get(sha256)
-  const film_of = (sha256: string) => films.get(sha256) ?? null
+  const frame_of = (sha256: string) => frames.get(flight_key(session, sha256))
+  const film_of = (sha256: string) => films.get(flight_key(session, sha256)) ?? null
   return { arriving, choose, retry, remove, drop, frame_of, film_of }
 }
 
