@@ -156,25 +156,33 @@ const held_length_max = 8_192
 type Held = Readonly<Record<string, unknown>>
 
 const watchers = new Set<() => void>()
-const held_now = new Map<string, Held>()
+const held_now = new Map<string, { readonly text: string | null; readonly held: Held }>()
 const held_none: Held = {}
 
-function held_read(session: string): Held {
-  const known = held_now.get(session)
+function held_load(session: string): string | null {
+  try {
+    const text = window.localStorage.getItem(held_key(session)) ?? ''
+    return text.length > held_length_max ? '' : text
+  } catch {
+    return null
+  }
+}
 
-  if (known !== undefined) return known
+function held_read(session: string): Held {
+  const text = held_load(session)
+  const known = held_now.get(session)
+  if (known !== undefined && known.text === text) return known.held
 
   let read: unknown = null
 
   try {
-    const text = window.localStorage.getItem(held_key(session)) ?? ''
-    read = text === '' || text.length > held_length_max ? null : JSON.parse(text)
+    read = text === null || text === '' ? null : JSON.parse(text)
   } catch {
     read = null
   }
 
   const held = read !== null && typeof read === 'object' && !Array.isArray(read) ? read : held_none
-  held_now.set(session, held as Held)
+  held_now.set(session, { text, held: held as Held })
   return held as Held
 }
 
@@ -190,13 +198,17 @@ export function yes_hold(session: string, open: YesOpen, picks: YesPicks): void 
   const { [open.key]: _, ...others } = held_read(session)
   const kept = Object.entries(others).slice(-(held_max - 1))
   const next = Object.fromEntries([...kept, [open.key, picks]])
-  held_now.set(session, next)
+  const text = JSON.stringify(next)
+  let stored: string | null = text
 
   try {
-    window.localStorage.setItem(held_key(session), JSON.stringify(next))
+    window.localStorage.setItem(held_key(session), text)
   } catch {
     // Without storage the thumbs last as long as the page.
+    stored = held_load(session)
   }
+
+  held_now.set(session, { text: stored, held: next })
 
   for (const watch of watchers) watch()
 }

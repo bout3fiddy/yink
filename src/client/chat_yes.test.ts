@@ -76,3 +76,32 @@ test('an agent-sent request does not answer for the person', () => {
   expect(thread.open?.key).toBe(`${id(1)}:answer`)
   expect(yes_only(sent, thread.rest.get(id(2)))).toBe(false)
 })
+
+test('each tab keeps the thumbs that every other tab held', async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const values = new Map<string, string>()
+  const localStorage = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } })
+  try {
+    // One board open in two tabs, each holding thumbs for another of its answers, then reopened.
+    const load = (tab: string): Promise<typeof import('./chat_yes')> =>
+      import(`./chat_yes.ts?${tab}`)
+    const one = await load('tab-one')
+    const two = await load('tab-two')
+    const again = await load('tab-again')
+    const mine = { key: 'answer:mine', asks: [{ text: 'Ship it?' }, { text: 'Tell the team?' }] }
+    const theirs = { key: 'answer:theirs', asks: [{ text: 'Use the cache?' }, { text: 'Retry?' }] }
+    two.yes_held('held-together', theirs)
+    one.yes_hold('held-together', mine, [0, null])
+    two.yes_hold('held-together', theirs, [1, null])
+    expect(one.yes_held('held-together', theirs)).toEqual([1, null])
+    expect(again.yes_held('held-together', mine)).toEqual([0, null])
+    expect(again.yes_held('held-together', theirs)).toEqual([1, null])
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'window', prior)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
