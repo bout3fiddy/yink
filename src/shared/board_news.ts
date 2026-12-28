@@ -132,7 +132,12 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
     const ended = event_state_terminal(event.state) && event.message !== undefined
     const seq = event.answer_seq
 
-    if (seq !== undefined && ended && !event_kind_retired(event.kind)) {
+    if (
+      seq !== undefined &&
+      ended &&
+      !event_kind_retired(event.kind) &&
+      event.checked_at_ms === undefined
+    ) {
       const chat = chat_of(here, event.claim && read(event.claim), event.text)
       answers.push({ seq, chat, request: event, said: null })
     }
@@ -159,9 +164,7 @@ export function board_news(
   joined: Joined,
 ): BoardNews {
   const latest = answers_latest(events, messages, joined)
-  const answers = latest
-    .filter(({ request }) => request?.checked_at_ms === undefined)
-    .map(({ seq, chat }): NewsAnswer => [seq, chat])
+  const answers = latest.map(({ seq, chat }): NewsAnswer => [seq, chat])
   const questions = questions_waiting(events, joined, latest[0]?.seq ?? 0).reverse()
 
   // A question stands after the answers that came before it, and before the next.
