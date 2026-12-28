@@ -699,7 +699,12 @@ export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly 
   const items = chat.items?.filter((item) => kept(chat_of(all, item.claim, item.text))) ?? null
   const messages = chat.messages.filter((said) => kept(chat_of(all, said.author, null)))
   const asked = chat.asked?.filter(
-    (one) => kept(chat_named(one.by, one.by_chat)) || kept(chat_named(one.to, one.to_chat)),
+    // A question from another board sits in the conversation of the agent asked here, so its
+    // chat alone is the one kept; the asker's name here is another board's, by chance.
+    (one) =>
+      one.from === undefined
+        ? kept(chat_named(one.by, one.by_chat)) || kept(chat_named(one.to, one.to_chat))
+        : kept(chat_named(one.to, one.to_chat)),
   )
   const here = new Set(members.map((who) => who.label))
   const heard = new Set(here)

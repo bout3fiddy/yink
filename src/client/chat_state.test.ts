@@ -522,3 +522,56 @@ test('an unconfirmed send does not overwrite newer words from another device', a
     env.restore()
   }
 })
+
+test('a kept chat shows no question in a chat left out of the panel', async () => {
+  const { chat_kept } = await import('./chat_state')
+  const { thread_entries } = await import('./chat_thread')
+  const { chat_rooms, lane_entries, reads_none } = await import('./chat_lanes')
+  type Asked = import('../shared/board_chat').AskedItem
+  const reviewer = { id: 'm-00000000000000ab-2', label: 'Reviewer' }
+  const builder = { id: 'm-00000000000000ab-1', label: 'Builder' }
+  const chat = {
+    items: [], messages: [], asked: [] as Asked[],
+    agents: ['Builder', 'Reviewer'], listening: ['Builder', 'Reviewer'],
+    answers_count: 0, denied: false, startable: [], starting: null,
+    crew: ['Builder', 'Reviewer'], members: [builder, reviewer],
+    thinking: {}, gauges: {},
+  }
+  const of = (lines: readonly Asked[], chats: readonly string[]) => {
+    const kept = chat_kept({ ...chat, asked: lines }, chats)
+    return thread_entries([], [], 0, [], kept.members, kept.asked)
+  }
+  const asked: Asked = {
+    id: '00000009-0000-4000-8000-000000000000', by: 'Reviewer', to: 'Builder',
+    text: "Builder's private question", state: 'queued', reply: null,
+    created_at_ms: 1, answered_at_ms: null, prior_answers: 0,
+    by_chat: reviewer.id, to_chat: builder.id,
+  }
+  // The asker's own conversation keeps the question; the other chat gains no room.
+  const entries = of([asked], [reviewer.id])
+  expect(lane_entries(entries, 'Reviewer', reads_none).map((e) => e.text)).toEqual([
+    "Builder's private question",
+  ])
+  expect(chat_rooms(entries, [reviewer], reads_none).map((r) => r.lane)).toEqual(['Reviewer'])
+  expect(lane_entries(entries, builder.id, reads_none)).toEqual([])
+  // With both chats kept, the question sits in the conversation of the agent asked too.
+  const both = of([asked], [reviewer.id, builder.id])
+  expect(chat_rooms(both, [builder, reviewer], reads_none).map((r) => r.lane).sort()).toEqual([
+    'Builder', 'Reviewer',
+  ])
+  // A question from another board sits only in the asked agent's conversation: the asker's
+  // name, equal to a kept agent's by chance, keeps no other chat open.
+  const afar: Asked = {
+    id: '0000000a-0000-4000-8000-000000000000', by: 'Reviewer', to: 'Builder',
+    text: 'From afar: is the gap 48?', state: 'queued', reply: null,
+    created_at_ms: 2, answered_at_ms: null, prior_answers: 0,
+    from: 'Elsewhere', to_chat: builder.id,
+  }
+  const out = of([afar], [reviewer.id])
+  expect(chat_rooms(out, [reviewer], reads_none).map((r) => r.lane)).toEqual(['Reviewer'])
+  expect(lane_entries(out, 'Builder', reads_none)).toEqual([])
+  // With the asked agent's chat kept, the question from afar is shown there.
+  const shown = of([afar], [reviewer.id, builder.id])
+  expect(shown.map((e) => e.type)).toEqual(['asked'])
+  expect(lane_entries(shown, 'Builder', reads_none)).toHaveLength(1)
+})

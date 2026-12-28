@@ -231,11 +231,12 @@ function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joine
     const entry = asked_of(item, joined, chats);
     ordered.push({ order: item.prior_answers * 2 + 1, entry });
 
-    // The agent asked is told in its own conversation too, the same line copied there.
+    // The agent asked is told in its own conversation too, the same line copied there, but
+    // only into a chat this view already holds.
     if (!entry.visiting) {
       const lane =
         item.to_chat === undefined ? item.to : lane_named(joined, item.to_chat);
-      if (lane !== entry.lane) {
+      if (lane !== entry.lane && chats.has(lane)) {
         ordered.push({
           order: item.prior_answers * 2 + 1,
           entry: { ...entry, key: `${entry.key}:to`, lane },
