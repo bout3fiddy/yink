@@ -107,6 +107,10 @@ function recording_save(owner: Owner, trouble_set: (text: string) => void): Prom
     },
   )
   const saving: Capture = { phase: 'saving', raw, held, session, chat, kept }
+  // The composer may be gone before the chat has the piece: until this save is done, nothing
+  // puts the page anew, or its speech would be cut off before it is kept.
+  const release = page_holds(() => true)
+  kept.then(release, release)
   owner.set(saving)
   return kept
 }

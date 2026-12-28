@@ -338,3 +338,74 @@ test('a recording is kept when the chat list opens over it', async () => {
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a recording being kept still holds the page when its chat has gone', () => {
+  const page = `
+process.on('unhandledRejection', () => {})
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Window } from 'happy-dom'
+import type { ChatProps } from './chat_pane'
+import type { ChatScope } from './chat_scope'
+import { use_voice } from './chat_voice'
+import { page_held } from './page_hold'
+import { slot_get, slot_release } from './composer_slots'
+import type { Recording } from './voice_record'
+import type { VoiceDraft } from '../shared/chat_voice'
+const win = new Window({ url: 'https://localhost/' })
+const values: Record<string, unknown> = {
+  window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
+  Element: win.Element, Node: win.Node, getComputedStyle: win.getComputedStyle,
+  requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
+  cancelAnimationFrame: (n: number) => clearTimeout(n), IS_REACT_ACT_ENVIRONMENT: true,
+  MediaRecorder: class { static isTypeSupported() { return true } },
+}
+for (const [key, value] of Object.entries(values)) {
+  Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+}
+Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+Object.defineProperty(navigator, 'mediaDevices', {
+  value: { getUserMedia: async () => ({}) }, configurable: true,
+})
+const session = 'abcdabcdabcdabcd', chat = 'm-1fd877e005778aba-1'
+const piece: VoiceDraft = {
+  session, type: 'audio/webm', seconds: 1, audio: btoa('\\x1a\\x45\\xdf\\xa3'),
+}
+let settle: ((value: VoiceDraft) => void) | null = null
+const held: Recording = {
+  levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+  heard: () => true, pause() {}, resume() {},
+  finish: () => new Promise((resolve) => { settle = resolve }), cancel() {},
+}
+const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+  record: async () => held } as unknown as ChatScope
+let voice: ReturnType<typeof use_voice> | null = null
+function Page() {
+  const props = {
+    composer: { at: chat, voice: undefined, pending: null, readable: true, busy: false,
+      strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}) },
+    composer_props: { session, linked: true, online: true },
+  }
+  voice = use_voice(props as unknown as ChatProps, scope)
+  return null
+}
+const root = createRoot(win.document.createElement('div') as unknown as Element)
+await act(async () => { root.render(createElement(Page)) })
+await act(async () => { voice!.press() })
+const recording = page_held()
+await act(async () => { root.unmount() })
+const closing = page_held()
+settle!(piece)
+await new Promise((resolve) => setTimeout(resolve, 20))
+const kept = slot_get(session, chat).view.draft.voice !== undefined
+slot_release(slot_get(session, chat))
+const released = page_held()
+console.log(JSON.stringify({ recording, closing, kept, released })); process.exit(0)
+`
+  const run = Bun.spawnSync([process.execPath, '-e', page], {
+    cwd: import.meta.dir, stdout: 'pipe', stderr: 'pipe', timeout: 20_000,
+  })
+  expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1) ?? '')).toEqual({
+    recording: true, closing: true, kept: true, released: false,
+  })
+}, 30_000)
