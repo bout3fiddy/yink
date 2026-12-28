@@ -1125,3 +1125,28 @@ test('sketch validation refuses missing, locked-writable and cross-page roles', 
     board.close()
   }
 })
+
+test('a revert is refused while a later edit restored the same bytes', async () => {
+  const board = board_open()
+  board.human_put(stroke('shape:rough'))
+  const original = record_canonical(board.record('shape:rough'))
+  const first = written(
+    await board.edit(request({ updates: [update(board, 'shape:rough', { x: 10 })] })),
+  )
+  const second = written(
+    await board.edit(request({ updates: [update(board, 'shape:rough', { x: 20 })] })),
+  )
+  const third = written(
+    await board.edit(request({ updates: [update(board, 'shape:rough', { x: 10 })] })),
+  )
+
+  const refused = await unchanged_by(board, () => board.revert(first))
+  expect(conflicts(refused)).toEqual([
+    { id: 'shape:rough', reason: 'changed_since', related_id: null },
+  ])
+
+  written(await board.revert(third))
+  written(await board.revert(second))
+  written(await board.revert(first))
+  expect(record_canonical(board.record('shape:rough'))).toBe(original)
+})

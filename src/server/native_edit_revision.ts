@@ -313,6 +313,8 @@ export function revision_revert_plan(
   if (target.reverted_by !== null) return { kind: 'already_reverted', sequence: target.reverted_by }
 
   const marks = journal_marks(journal, target)
+  const ids = new Set(target.changes.map((change) => change.id))
+  const blocked = journal_live_edits(journal, target, ids)
   const checking = checking_create(view)
 
   for (const change of target.changes) {
@@ -320,6 +322,7 @@ export function revision_revert_plan(
     const mark = marks.get(change.id)
     assert(mark !== undefined, 'the target itself marks every record it changed')
     unchanged_since_check(checking, change, mark)
+    if (blocked.has(change.id)) conflict_add(checking, change.id, 'changed_since', null)
   }
 
   integrity_check(checking)
@@ -333,6 +336,39 @@ export function revision_revert_plan(
   }))
   const meta = { request_id: null, request_hash: null, reverts: target.sequence }
   return plan_build(journal, checking, changes, { ...meta, minted: [] })
+}
+
+function journal_live_edits(
+  journal: RevisionJournal,
+  target: RevisionEntry,
+  ids: ReadonlySet<string>,
+): Set<string> {
+  assert(journal.entries.includes(target), 'the target is retained')
+  const by_sequence = new Map(journal.entries.map((entry) => [entry.sequence, entry]))
+  const blocked = new Set<string>()
+
+  for (const entry of journal.entries) {
+    if (entry.sequence <= target.sequence || entry.reverts !== null) continue
+
+    let current = entry
+    let live = true
+
+    while (current.reverted_by !== null) {
+      const next = by_sequence.get(current.reverted_by)
+      assert(next !== undefined, 'a retained revision names a retained revert')
+      current = next
+      live = !live
+    }
+
+    if (!live) continue
+
+    for (const change of entry.changes) {
+      if (ids.has(change.id)) blocked.add(change.id)
+    }
+  }
+
+  assert(blocked.size <= ids.size, 'blocked records are target changes')
+  return blocked
 }
 
 // The room clock at which the journal last wrote each record the target changed: the target's
