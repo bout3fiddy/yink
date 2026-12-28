@@ -6,7 +6,7 @@
 // and Home counts weeks past them (asks.state, board_asks_kept.ts).
 
 import { assert } from './assert'
-import { title_length_max, title_valid } from './agent_marks'
+import { title_length_max, title_saved, title_valid } from './agent_marks'
 import { member_id_valid, member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
 import { yes_asks_max, yes_text_valid } from './answer_yes'
@@ -160,16 +160,18 @@ const ask_named = (event: BoardEvent) => ({
   ...(event.turn && { turn: event.turn }),
   ...(event.workflow && { workflow: true as const }),
   id: event.id,
-  title:
-    event.workflow && title_valid(event.workflow.name) && text_shows_words(event.workflow.name)
-      ? event.workflow.name
-      : ask_title(event),
+  title: event.workflow ? workflow_title(event.workflow.name) : ask_title(event),
   who: event.claim?.label ?? null,
   ...(event.claim && { who_id: event.claim.id }),
   page: event.page ?? null,
   page_name: event.page === undefined ? null : (event.page_name ?? null),
   at_ms: event.created_at_ms,
 })
+
+const workflow_title = (name: string): string => {
+  const titled = title_valid(name) && text_shows_words(name) ? name : title_saved(name)
+  return titled !== null && text_shows_words(titled) ? titled : 'A drawing'
+}
 
 const kept_state = (kept: AskKept, tracked_from_ms: number): AskState =>
   kept.closed || kept.checked_at_ms !== null || kept.ended_ms < tracked_from_ms ? 'done' : 'check'

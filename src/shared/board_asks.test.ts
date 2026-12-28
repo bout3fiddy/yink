@@ -414,3 +414,23 @@ test('a kept ask is written without the agent id its older release refuses', () 
   expect(Object.keys(line).length).toBe(9 + (line.turn ? 1 : 0) + (line.workflow ? 1 : 0))
   expect(line.who).toBe('Fern')
 })
+
+test('a workflow run is named by the workflow even when its name holds a control sign', () => {
+  const name = 'A\u0080B'
+  const workflow = { id: '0'.repeat(15) + '1', name }
+  const text = `Run the workflow ${name} once, on your own, and report back.\n\nDo it.`
+  const ended = event({
+    state: 'updated',
+    message: 'Body.',
+    title: 'All green',
+    answered_at_ms: now_ms,
+    text,
+    workflow,
+  })
+  const [endedAsk] = board_asks(board, [ended], [], [initial_member], now_ms, 0)
+  expect(endedAsk!.title).toBe('AB')
+  expect(ask_kept(ended).title).toBe('AB')
+  const live = event({ text, workflow })
+  const [liveAsk] = board_asks(board, [live], [], [initial_member], now_ms, 0)
+  expect(liveAsk!.title).toBe('AB')
+})
