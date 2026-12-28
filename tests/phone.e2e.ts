@@ -120,7 +120,7 @@ function lines_cut(locator: Locator) {
   })
 }
 
-// The message field: one line between the attachment and the controls; more take the field's
+// The message field: one line between the attachment, the GIFs and the controls; more take the field's
 // whole width, with the attachment, the microphone and Send in a row beneath, and past six
 // lines they scroll with no line cut. It is a box of plain words, not a form control, so Chrome on the iPhone
 // lays no bar of passwords and cards over the keyboard.
@@ -134,7 +134,9 @@ async function message_field(page: Page) {
     'plaintext-only',
   ])
   await input.fill('Easier on the phone')
-  expect((await box(input)).x).toBe((await box(selection_button(page))).x + 44)
+  const gif = page.getByRole('button', { name: 'GIF', exact: true })
+  expect((await box(gif)).x).toBe((await box(selection_button(page))).x + 44)
+  expect((await box(input)).x).toBe((await box(gif)).x + 44)
   await expect(voice).toBeVisible()
 
   // The first line fits the whole width but not the room beside the controls.

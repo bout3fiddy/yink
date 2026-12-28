@@ -103,6 +103,7 @@ test('a GIF is found by its words and put in the message with one press', async 
   await board_pad(browser, async ({ ipad }) => {
     const asked: string[] = []
     let keyed = false
+    let away = false
     await ipad.route(/\/api\/gifs(?:[/?]|$)/, async (route) => {
       const url = new URL(route.request().url())
 
@@ -111,6 +112,9 @@ test('a GIF is found by its words and put in the message with one press', async 
         return route.fulfill({ json: { status: 'success', code: 'key_kept' } })
       }
       if (url.pathname.endsWith('/file')) {
+        if (away && url.searchParams.get('look') === 'whole') {
+          return route.fulfill({ status: 502, json: { code: 'giphy_away', message: 'Away.' } })
+        }
         return route.fulfill({ contentType: 'image/gif', body: moving })
       }
       if (!keyed) return route.fulfill({ status: 409, json: { code: 'no_key', message: 'No key.' } })
@@ -125,39 +129,61 @@ test('a GIF is found by its words and put in the message with one press', async 
     })
     await ipad.reload()
     await chat_open(ipad)
-    await selection_button(ipad).click()
-    await ipad.waitForTimeout(400)
-    await ipad.screenshot({ path: test.info().outputPath('menu.png') })
-    await ipad.getByRole('menuitem', { name: /Find a GIF/ }).click()
-    const sheet = ipad.getByRole('group', { name: 'Find a GIF' })
+    const button = ipad.getByRole('button', { name: 'GIF', exact: true })
+    const panel = ipad.getByRole('dialog', { name: 'Find a GIF' })
+    await button.click()
 
     // The first time only, it asks for the key.
-    await sheet.getByLabel('Giphy key').fill('good0123456789abcdef')
+    await panel.getByLabel('Giphy key').fill('good0123456789abcdef')
     await ipad.waitForTimeout(400)
     await ipad.screenshot({ path: test.info().outputPath('key.png') })
-    await sheet.getByRole('button', { name: 'Save' }).click()
-    await expect(sheet.getByRole('button', { name: 'liked 0' })).toBeVisible()
+    await panel.getByRole('button', { name: 'Save' }).click()
+    await expect(panel.getByRole('button', { name: 'liked 0' })).toBeVisible()
+
+    // Small, over the message box, with the chat still in sight round it.
+    const box = (await panel.boundingBox())!
+    expect(box.width).toBeLessThanOrEqual(320)
+    expect(box.height).toBeLessThanOrEqual(340)
+    expect(box.y + box.height).toBeLessThanOrEqual((await button.boundingBox())!.y)
+
+    // Put away by its button, its cross, Escape, or a press anywhere else.
+    const ways = [
+      () => button.click(),
+      () => panel.getByRole('button', { name: 'Close' }).click(),
+      () => ipad.keyboard.press('Escape'),
+      () => ipad.mouse.click(box.x + box.width / 2, box.y - 60),
+    ]
+    for (const put_away of ways) {
+      await put_away()
+      await expect(panel).toHaveCount(0)
+      await button.click()
+      await expect(panel.getByRole('button', { name: 'liked 0' })).toBeVisible()
+    }
 
     // Words are asked for once they rest, not at each letter.
-    const search = sheet.getByRole('searchbox', { name: 'Search GIFs' })
+    const search = panel.getByRole('searchbox', { name: 'Search GIFs' })
     await search.pressSequentially('nothing', { delay: 30 })
-    await expect(sheet.getByText('Nothing found')).toBeVisible()
+    await expect(panel.getByText('Nothing found')).toBeVisible()
     await search.fill('wave')
-    await expect(sheet.getByRole('button', { name: 'wave 4' })).toBeVisible()
-    expect(asked).toEqual(['', 'nothing', 'wave'])
+    await expect(panel.getByRole('button', { name: 'wave 4' })).toBeVisible()
+    expect(asked).toEqual(['', '', '', '', '', 'nothing', 'wave'])
     await ipad.waitForTimeout(400)
     await ipad.screenshot({ path: test.info().outputPath('found.png') })
 
-    await sheet.getByRole('button', { name: 'wave 1' }).click()
-    await expect(sheet).toHaveCount(0)
+    // One that Giphy has no file for says so, and the panel stays to choose another.
+    away = true
+    await panel.getByRole('button', { name: 'wave 1' }).click()
+    await expect(panel.getByText('That one did not come. Try another.')).toBeVisible()
+    away = false
+    await panel.getByRole('button', { name: 'wave 1' }).click()
+    await expect(panel).toHaveCount(0)
     await expect(ipad.getByRole('group', { name: 'GIF, 1.2 s' })).toHaveCount(1)
 
     // Put away, it leaves the message as it was.
-    await selection_button(ipad).click()
-    await ipad.getByRole('button', { name: 'Find a GIF' }).click()
-    await expect(sheet).toBeVisible()
+    await button.click()
+    await expect(panel).toBeVisible()
     await ipad.keyboard.press('Escape')
-    await expect(sheet).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
     await expect(ipad.getByRole('group', { name: 'GIF, 1.2 s' })).toHaveCount(1)
   })
 })

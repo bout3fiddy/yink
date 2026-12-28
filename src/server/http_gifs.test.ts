@@ -203,6 +203,16 @@ test('a file is asked for by its id alone, and handed on only as what it is', as
   expect(await code(await get('/file?id=cat1&look=constructor'))).toEqual([400, 'invalid_look'])
   expect(asked).toEqual([])
 
+  // A small GIF has no smaller copy: the next size is asked for, and an answer ends the asking.
+  answer = (url) => url.pathname.endsWith('/giphy-downsized.gif')
+    ? new Response(moving, { status: 404 }) : new Response(moving)
+  expect((await get('/file?id=cat1')).status).toBe(200)
+  expect(asked).toEqual(['/media/cat1/giphy-downsized.gif', '/media/cat1/giphy.gif'])
+  asked = []
+  answer = () => new Response(null, { status: 404 })
+  expect(await code(await get('/file?id=cat1'))).toEqual([502, 'giphy_away'])
+  expect(asked).toHaveLength(3)
+
   answer = () => new Response('<script>', { headers: { 'content-type': 'image/gif' } })
   expect(await code(await get('/file?id=cat1'))).toEqual([502, 'giphy_away'])
 })

@@ -2015,13 +2015,14 @@ button.title__board {
 }
 
 /* A small panel opening from a control grows out of it and fades in, and goes back the same
-   way: the attach menu from its button below, the views of a drawing from the pill above, the
-   code to pair a device from its button, an agent's note from its marker, a sketch's question
-   from its drawing, a notice from the top of the board, the crop's actions from the foot, the
-   names an @ calls up from the field and the way back to the newest from where it stands.
-   The pages pop in the same way at the middle of the board (`.pages__box`). */
+   way: the attach menu and the GIFs from their buttons below, the views of a drawing from the
+   pill above, the code to pair a device from its button, an agent's note from its marker, a
+   sketch's question from its drawing, a notice from the top of the board, the crop's actions
+   from the foot, the names an @ calls up from the field and the way back to the newest from
+   where it stands. The pages pop in the same way at the middle of the board (`.pages__box`). */
 .attachment__menu,
 .attachment__inspect,
+.gifs,
 .views__place,
 .pair__sheet,
 .agent-marks__box,
@@ -2035,6 +2036,7 @@ button.title__board {
 
 .attachment__menu,
 .attachment__inspect,
+.gifs,
 .agent-marks__box[data-below='false'] {
   transform-origin: bottom left;
 }
@@ -2061,6 +2063,7 @@ button.title__board {
   > :is(
     .attachment__menu,
     .attachment__inspect,
+    .gifs,
     .views__place,
     .pair__sheet,
     .agent-marks__box,
@@ -4414,14 +4417,14 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
    time; nothing moves for a reader who asked for stillness. An agent's name says its own, as
    it also swells when held (`chat_agents.css`). */
 :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button),
-:is(.chat__add, .chat__voice) > :is(svg, img, span),
+:is(.chat__add, .chat__gif, .chat__voice) > :is(svg, img, span),
 .chat__send {
   transition: transform var(--quick) var(--ease);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button, .chat__agent):active,
-  :is(.chat__add, .chat__voice):active > :is(svg, img, span),
+  :is(.chat__add, .chat__gif, .chat__voice):active > :is(svg, img, span),
   .chat__send:active {
     transform: scale(0.96);
   }

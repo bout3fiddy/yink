@@ -1,17 +1,15 @@
 import './chat_attachment.css'
 import { AssertionError } from '../shared/assert'
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useRef, useState } from 'react'
 import { useValue } from 'tldraw'
 import { Paperclip } from '@phosphor-icons/react/dist/csr/Paperclip'
 import { Crop } from '@phosphor-icons/react/dist/csr/Crop'
 import { Selection } from '@phosphor-icons/react/dist/csr/Selection'
-import { Gif } from '@phosphor-icons/react/dist/csr/Gif'
 import { Image } from '@phosphor-icons/react/dist/csr/Image'
 import { picture_draft, pictures_among, PictureError } from './picture_attach'
 import { use_features } from './features_data'
 import { gif_draft } from './gif_held'
-import { GifSearch } from './gif_search'
+import { GifPicker } from './gif_search'
 import { video_among } from './chat_film'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
@@ -19,6 +17,7 @@ import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
 import { icon_delete } from './icons'
 import { Presence } from './motion'
+import { use_popover } from './popover'
 import { plain_text_focus } from './plain_text'
 import type { ChatProps } from './chat_pane'
 import { Button } from './button'
@@ -40,7 +39,7 @@ function focus_return(root: HTMLElement | null, editing: boolean): void {
 export function use_attachment(props: ChatProps) {
   const { composer, composer_props } = props
   const { editor, session } = composer_props
-  const [panel, show] = useState<'menu' | 'inspect' | 'crop' | 'gifs' | null>(null)
+  const [panel, show] = useState<'menu' | 'inspect' | 'crop' | null>(null)
   const [error, fail] = useState('')
   const gifs = use_features()?.gifs === true
   const root = useRef<HTMLDivElement>(null)
@@ -59,7 +58,8 @@ export function use_attachment(props: ChatProps) {
     close()
     requestAnimationFrame(() => focus_return(root.current, editing.current))
   }
-  use_popover(panel === 'menu' || panel === 'inspect', root, ticket, close, finish)
+  const gone = () => void ticket.current++
+  use_popover(panel === 'menu' || panel === 'inspect', root, { close, finish, gone })
   const select = async () => {
     if (!editor) return
 
@@ -95,13 +95,13 @@ export function use_attachment(props: ChatProps) {
 
     editing.current = document.activeElement?.id === 'chat-field'
 
-    // The Mac's screen only watches the canvas: a picture, or a GIF, is all it has to attach.
-    if (!attached && props.role !== 'draw' && !gifs) return picking.pick()
+    // The Mac's screen only watches the canvas: a picture is all it has to attach.
+    if (!attached && props.role !== 'draw') return picking.pick()
 
     show(attached ? 'inspect' : 'menu')
   }
-  const state = { panel, root, show, finish, attached, label, toggle, picture, count, gifs }
-  return { ...state, select, error, full: room <= 0, pictures_count, ...picking }
+  const state = { panel, root, show, finish, attached, label, toggle, picture, count }
+  return { ...state, gifs, editing, select, error, full: room <= 0, pictures_count, ...picking }
 }
 
 // What is attached, as the button shows and names it.
@@ -208,20 +208,20 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
   return (
     <>
       <Attach {...props} />
-      <GifSheet attachment={props.attachment} />
+      <GifButton attachment={props.attachment} />
     </>
   )
 }
 
-// The sheet rises over the whole chat, not in the row its button stands in.
-function GifSheet({ attachment }: { attachment: Attachment }) {
-  const { gifs, root, panel, finish, chosen } = attachment
-  const chat = root.current?.closest('.chat') ?? null
+// The GIF button stands beside the clip, and its small panel over the field. It is no part of the
+// clip's own box, which holds the keyboard back: words are typed in the panel.
+function GifButton({ attachment }: { attachment: Attachment }) {
+  const { gifs, chosen, editing, blocked, preparing, full } = attachment
 
-  if (!gifs || chat === null) return null
+  if (!gifs) return null
 
   const take = (gif: File) => void chosen([gif])
-  return createPortal(<GifSearch open={panel === 'gifs'} close={finish} take={take} />, chat)
+  return <GifPicker {...{ take, editing, focus_return }} disabled={blocked || preparing || full} />
 }
 
 // The button's face: the shapes attached, as a small picture where there is one, else a clip.
@@ -266,7 +266,7 @@ function Attach(props: ChatProps & { attachment: Attachment }) {
           error={error}
           crop={() => show('crop')}
           picture={pick}
-          gif={gifs && (() => show('gifs'))}
+          gifs={gifs}
         />
       </Presence>
       <Presence show={panel === 'inspect'}>
@@ -280,7 +280,6 @@ function Attach(props: ChatProps & { attachment: Attachment }) {
               several: pictures_count > 1,
               crop: role === 'draw' && (() => show('crop')),
               pick,
-              gif: gifs && (() => show('gifs')),
             }
           }
           remove={() => {
@@ -345,7 +344,6 @@ type InspectProps = {
         several: boolean
         crop: false | (() => void)
         pick: () => void
-        gif: false | (() => void)
       }
 }
 
@@ -365,11 +363,6 @@ function Inspect(props: InspectProps) {
           <Image weight="regular" /> Add another picture
         </Button>
       )}
-      {more && !more.full && more.gif && (
-        <Button kind="row" onClick={more.gif}>
-          <Gif weight="regular" /> Find a GIF
-        </Button>
-      )}
       {error && <span role="alert">{error}</span>}
       {!error && more && more.full && <span>{pictures_full}</span>}
       <Button kind="row" aria-label="Remove attachment" onClick={props.remove}>
@@ -377,36 +370,6 @@ function Inspect(props: InspectProps) {
       </Button>
     </div>
   )
-}
-
-function use_popover(
-  open: boolean,
-  root: React.RefObject<HTMLDivElement>,
-  ticket: React.MutableRefObject<number>,
-  close: () => void,
-  finish: () => void,
-) {
-  useEffect(() => {
-    if (!open) return
-
-    const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) close()
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-
-      e.preventDefault()
-      e.stopPropagation()
-      finish()
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', escape, true)
-      ticket.current++
-    }
-  }, [open])
 }
 
 type ChoicesProps = {
@@ -418,11 +381,11 @@ type ChoicesProps = {
   crop: () => void
   picture: () => void
 
-  // Finds a GIF, where that is switched on.
-  gif: false | (() => void)
+  // Whether a GIF moves in the chat, and is worth its name here.
+  gifs: boolean
 }
 
-function Choices({ canvas, count, label, error, select, crop, picture, gif }: ChoicesProps) {
+function Choices({ canvas, count, label, error, select, crop, picture, gifs }: ChoicesProps) {
   return (
     <div className="attachment__menu" role="menu" aria-label="Attach">
       {canvas && (
@@ -453,20 +416,10 @@ function Choices({ canvas, count, label, error, select, crop, picture, gif }: Ch
         <span className="attachment__what">
           Add a picture
           <small>
-            {gif ? 'A screenshot, photo, GIF or video' : 'A screenshot, photo or video'}
+            {gifs ? 'A screenshot, photo, GIF or video' : 'A screenshot, photo or video'}
           </small>
         </span>
       </Button>
-      {gif && (
-        <Button kind="row" role="menuitem" onClick={gif}>
-          <span className="attachment__tile">
-            <Gif weight="regular" />
-          </span>
-          <span className="attachment__what">
-            Find a GIF<small>Search Giphy</small>
-          </span>
-        </Button>
-      )}
       {error && <span role="alert">{error}</span>}
     </div>
   )

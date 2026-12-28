@@ -181,10 +181,10 @@ type PlateProps = ChatProps & {
 function Plate({ attachment, last, field, ...props }: PlateProps) {
   const mirror = useRef<HTMLSpanElement>(null)
   const grown = use_grown(mirror, props.composer.text)
-  // How many controls stand after the field while it is one line: the unseen copy of the
-  // words is as wide as the field is beside them.
+  // How many controls beside the clip stand on the field's line while it is one: the unseen copy
+  // of the words is as wide as the field is beside them.
   const beside = last_shown({ ...props, ...last })
-  const trail = Number(beside.voice) + Number(beside.send)
+  const trail = Number(beside.voice) + Number(beside.send) + Number(attachment.gifs)
   // Grown past a line, or by one, its height glides there.
   return (
     <>

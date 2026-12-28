@@ -1,42 +1,60 @@
-/* Find a GIF (gif_search.tsx): the field stays while what was found scrolls under it. The sheet
-   keeps one height, so nothing jumps as answers come. On a screen keyboard, it stands on it. */
-.bottom-sheet[data-sheet='gif-search'] {
-  bottom: var(--keyboard-inset, 0px);
-  max-height: calc(100% - var(--edge) - var(--keyboard-inset, 0px));
+/* Find a GIF (gif_search.tsx): a small panel over the message box, as the attach menu is. The
+   field stays while what was found scrolls under it, and the panel keeps one height, so nothing
+   jumps as answers come. Over a screen keyboard it is no taller than the room left. */
+.gif-picker {
+  flex: 0 0 var(--control);
+  line-height: 0;
 }
 
-/* Its heading asks for the key; over the field, which says it, it is only a name. */
-.bottom-sheet[data-sheet='gif-search']:not(:has(.gifs--key)) .bottom-sheet__title {
-  display: none;
+.chat__gif:disabled {
+  color: var(--ink-quiet);
 }
 
-/* Nothing here is Giphy's until something is found. */
-.bottom-sheet[data-sheet='gif-search']:has(.gifs--key) .bottom-sheet__foot {
-  display: none;
+.chat__gif svg {
+  width: 26px;
+  height: 26px;
 }
 
 .gifs {
   display: flex;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
   flex-direction: column;
-  gap: 12px;
-  min-height: min(480px, 56dvh);
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(320px, 100%);
+  height: clamp(180px, calc(100dvh - var(--keyboard-inset, 0px) - 220px), 340px);
+  padding: 8px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  color: var(--lead);
+  font: var(--text-body);
 }
 
-.gifs--key {
-  min-height: 0;
+.gifs:has(.gifs__key) {
+  height: auto;
 }
 
-.gifs__field {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+.gifs__head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+}
+
+.gifs__field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
   box-sizing: border-box;
-  height: 48px;
-  padding: 0 16px;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 12px;
   border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
@@ -76,14 +94,20 @@
 
 .gifs__columns {
   display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner);
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 6px;
   align-items: start;
 }
 
 .gifs__column {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .gifs__tile {
@@ -153,8 +177,9 @@
 }
 
 .gifs__missed {
-  grid-column: 1 / -1;
+  flex: none;
   margin: 0;
+  font: var(--text-small);
   text-align: center;
 }
 
@@ -166,7 +191,8 @@
 /* Giphy's mark, as it is given. */
 .gifs__giphy {
   display: block;
-  width: 100px;
-  height: 21px;
+  flex: none;
+  width: 76px;
+  height: 16px;
   margin: 0 auto;
 }

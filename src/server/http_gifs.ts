@@ -68,21 +68,21 @@ export async function gifs_route(request: Request, url: URL, asker: Asker): Prom
 
 type Told = { readonly status: number; readonly bytes: Uint8Array }
 
-// What Giphy answers, whole, or null when it does not, or says more than is taken.
+// What Giphy answers, whole, or that it says more than is taken, or null when it does not.
 async function told(
   request: Request, address: string, bytes_max: number, time: Time,
-): Promise<Told | null> {
+): Promise<Told | 'too_long' | null> {
   assert(bytes_max > 0 && bytes_max <= gif_bytes_max, 'an answer is bounded')
   assert(/^https?:\/\//.test(address), 'an address is whole')
   const { signal, cancel } = body_timeout(request, ask_ms, time)
-  const read = async (): Promise<Told | null> => {
+  const read = async (): Promise<Told | 'too_long'> => {
     const answer = await fetch(address, { signal, redirect: 'error' })
     const chunks: Uint8Array[] = []
     let size = 0
 
     for await (const chunk of answer.body ?? []) {
       size += chunk.byteLength
-      if (size > bytes_max) return null
+      if (size > bytes_max) return 'too_long'
       chunks.push(chunk)
     }
 
@@ -130,7 +130,7 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
   const denied = body_revoked(request)
 
   if (denied !== null) return denied
-  if (answer === null) return away()
+  if (answer === null || answer === 'too_long') return away()
   if (refused(answer.status)) return json_error(403, 'key_refused', 'Giphy refused that key.')
   if (answer.status !== 200 && answer.status !== 429) return away()
 
@@ -196,7 +196,7 @@ async function search(request: Request, url: URL, time: Time): Promise<Response>
   const denied = body_revoked(request)
 
   if (denied !== null) return denied
-  if (answer === null) return away()
+  if (answer === null || answer === 'too_long') return away()
   if (refused(answer.status)) return json_error(409, 'no_key', 'Giphy no longer takes this key.')
   if (answer.status === 429)
     return json_error(429, 'giphy_full', 'Enough for this hour. Try later.')
@@ -219,11 +219,25 @@ const webp_signed = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(8, 12)).toString('latin1') === 'WEBP'
 
 // What a page may ask to see of a GIF: a light moving copy for its tile, its first frame for
-// someone who asks that nothing move, and the GIF itself.
-const looks: Readonly<Record<string, { readonly name: string; readonly type: string }>> = {
-  tile: { name: '200w.webp', type: 'image/webp' },
-  still: { name: '200w_s.gif', type: 'image/gif' },
-  whole: { name: 'giphy-downsized.gif', type: 'image/gif' },
+// someone who asks that nothing move, and the GIF itself. Not every GIF has every size: one that
+// is small already has none made smaller, so the next name is asked for.
+type Look = { readonly names: readonly string[]; readonly type: string }
+const looks: Readonly<Record<string, Look>> = {
+  tile: { names: ['200w.webp'], type: 'image/webp' },
+  still: { names: ['200w_s.gif'], type: 'image/gif' },
+  whole: { names: ['giphy-downsized.gif', 'giphy.gif', '200w.gif'], type: 'image/gif' },
+}
+
+// The first of a look's names that this GIF has, no longer than is taken.
+async function look_told(request: Request, id: string, look: Look, time: Time) {
+  assert(gif_id_pattern.test(id), 'a GIF is asked for by a plain id')
+  assert(look.names.length > 0, 'a look has a file')
+  for (const name of look.names) {
+    const answer = await told(request, giphy('i', `/media/${id}/${name}`), gif_bytes_max, time)
+    if (answer === null) return null
+    if (answer !== 'too_long' && answer.status !== 404) return answer
+  }
+  return null
 }
 
 async function file(request: Request, url: URL, time: Time): Promise<Response> {
@@ -237,9 +251,8 @@ async function file(request: Request, url: URL, time: Time): Promise<Response> {
 
   if (look === null) return json_error(400, 'invalid_look', 'Ask for a tile, a still or the whole.')
 
-  const address = giphy('i', `/media/${id}/${look.name}`)
-  assert(address.includes(`/${id}/${look.name}`), 'only the file named is asked for')
-  const answer = await told(request, address, gif_bytes_max, time)
+  assert(gif_id_pattern.test(id), 'only the file named is asked for')
+  const answer = await look_told(request, id, look, time)
   const denied = body_revoked(request)
 
   if (denied !== null) return denied

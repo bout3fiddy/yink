@@ -1,8 +1,8 @@
 ------------------------------ MODULE Gifs ------------------------------
 \* A GIF looked for and taken. The person types and pauses, and each pause asks
-\* once; answers come back in any order, or not at all. The sheet shows the
+\* once; answers come back in any order, or not at all. The panel shows the
 \* answer to the newest words answered, never an older one over it. A GIF taken
-\* is fetched, and held for the message only while the sheet that asked is open:
+\* is fetched, and held for the message only while the panel that asked is open:
 \* put away, nothing arrives in the field later by itself.
 EXTENDS Naturals, FiniteSets
 CONSTANTS Words, StaleShows, LateHolds, TwoTaken
@@ -23,7 +23,7 @@ Fail(w) == /\ w \in out /\ out' = out \ {w}
 Take == /\ open /\ shown > 0 /\ (TwoTaken \/ taking = 0) /\ taking < 2
         /\ taking' = taking + 1
         /\ UNCHANGED <<open,typed,out,shown,held,away>>
-\* It has come: it is held, and the sheet goes with it.
+\* It has come: it is held, and the panel goes with it.
 Hold == /\ taking > 0 /\ held < 2 /\ held' = held + 1 /\ taking' = taking - 1
         /\ open' = FALSE /\ away' = TRUE /\ out' = {}
         /\ UNCHANGED <<typed,shown>>
@@ -36,10 +36,10 @@ Next == Open \/ Type \/ (\E w \in out: Answer(w) \/ Fail(w)) \/ Take \/ Hold \/ 
 Spec == Init /\ [][Next]_vars /\ WF_vars(\E w \in out: Answer(w) \/ Fail(w))
 \* What is shown only ever moves on to newer words.
 Forward == [][shown' >= shown]_vars
-\* Nothing is held once the sheet was put away.
+\* Nothing is held once the panel was put away.
 Asked == [][held' > held => open]_vars
 \* One press, one GIF.
 Once == held <= 1
-\* Every search ends: the sheet never waits for ever.
+\* Every search ends: the panel never waits for ever.
 Settles == (out # {}) ~> (out = {})
 =============================================================================
