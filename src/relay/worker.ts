@@ -111,6 +111,9 @@ export class Door {
   private direct_kept = false
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
+  private readonly live_token = new Map<number, number>()
+  private readonly socket_token = new WeakMap<WebSocket, number>()
+  private token_seq = 0
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -148,12 +151,23 @@ export class Door {
     }
     // A visitor's socket that closed while the handshake server slept is restored too: its close,
     // still to come, tells the Mac the stream ended.
-    const live = this.ctx.getWebSockets()
-      .filter((ws) => !this.ctx.getTags(ws).includes('mac'))
-      .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
-      .filter((id): id is number => typeof id === 'number')
+    const owners = new Map<number, WebSocket>()
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.ctx.getTags(ws).includes('mac')) continue
+      const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
+      if (typeof id !== 'number') continue
+      const held = owners.get(id)
+      const takes = held === undefined ||
+        (held.readyState !== WebSocket.OPEN && ws.readyState === WebSocket.OPEN)
+      if (takes) owners.set(id, ws)
+    }
     this.core = core
-    this.act(core.restore(live, state !== null, state))
+    for (const [id, ws] of owners) {
+      const token = ++this.token_seq
+      this.socket_token.set(ws, token)
+      this.live_token.set(id, token)
+    }
+    this.act(core.restore([...owners.keys()], state !== null, state))
     return core
   }
 
@@ -261,6 +275,8 @@ export class Door {
   }
 
   private async live_came(id: number, actions: HandshakeAction[]): Promise<Response> {
+    const token = ++this.token_seq
+    this.live_token.set(id, token)
     const accepted = new Promise<string | null | undefined>((resolve) => {
       const finish = (protocol: string | null | undefined) => {
         if (this.opening.get(id) !== finish) return
@@ -274,6 +290,10 @@ export class Door {
     this.act(actions)
     const protocol = await accepted
 
+    if (this.live_token.get(id) !== token) {
+      return refusal({ status: 503, words: 'The computer did not answer.' })
+    }
+
     if (protocol === undefined) {
       this.act(this.core!.visitor_gone(id))
       return refusal({ status: 503, words: 'The computer did not answer.' })
@@ -281,6 +301,7 @@ export class Door {
 
     const [outside, inside] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(inside!, [`v:${id}`])
+    this.socket_token.set(inside!, token)
     inside!.serializeAttachment({ id })
     const headers = protocol === null ? undefined : { 'sec-websocket-protocol': protocol }
     return new Response(null, { status: 101, webSocket: outside, headers })
@@ -300,6 +321,7 @@ export class Door {
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
     if (typeof id !== 'number') return ws.close(1011, 'The handshake server lost its place.')
+    if (!this.owns_live(ws, id) && (this.live_token.has(id) || this.socket_token.has(ws))) return
     const data = typeof message === 'string' ? message : new Uint8Array(message)
     this.act(core.visitor_live(id, data))
   }
@@ -315,7 +337,14 @@ export class Door {
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
-    if (typeof id === 'number') this.act(core.visitor_gone(id, code, reason))
+    if (typeof id === 'number' && this.owns_live(ws, id)) {
+      this.act(core.visitor_gone(id, code, reason))
+    }
+  }
+
+  private owns_live(ws: WebSocket, id: number): boolean {
+    const token = this.socket_token.get(ws)
+    return token !== undefined && token === this.live_token.get(id)
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -398,6 +427,7 @@ export class Door {
         return
       case 'shut':
         this.opening.get(a.id)?.(undefined)
+        this.live_token.delete(a.id)
         for (const ws of this.open_sockets(`v:${a.id}`)) close_safely(ws, a.code, a.reason)
         return
     }

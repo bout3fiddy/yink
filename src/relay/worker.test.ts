@@ -342,3 +342,17 @@ test('a failed direct write is retried so a woken Door refuses board traffic', a
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
   }
 })
+
+test('a stale closed visitor socket cannot close a newer stream reusing its id', async () => {
+  const mac = stub_socket({ app: null, epoch: 0 })
+  const old_visitor = stub_socket({ id: 1 }, WebSocket.CLOSING)
+  const new_visitor = stub_socket({ id: 1 })
+  const sockets = [mac, old_visitor, new_visitor] as unknown as WebSocket[]
+  const tags = (ws: WebSocket) => (ws === (mac as unknown as WebSocket) ? ['mac'] : ['v:1'])
+  const { door } = await wake(sockets, tags)
+
+  await door.webSocketClose(old_visitor as unknown as WebSocket, 1006, '')
+
+  expect(new_visitor.closed).toEqual([])
+  expect(mac.sent).toEqual([])
+})
