@@ -1,7 +1,7 @@
 // A grant lasts for one admission. A release forgets completed work without stopping it.
 // Ending the grant first makes it unavailable, even to callbacks that run during teardown.
 import { assert } from '../shared/assert'
-import type { Time, TimerHandle } from '../shared/time'
+import { elapsed_monotonic_ms, type Time, type TimerHandle } from '../shared/time'
 
 type Stop = () => void
 type Admission = {
@@ -50,7 +50,7 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
   // The platform bounds a single wait. An early callback also waits out the remainder.
   const watch = () => {
     if (until_ms === undefined) return
-    const left_ms = until_ms - time.elapsed_ms()
+    const left_ms = until_ms - elapsed_monotonic_ms(time)
     if (left_ms <= 0) return end()
     timer = time.timeout_set(watch, Math.min(left_ms, 2 ** 31 - 1), true)
   }
@@ -59,7 +59,7 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     kind, id, time, board: board ?? null, until_ms: until_ms ?? null, signal, end,
     get live() {
       // A late timer must not leave the lease open for one more turn.
-      if (until_ms !== undefined && time.elapsed_ms() >= until_ms) end()
+      if (until_ms !== undefined && elapsed_monotonic_ms(time) >= until_ms) end()
       return !signal.aborted
     },
     get owned() {

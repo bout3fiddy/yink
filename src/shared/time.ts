@@ -134,3 +134,13 @@ export const time_real: Time = {
   },
   timeout_clear: (handle) => clearTimeout(handle as unknown as ReturnType<typeof setTimeout>),
 }
+
+const real_elapsed_ms = time_real.elapsed_ms
+
+export const elapsed_monotonic_ms = (time: Time): number => {
+  const now_ms = time.elapsed_ms === real_elapsed_ms
+    ? time.steady_ms?.() ?? time.elapsed_ms()
+    : time.elapsed_ms()
+  assert(Number.isSafeInteger(now_ms), 'elapsed time fits in whole milliseconds')
+  return now_ms
+}

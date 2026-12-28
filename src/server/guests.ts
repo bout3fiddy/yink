@@ -4,7 +4,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert } from '../shared/assert'
-import { time_real, type Time } from '../shared/time'
+import { elapsed_monotonic_ms, time_real, type Time } from '../shared/time'
 import { board_id_pattern } from '../shared/board_session'
 import {
   guest_name_clean,
@@ -83,7 +83,7 @@ export class Guests {
   constructor(readonly time: Time = time_real) {}
 
   private wall_deadline(until_elapsed_ms: number): number {
-    const remaining = until_elapsed_ms - this.time.elapsed_ms()
+    const remaining = until_elapsed_ms - elapsed_monotonic_ms(this.time)
     const date = Math.floor(this.time.now_ms()) + remaining
     assert(Number.isSafeInteger(date), 'an expiry is a whole wall date')
     return date
@@ -145,7 +145,7 @@ export class Guests {
   }
 
   sweep(): number {
-    const elapsed = this.time.elapsed_ms()
+    const elapsed = elapsed_monotonic_ms(this.time)
     assert(Number.isSafeInteger(elapsed) && elapsed >= 0, 'expiry uses an elapsed reading')
     let changed = false
 
@@ -179,7 +179,8 @@ export class Guests {
     if (mine.length >= invites_per_board_max) this.invites.delete(mine[0]!.code)
 
     const code = randomBytes(16).toString('hex')
-    const until_elapsed_ms = this.time.elapsed_ms() + invite_ttl_ms
+    const now_ms = elapsed_monotonic_ms(this.time)
+    const until_elapsed_ms = now_ms + invite_ttl_ms
     assert(!this.invites.has(code), 'a new code cannot replace another invitation')
     this.invites.set(code, { code, digest: sha256(code), board, until_elapsed_ms })
     this.on_change_cb?.()
@@ -227,7 +228,7 @@ export class Guests {
       name,
       secret_digest: sha256(secret),
       knocked_ms: Math.floor(this.time.now_ms()),
-      until_elapsed_ms: this.time.elapsed_ms() + invite_ttl_ms,
+      until_elapsed_ms: elapsed_monotonic_ms(this.time) + invite_ttl_ms,
       decision: { state: 'waiting' },
     })
     assert(this.knocks.has(id), 'knock is recorded')
@@ -306,7 +307,7 @@ export class Guests {
       name: knock.name,
       admitted_ms: Math.floor(this.time.now_ms()),
       admitted_order: this.time.order_next(),
-      until_elapsed_ms: this.time.elapsed_ms() + guest_ttl_ms,
+      until_elapsed_ms: elapsed_monotonic_ms(this.time) + guest_ttl_ms,
       digest,
     }
     assert(!this.active.has(id), 'admission cannot take over an existing guest lease')

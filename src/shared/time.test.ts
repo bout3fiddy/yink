@@ -70,3 +70,25 @@ test('a pairing code outlives a forward wall-clock correction', async () => {
     Date.now = date_now
   }
 })
+
+test('a forward wall-clock correction does not cut a guest lease short', async () => {
+  const { board_default_id } = await import('./board_session')
+  const { Guests } = await import('../server/guests')
+  const { guest_lease_holds, guests_reset } = await import('../server/http_guest_gate')
+  const guests = guests_reset(new Guests(time_real))
+  const invite = guests.invite_create(board_default_id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
+  if (typeof knock === 'string') throw new Error(knock)
+  const admitted = guests.admit(board_default_id, knock.id)
+  if (typeof admitted === 'string') throw new Error(admitted)
+  const date_now = Date.now
+  let wall_ms = date_now() + time_real.elapsed_ms() + 8 * 60 * 60_000
+  Date.now = () => wall_ms
+  try {
+    expect(guest_lease_holds(admitted.id)).toBe(true)
+    expect(guests.expiry(admitted.id)).not.toBeNull()
+  } finally {
+    Date.now = date_now
+    guests_reset()
+  }
+})
