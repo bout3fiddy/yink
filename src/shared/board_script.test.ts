@@ -348,3 +348,47 @@ test('temporary paths accept points plus bounded palette and width, never markup
     [{ points: [point] }],
   ]) expect(read(bad)).toBeNull()
 })
+
+test('a script request carries no attacker-owned array properties', () => {
+  const hostile = <T extends object>(value: T, key: string, bad: unknown): T => {
+    Object.defineProperty(value, key, { value: bad, enumerable: true, configurable: true })
+    return value
+  }
+  const clean = (value: unknown) => {
+    expect(Array.isArray(value)).toBe(true)
+    const array = value as unknown[]
+    expect(Object.getOwnPropertyDescriptor(array, 'map')).toBeUndefined()
+    expect(array.map).toBe(Array.prototype.map)
+  }
+
+  const points = hostile([{ x: 0, y: 0 }, { x: 10, y: 10 }], 'map', 0)
+  const paths = script_request_read({ kind: 'paths', paths: [{ points }] })
+  expect(paths?.kind).toBe('paths')
+  if (paths?.kind !== 'paths') return
+  clean(paths.paths[0]!.points)
+
+  const ids = hostile(['shape:a'], 'map', 0)
+  for (const kind of ['hide', 'show', 'grab'] as const) {
+    const read = script_request_read({ kind, ids })
+    expect(read?.kind).toBe(kind)
+    if (read && 'ids' in read) clean(read.ids)
+  }
+  const look = script_request_read({ kind: 'look', ids, line: 4 })
+  expect(look?.kind).toBe('look')
+  if (look?.kind === 'look') clean(look.ids)
+
+  const update = hostile([{ id: 'shape:a', x: 1 }], 'map', 0)
+  const remove = hostile(['shape:b'], 'map', 0)
+  const add = hostile([{ type: 'geo', x: 0, y: 0, w: 10, h: 10 }], 'map', 0)
+  const edit = script_request_read({ kind: 'edit', call: 1, edit: { update, remove, add } })
+  expect(edit?.kind).toBe('edit')
+  if (edit?.kind !== 'edit') return
+  clean(edit.edit.update)
+  clean(edit.edit.remove)
+  clean(edit.edit.add)
+
+  const poses = hostile([{ id: 'shape:a', x: 1 }], 'map', 0)
+  const pose = script_request_read({ kind: 'pose', poses })
+  expect(pose?.kind).toBe('pose')
+  if (pose?.kind === 'pose') clean(pose.poses)
+})

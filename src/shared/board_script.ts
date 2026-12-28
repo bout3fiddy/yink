@@ -403,9 +403,14 @@ export function script_edit_read(value: unknown): ScriptEdit | null {
 
   if (!Array.from(update).every(change_valid) || !Array.from(add).every(add_valid)) return null
 
-  const touched = [...update.map((change) => change.id), ...remove]
+  const clean_update = Array.from(update)
+  const clean_remove = Array.from(remove)
+  const clean_add = Array.from(add)
+  const touched = [...clean_update.map((change) => change.id), ...clean_remove]
   assert(touched.length <= script_edit_changes_max, 'an edit is bounded')
-  return new Set(touched).size === touched.length ? { update, remove, add } : null
+  return new Set(touched).size === touched.length
+    ? { update: clean_update, remove: clean_remove, add: clean_add }
+    : null
 }
 
 function path_points_read(raw: unknown, left: number): SketchPoint[] | null {
@@ -415,7 +420,7 @@ function path_points_read(raw: unknown, left: number): SketchPoint[] | null {
     if (!finite(point?.x) || !finite(point?.y) || !keys_only(point, ['x', 'y'])) return null
   }
   assert(raw.length >= 2, 'a path has at least two points')
-  return raw as SketchPoint[]
+  return Array.from(raw, (point) => ({ x: point.x, y: point.y }))
 }
 
 // Local line work. Accept points plus bounded palette color and width, never SVG or raw CSS.
@@ -458,14 +463,18 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   const { kind, ids, id, text, control, value: chosen, call, edit, message, poses } = sent
 
   if (kind === 'hide' || kind === 'show' || kind === 'grab') {
-    return ids_valid(ids, script_ids_max) ? { kind, ids } : null
+    return ids_valid(ids, script_ids_max) ? { kind, ids: Array.from(ids) } : null
   }
 
   if (kind === 'look') {
     const { line } = sent
     const at = line === undefined || (Number.isSafeInteger(line) && within(line, 1, 1e7))
     const read = ids_valid(ids, script_ids_max) && at
-    return !read ? null : line === undefined ? { kind, ids } : { kind, ids, line: line as number }
+    return !read
+      ? null
+      : line === undefined
+        ? { kind, ids: Array.from(ids) }
+        : { kind, ids: Array.from(ids), line: line as number }
   }
 
   if (kind === 'paths') {
@@ -474,7 +483,9 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   }
   if (kind === 'pose') {
     const listed = Array.isArray(poses) && poses.length <= script_poses_max
-    return listed && Array.from(poses).every(pose_valid) ? { kind, poses } : null
+    return listed && Array.from(poses).every(pose_valid)
+      ? { kind, poses: Array.from(poses) }
+      : null
   }
 
   if (kind === 'label') {
