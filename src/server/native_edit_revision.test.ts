@@ -1150,3 +1150,42 @@ test('a revert is refused while a later edit restored the same bytes', async () 
   written(await board.revert(first))
   expect(record_canonical(board.record('shape:rough'))).toBe(original)
 })
+
+test('an add beside a delete or update of the id it mints is refused', async () => {
+  const board = board_open()
+  const minted = `shape:edit-${id_namespace}-1`
+  const base_hash = '0'.repeat(64)
+
+  const missing = await unchanged_by(board, () =>
+    board.edit(request({ deletes: [{ id: minted, base_hash }] })),
+  )
+  expect(conflicts(missing)).toEqual([
+    { id: minted, reason: 'record_missing', related_id: null },
+  ])
+
+  const deleted = await unchanged_by(board, () =>
+    board.edit(
+      request({
+        adds: [geo('shape:new-box')],
+        deletes: [{ id: minted, base_hash }],
+      }),
+    ),
+  )
+  expect(conflicts(deleted)).toEqual([
+    { id: minted, reason: 'id_in_use', related_id: null },
+    { id: minted, reason: 'record_missing', related_id: null },
+  ])
+
+  const updated = await unchanged_by(board, () =>
+    board.edit(
+      request({
+        adds: [geo('shape:new-other')],
+        updates: [{ record: geo(minted), base_hash }],
+      }),
+    ),
+  )
+  expect(conflicts(updated)).toEqual([
+    { id: minted, reason: 'id_in_use', related_id: null },
+    { id: minted, reason: 'record_missing', related_id: null },
+  ])
+})

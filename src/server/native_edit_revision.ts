@@ -549,7 +549,10 @@ function sketch_roles_rewrite(
 // Minted ids are new to this journal; one already in the room or its tombstones was forged.
 function add_check(checking: Checking, record: SceneRecord): void {
   assert(record.id.includes(':edit-'), 'adds carry minted ids')
-  assert(checking.final.get(record.id) === record, 'the add is in the final state')
+
+  if (checking.final.get(record.id) !== record) {
+    return conflict_add(checking, record.id, 'id_in_use', null)
+  }
 
   const state = guard_read(checking, record.id)
 
