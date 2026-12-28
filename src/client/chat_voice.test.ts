@@ -595,3 +595,34 @@ test('auto-send starts no recording for the chat left while the message saved', 
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('saving sound alone in one chat leaves no Stop recording in another', async () => {
+  const { doc, saved } = browser_install()
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, pause() {}, resume() {},
+    finish: () => new Promise<never>(() => {}), cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ at }: { at: string }) {
+    const props = { composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+      send() {} }, composer_props: { session: 'abcdabcdabcdabcd', linked: true, online: true } }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: 'a' })) })
+    await act(async () => { voice!.hold(); await Bun.sleep(0) })
+    expect(voice!.raw).toBe(true)
+    await act(async () => { root.render(createElement(Page, { at: 'b' })) })
+    expect(voice!.phase).toBe('idle')
+    expect(voice!.raw).toBe(false)
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

@@ -387,16 +387,18 @@ function voice_shown(
   const joins = !!waits && ability === 'ready' && voice_joins() && voice_continuable(waits)
   // Sound held is gone on with only by holding again.
   const continues = joins && !waits?.raw
-  const here =
-    'held' in capture && capture.session === composer_props.session && capture.chat === composer.at
+  const own =
+    capture.phase === 'idle' ? false
+    : capture.session === composer_props.session && capture.chat === composer.at
+  const here = own && 'held' in capture
   const phase: 'idle' | 'starting' | 'recording' | 'paused' =
     waking ? 'starting'
-    : capture.phase === 'starting' || capture.phase === 'recording' ? capture.phase
+    : own && (capture.phase === 'starting' || capture.phase === 'recording') ? capture.phase
     : here || continues ? 'paused'
     : 'idle'
   const before = waits ? voice_strip(waits, composer.strip) : null
   const saving = here && capture.phase === 'saving'
-  const raw = capture.phase !== 'idle' && capture.raw
+  const raw = capture.phase !== 'idle' && capture.raw && own
   return { phase, before, joins, continues, here, saving, raw }
 }
 
