@@ -355,3 +355,57 @@ test('over the handshake server a paired device has the same, by its secure cook
     board.close()
   }
 })
+
+
+test('a device forgotten while its request is read changes no device', async () => {
+  const board = await listener()
+  const attacker = paired('iPad')
+  const victim = paired('iPhone')
+  const attacker_id = devices.id_of(attacker)!
+  const victim_id = devices.id_of(victim)!
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const payload = JSON.stringify({ id: victim_id })
+  const before = devices.list(null).find((device) => device.id === attacker_id)!.seen_ms
+
+  try {
+    await Bun.sleep(5)
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode(payload.slice(0, 4)))
+        await held
+        controller.enqueue(new TextEncoder().encode(payload.slice(4)))
+        controller.close()
+      },
+    })
+    const pending = fetch(`http://127.0.0.1:${board.port}/api/devices/forget-one`, {
+      method: 'POST',
+      headers: {
+        ...json,
+        cookie: `tldraw-sync-device=${attacker}`,
+        'x-board-owner': 'no-one',
+        'content-length': String(payload.length),
+      },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+
+    for (let tries = 0; tries < 200; tries += 1) {
+      const seen = devices.list(null).find((device) => device.id === attacker_id)?.seen_ms ?? 0
+      if (seen > before) break
+      await Bun.sleep(5)
+    }
+    const removed = await board.post('/api/devices/forget-one', mac, { id: attacker_id })
+    expect(removed.status).toBe(200)
+    expect(devices.paired(attacker)).toBe(false)
+    release()
+    const answer = await pending
+
+    expect(answer.status).toBe(403)
+    expect(devices.paired(victim)).toBe(true)
+    expect((await board.list(mac)).some((device) => device.id === victim_id)).toBe(true)
+  } finally {
+    release()
+    board.close()
+  }
+})

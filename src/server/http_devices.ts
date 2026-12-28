@@ -16,7 +16,6 @@ import {
 import {
   admission_revoked,
   body_discard,
-  body_grant,
   body_read,
   body_released,
   json_error,
@@ -57,9 +56,12 @@ export async function devices_settings_route(
 
   if (!body.ok) return body.response
 
-  if (pathname === '/api/devices/name') return device_name(request, token, body.value)
+  const shown = device_token(request, relay, device_paired)
+  if (shown === null && !mac) return unpaired()
 
-  return device_forget_one(request, mac && token === null, body.value)
+  if (pathname === '/api/devices/name') return device_name(request, shown, body.value)
+
+  return device_forget_one(request, mac && shown === null, body.value)
 }
 
 function device_name(request: Request, token: string | null, body: unknown): Response {
@@ -67,7 +69,7 @@ function device_name(request: Request, token: string | null, body: unknown): Res
   assert(serving !== null, 'a name is given on a board that serves devices')
 
   // The Mac's key is no device: there is no entry of its own to name.
-  if (token === null || (!body_grant(request) && !device_paired(token))) return unpaired()
+  if (token === null || !device_paired(token)) return unpaired()
 
   const name = (body as { name?: unknown } | null)?.name
 
