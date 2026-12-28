@@ -64,6 +64,90 @@ export type RecordDecision<T extends CanvasRuleRecord = CanvasRuleRecord> =
   | { readonly kind: 'stamped'; readonly record: T }
   | { readonly kind: 'refused' }
 
+// tldraw draws rich text with its own node and mark types. Its record schema checks only the
+// root, so a piece with no type, or a type nothing knows, passes validation and then throws
+// when a page renders it. Check the whole tree the way its renderer reads it: a text node's
+// content is ignored, and a falsy content or marks value is read as absent.
+type Json = Record<string, unknown>
+
+// What tldraw's own rich text schema can draw: the nodes and marks of its default extensions.
+const drawn_node_types = new Set([
+  'doc', 'paragraph', 'text', 'heading', 'bulletList', 'orderedList', 'listItem',
+  'taskList', 'taskItem', 'hardBreak',
+])
+const drawn_mark_types = new Set([
+  'bold', 'italic', 'strike', 'code', 'underline', 'link', 'highlight',
+])
+const drawn_nodes_count_max = 1024 * 1024
+
+export function rich_text_problem(record: object): string | null {
+  assert(record !== null && typeof record === 'object', 'a record to judge is an object')
+  const props = (record as { readonly props?: unknown }).props
+  if (props === null || typeof props !== 'object') return null
+
+  const rich = (props as Json).richText
+  if (rich === undefined) return null
+
+  return rich_text_drawable(rich) ? null : 'Rich text holds a node or mark tldraw cannot draw.'
+}
+
+function rich_text_drawable(value: unknown): boolean {
+  const pending: Array<{ value: unknown; serialized: boolean }> = [
+    { value, serialized: false },
+  ]
+  let visited_count = 0
+
+  while (pending.length > 0) {
+    const entry = pending.pop()!
+    const node = entry.value as Json | null
+    visited_count += 1
+
+    if (visited_count > drawn_nodes_count_max) return false
+    if (node === null || typeof node !== 'object' || Array.isArray(node)) return false
+
+    const type = node.type
+    if (typeof type !== 'string' || !drawn_node_types.has(type)) return false
+    // The renderer serializes the root's content, and has no serializer for a document below it.
+    if (entry.serialized && type === 'doc') return false
+
+    const marks = node.marks
+    if (marks) {
+      if (!Array.isArray(marks)) return false
+      for (const mark of marks as unknown[]) {
+        if (mark === null || typeof mark !== 'object' || Array.isArray(mark)) return false
+        const mark_type = (mark as Json).type
+        if (typeof mark_type !== 'string' || !drawn_mark_types.has(mark_type)) return false
+        if (mark_type === 'link') {
+          const attrs = (mark as Json).attrs
+          const href = attrs !== null && typeof attrs === 'object'
+            ? (attrs as Json).href
+            : undefined
+          // tldraw's link renderer calls replace on a truthy href, so a number or object throws.
+          if (href && typeof href !== 'string') return false
+        }
+      }
+    }
+
+    if (type === 'text') {
+      if (typeof node.text !== 'string' || node.text === '') return false
+      continue
+    }
+
+    const content = node.content
+    if (!content) continue
+    if (!Array.isArray(content)) return false
+    // A hard break is a leaf on the page, so what it carries is parsed but never drawn. The
+    // root is the exception: the renderer serializes its content whatever its type.
+    const serialized = visited_count === 1 ||
+      (entry.serialized && type !== 'hardBreak' && type !== 'doc')
+    for (const child of content) pending.push({ value: child, serialized })
+  }
+
+  assert(visited_count <= drawn_nodes_count_max, 'the walk is bounded')
+  assert(visited_count > 0, 'the walk began at the root')
+  return true
+}
+
 export function shape_has_script(record: Pick<CanvasRuleRecord, 'meta'>): boolean {
   const { meta } = record
   return typeof meta === 'object' && meta !== null && (script_key in meta || 'live' in meta)
@@ -168,9 +252,11 @@ function shape_content_problem(next: CanvasRuleRecord, context: RecordAuthContex
   const shown = (hash: string) => video_shown(hash, context) !== null
   const picture = picture_shape_problem(next, kept, false, shown)
   const ink = record_ink_problem(next)
+  const rich = rich_text_problem(next)
   assert(picture === null || picture.length > 0, 'a picture problem says why')
   assert(ink === null || ink.length > 0, 'an ink problem says why')
-  return picture !== null || ink !== null
+  assert(rich === null || rich.length > 0, 'a rich text problem says why')
+  return picture !== null || ink !== null || rich !== null
 }
 
 export function record_authorize<T extends CanvasRuleRecord>(

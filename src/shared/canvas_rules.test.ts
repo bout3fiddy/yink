@@ -453,3 +453,62 @@ test('record_authorize refuses a record holding an own __proto__ key', async () 
     record_authorize({ guest: guest_sam, prev: legacy, next: cleaned }, legacy_context),
   ).toEqual({ kind: 'refused' })
 })
+
+test('record_authorize refuses rich text tldraw cannot draw', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => seed.records.length,
+  }
+  const shape_with = (id: string, richText: unknown) => {
+    const base = geo_record(id, 'Box')
+    return { ...base, props: { ...base.props, richText } }
+  }
+  const valid = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Hi', marks: [{ type: 'bold' }] }],
+      },
+    ],
+  }
+  expect(record_authorize({ guest: null, prev: null, next: shape_with('shape:ok', valid) },
+    context)).toEqual({ kind: 'kept', record: shape_with('shape:ok', valid) })
+  expect(record_authorize(
+    { guest: guest_sam, prev: null, next: shape_with('shape:g_ok', valid) }, context,
+  ).kind).toBe('stamped')
+
+  const paragraph = (content: unknown) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content }],
+  })
+  const bad: readonly unknown[] = [
+    paragraph([{ type: 'quux', text: 'x' }]),
+    paragraph([{ type: 'text', text: '' }]),
+    paragraph([{ content: [] }]),
+    paragraph([{ type: 'doc', content: [] }]),
+    paragraph([{ type: 'text', text: 'x', marks: [{ type: 'blink' }] }]),
+    paragraph([{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 42 } }] }]),
+  ]
+  for (const [index, richText] of bad.entries()) {
+    const id = `shape:bad_${index}`
+    expect(record_authorize({ guest: null, prev: null, next: shape_with(id, richText) },
+      context)).toEqual({ kind: 'refused' })
+    expect(record_authorize(
+      { guest: guest_sam, prev: null, next: shape_with(id, richText) }, context,
+    )).toEqual({ kind: 'refused' })
+  }
+
+  const held = shape_with(seed.shape_sam.id, valid)
+  const stamped = { ...held, meta: seed.shape_sam.meta }
+  const updated = { ...held, meta: seed.shape_sam.meta, props: { ...held.props, richText: bad[0] } }
+  expect(record_authorize(
+    { guest: guest_sam, prev: stamped, next: updated }, context,
+  )).toEqual({ kind: 'refused' })
+})
