@@ -1026,3 +1026,53 @@ test('a host note in hand is sent again after a silent engine is replaced', () =
   expect(resent.uuid).not.toBe(unechoed.uuid)
   expect(resent.message.content[0].text).toBe(back)
 })
+
+test('paused work whose cuts are spent is asked about after a restart', async () => {
+  const { cuts_max } = await import('./agent_host_core')
+  type Kept = {
+    id: string
+    answer?: Extract<HostAction, { kind: 'ack' }>
+    cut?: number
+    paused?: true
+  }
+  const writes: Kept[][] = []
+  const store = {
+    read: () => writes.at(-1) ?? [],
+    write: (kept: readonly Kept[]) => {
+      writes.push(kept.map((one) => ({ ...one })))
+    },
+  }
+  let count = 0
+  const uuid = () =>
+    `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`
+  const lines = (actions: HostAction[]) =>
+    actions.flatMap((action) =>
+      action.kind === 'write' ? [JSON.parse(action.line)] : [])
+  const core = new HostCore(uuid, undefined, undefined, store)
+  const thistle = { asked_by: 'Thistle' }
+  const request = { id: id(1), state: 'queued', text: 'Split?', ...thistle }
+  const [first] = lines(core.request(request))
+  core.claude(replay(first.uuid))
+
+  for (let n = 1; n <= cuts_max; n++) {
+    core.cut()
+    expect(core.returned()).toEqual([{ kind: 'recall', id: id(1) }])
+    const resumed = core.recalled(id(1), null)
+    const [message] = lines(resumed)
+    expect(message.message.content[0].text).toContain('Split?')
+    core.claude(replay(message.uuid))
+  }
+
+  const paused = core.request({ id: id(2), state: 'queued', text: 'Hello?' })
+  expect(lines(paused)[0].request.subtype).toBe('interrupt')
+  core.claude(result('', 'error_during_execution'))
+  core.cut()
+
+  const next = new HostCore(uuid, undefined, undefined, store)
+  expect(next.request({ ...request, state: 'working' })).toEqual([
+    { kind: 'recall', id: id(1) },
+  ])
+  expect(next.recalled(id(1), null)).toContainEqual({
+    kind: 'unsure', id: id(1), key: expect.any(String),
+  })
+})

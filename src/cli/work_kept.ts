@@ -25,12 +25,15 @@ export function work_store(file: string): WorkStore {
           const id = one?.id
           if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/u.test(id) || ids.has(id)) return []
           ids.add(id)
-          const { answer, cut } = one
-          const fields = 1 + Number(answer !== undefined) + Number(cut !== undefined)
-          if (Object.keys(one).length !== fields || fields > 2) return []
+          const { answer, cut, paused } = one
+          const fields = 1 + Number(answer !== undefined) + Number(cut !== undefined) +
+            Number(paused !== undefined)
+          if (Object.keys(one).length !== fields || fields > 3) return []
+          if (answer !== undefined && fields > 2) return []
           if (cut !== undefined && !(Number.isSafeInteger(cut) && cut >= 0 && cut <= cuts_max)) {
             return []
           }
+          if (paused !== undefined && (paused !== true || cut === undefined)) return []
           if (answer === undefined) continue
 
           if (answer?.kind !== 'ack' || answer.id !== id) return []

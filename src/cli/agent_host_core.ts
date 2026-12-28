@@ -26,7 +26,12 @@ type Ack = Extract<HostAction, { kind: 'ack' }>
 // Written before handing work over, then replaced with the answer before sending it. Work the
 // agent was stopped in from outside is marked with how many times it has been cut so; work
 // paused for the person is marked too, with none when nothing has cut it.
-export type WorkKept = { readonly id: string; readonly answer?: Ack; readonly cut?: number }
+export type WorkKept = {
+  readonly id: string
+  readonly answer?: Ack
+  readonly cut?: number
+  readonly paused?: true
+}
 export type WorkStore = {
   read(): readonly WorkKept[]
   write(kept: readonly WorkKept[]): void
@@ -417,7 +422,10 @@ export class HostCore {
     }
 
     // Its conversation holds what the agent had done, so it goes on, and nobody is asked.
-    if (this.kept.some((one) => one.id === id && one.cut !== undefined)) {
+    const kept = this.kept.find((one) => one.id === id)
+    const paused = kept !== undefined && (kept.paused === true || kept.cut === 0)
+    const spent = paused && (kept.cut ?? 0) >= cuts_max
+    if (kept?.cut !== undefined && !spent) {
       this.recovering.delete(id)
       return this.dispatch(pending.request, [])
     }
@@ -485,9 +493,10 @@ export class HostCore {
     )
     const kept = this.kept.find((one) => one.id === request.id)
     const cut = kept?.cut
+    const paused = kept?.paused === true || cut === 0
     if (cut !== undefined) this.cuts.set(request.id, cut)
     if (!this.owned.has(request.id) &&
-      (request.state === 'working' || (kept !== undefined && kept.cut !== 0))) {
+      (request.state === 'working' || (kept !== undefined && cut !== 0))) {
       this.rebounds.add(request.id)
     }
     if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
@@ -503,7 +512,7 @@ export class HostCore {
 
     const told = this.context(request)
     const words = request_words(request, this.person())
-    const note = cut === undefined ? null : cut === 0 ? paused_note : cut_note
+    const note = cut === undefined ? null : paused ? paused_note : cut_note
     const parts = [words, note, told]
     const text = parts.filter((part) => part !== null).join('\n\n')
     return { kind: 'write', line: user_line(uuid, text) }
@@ -931,7 +940,7 @@ export class HostCore {
       ),
       ...after.filter(({ id }) => !this.owned.has(id)).map(({ id }) => ({ id })),
       ...saved.filter((id) => !this.owned.has(id))
-        .map((id) => ({ id, cut: this.cuts.get(id) ?? 0 })),
+        .map((id) => this.paused_kept(id)),
     ])
     this.held.unshift(...after)
     if (after.length > 0) {
@@ -950,10 +959,15 @@ export class HostCore {
     this.held.unshift(...requests)
     this.keep(
       requests.map(({ id }) => id),
-      requests.map(({ id }) => ({ id, cut: this.cuts.get(id) ?? 0 })),
+      requests.map(({ id }) => this.paused_kept(id)),
     )
     const message = `Paused: ${this.person() ?? 'a person'} goes first.`
     return requests.map(({ id }) => ({ kind: 'ack', id, state: 'working', message }))
+  }
+
+  private paused_kept(id: string): WorkKept {
+    const cut = this.cuts.get(id) ?? 0
+    return cut === 0 ? { id, cut: 0 } : { id, cut, paused: true }
   }
 
   // The board took an answer: remember it as finished so a stale delivery is never run again,
