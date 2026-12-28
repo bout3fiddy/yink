@@ -15,7 +15,7 @@ import {
   gif_file, gif_frames_seen_max, gif_sent_edge_max, gifs_path, picture_name,
 } from '../shared/gifs'
 import {
-  gif_bytes_max, gif_moments, gif_pictures, gif_read, pixels_shrunk, type Gif,
+  gif_bytes_max, gif_moments, gif_pictures, gif_read, pixels_plain, pixels_shrunk, type Gif,
 } from '../shared/gif'
 import { page_write, reply_unused } from './page_generation'
 import { picture_draft } from './picture_attach'
@@ -150,25 +150,6 @@ async function frame_blob(
   const blob = await png_of(made.canvas)
   made.canvas.width = made.canvas.height = 0
   return blob
-}
-
-// Fewer shades, which no agent misses, make a picture about a third shorter to send. Black and
-// white stay themselves. What is clear is drawn over white.
-export function pixels_plain(pixels: Uint8ClampedArray<ArrayBuffer>) {
-  assert(pixels.length % 4 === 0, 'pixels are whole')
-  for (let at = 0; at < pixels.length; at++) {
-    if (at % 4 === 3) {
-      pixels[at] = 255
-      continue
-    }
-
-    const alpha = pixels[at - (at % 4) + 3]!
-    const value = Math.round(255 + (pixels[at]! - 255) * (alpha / 255))
-    pixels[at] = (value & 0xf8) | (value >> 5)
-  }
-
-  assert(pixels.length === 0 || pixels[3] === 255, 'nothing is clear')
-  return pixels
 }
 
 type Drawn = { picture: CropDraft; still: CropDraft; frames: GifFrame[]; cells: readonly Cell[] }

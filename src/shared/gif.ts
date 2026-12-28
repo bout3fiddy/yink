@@ -391,3 +391,24 @@ export function pixels_shrunk(
 
   return out
 }
+
+// Fewer shades, which no agent misses, make a picture about a third shorter to send. Black and
+// white stay themselves. What is clear is drawn over white.
+export function pixels_plain(
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+): Uint8ClampedArray<ArrayBuffer> {
+  assert(pixels.length % 4 === 0, 'pixels are whole')
+  for (let at = 0; at < pixels.length; at++) {
+    if (at % 4 === 3) {
+      pixels[at] = 255
+      continue
+    }
+
+    const alpha = pixels[at - (at % 4) + 3]!
+    const value = Math.round(255 + (pixels[at]! - 255) * (alpha / 255))
+    pixels[at] = (value & 0xf8) | (value >> 5)
+  }
+
+  assert(pixels.length === 0 || pixels[3] === 255, 'nothing is clear')
+  return pixels
+}

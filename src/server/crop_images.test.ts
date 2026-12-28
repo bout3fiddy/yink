@@ -119,6 +119,16 @@ test('a GIF named is taken as its picture, whole or named, and once', async () =
   }
 })
 
+test('GIFs named that are too much together are asked for as the page has them', async () => {
+  const { session, body, visit } = setup()
+  const png = 'x'.repeat(Math.ceil(pictures_base64_max / 4) + 1)
+  const name = picture_name(png)
+  gif_sheets.hold({ name, png, width: 2, height: 2, frames: [new Uint8Array(1)] })
+  const [crop, ...crops] = Array.from({ length: 4 }, () => ({ session, held: name }))
+  const answer = await visit('event/crop', { ...body, crop, crops })
+  expect([answer.status, (await answer.json()).code]).toEqual([409, 'gif_gone'])
+})
+
 test('the person is answered before the words of a GIF, and its agent told after', async () => {
   const { body, visit, registry } = setup()
   const words = Promise.withResolvers<void>()

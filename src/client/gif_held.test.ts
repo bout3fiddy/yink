@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { crop_dimensions_valid } from '../shared/chat_crop'
 import { gif_length, gif_sheet, moments_seen } from '../shared/gif_sheet'
-import { pixels_plain } from './gif_held'
+import { pixels_plain } from '../shared/gif'
 import { gif_columns, gifs_read } from './gif_search'
 
 test('the frames of any GIF are laid in order, apart, within what a message carries', () => {

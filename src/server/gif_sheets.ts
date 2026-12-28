@@ -5,7 +5,14 @@
 
 import { assert } from '../shared/assert'
 import { base64_length, crop_bytes_max, crop_dimensions_valid } from '../shared/chat_crop'
-import { gif_moments, gif_pictures, gif_read, pixels_shrunk, type Gif } from '../shared/gif'
+import {
+  gif_moments,
+  gif_pictures,
+  gif_read,
+  pixels_plain,
+  pixels_shrunk,
+  type Gif,
+} from '../shared/gif'
 import {
   gap_px, gif_heads, gif_label, gif_sheet, label_px, moments_seen, type Cell,
 } from '../shared/gif_sheet'
@@ -28,6 +35,9 @@ export type Sheet = {
 // Three rows of three: enough to follow a motion.
 const frames_shown_max = 9
 const cell_edge_max = 256
+
+// A message has room for four of them.
+const sheet_bytes_max = crop_bytes_max / 2
 const attempts_max = 8
 const kept_max = 16
 
@@ -116,6 +126,7 @@ async function sheet_drawn(
     await breathe()
   }
 
+  pixels_plain(new Uint8ClampedArray(sheet.rgba.buffer))
   assert(crop_dimensions_valid(width, height), 'the sheet fits a message')
   return { width, height, png: await png_encode_apart(sheet, breathe) }
 }
@@ -141,13 +152,13 @@ export async function gif_sheet_made(bytes: Uint8Array, time: Time): Promise<She
   for (let attempt = 0; attempt < attempts_max; attempt++) {
     const { width, height, png } = await sheet_drawn(gif, moments, shrink, breathe)
 
-    if (png.byteLength <= crop_bytes_max) {
+    if (png.byteLength <= sheet_bytes_max) {
       const base64 = Buffer.from(png).toString('base64')
       assert(base64.length === base64_length(png.byteLength), 'the picture is whole')
       return { name: picture_name(base64), width, height, png: base64, frames }
     }
 
-    shrink = picture_shrink(shrink, png.byteLength, crop_bytes_max)
+    shrink = picture_shrink(shrink, png.byteLength, sheet_bytes_max)
   }
 
   assert(frames.length > 0, 'it was read')

@@ -956,7 +956,8 @@ async function crop_body(visit: ScopedRequest): Promise<unknown> {
 }
 
 // The message with a picture in the place of each GIF it only names (formal/GifSent.tla), or
-// null when this computer does not have one of them and cannot get it.
+// null when this computer does not have one of them and cannot get it, or when together they are
+// more than a message carries: the pictures the page has instead are small.
 async function gifs_placed(
   { request, registry, session }: ScopedRequest, value: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -965,11 +966,14 @@ async function gifs_placed(
   if (rest.length >= pictures_count_max) return value
 
   const drafts: unknown[] = []
+  let named = 0
+  let length = 0
 
   for (const one of [crop, ...rest]) {
     const { giphy, held, png } = (one ?? {}) as Record<string, unknown>
     if (png !== undefined || (giphy === undefined && held === undefined)) {
       drafts.push(one)
+      length += typeof png === 'string' ? png.length : 0
       continue
     }
 
@@ -982,7 +986,11 @@ async function gifs_placed(
 
     const { width, height } = sheet
     drafts.push({ session, width, height, png: sheet.png })
+    length += sheet.png.length
+    named += 1
   }
+
+  if (named > 0 && length > pictures_base64_max) return null
 
   assert(drafts.length === 1 + rest.length, 'every picture keeps its place')
   assert(drafts.length <= pictures_count_max, 'a message carries a few pictures')
