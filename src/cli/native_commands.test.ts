@@ -65,3 +65,32 @@ test('an edit from stdin is read on Node as well as Bun', async () => {
     })
   }
 })
+
+test('a forward wall-clock correction keeps scenes within their grace', async () => {
+  const { outputs_prune, scene_kept_ms } = await import('./native_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-kept-')))
+  directories.push(root)
+  const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
+  fs.mkdirSync(native, { recursive: true })
+  const now = Date.now()
+  const at = (name: string, age_ms: number) => {
+    const file = path.join(native, name)
+    fs.writeFileSync(file, '{}')
+    const seconds = (now - age_ms) / 1000
+    fs.utimesSync(file, seconds, seconds)
+    return file
+  }
+  const building = at('scene-1-1.json', 60_000)
+  const written = at('scene-2-2.json', 0)
+  const other = path.join(root, 'sessions', '6a4e7f0b7700000e', 'native')
+  fs.mkdirSync(other, { recursive: true })
+  const sibling = path.join(other, 'scene-1-1.json')
+  fs.writeFileSync(sibling, '{}')
+  const sibling_seconds = (now - 60_000) / 1000
+  fs.utimesSync(sibling, sibling_seconds, sibling_seconds)
+  outputs_prune(written, now, null)
+  expect(fs.existsSync(building)).toBe(true)
+  outputs_prune(written, now + scene_kept_ms + 1_000, null)
+  expect(fs.existsSync(building)).toBe(true)
+  expect(fs.existsSync(sibling)).toBe(true)
+})

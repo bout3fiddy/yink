@@ -5,6 +5,7 @@
 
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { artifact_name } from '../shared/artifact'
 import { assert } from '../shared/assert'
@@ -31,7 +32,7 @@ import {
   output_native_folders,
   type Options,
 } from './commands'
-import { folder_make, folder_use, text_write } from './context_files'
+import { file_text_read, folder_make, folder_use, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
@@ -298,14 +299,63 @@ export const outputs_kept_ms = 2 * 24 * 3_600_000
 export const render_kept_ms = 24 * 3_600_000
 export const agent_log_kept_ms = 7 * 24 * 3_600_000
 
+const wall_base_ms = Date.now() - performance.now()
+const clock_file = '.clock'
+const clock_bytes_max = 256
+
+function monotonic_wall_ms(): number {
+  return Math.floor(wall_base_ms + performance.now())
+}
+
+function uptime_ms(): number {
+  return Math.floor(os.uptime() * 1000)
+}
+
+function clock_anchor_read(file: string): { wall_ms: number; up_ms: number } | null {
+  const text = file_text_read(file, clock_bytes_max)
+  if (text === null) return null
+
+  try {
+    const value = JSON.parse(text) as { wall_ms?: unknown; up_ms?: unknown } | null
+    const wall = value?.wall_ms
+    const up = value?.up_ms
+    const whole = (n: unknown): n is number =>
+      typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+    return whole(wall) && whole(up) ? { wall_ms: wall, up_ms: up } : null
+  } catch {
+    return null
+  }
+}
+
+function anchored_now_ms(sessions: string, wall_now: number): number {
+  try {
+    return folder_use([path.dirname(sessions), 'sessions'], (held) => {
+      const file = path.join(held, clock_file)
+      const up = uptime_ms()
+      const prior = clock_anchor_read(file)
+      if (prior === null || up < prior.up_ms) {
+        text_write(file, JSON.stringify({ wall_ms: wall_now, up_ms: up }))
+        return wall_now
+      }
+      return Math.min(wall_now, prior.wall_ms + up - prior.up_ms)
+    })
+  } catch {
+    return wall_now
+  }
+}
+
 export function outputs_prune(written: string, now_ms: number, agents: string | null): void {
   const directory = path.dirname(written)
   const base = path.basename(written)
   assert(/^(?:scene|render|bundle)-/u.test(base), 'only outputs are pruned beside')
   assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
-  if (!native_prune(directory, now_ms, base)) return
-
   const sessions = path.dirname(path.dirname(directory))
+  const wall_now = Math.min(now_ms, monotonic_wall_ms())
+  const now = path.basename(sessions) === 'sessions'
+    ? anchored_now_ms(sessions, wall_now)
+    : wall_now
+  if (!native_prune(directory, now, base)) return
+
   if (path.basename(sessions) !== 'sessions') return
 
   const current = path.basename(path.dirname(directory))
@@ -313,7 +363,7 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   try {
     folder_use([path.dirname(sessions), 'sessions'], (held_sessions) => {
       const marker = path.join(held_sessions, '.pruned')
-      if (now_ms - mtime_ms(marker) < 3_600_000) return
+      if (now - mtime_ms(marker) < 3_600_000) return
 
       swept = true
       text_write(marker, '')
@@ -322,11 +372,11 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
         const board = path.join(held_sessions, name)
         if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) continue
 
-        if (now_ms - newest_ms(board) > outputs_kept_ms) {
+        if (now - newest_ms(board) > outputs_kept_ms) {
           fs.rmSync(board, { recursive: true, force: true })
         } else {
           try {
-            folder_use([board, 'native'], (held) => prune_held(held, now_ms))
+            folder_use([board, 'native'], (held) => prune_held(held, now))
           } catch {
             // Link or missing native folder: leave it alone.
           }
@@ -337,7 +387,7 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
     return
   }
 
-  if (swept && agents !== null) agent_logs_prune(agents, now_ms)
+  if (swept && agents !== null) agent_logs_prune(agents, now)
 }
 
 // The pictures a render left in a board's folder of outputs, a day after each was made, and, in the
