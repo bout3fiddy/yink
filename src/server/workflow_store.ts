@@ -83,8 +83,7 @@ function run_stored_clean(value: unknown): unknown {
   const cleaned: Record<string, unknown> = { ...run }
   const by = run.by as { kind?: unknown; name?: unknown } | null | undefined
   if (by !== null && typeof by === 'object' && !Array.isArray(by) && by.kind === 'agent') {
-    const name = saved_label(by.name)
-    if (name !== null) cleaned.by = { ...by, name }
+    cleaned.by = { kind: 'agent', name: saved_label(by.name) ?? 'Hidden name removed.' }
   }
   if (typeof run.agent === 'string') {
     const agent = saved_label(run.agent)
@@ -128,7 +127,7 @@ function workflow_stored_clean(value: unknown): unknown {
       continue
     }
     const agent = saved_label(thinking.agent)
-    if (agent !== null) cleaned[key] = { ...thinking, agent }
+    cleaned[key] = agent === null ? null : { ...thinking, agent }
   }
   if (
     cleaned.thinking !== undefined &&

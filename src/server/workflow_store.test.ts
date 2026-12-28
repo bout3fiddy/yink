@@ -978,3 +978,57 @@ test('a run saved under an old agent name still opens', async () => {
   ])
   expect(read?.workflows[0]?.chats).toEqual(['Birch', 'Moss'])
 })
+
+test('a saved workflow with unrecoverable agent labels still opens', async () => {
+  const { envelope_encode } = await import('./storage')
+  const { workflows_read } = await import('./workflow_store')
+  for (const label of [' ', ' \u200f ', 'a'.repeat(65)]) {
+    const disk = new SimulatedDisk()
+    const state = {
+      version: 2,
+      cursor: 0,
+      workflows: [
+        {
+          id: '2222222222222222',
+          name: 'Read',
+          board: 'default',
+          recipe: 'Read.',
+          schedule: null,
+          thinking: { agent: label, model: 'opus', effort: null },
+          fallback: { agent: label, model: 'fable', effort: null },
+          created_at_ms: 1,
+        },
+      ],
+      runs: [
+        {
+          id: '1111111111111111',
+          workflow: '2222222222222222',
+          board: 'default',
+          request_id: '00000000-0000-7000-8000-000000000001',
+          cause: 'play:k',
+          by: { kind: 'agent', name: label },
+          phase: 'started',
+          started_at_ms: 10,
+          outcome: null,
+          agent: label,
+        },
+      ],
+    }
+    const payload = new TextEncoder().encode(JSON.stringify(state))
+    disk.write_atomic(
+      'workflows.state',
+      envelope_encode({ kind: 'workflows', label: '-', payload }),
+    )
+    let read: WorkflowState | null = null
+    try {
+      read = workflows_read(disk)
+    } catch {
+      read = null
+    }
+    expect(read).not.toBeNull()
+    expect(read?.workflows[0]?.thinking).toBeNull()
+    expect(read?.workflows[0]?.fallback).toBeNull()
+    expect(read?.runs[0]?.by).toEqual({ kind: 'agent', name: 'Hidden name removed.' })
+    expect(read?.runs[0]?.agent).toBeUndefined()
+  }
+})
