@@ -61,10 +61,15 @@ const ways_cut_short = (bytes: Uint8Array | null): boolean => {
   }
 }
 
+const profile_refused = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
+
 export function profile_decode(bytes: Uint8Array | null): string | null {
   if (!bytes || bytes.length > profile_bytes_max) return null
   try {
-    const name = person_name_clean(JSON.parse(text(bytes))?.name)
+    const saved = JSON.parse(text(bytes))?.name
+    const name = typeof saved === 'string'
+      ? person_name_clean(saved.replace(profile_refused, ''))
+      : null
     assert(name === null || name.length <= person_name_length_max, 'a kept name is bounded')
     return name
   } catch (error) {

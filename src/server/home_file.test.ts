@@ -1438,3 +1438,21 @@ test('a cut-short ways_open.json keeps the owed ports the home file holds', asyn
     released.close()
   }
 })
+
+test('old saved profile name with a bidi mark keeps its name on upgrade', async () => {
+  const { HomeFile } = await load_home_file()
+  fs.writeFileSync(
+    path.join(home_dir, 'profile.json'),
+    JSON.stringify({ name: 'Maya\u200fLin\u{e0001}' }),
+  )
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(store.setting_get('profile_name')).toBe('MayaLin')
+    expect(profile_read(home_dir, store)).toBe('MayaLin')
+    expect(profile_read(home_dir, data_dir)).toBe('MayaLin')
+    expect(profile_name_read(home_dir)).toBe('MayaLin')
+    expect(profile_write(home_dir, 'Maya\u200fLin', store)).toBeNull()
+  } finally {
+    store.close()
+  }
+})
