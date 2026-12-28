@@ -261,3 +261,32 @@ test('unlisted session folders left by a cut short create are removed on cleanup
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed text replacement keeps the previous file whole', async () => {
+  const { spyOn } = await import('bun:test')
+  const { blob_files } = await import('./storage')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-text-atomic-'))
+  const file = path.join(directory, 'notes.jsonl')
+  const before = '{"sha256":"aaa"}\n'
+  fs.writeFileSync(file, before)
+  const write = spyOn(fs.promises, 'writeFile').mockImplementationOnce(((
+    target: string,
+  ) => {
+    fs.writeFileSync(String(target), '{"t":')
+    return Promise.reject(new Error('power cut'))
+  }) as typeof fs.promises.writeFile)
+  try {
+    let failure: unknown
+    try {
+      await blob_files.write_text_async(file, '{"sha256":"bbb"}\n')
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(Error)
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  } finally {
+    write.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

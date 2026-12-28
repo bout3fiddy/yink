@@ -938,8 +938,23 @@ export const blob_files = {
   readdir_async: (dir: string): Promise<string[]> => fs.promises.readdir(dir),
   read_bytes_sync: (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file)),
   read_text_async: (file: string): Promise<string> => fs.promises.readFile(file, 'utf8'),
-  write_text_async: (file: string, text: string): Promise<void> =>
-    fs.promises.writeFile(file, text, { mode: 0o600 }),
+  write_text_async: async (file: string, text: string): Promise<void> => {
+    const temporary = `${file}.tmp`
+    try {
+      fs.rmSync(temporary, { force: true })
+      await fs.promises.writeFile(temporary, text, { flag: 'wx', mode: 0o600 })
+      const descriptor = fs.openSync(temporary, 'r+')
+      try {
+        fs.fsyncSync(descriptor)
+      } finally {
+        fs.closeSync(descriptor)
+      }
+      await fs.promises.rename(temporary, file)
+    } finally {
+      fs.rmSync(temporary, { force: true })
+    }
+    directory_sync(path.dirname(file))
+  },
   append_text_async: (file: string, text: string): Promise<void> =>
     fs.promises.appendFile(file, text, { mode: 0o600 }),
   rm_sync: (target: string, recursive = false): void =>
