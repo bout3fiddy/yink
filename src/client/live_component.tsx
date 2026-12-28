@@ -44,7 +44,8 @@ function ReadOnlySource({ shape, file }: { shape: TLGeoShape; file: Source }) {
       <div className="live-component__head">
         <span title={file.name}>{file.name}</span>
       </div>
-      <pre className="live-source" style={{ overflow: 'auto' }}>{file.source}</pre>
+      <pre className="live-source" data-live-control=""
+        style={{ overflow: 'auto' }}>{file.source}</pre>
     </HTMLContainer>
   )
 }
