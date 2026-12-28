@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { parts, visual_read } from '../client/visual_catalog'
 import {
-  build_chars_max, build_example, visual_chars_max, visual_example, visual_instructions,
+  build_chars_max, build_example, start_chars_max, start_instructions, visual_chars_max,
+  visual_example, visual_instructions,
 } from './visual_lesson'
 import {
   build_capability,
@@ -21,8 +22,17 @@ test('the visuals told of are the ones the chat reads', () => {
   const built = visual_instructions(true).join('\n')
   expect(visual_read(build_example, { builds: true })).toMatchObject({ ok: true })
   expect(visual_read(build_example)).toMatchObject({ ok: false })
-  for (const name of Object.keys(parts)) expect(built).toContain(name)
+  const offered = start_instructions.join('\n')
+  for (const name of Object.keys(parts)) {
+    expect(name === 'Start' ? offered : built).toContain(name)
+  }
   expect(built.length).toBeLessThanOrEqual(build_chars_max)
+
+  const example = /\{"root".*$/su.exec(start_instructions.join(''))![0]
+  expect(visual_read(example.replace('<16 hex>', '0'.repeat(16)), { builds: true })).toMatchObject({
+    ok: true,
+  })
+  expect(offered.length).toBeLessThanOrEqual(start_chars_max)
 })
 
 // An agent no host started reads the directives in place of the primer.

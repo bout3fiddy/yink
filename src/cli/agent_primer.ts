@@ -9,7 +9,7 @@ import { context_home } from './board_context'
 import { data_directory, home_root } from './board_process'
 import { feature_is_on } from './features_kept'
 import { edit_essentials } from './help'
-import { visual_instructions } from './visual_lesson'
+import { start_instructions, visual_instructions } from './visual_lesson'
 import {
   answers_shown, capabilities_answer, directives, working_rules,
 } from './whiteboard_directives'
@@ -120,7 +120,8 @@ export function primer(
     "each shape's box, {id, type, x, y, w, h} in page units: check words and overlaps there.",
   ].join('\n')
   // The visuals keep a budget of their own (visual_lesson.ts), apart from the primer's.
-  const lesson = shown.visuals ? visual_instructions(shown.builds).join(' ').length : 0
+  const visuals = shown.visuals ? visual_instructions(shown.builds).join(' ').length : 0
+  const lesson = visuals + (shown.starts ? start_instructions.join(' ').length : 0)
   assert(text.length - binding_file.length - lesson <= primer_chars_max, 'the primer stays short')
   return text
 }

@@ -646,3 +646,54 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+/* An agent offered on another board: what for, where and at which model, and the task itself.
+   Started, the task gives way to who took it and how it goes. */
+.visual-start {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.visual-start > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.visual-start > .visual-start__title {
+  color: var(--ink);
+  font: var(--text-waits);
+}
+.visual-start > .visual-start__where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+.visual-start > .visual-start__task {
+  margin-top: 4px;
+  color: var(--ink);
+  font: var(--text-agent);
+  white-space: pre-line;
+}
+.visual-start__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-height: var(--control);
+}
+.visual-start__told {
+  display: flex;
+  flex: 1 1 160px;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.visual-start[data-phase='done'] .visual-start__told {
+  color: var(--green);
+}

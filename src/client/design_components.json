@@ -1419,6 +1419,12 @@
       "draws": ["OptionPart", "SliderPart", "FieldPart", "SendPart"]
     },
     {
+      "name": "VisualStart",
+      "paper": "Ca7W",
+      "file": "visual_start.tsx",
+      "draws": ["StartPart"]
+    },
+    {
       "name": "VoiceBars",
       "paper": "CaU",
       "file": "talk_board.tsx",

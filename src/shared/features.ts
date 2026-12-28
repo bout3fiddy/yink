@@ -99,6 +99,18 @@ export const features = {
     commands: [],
     places: [],
   },
+  // An agent offers to start another on the board a piece of work belongs on, in its answer, and
+  // the person starts it there with one press (server/starts.ts). Off, agents are not told of it,
+  // and an offer already made is only read. On for everyone since 2026-12-28.
+  starts: {
+    on: true,
+    asked: '2026-12-28',
+    decide_by: '2027-01-28',
+    needs: 'chat_builds',
+    routes: ['/api/starts'],
+    commands: [],
+    places: ['start-offer'],
+  },
   // Sandboxed read-only web research via Blood Browser (cli/web_commands.ts, cli/web_sandbox.ts).
   // On for everyone since 2026-12-26.
   web_research: {

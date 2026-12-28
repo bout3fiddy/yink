@@ -10,7 +10,10 @@ import { z } from 'zod'
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 import { place_named } from '../shared/shape_comments'
+import { board_id_pattern } from '../shared/board_session'
+import { efforts, model_pattern } from '../shared/agent_models'
 import { drawn_ask_valid, drawn_says_max } from '../shared/drawn_asks'
+import { start_task_max, start_title_max } from '../shared/starts'
 import { visual_drafted } from './visual_draft'
 import { place_put, place_read, place_safe, props_filled } from './visual_live'
 import { visual_icon_names } from '../shared/visual_icon_names'
@@ -242,6 +245,15 @@ const parts_build = {
     says: z.string().min(1).max(drawn_says_max),
     label: short.optional(),
   }),
+  // Offers to start an agent on another board (visual_start.tsx).
+  Start: z.object({
+    board: z.string().regex(board_id_pattern),
+    title: z.string().min(1).max(start_title_max),
+    task: z.string().min(1).max(start_task_max),
+    agent: short.optional(),
+    model: z.string().regex(model_pattern).optional(),
+    effort: z.enum(efforts).optional(),
+  }),
 } as const
 
 export const parts = { ...parts_first, ...parts_build }
@@ -250,7 +262,7 @@ export type PartProps<Name extends PartName> = z.infer<(typeof parts)[Name]>
 const part_names = Object.keys(parts) as [PartName, ...PartName[]]
 const holds: ReadonlySet<string> = new Set<PartName>(['Column', 'Row', 'Box', 'Grid', 'Option'])
 const pressed: ReadonlySet<string> = new Set<PartName>([
-  'Choice', 'Option', 'Check', 'Field', 'Slider', 'Button', 'Ask', 'Send',
+  'Choice', 'Option', 'Check', 'Field', 'Slider', 'Button', 'Ask', 'Send', 'Start',
 ])
 // Props read as they were written, as what they say is worked out where it is shown.
 export const props_kept = ['says'] as const

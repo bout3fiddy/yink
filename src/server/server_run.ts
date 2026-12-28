@@ -138,6 +138,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()
     workflows_open(registry, home)
+    starts_open(registry, home)
     let feeds: SqliteFeedStore
     try {
       feeds = new SqliteFeedStore(path.join(options.data_directory, 'feeds'))
@@ -169,6 +170,22 @@ function workflows_open(registry: BoardRegistry, home: string): void {
     if (!(error instanceof StorageError)) throw error
 
     console.error(`${error.message} Workflows wait until it is fixed.`)
+  }
+}
+
+// A start pressed as the board went down is taken up again. A file that cannot be read is said
+// when a page asks for it: the boards start all the same.
+function starts_open(registry: BoardRegistry, home: string): void {
+  assert(path.isAbsolute(home), 'the switches are read from a definite place')
+
+  if (!feature_is_on('starts', home)) return
+
+  try {
+    registry.starts()
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error
+
+    console.error(`${error.message} Agents offered on other boards wait until it is fixed.`)
   }
 }
 

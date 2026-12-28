@@ -83,6 +83,7 @@ import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
 import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
+import { Starts } from './starts'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
 import {
@@ -437,6 +438,15 @@ export class BoardRegistry {
 
     assert(this.stream.opened(), 'the stream is open with the workflows')
     return this.workflows_held.workflows
+  }
+
+  // Behind the flag `starts` (starts.ts): read from its file at the first use.
+  private starts_held: Starts | null = null
+
+  starts(): Starts {
+    this.starts_held ??= new Starts(this)
+    assert(this.starts_held !== null, 'the starts are held once read')
+    return this.starts_held
   }
 
   // A removed board's workflows go with its files, under the same pending slot. A file that
@@ -1665,6 +1675,7 @@ export class BoardRegistry {
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
     this.workflows_held?.close()
+    this.starts_held?.close()
     for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
     this.summaries_load()
     const closing = [...this.boards].filter(([id]) => id !== board_default_id)
@@ -1692,6 +1703,7 @@ export class BoardRegistry {
 
   destroy(): void {
     this.workflows_held?.close()
+    this.starts_held?.close()
     for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
 
     for (const board of this.boards.values()) board.destroy()

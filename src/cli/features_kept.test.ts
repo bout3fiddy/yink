@@ -1,7 +1,7 @@
 // This computer's switches on disk, and the command line's side of a flag: what the list shows
 // and the one refusal of every command of a feature switched off.
 
-import { visual_instructions } from './visual_lesson'
+import { start_instructions, visual_instructions } from './visual_lesson'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,7 +21,7 @@ afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
 })
 
-const lesson = visual_instructions(true).join(' ').length
+const lesson = [...visual_instructions(true), ...start_instructions].join(' ').length
 
 test('agents learn sketches by default and a local switch can still hide them', () => {
   expect(features_switched(home)).toEqual({})
@@ -59,6 +59,15 @@ test('agents are taught to build by default and a local switch can still stop it
   feature_switch(home, 'chat_builds', true)
   feature_switch(home, 'chat_visuals', false)
   expect(primer('a', home)).not.toContain('Send {ask,says')
+})
+
+test('agents are taught to offer an agent elsewhere only where the chat can show the offer', () => {
+  expect(primer('a', home)).toContain('Start {board,title')
+  feature_switch(home, 'starts', false)
+  expect(primer('a', home)).not.toContain('Start {board,title')
+  feature_switch(home, 'starts', true)
+  feature_switch(home, 'chat_builds', false)
+  expect(primer('a', home)).not.toContain('Start {board,title')
 })
 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {

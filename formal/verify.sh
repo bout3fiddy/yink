@@ -802,6 +802,12 @@ mutate Room StaleBatchCap GuestCap
 mutate Room WriteAfterClose NoWriteAfterClose
 mutate Room TrustStaleVideo VideoKept
 
+check Starts Starts pass
+mutate Starts PressTwice OneAgent
+mutate Starts FreshId Once
+mutate Starts LateTask Once
+mutate Starts Forgets Settles
+
 flush_jobs
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"

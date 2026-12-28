@@ -19,6 +19,7 @@ import { long_word_steps } from './long_words'
 import { command_limit_steps } from './command_limits'
 import { moment_steps } from './moments'
 import { name_steps } from './names'
+import { offered_steps } from './offered'
 import { own_folder_steps } from './own_folders'
 import { page_steps } from './pages'
 import { receiver_steps } from './receivers'
@@ -34,7 +35,7 @@ export const agents_kit: Kit = {
     ...away_steps, ...limit_steps, ...word_steps, ...carried_steps, ...page_steps,
     ...command_limit_steps, ...long_word_steps, ...as_agent_steps, ...every_option_steps,
     ...own_folder_steps, ...form_steps, ...turn_end_steps, ...name_steps,
-    ...settings_from_steps, ...moment_steps,
+    ...settings_from_steps, ...moment_steps, ...offered_steps,
   ],
   // What becomes of those asked after a rest is looked at with all else.
   checks: [rest_check, agents_check, features_on, carried_check, shortened_check, pages_told_check],

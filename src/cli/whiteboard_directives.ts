@@ -1,5 +1,5 @@
 import { feature_is_on } from './features_kept'
-import { visual_instructions } from './visual_lesson'
+import { start_instructions, visual_instructions } from './visual_lesson'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { success } from './output'
 
@@ -40,6 +40,7 @@ const instructions = [
 export const yes_capability = 'ask for a yes'
 export const visual_capability = 'show a visual in an answer'
 export const build_capability = 'build what you show or ask in an answer'
+export const start_capability = 'offer an agent on another board'
 
 // What an agent can do on the canvas beyond answering, each with the argv that does it. An
 // agent learns the board from this list: a capability left out of it goes unused.
@@ -84,6 +85,7 @@ const capabilities = [
   },
   { name: visual_capability, argv: 'answer', how: visual_instructions(false).join(' ') },
   { name: build_capability, argv: 'answer', how: visual_instructions(true).join(' ') },
+  { name: start_capability, argv: 'answer', how: start_instructions.join(' ') },
   {
     name: 'hear a voice message',
     argv: 'voice',
@@ -195,6 +197,7 @@ export type Shown = {
   readonly thumbs: boolean
   readonly visuals: boolean
   readonly builds: boolean
+  readonly starts?: boolean
 }
 
 const shown_none: Shown = { thumbs: false, visuals: false, builds: false }
@@ -203,17 +206,21 @@ const shown_none: Shown = { thumbs: false, visuals: false, builds: false }
 export function answers_shown(home: string | null): Shown {
   const thumbs = feature_is_on('yes_thumbs', home)
   const visuals = feature_is_on('chat_visuals', home)
-  return { thumbs, visuals, builds: thumbs && feature_is_on('chat_builds', home) }
+  const builds = thumbs && feature_is_on('chat_builds', home)
+  return { thumbs, visuals, builds, starts: builds && feature_is_on('starts', home) }
 }
 
-export const capabilities_answer = ({ thumbs, visuals, builds }: Shown): readonly string[] => [
+export const capabilities_answer = ({
+  thumbs, visuals, builds, starts,
+}: Shown): readonly string[] => [
   ...(thumbs && !builds ? [yes_capability] : []),
   ...(visuals && !builds ? [visual_capability] : []),
   ...(builds ? [build_capability] : []),
+  ...(starts ? [start_capability] : []),
 ]
 
 const capabilities_shown = (shown: Shown) => {
-  const of_answers = [yes_capability, visual_capability, build_capability]
+  const of_answers = [yes_capability, visual_capability, build_capability, start_capability]
   const told = capabilities_answer(shown)
   return capabilities.filter(({ name }) => !of_answers.includes(name) || told.includes(name))
 }

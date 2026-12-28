@@ -16,6 +16,7 @@ import { assert } from './assert'
 import { path_latest } from './board_latest'
 import { path_sessions } from './constants'
 import { path_follow } from './follow_state'
+import { path_starts } from './starts'
 import { path_todos } from './todos'
 import { whiteboard_path } from './whiteboard'
 import { path_workflows } from './workflows'
@@ -34,6 +35,7 @@ const held_waits: ReadonlyMap<string, (query: URLSearchParams) => boolean> = new
   [path_sessions, since_named],
   [path_latest, since_named],
   [path_workflows, since_named],
+  [path_starts, since_named],
   [`${whiteboard_path}chat`, (query) => query.get('wait') === '1'],
   [`${whiteboard_path}take/now`, (query) => query.get('wait') === '1'],
   [`${whiteboard_path}take/view`, (query) => query.get('wait') === '1'],

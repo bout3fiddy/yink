@@ -123,6 +123,7 @@ export const file_names = [
   'todos.state',
   'stream.state',
   'workflows.state',
+  'starts.state',
   'native.generation',
   'whiteboard.key',
   'takeover.key',
@@ -153,6 +154,7 @@ export type EnvelopeKind =
   | 'workflows'
   | 'agents'
   | 'summaries'
+  | 'starts'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
@@ -203,6 +205,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'todos.state': 512 * 1024,
   'stream.state': 4 * 1024 * 1024,
   'workflows.state': 2 * 1024 * 1024,
+  'starts.state': 512 * 1024,
   'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
   'pages.cache': previews_bytes_max + header_size_bytes_max,
   'board.snapshot': payload_size_bytes_max + header_size_bytes_max,
@@ -651,6 +654,8 @@ const root_marker_names = [
   'stream.state.tmp',
   'workflows.state',
   'workflows.state.tmp',
+  'starts.state',
+  'starts.state.tmp',
   'browser.pairings',
   'browser.pairings.tmp',
   'devices.registry',

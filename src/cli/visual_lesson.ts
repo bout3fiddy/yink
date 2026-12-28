@@ -104,9 +104,27 @@ const instructions_build = [
   build_example,
 ]
 
+// An agent offers to start another where a piece of work belongs (`starts`).
+export const start_instructions = [
+  'When you find a problem or a piece of work that belongs on another board, or the person asks',
+  'for it there, offer it in your answer with a part of a visual,',
+  'Start {board,title,task,agent?,model?,effort?}, one for each piece, and do not ask in words.',
+  'They press it: an agent starts there and is given the task, and the part shows them how it',
+  'goes. You start nothing yourself. board is its id, from yink project-list: choose the one',
+  'whose work it is. title says it in under 80 letters. task is all that agent knows of it, at',
+  'most 600: what is wrong, what you saw, where (paths), and what finishes it. A board’s private',
+  'content goes only as far as the task needs. Pick the least model that does it well: agent',
+  '"Claude" with model "sonnet" for a small, clear fix; "opus" and effort "high" for an unclear',
+  'bug or a design.',
+  'Example:',
+  '{"root":"s","elements":{"s":{"type":"Start","props":{"board":"<16 hex>","title":"…","task":"…",',
+  '"agent":"Claude","model":"sonnet"}}}}',
+]
+
 export const visual_instructions = (builds: boolean) =>
   builds ? instructions_build : instructions_first
 
 // Held to a budget, as the rest of what an agent reads is.
 export const visual_chars_max = 2_900
 export const build_chars_max = 5_400
+export const start_chars_max = 1_300

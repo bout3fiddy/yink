@@ -6,6 +6,7 @@
 //   "slow:"          -> takes a step that lasts until it is interrupted
 //   "fail:"          -> takes two steps, then fails, saying the words after "fail:"
 //   "ask:"           -> asks before running a command, then runs it or not
+//   "offer: {…}"   -> answers with those words as a visual
 //   "Which model?"   -> answers with the model it was started with, or "default"
 //   "What were you told?" -> whether it was told the board and given the primer
 //   "Your drawer gave back" -> the host's own message: draws it and answers "Drew it myself."
@@ -183,6 +184,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     tool('Bash', { command: 'sleep 1', description: 'Wait for outage' })
     await observed('offline', 30_000)
     result('Finished offline.')
+  } else if (words.includes('offer:')) {
+    const visual = words.replace(/^.*?offer:\s*/su, '')
+    result(`That belongs on another board.\n\n\`\`\`visual\n${visual}\n\`\`\``)
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
     const timer = setTimeout(() => {

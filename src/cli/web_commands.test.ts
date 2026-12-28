@@ -1,6 +1,6 @@
 // Unit tests for sandboxed Blood Browser web research commands across macOS and Linux.
 
-import { visual_instructions } from './visual_lesson'
+import { start_instructions, visual_instructions } from './visual_lesson'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -334,7 +334,7 @@ test('web_research flag is on by default and a local switch can hide it', () => 
   expect(command_refusal('web-search', home)).toBeNull()
   const text = primer('a', home)
   expect(text).toContain('yink web-search|web-read|web-shot')
-  const lesson = visual_instructions(true).join(' ').length
+  const lesson = [...visual_instructions(true), ...start_instructions].join(' ').length
   expect(text.length - 1 - lesson).toBeLessThanOrEqual(primer_chars_max)
 
   feature_switch(home, 'web_research', false)

@@ -65,6 +65,7 @@ export const addresses_asked: Readonly<Record<string, string>> = {
   '/api/settings/voice-keep': settings,
   '/api/sketches': 'requests/sketches.ts',
   '/api/stage-preview.png': files,
+  '/api/starts': 'agents/offered.ts',
   '/api/status': read,
   '/api/telemetry': signals,
   '/api/todos': 'requests/todos.ts',

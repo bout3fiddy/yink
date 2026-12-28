@@ -204,24 +204,96 @@ export function agent_started(registry: BoardRegistry, session: string): { start
 
   if (started.label !== null) return { started: started.label }
 
+  const label = agent_joined(registry, session, started.before)
+
+  if (label === null) return {}
+
+  started.label = label
+  return { started: label }
+}
+
+// The agent that joined a board after those named `before`, and is no workflow run's; null while
+// there is none, or it cannot be told.
+export function agent_joined(
+  registry: BoardRegistry,
+  session: string,
+  before: readonly string[],
+): string | null {
   // Runs still open: an ended run's agent has gone, and its name may be given again.
   const runs = registry.workflows_on()
     ? registry.workflows().read().runs.filter((run) => run.board === session && !run.outcome)
     : []
 
-  if (runs.some((run) => run.phase === 'starting')) return {}
+  assert(runs.every((run) => run.board === session), 'the runs of this board')
+  if (runs.some((run) => run.phase === 'starting')) return null
 
   const taken = new Set(runs.map((run) => run.agent))
   const label = registry
     .members(session)
     .map((member) => member.label)
-    .find((one) => !started.before.includes(one) && !taken.has(one))
-  assert(label === undefined || !started.before.includes(label), 'the one started came after')
+    .find((one) => !before.includes(one) && !taken.has(one))
+  assert(label === undefined || !before.includes(label), 'the one started came after')
+  return label ?? null
+}
 
-  if (label === undefined) return {}
+// What an agent offered to start another at. It wrote it before the press, and the programs may
+// offer other models by now: a level goes first, then the model, then the agent named.
+export type StartWish = {
+  readonly agent?: string
+  readonly model?: string
+  readonly effort?: Effort
+}
+export type StartPick = {
+  readonly agent: string
+  readonly model?: string
+  readonly effort?: Effort
+}
 
-  started.label = label
-  return { started: label }
+export async function start_wished(wish: StartWish, grant?: Grant): Promise<StartPick | null> {
+  if (state === null) return null
+
+  const agents = state.agents()
+  const agent = agents.find((one) => one.name === wish.agent) ?? agents[0]
+  assert(agents.length <= agents_max, 'the agents set up are few')
+  assert(agent !== undefined || agents.length === 0, 'any agent will do where the one named is not')
+
+  if (agent === undefined) return null
+  if (wish.model === undefined) return { agent: agent.name }
+
+  await offers_asked([agent], grant)
+  assert(wish.model.length > 0, 'a model wished for is named')
+
+  for (const effort of [wish.effort, undefined]) {
+    const pick = start_pick(agent, wish.model, effort)
+    if (typeof pick !== 'string') return { agent: agent.name, ...pick }
+  }
+
+  return { agent: agent.name }
+}
+
+// Starts an agent as Start does, for a press on an offer (starts.ts). Null where one is starting
+// on that board already, or none can be.
+export function start_offered(
+  registry: BoardRegistry,
+  session: string,
+  pick: StartPick,
+): { readonly ended: Promise<void> } | null {
+  const agent = state?.agents().find((one) => one.name === pick.agent)
+
+  if (state === null || agent === undefined || session === board_default_id) return null
+  if (registry.find(session) === null) return null
+
+  const starting = start_reserved(registry, session, agent)
+
+  if (starting instanceof Response) return null
+
+  const { ended } = state.launch(session, agent.name, undefined, pick.model, pick.effort)
+  void ended.then(() => {
+    if (state?.starting.get(session) === starting) state.starting.delete(session)
+  })
+  assert(state.started.get(session)?.agent === agent.name, 'the board knows who it starts')
+  assert(state.starting.get(session) === starting, 'and starts no other meanwhile')
+  return { ended }
 }
 
 // The person, at a page on the Mac itself: no agent of theirs, and no guest.

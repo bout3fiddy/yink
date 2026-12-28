@@ -132,8 +132,10 @@ import {
 import { multiplayer_route } from './http_multiplayer'
 import { auto_send_path, auto_send_route } from './http_auto_send'
 import { agent_header_claimed, bound_agent, todos_route } from './http_todos'
+import { starts_route } from './http_starts'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
+import { path_starts } from '../shared/starts'
 import { path_todos } from '../shared/todos'
 import { gifs_paths, gifs_route } from './http_gifs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
@@ -730,7 +732,10 @@ function settings_asker(
   return { writer: mac || paired, unheard: local || request_secure(url, relay), who }
 }
 
-// What is the person's own, on no board: their settings, and the GIFs they look for.
+// What is the person's own, on no board: their settings, the GIFs they look for, and the agents
+// they start from an offer.
+const person_paths: readonly string[] = [...settings_paths, ...gifs_paths, path_starts]
+
 function person_route(
   request: Request,
   url: URL,
@@ -742,11 +747,17 @@ function person_route(
     return settings_route(request, url, { ...options, ...asker })
   }
 
-  assert(gifs_paths.includes(url.pathname), 'only settings and GIFs come here')
-  const { registry, on_fatal, machine_key } = options
+  const { registry, on_fatal, machine_key, relay_origin } = options
+  const local = loopback_request(url, server, request, options)
+  if (url.pathname === path_starts) {
+    const relay = relay_origin !== undefined
+    return starts_route(request, { registry, machine_key, on_fatal, local, relay })
+  }
+
+  assert(gifs_paths.includes(url.pathname), 'only settings, GIFs and starts come here')
   // A key for Giphy is less than an agent, which the page on the Mac may start.
   const here = machine_key !== undefined &&
-    person_here(request, loopback_request(url, server, request, options), machine_key)
+    person_here(request, local, machine_key)
   const writer = asker.writer || here
   return gifs_route(request, url, { ...asker, writer, time: registry.clock(), on_fatal })
 }
@@ -792,7 +803,7 @@ function api_route(
     return route_multiplayer(request, url, server, options)
   }
 
-  if (settings_paths.includes(url.pathname) || gifs_paths.includes(url.pathname)) {
+  if (person_paths.includes(url.pathname)) {
     return person_route(request, url, server, options)
   }
 

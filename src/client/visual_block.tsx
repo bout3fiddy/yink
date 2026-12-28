@@ -27,6 +27,7 @@ import {
 } from './visual_catalog'
 import { drawn_keep, drawn_kept, DrawnReplies } from './drawn_reply'
 import { visual_icon } from './visual_icon'
+import { StartPart } from './visual_start'
 import { props_filled } from './visual_live'
 
 const said = (text: string) => <InlineList content={inline_parse(text)} />
@@ -38,6 +39,9 @@ type Bound = {
   // Whether this part is the one that shows its question.
   readonly head: boolean
   readonly drawn: VisualDrawn
+
+  // The part's own name in the visual.
+  readonly part: string
 }
 type Draw<Name extends PartName> = (props: PartProps<Name>, bound: Bound) => ReactNode
 
@@ -206,6 +210,7 @@ const draws: { [Name in PartName]: Draw<Name> } = {
   Send: (props, { head, drawn }) => (
     <SendPart {...props} head={head} optional={drawn.optional} labels={drawn.labels} />
   ),
+  Start: (props, { part }) => <StartPart {...props} part={part} />,
 }
 
 const Drawn = createContext<VisualDrawn | null>(null)
@@ -217,8 +222,9 @@ function part<Name extends PartName>(name: Name) {
     const { state } = useStateStore()
     const read = parts[name].safeParse(props_filled(element.props, state, props_kept))
     if (!read.success || drawn === null) return null
-    const head = drawn.heads.has(String((element.props as { part?: unknown }).part))
-    return <>{draws[name](read.data as PartProps<Name>, { bindings, children, head, drawn })}</>
+    const part = String((element.props as { part?: unknown }).part)
+    const bound = { bindings, children, head: drawn.heads.has(part), drawn, part }
+    return <>{draws[name](read.data as PartProps<Name>, bound)}</>
   }
 }
 
