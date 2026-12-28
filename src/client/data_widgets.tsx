@@ -45,6 +45,19 @@ export function WidgetNewer({ shape }: { shape: TLGeoShape }) {
   )
 }
 
+export function DamagedBlock({ shape, problem }: { shape: TLGeoShape; problem: string }) {
+  const { w: width, h: height } = shape.props
+  const end = /[.!?]$/.test(problem) ? '' : '.'
+  const said = `This block could not be shown: ${problem}${end} Check the block.`
+  return (
+    <HTMLContainer style={{ width, height }}>
+      <p className="dw-newer" style={{ overflowWrap: 'anywhere' }}>
+        {said}
+      </p>
+    </HTMLContainer>
+  )
+}
+
 export function DataWidgetShape(props: {
   shape: TLGeoShape
   meta: DataWidgetMeta

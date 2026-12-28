@@ -70,3 +70,29 @@ test('read-only and statement rules hold with bracket and backtick quoting', () 
     error: 'Only read-only SELECT or WITH queries are allowed.',
   })
 })
+
+test('malformed bound metadata is not read as a drawable stone', async () => {
+  const { data_bound_read, data_meta_problem } = await import('./data_feed')
+  const sound = {
+    bind: { feed: 'sample', sql: 'SELECT 1 AS label', select_value: 'an-item', scale: 2 },
+  }
+  expect(data_meta_problem(sound)).toBeNull()
+  expect(data_bound_read(sound)).not.toBeNull()
+  const malformed = [
+    { select_value: { text: 'name' } },
+    { sql: 'DELETE FROM items' },
+    { sql: 'SELECT 1 AS label; DROP TABLE t' },
+    { scale: 40 },
+    { scale: 0.1 },
+    { tap_set: ['a'] },
+    { params: 'x' },
+    { go_view: 7 },
+    { select_key: 4 },
+  ].map((more) => ({
+    bind: { feed: 'sample', sql: 'SELECT 1 AS label', ...more },
+  }))
+  for (const meta of malformed) {
+    expect(data_meta_problem(meta)).not.toBeNull()
+    expect(data_bound_read(meta)).toBeNull()
+  }
+})

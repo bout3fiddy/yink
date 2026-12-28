@@ -343,6 +343,7 @@ export function data_bound_read(meta: unknown): DataBoundMeta | null {
   if (!is_plain_object(b)) return null
   if (typeof b.feed !== 'string' || !feed_name_valid(b.feed)) return null
   if (typeof b.sql !== 'string' || b.sql.trim() === '') return null
+  if (bind_problem(b) !== null) return null
   assert(b.sql.trim().length > 0, 'bound sql is non-empty')
   return b as unknown as DataBoundMeta
 }
