@@ -5,6 +5,7 @@ import { selection_delivery_valid, selection_equal } from '../shared/chat_select
 import { assert, AssertionError } from '../shared/assert'
 import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
 import { pictures_count_max } from '../shared/chat_crop'
+import { drawn_pictures } from '../shared/drawn_asks'
 import { video_same, type VideoRef } from '../shared/chat_video'
 import {
   event_kind_retired,
@@ -2111,6 +2112,18 @@ function asked_valid(asked: Asked, event: BoardEvent): boolean {
 }
 
 // Which pictures a request names, in order: a retry names the same ones.
+// The pictures the chat shows in its answers, those being written, and what agents said unasked.
+export function chat_pictures(
+  events: readonly Pick<BoardEvent, 'message' | 'draft'>[],
+  messages: readonly Pick<AgentMessage, 'text'>[],
+): Set<string> {
+  const words = events.flatMap(({ message, draft }) => [message ?? '', draft ?? ''])
+  assert(words.length === 2 * events.length, 'each request is read')
+  const all = [...words, ...messages.map(({ text }) => text)]
+  assert(all.every((one) => typeof one === 'string'), 'the chat is words')
+  return new Set(all.flatMap(drawn_pictures))
+}
+
 function pictures_named(request: Pick<BoardEvent, 'crop' | 'crops'>): string {
   const names = event_pictures(request).map((crop) => crop.sha256)
   assert(names.length <= pictures_count_max, 'a message carries a few pictures')

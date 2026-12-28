@@ -54,6 +54,19 @@ function parts_asks(parts: readonly Part[]): DrawnAsk[] {
   return asks
 }
 
+const drawn_picture_pattern = /"hash"\s*:\s*"([0-9a-f]{64})"/gu
+
+// The pictures an answer's visuals show, by hash. Read from the words, not the parts: a picture
+// kept that no visual draws costs little, and one let go that a visual draws is lost.
+export function drawn_pictures(text: string): string[] {
+  assert(typeof text === 'string', 'an answer is text')
+  if (!text.includes('```visual')) return []
+
+  const hashes = [...text.matchAll(drawn_picture_pattern)].map((match) => match[1]!)
+  assert(hashes.every((hash) => hash.length === 64), 'a picture is named by its hash')
+  return hashes
+}
+
 // Read again for each drawing of the thread, so the last few answers are remembered.
 const read_max = 64
 const read = new Map<string, readonly DrawnAsk[]>()

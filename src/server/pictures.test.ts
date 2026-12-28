@@ -94,7 +94,8 @@ function request(action: string, token: string, value?: object) {
 }
 
 async function linked() {
-  const env = registry_environment_simulated(new VirtualTime())
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
   let registry = BoardRegistry.open(env)
   env.disk.write_atomic('whiteboard.key', Buffer.from(key))
   const link = request('link', key, { owner, protocol: whiteboard_protocol })
@@ -116,7 +117,7 @@ async function linked() {
     registry.close()
     registry = BoardRegistry.open(env)
   }
-  return { run, board, restart, close: () => registry.close() }
+  return { run, board, restart, time, close: () => registry.close() }
 }
 
 const image = (asset_id: string, id = 'shape:new-picture') => ({
@@ -226,8 +227,10 @@ test('a page shows a bounded number of pictures; another page has room of its ow
   close()
 })
 
-test('an unshown picture goes as the board opens; one Undo could restore stays', async () => {
-  const { run, board, restart, close } = await linked()
+const day_ms = 24 * 60 * 60 * 1000
+
+test('an unshown picture goes after a day; one Undo could restore stays', async () => {
+  const { run, board, restart, time, close } = await linked()
   const first = (await run('picture', { png: picture(1).toString('base64') })).body
   const second = (await run('picture', { png: picture(2).toString('base64') })).body
   const placed = await run('native/edit', edit([image(first.asset_id)], 'place_first'))
@@ -239,10 +242,44 @@ test('an unshown picture goes as the board opens; one Undo could restore stays',
   expect(board().shapes()).toEqual([])
   restart()
 
+  // An answer that will show the second may still be on its way.
+  expect(board().picture_kept(second.hash)).toBe(true)
+  time.advance(day_ms)
+  restart()
+
   // The first is on no canvas, but a retained revision could put it back. The second never was.
   expect(board().picture_kept(first.hash)).toBe(true)
   expect(board().picture_kept(second.hash)).toBe(false)
   expect(board().picture_read(second.hash)).toBeNull()
+  close()
+})
+
+// Pictures an agent showed only in the chat were gone after the next restart.
+test('a picture shown only in the chat stays for as long as its message', async () => {
+  const { run, board, restart, time, close } = await linked()
+  const sent = async (shade: number) =>
+    (await run('picture', { png: picture(shade).toString('base64') })).body.hash as string
+  const shows = (hash: string) => {
+    const props = { hash, alt: 'The dial' }
+    const spec = { root: 'a', elements: { a: { type: 'Picture', props } } }
+    return `Here.\n\n\`\`\`visual\n${JSON.stringify(spec)}\n\`\`\``
+  }
+  const [answered, said, loose] = [await sent(1), await sent(2), await sent(3)]
+  board().queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000001', include_sketch: false, text: 'Show me.',
+  })
+  const { id } = board().events.poll()[0]!
+  board().event_ack(id, 'received')
+  board().event_ack(id, 'updated', shows(answered))
+  board().say('00000000-0000-7000-8000-000000000002', shows(said))
+
+  for (let opened = 0; opened < 2; opened++) {
+    time.advance(day_ms)
+    restart()
+    expect(board().picture_read(answered)).not.toBeNull()
+    expect(board().picture_read(said)).not.toBeNull()
+    expect(board().picture_read(loose)).toBeNull()
+  }
   close()
 })
 

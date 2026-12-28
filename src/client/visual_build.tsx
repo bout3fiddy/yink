@@ -49,10 +49,18 @@ export function GridPart({
 
 export function PicturePart({ hash, alt, of }: PartProps<'Picture'>) {
   const session = useContext(DrawnReplies)?.session ?? null
-  if (session === null) return <p className="visual-words" data-quiet="true">{alt}</p>
+  const [lost, lost_set] = useState(false)
+  // One that does not come says what it showed, not the browser's mark for a broken picture.
+  if (session === null || lost) return <p className="visual-words" data-quiet="true">{alt}</p>
   return (
     <PlaceOf alt={alt} of={of}>
-      <img className="visual-picture" src={picture_src(session, hash)} alt={alt} loading="lazy" />
+      <img
+        className="visual-picture"
+        src={picture_src(session, hash)}
+        alt={alt}
+        loading="lazy"
+        onError={() => lost_set(true)}
+      />
     </PlaceOf>
   )
 }

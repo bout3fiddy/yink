@@ -44,7 +44,7 @@ import { takes_named } from '../shared/take'
 import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
 import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../shared/canvas_video'
 import type { VideoKept } from '../shared/chat_video'
-import { BoardEvents, type HandoffCut } from './board_events'
+import { BoardEvents, chat_pictures, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
 import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
@@ -274,13 +274,16 @@ export class Board {
       const events = BoardEvents.open(environment.disk, cut)
       const session = environment.session ?? board_default_id
 
-      // A picture stays while a shape shows it, or a retained revision could put one back.
+      // A picture stays while a shape or the chat shows it, or a retained revision could put
+      // one back.
       // The rest go as the board opens: first their records, saved, and only then their files.
       // So does a video's record, while a shape shows the video; its file goes with the sweep.
       const pictures = BoardPictures.open(environment.disk, environment.time)
       const states = saved.documents.map((document) => document.state)
       const named = pictures_named([...states, ...journal_records(journal)])
-      const stayed = new Set([...named, ...pictures.unexpired()])
+      const talk = events.chat()
+      const said = chat_pictures(talk.events, talk.messages)
+      const stayed = new Set([...named, ...said, ...pictures.unexpired()])
       const shown = videos_shown_named([...states, ...journal_records(journal)])
       const videos = new BoardVideos(environment.disk, environment.time, () => shown)
       const kept = {
@@ -326,7 +329,7 @@ export class Board {
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  picture_put(bytes: Uint8Array, page: string | null = null, keep_unshown = true): PicturePut {
+  picture_put(bytes: Uint8Array, page: string | null = null): PicturePut {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -336,7 +339,7 @@ export class Board {
       if (shown.size >= pictures_page_max && !shown.has(sha256(bytes))) return 'page_full'
     }
 
-    const kept_ms = keep_unshown ? this.environment.time.now_ms() : 0
+    const kept_ms = this.environment.time.now_ms()
     let kept = this.pictures.put(bytes, kept_ms)
 
     if (kept === 'full' && this.pictures_sweep() > 0) {
@@ -417,7 +420,9 @@ export class Board {
     const documents = this.document_records()
     const records = [...documents, ...this.native.records_retained()]
     const recent = this.pictures.unexpired()
-    const named = new Set([...pictures_named(records), ...recent])
+    const { events, messages } = this.events.chat()
+    const said = chat_pictures(events, messages)
+    const named = new Set([...pictures_named(records), ...said, ...recent])
     const shown = videos_shown_named(records)
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
     this.room.storage.transaction((tx) => {

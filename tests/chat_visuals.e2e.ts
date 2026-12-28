@@ -213,3 +213,17 @@ test('an agent composes a visual in its answer', async ({ browser }) => {
     }
   })
 })
+
+// One that was lost stood in the chat as the browser's mark for a broken picture.
+test('a picture the board no longer has says what it showed', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
+    const props = { hash: 'a'.repeat(64), alt: 'The dial, turned to nine' }
+    const lost = fenced({ root: 'a', elements: { a: { type: 'Picture', props } } })
+    const key = '00000000-0000-7000-8000-000000000009'
+    const said = bound('say', '--idempotency-key', key, '--message', `Here it is.\n\n${lost}`)
+    expect(said.code).toBe('message_sent')
+    await chat_open(ipad)
+    await expect(ipad.locator('.visual').getByText(props.alt)).toBeVisible()
+    await expect(ipad.locator('.visual-picture')).toHaveCount(0)
+  })
+})
