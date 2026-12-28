@@ -320,3 +320,74 @@ test('a script stopped in one tab is neither allowed nor started again in anothe
     }
   }
 })
+
+test('a script stopped in one tab stops in a tab already open', async () => {
+  type Listener = (event: Record<string, unknown>) => void
+  const listeners = new Set<Listener>()
+  const document = {
+    body: { append: (f: { isConnected: boolean }) => { f.isConnected = true } },
+    createElement: () => ({ isConnected: false, style: {}, contentWindow: {},
+      setAttribute() {}, remove() { this.isConnected = false } }),
+  }
+  const page = {
+    document, setTimeout, clearTimeout,
+    addEventListener: (name: string, run: Listener) => name === 'storage' && listeners.add(run),
+    removeEventListener: (name: string, run: Listener) =>
+      name === 'storage' && listeners.delete(run),
+  }
+  const prior = ['window', 'document', 'MutationObserver', 'requestAnimationFrame',
+    'cancelAnimationFrame'].map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  Object.defineProperty(globalThis, 'MutationObserver', { configurable: true,
+    value: class { observe() {} disconnect() {} } })
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 1 })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} })
+  const values = new Map<string, string>()
+  const pending: string[] = []
+  const store = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if ((values.get(key) ?? null) === value) return
+      values.set(key, value)
+      pending.push(key)
+    },
+  }
+  const shape = { id: 'shape:script', type: 'geo', parentId: 'page:page', x: 0, y: 0, rotation: 0,
+    props: {}, meta: { script: { source: 'board.label("shape:a", "on")' } } }
+  const desk = {
+    getCurrentPageShapes: () => [shape],
+    getShape: (id: string) => (id === shape.id ? shape : undefined),
+    getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+    getShapeUtil: () => ({ getText: () => '' }),
+    isShapeHidden: () => false, getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+    store: { listen: () => () => {} },
+  } as never
+  const keep = { choose: () => false, visibility: () => 'inherit' as const }
+  try {
+    const { BoardScripts } = await import('./board_scripts')
+    const one = new BoardScripts('board', 'draw', keep, () => store)
+    const other = new BoardScripts('board', 'draw', keep, () => store)
+    const stopOne = one.attach(desk, () => () => {}, () => () => {})
+    const stopOther = other.attach(desk, () => () => {}, () => () => {})
+    const flush = () => {
+      for (const key of pending.splice(0)) listeners.forEach((run) => run({ type: 'storage', key }))
+    }
+    one.start(desk, shape.id)
+    flush()
+    other.start(desk, shape.id)
+    expect(one.states.get().get(shape.id)).toBe('running')
+    expect(other.states.get().get(shape.id)).toBe('running')
+    one.stop(desk, shape.id)
+    flush()
+    expect(one.states.get().get(shape.id)).toBe('idle')
+    expect(other.states.get().get(shape.id)).toBe('idle')
+    stopOne(); stopOther()
+  } finally {
+    for (const [key, held] of prior) {
+      held ? Object.defineProperty(globalThis, key, held) : Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

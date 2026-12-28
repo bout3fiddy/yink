@@ -152,6 +152,10 @@ export function standing_next(
   return next
 }
 
+const storage_listener = (key: string, settle: () => void) => (event: StorageEvent) => {
+  if (event.key === null || event.key === key) settle()
+}
+
 // Whether a script may change this shape: one that is there, on the page in view, unlocked as
 // tldraw counts it, by itself and its groups, and no script itself.
 const editable = (editor: Editor, shape: TLShape | undefined): shape is TLShape =>
@@ -419,13 +423,14 @@ export class BoardScripts {
     const touched = () => {
       if (this.running.size > 0) this.tones.wake()
     }
-    window.addEventListener('pointerup', touched, true)
-    window.addEventListener('keydown', touched, true)
+    const storage_heard = storage_listener(this.key, settle)
+    for (const name of ['pointerup', 'keydown']) window.addEventListener(name, touched, true)
+    window.addEventListener('storage', storage_heard)
     settle()
     return () => {
       window.clearTimeout(timer)
-      window.removeEventListener('pointerup', touched, true)
-      window.removeEventListener('keydown', touched, true)
+      for (const name of ['pointerup', 'keydown']) window.removeEventListener(name, touched, true)
+      window.removeEventListener('storage', storage_heard)
       unlisten()
       untap()
       undrag()
@@ -606,6 +611,11 @@ export class BoardScripts {
     const run = this.running.get(id)
 
     if (run === undefined) return
+
+    if (!this.consent().includes(run.hash)) {
+      this.halt(id)
+      return this.reconcile(editor)
+    }
 
     if (request.kind === 'pose') return this.posed(run, request.poses)
 
