@@ -135,3 +135,73 @@ test('a saved suggested to-do with an old agent name is repaired and kept', asyn
   expect(after.items.map((one) => one.title).sort()).toEqual(['first', 'second', 'third'])
   expect(after.items.find((one) => one.title === 'first')?.who).toBe('Birch')
 })
+
+test('an epoch stamp never refuses a to-do file that fits without it', async () => {
+  const { todos_empty, todos_state_bytes_max, todos_state_valid } = await import('../shared/todos')
+  const { envelope_encode } = await import('./storage')
+  const notes = Array.from({ length: 512 }, () => 400)
+  const added: Record<string, number> = {}
+  for (let i = 0; i < 700; i += 1) {
+    added[`${i.toString(16).padStart(16, '0')}:${i.toString(16).padStart(64, '0')}`] = 1000 + i
+  }
+  const build = () => ({
+    ...todos_empty(),
+    version: 100,
+    items: notes.map((len, i) => ({
+      id: `00000000-0000-0000-0000-${i.toString(16).padStart(12, '0')}`,
+      status: 'open' as const,
+      title: 'T'.repeat(140),
+      note: 'n'.repeat(len),
+      project: '0123456789abcdef',
+      board: '0123456789abcdef',
+      who: 'Wren',
+      event: i.toString(16).padStart(64, '0'),
+      key: ('k' + i.toString(36)).padEnd(64, 'k'),
+      due_date: '2026-01-01',
+      created_at_ms: 1000,
+      updated_at_ms: 1000,
+      expires_at_ms: null,
+      done_at_ms: null,
+    })),
+    added_events: added,
+  })
+  const encode = (state: unknown) =>
+    envelope_encode({
+      kind: 'todos',
+      label: '-',
+      payload: new TextEncoder().encode(JSON.stringify(state)),
+    })
+  const shrink = (missing: number): void => {
+    for (let i = 511; i >= 0 && missing > 0; i -= 1) {
+      const take = Math.min(notes[i]! - 1, missing)
+      notes[i] = notes[i]! - take
+      missing -= take
+    }
+  }
+  shrink(encode(build()).byteLength - (todos_state_bytes_max - 5))
+  const near = encode(build())
+  expect(todos_state_valid(build())).toBe(true)
+  expect(near.byteLength).toBeLessThanOrEqual(todos_state_bytes_max)
+  expect(near.byteLength).toBeGreaterThan(todos_state_bytes_max - 27)
+  const edit = (store: TodoStore, due_date: string): boolean => {
+    try {
+      return store.update({ id: '00000000-0000-0000-0000-000000000000', due_date }, 2000).ok
+    } catch {
+      return false
+    }
+  }
+  const disk = new SimulatedDisk()
+  disk.write_atomic('todos.state', near)
+  expect(edit(new TodoStore(disk, () => '0123456789abcdef'), '2026-01-02')).toBe(true)
+  const restarted = new TodoStore(disk).read(3000)
+  expect(restarted.epoch).toBeUndefined()
+  expect(restarted.items[0]?.due_date).toBe('2026-01-02')
+  expect(edit(new TodoStore(disk, () => '0123456789abcdef'), '2026-01-03')).toBe(true)
+  shrink(95)
+  const stamped_disk = new SimulatedDisk()
+  stamped_disk.write_atomic('todos.state', encode(build()))
+  expect(edit(new TodoStore(stamped_disk, () => '0123456789abcdef'), '2026-01-02')).toBe(true)
+  const stamped = new TodoStore(stamped_disk).read(3000)
+  expect(stamped.epoch).toBe('0123456789abcdef')
+  expect(stamped.items[0]?.due_date).toBe('2026-01-02')
+})

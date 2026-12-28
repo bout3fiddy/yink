@@ -162,17 +162,21 @@ export class TodoStore {
 
   private save(state: TodoState): void {
     assert(todos_state_valid(state), 'only valid todo state reaches disk')
-    const stamped =
+    const should_stamp =
       !this.saved_once && (this.recovered || lineage_saved) && state.epoch === undefined
-        ? { ...state, epoch: this.epoch_create() }
-        : state
+    let stamped = should_stamp ? { ...state, epoch: this.epoch_create() } : state
     assert(todos_state_valid(stamped), 'stamped todo state is valid')
     assert(
       stamped.epoch === undefined || todo_epoch_pattern.test(stamped.epoch),
       'a saved epoch is sixteen hex digits',
     )
-    const payload = new TextEncoder().encode(JSON.stringify(stamped))
-    const bytes = envelope_encode({ kind: 'todos', label: '-', payload })
+    let payload = new TextEncoder().encode(JSON.stringify(stamped))
+    let bytes = envelope_encode({ kind: 'todos', label: '-', payload })
+    if (bytes.byteLength > todos_state_bytes_max && should_stamp) {
+      stamped = state
+      payload = new TextEncoder().encode(JSON.stringify(stamped))
+      bytes = envelope_encode({ kind: 'todos', label: '-', payload })
+    }
     if (bytes.byteLength > todos_state_bytes_max) throw new StorageError('The todo file is full.')
     assert(this.state === null || stamped.version > this.state.version, 'a save advances the clock')
     assert(bytes.byteLength > payload.byteLength, 'the saved state includes its envelope')
