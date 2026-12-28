@@ -91,3 +91,24 @@ test('people chat keeps visible flags and direction marks across reload', () => 
     registry.destroy()
   }
 })
+
+test('guest chat posts never evict other people history', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const created = registry.create('Guest board')
+    if (created.kind !== 'created') throw new Error('board not created')
+    const lookup = registry.board(created.session.id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const chat = lookup.board.multiplayer
+    expect(chat.post_message('owner', null, 'Owner', 'Earlier')).not.toBeNull()
+    for (let n = 0; n < 205; n += 1) {
+      chat.post_message('guest', 'guest-one', 'Sam', `flood ${n}`)
+    }
+    const texts = chat.list_messages().map((message) => message.text)
+    expect(texts[0]).toBe('Earlier')
+    expect(texts.length).toBe(200)
+  } finally {
+    registry.destroy()
+  }
+})

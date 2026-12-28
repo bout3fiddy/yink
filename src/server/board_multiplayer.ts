@@ -239,8 +239,18 @@ export class BoardMultiplayer {
     const order = this.time.order_next()
     assert(Number.isSafeInteger(order), 'message order is exact')
     assert(order > (this.messages.at(-1)?.order ?? 0), 'a post follows all earlier messages')
-    const next = [...this.messages, { message, order }]
-    if (next.length > guest_chat_messages_max) next.shift()
+    let kept = this.messages
+    if (kept.length + 1 > guest_chat_messages_max) {
+      if (author_kind === 'guest') {
+        const own = kept.findIndex((entry) =>
+          entry.message.author_kind === 'guest' && entry.message.author_id === author_id)
+        if (own < 0) return null
+        kept = kept.filter((_, index) => index !== own)
+      } else {
+        kept = kept.slice(1)
+      }
+    }
+    const next = [...kept, { message, order }]
     this.commit(next, this.drafts, this.changes_count + 1)
     assert(next.length <= guest_chat_messages_max, 'people chat stays bounded')
     return message
