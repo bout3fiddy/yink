@@ -153,6 +153,7 @@ export class FollowHub {
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
   private readonly failed_reads = new Map<string, FollowReadPatch>()
+  private failed_place: FollowPlacePatch | null = null
 
   private get writer(): string {
     const named = writer_create()
@@ -238,6 +239,7 @@ export class FollowHub {
   push_place(patch: Omit<FollowPlacePatch, 'kind' | 'writer'>): void {
     if (!this.watch) return
     this.remote_shown = false
+    this.failed_place = null
     this.enqueue({ kind: 'place', ...patch, writer: this.page_writer })
   }
 
@@ -286,6 +288,7 @@ export class FollowHub {
     this.drafts.clear()
     this.failed_drafts.clear()
     this.failed_reads.clear()
+    this.failed_place = null
     this.queue.length = 0
   }
 
@@ -333,6 +336,11 @@ export class FollowHub {
         this.failed_drafts.set(key, patch)
         continue
       }
+      if (patch.kind === 'place') {
+        const newer = this.queue.some((item) => item.kind === 'place')
+        if (!newer && !this.remote_shown) this.failed_place = patch
+        continue
+      }
       if (patch.kind === 'read' && sent === 'lost') {
         const prior = this.failed_reads.get(patch.board)
         this.failed_reads.set(patch.board, prior ? read_patch_merge(prior, patch) : patch)
@@ -342,8 +350,11 @@ export class FollowHub {
 
   private retry_failed(): void {
     if (this.watch === null) return
-    if (this.failed_drafts.size === 0 && this.failed_reads.size === 0) return
-    const failed = [...this.failed_drafts.values(), ...this.failed_reads.values()]
+    const place = this.failed_place
+    this.failed_place = null
+    const held = place !== null && !this.remote_shown ? [place] : []
+    const failed = [...held, ...this.failed_drafts.values(), ...this.failed_reads.values()]
+    if (failed.length === 0) return
     this.failed_drafts.clear()
     this.failed_reads.clear()
     for (const patch of failed) this.enqueue(patch)
