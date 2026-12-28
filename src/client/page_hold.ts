@@ -225,11 +225,47 @@ export function strokes_take_kept(session: string, store?: () => Store): Taken {
 export function strokes_take(session: string, store?: () => Store): Pending | null {
   return strokes_take_kept(session, store).pending
 }
-export function strokes_clear(name: string, text: string | null, store?: () => Store): void {
-  if (text === null) return
+// What a kept pending keeps once the rows one opening took are served: the rows another opening
+// kept stay, and the taken pushes go with their writing stream, which this opening has answered.
+function pending_after_taking(whole: Pending, taken: Pending): Pending | null {
+  const gone = new Set(taken.removed.map((row) => row.id))
+  const marks = new Set(taken.updated.map((pair) => JSON.stringify(pair)))
+  const made = new Set(taken.added.map((row) => JSON.stringify(row)))
+  const added = whole.added
+    .filter((row) => !gone.has(row.id) && !made.has(JSON.stringify(row)))
+  const updated = whole.updated.filter((pair) =>
+    !gone.has(pair[1].id) && !marks.has(JSON.stringify(pair)))
+  const removed = whole.removed.filter((row) => !gone.has(row.id))
+  const taken_pushes = taken.pushes ?? []
+  const pushes = (whole.pushes ?? []).filter((push) =>
+    whole.store !== taken.store || !taken_pushes.some((one) => one.clock === push.clock))
+  if (added.length + updated.length + removed.length === 0 && pushes.length === 0) return null
+  return {
+    added, updated, removed,
+    ...(whole.store === undefined ? {} : { store: whole.store }),
+    ...(pushes.length === 0 ? {} : { pushes }),
+  }
+}
+
+// Awaiting strokes this opening has taken are served once its store is synced. Take them out of
+// what is kept, row by row and leaving every opening's row carrying its own label, even where a
+// neighbour rewrote the kept text meanwhile: what no one waits for any more is not carried over
+// and replayed over a later peer edit on its next opening, and a neighbour's own closing write
+// can still find and take its row away.
+export function strokes_dismiss(name: string, taken: Pending | null, store?: () => Store): void {
+  if (taken === null) return
   try {
     const held = (store ?? (() => window.localStorage))()
-    if (held.getItem(kept_prefix + name) === text) held.removeItem(kept_prefix + name)
+    const text = held.getItem(kept_prefix + name)
+    if (text === null) return
+    const stored = stored_parse(text)
+    const left = new Map<string, Pending>()
+    if (stored !== null) for (const [id, row] of stored.rows) {
+      const one = pending_after_taking(row, taken)
+      if (one !== null) left.set(id, one)
+    }
+    if (stored === null || left.size === 0) held.removeItem(kept_prefix + name)
+    else kept_write(name, stored_text(left, stored.top), store ?? (() => window.localStorage))
   } catch {
     return
   }
@@ -242,7 +278,7 @@ export function strokes_write(
   name: string, pending: Pending | null, store?: () => Store, owner?: string,
 ): void {
   if (owner === undefined || owner === '') {
-    if (pending === null) return void kept_write(name, '', store)
+    if (pending === null) return
     const stale = kept_read(name, (text) => pending_from_json(kept_json(text)), store)
     const rows = [pending, ...(stale === null ? [] : [stale])]
     kept_write(name, JSON.stringify(rows.length === 1 ? rows[0]! : pending_union(rows)), store)

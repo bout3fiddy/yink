@@ -440,3 +440,67 @@ test('a settled edit is no longer kept for the next visit', async () => {
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+// The order take_saved, neighbour write, served, close follows board_store.ts: the kept text a
+// neighbour rewrote meanwhile must not carry the taken strokes into the next opening.
+test('strokes one tab took and served are not kept for the next opening', async () => {
+  const board = '0123456789abcdef'
+  const stored = new Map<string, string>()
+  const store = () => ({
+    get length() { return stored.size },
+    key: (at: number) => [...stored.keys()][at] ?? null,
+    getItem: (name: string) => stored.get(name) ?? null,
+    setItem: (name: string, value: string) => { stored.set(name, value) },
+    removeItem: (name: string) => { stored.delete(name) },
+  })
+  const page_hold = await import('./page_hold')
+  expect(typeof (page_hold as { strokes_dismiss?: unknown }).strokes_dismiss).toBe('function')
+  const name = `strokes.${board}`
+  const shape = (x: number) => ({ id: 'shape:s', typeName: 'shape', x })
+  const page = { id: 'page:q', typeName: 'page', name: 'Q' }
+  page_hold.strokes_write(name, {
+    added: [], updated: [[shape(0), shape(1)]], removed: [], store: 'a'.repeat(21),
+  }, store)
+  const taken = page_hold.strokes_take_kept(board, store)
+  page_hold.strokes_write(name, {
+    added: [page], updated: [], removed: [], store: 'b'.repeat(21),
+  }, store)
+  page_hold.strokes_dismiss(name, taken.pending, store)
+  page_hold.strokes_write(name, null, store)
+  const left = page_hold.pending_from_json(JSON.parse(stored.get(`yink.kept.${name}`) ?? 'null'))
+  expect(left?.updated).toEqual([])
+  expect(left?.added.map((row) => row.id)).toEqual(['page:q'])
+  stored.clear()
+  page_hold.strokes_write(name, {
+    added: [{ id: 'shape:kept', typeName: 'shape', x: 0 }], updated: [], removed: [],
+    store: 'c'.repeat(21),
+  }, store)
+  const made = page_hold.strokes_take_kept(board, store)
+  page_hold.strokes_write(name, {
+    added: [{ id: 'page:r', typeName: 'page', name: 'R' }], updated: [], removed: [],
+    store: 'd'.repeat(21),
+  }, store)
+  page_hold.strokes_dismiss(name, made.pending, store)
+  page_hold.strokes_write(name, null, store)
+  const now = page_hold.pending_from_json(JSON.parse(stored.get(`yink.kept.${name}`) ?? 'null'))
+  expect(now?.added.map((row) => row.id)).toEqual(['page:r'])
+  stored.clear()
+  page_hold.strokes_write(name, {
+    added: [{ id: 'shape:made', typeName: 'shape', x: 0 }], updated: [], removed: [],
+    store: 'e'.repeat(21),
+  }, store, 'ownerA')
+  const served = page_hold.strokes_take_kept(board, store)
+  page_hold.strokes_write(name, {
+    added: [{ id: 'page:t', typeName: 'page', name: 'T' }], updated: [], removed: [],
+    store: 'f'.repeat(21),
+  }, store, 'ownerB')
+  page_hold.strokes_dismiss(name, served.pending, store)
+  page_hold.strokes_write(name, null, store, 'ownerA')
+  const opened = page_hold.pending_from_json(
+    JSON.parse(stored.get(`yink.kept.${name}`) ?? 'null'))
+  expect(opened?.added.map((row) => row.id)).toEqual(['page:t'])
+  page_hold.strokes_write(name, null, store, 'ownerB')
+  const finish = stored.get(`yink.kept.${name}`) ?? ''
+  expect(finish === '' ? null : page_hold.pending_from_json(JSON.parse(finish))).toBeNull()
+  page_hold.strokes_dropped(board)
+})

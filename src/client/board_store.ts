@@ -34,7 +34,7 @@ import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
 import {
-  strokes_clear, strokes_hold, strokes_restore, strokes_take_kept, strokes_write,
+  strokes_dismiss, strokes_hold, strokes_restore, strokes_take_kept, strokes_write,
   type Pending,
 } from './page_hold'
 import { assert } from '../shared/assert'
@@ -362,7 +362,7 @@ function save_pending(saved: Saved, pending: Pending | null, owner: string): voi
 }
 function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
-  strokes_clear(saved.name, saved.text)
+  strokes_dismiss(saved.name, saved.pending)
   if (saved.pending !== null && !saved.primed) put_pending(store, saved.pending)
   return strokes_hold(saved.key, (run) => store.listen(run),
     (p, owner) => save_pending(saved, p, owner))
