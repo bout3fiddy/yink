@@ -560,3 +560,41 @@ test('a place change whose write failed is replayed when the connection returns'
     restore()
   }
 })
+
+
+test('a refused draft clear drops the pending draft of this tab', async () => {
+  const hub = new FollowHub()
+  const posted: string[] = []
+  const remote = follow_apply(follow_empty(), {
+    kind: 'draft',
+    board: 'default',
+    text: 'other words',
+    writer: 'tab_other_1234',
+  }).state
+  let polled = false
+  const restore = install(async (_input, init) => {
+    if (init?.method !== 'POST') {
+      if (!polled) {
+        polled = true
+        return Response.json(remote)
+      }
+      return new Promise<Response>(() => {})
+    }
+    posted.push(JSON.parse(String(init.body)).text)
+    return Response.json({ state: remote })
+  })
+  try {
+    hub.enable(true)
+    await microtasks_drain()
+    expect(hub.latest()?.drafts.default?.text).toBe('other words')
+    hub.push_draft('default', null, 'sent words')
+    expect(hub.draft_clear_safe('default', null, 'sent words')).toBe(false)
+    await Bun.sleep(260)
+    await microtasks_drain()
+    expect(posted).toEqual([])
+    expect(hub.latest()?.drafts.default?.text).toBe('other words')
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})

@@ -924,7 +924,7 @@ function slot_keep_synced(
   slot_keep(slot, draft, also, false)
   if (draft.text === before) return
   if (cleared !== null && !follow_hub.draft_clear_safe(slot.session, slot.chat, cleared)) return
-  follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
+  follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text, cleared ?? undefined)
 }
 
 function composer_change(slot: Slot, text: string): void {
