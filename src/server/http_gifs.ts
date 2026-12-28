@@ -178,6 +178,8 @@ async function words_ask(request: Request): Promise<Response> {
 
   if (!small) return invalid()
 
+  assert(pictures.length === frames.length, 'every frame was read')
+  assert(pictures.length <= gif_frames_seen_max, 'a few frames are looked at')
   gif_words.ask(
     name, (from ?? {}) as Partial<GifFrom>,
     pictures.map((picture) => Buffer.from(picture!.png, 'base64')),

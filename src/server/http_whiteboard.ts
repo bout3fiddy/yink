@@ -891,6 +891,7 @@ async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
 
   // A GIF sent at once is still being looked at: its words are waited for, a little while, with
   // the next message free to arrive meanwhile.
+  assert(read.pictures.length <= pictures_count_max, 'a message carries a few pictures')
   await body_wait(request, gif_words.taken(read.pictures, registry.clock()))
   const denied = body_revoked(request)
   if (denied !== null) return denied
@@ -972,14 +973,21 @@ async function crop_read(
       ...(selection !== undefined && { selection }),
     }
     const agent_sent = body_grant(request)?.kind === 'agent' || agent_header_claimed(request, key)
-    const refs = shown?.ref === undefined ? [] : [shown.ref, ...(shown.crops ?? [])]
-    const pngs = shown?.png === undefined ? [] : [shown.png, ...(shown.more ?? [])]
-    assert(refs.length === pngs.length, 'every picture has its pixels')
-    const pictures = refs.map(({ sha256 }, at) => ({ name: picture_name(pngs[at]!), sha256 }))
-    return { named, agent_sent, decoded, pictures }
+    return { named, agent_sent, decoded, pictures: shown ? pictures_named(shown) : [] }
   } finally {
     submission = 'free'
   }
+}
+
+// The pictures of a message, each by the name its page gave it and by its sha256.
+function pictures_named(shown: {
+  readonly ref: CropRef; readonly png: string; readonly crops?: CropRef[]; readonly more?: string[]
+}): CropRead['pictures'] {
+  const refs = [shown.ref, ...(shown.crops ?? [])]
+  const pngs = [shown.png, ...(shown.more ?? [])]
+  assert(refs.length === pngs.length, 'every picture has its pixels')
+  assert(refs.length <= pictures_count_max, 'a message carries a few pictures')
+  return refs.map(({ sha256 }, at) => ({ name: picture_name(pngs[at]!), sha256 }))
 }
 
 const video_missing = 'The computer no longer has this video. Remove it and choose it again.'

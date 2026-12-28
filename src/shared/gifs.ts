@@ -59,12 +59,14 @@ export function gif_words_clean(value: unknown, word: GifWord): string {
 
   const line = value.slice(0, 4096).replace(/\s+/gu, ' ').replace(unshown, '')
   const plain = line.replace(/["“”]/gu, "'").replace(/ +/gu, ' ').trim()
+  assert(!plain.includes('"') && !plain.includes('\n'), 'words stay in their quotes')
   const words = [...plain].slice(0, gif_words_max[word]).join('').trim()
   assert([...words].length <= gif_words_max[word], 'what is told is bounded')
   return words
 }
 
 export function gifs_told_valid(value: unknown): value is readonly GifTold[] {
+  assert(gif_word_names.length === 5, 'each kind of word is known')
   if (!Array.isArray(value) || value.length < 1 || value.length > pictures_count_max) return false
   if (new TextEncoder().encode(JSON.stringify(value)).length > gifs_told_bytes_max) return false
 
@@ -84,6 +86,7 @@ export function gifs_told_valid(value: unknown): value is readonly GifTold[] {
 // What an agent reads of them. The picture is there to open when the words are not enough.
 export function gifs_said(gifs: readonly GifTold[], person: string): string {
   assert(gifs_told_valid(gifs), 'only what was checked is told')
+  assert(person !== '', 'somebody sent them')
   const lines = gifs.map(({ picture, searched, title, alt, printed, seen }) => [
     `Picture ${picture} is a GIF.`,
     searched && `${person} searched "${searched}".`,

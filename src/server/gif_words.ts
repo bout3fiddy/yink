@@ -39,6 +39,7 @@ type Kept = {
 
 // What the helper printed, or null for anything else.
 export function gif_sight_read(said: string): GifSight | null {
+  assert(said.length <= said_bytes_max, 'what the helper says is bounded')
   try {
     const value = JSON.parse(said) as { printed?: unknown; seen?: unknown } | null
     const sight = {
@@ -54,6 +55,7 @@ export function gif_sight_read(said: string): GifSight | null {
 // Each frame is led by its length, in four bytes.
 function frames_led(frames: readonly Uint8Array[]): Buffer {
   assert(frames.length > 0 && frames.length <= gif_frames_seen_max, 'a few frames are looked at')
+  assert(frames.every((frame) => frame.byteLength > 0), 'a frame is a picture')
   return Buffer.concat(frames.flatMap((frame) => {
     const length = Buffer.alloc(4)
     length.writeUInt32BE(frame.byteLength)
@@ -102,6 +104,7 @@ export class GifWords {
 
   ask(name: string, from: Partial<GifFrom>, frames: readonly Uint8Array[]): void {
     assert(/^[0-9a-f]{16}$/.test(name), 'a picture is named by its hash')
+    assert(frames.length > 0 && frames.length <= gif_frames_seen_max, 'a few frames are given')
     const found = Object.fromEntries((['searched', 'title', 'alt'] as const)
       .map((word) => [word, gif_words_clean(from[word], word)]).filter(([, said]) => said !== ''))
     const before = this.kept.get(name)
@@ -137,6 +140,7 @@ export class GifWords {
 
     for (const { name, sha256 } of pictures) {
       const one = this.kept.get(name)
+      assert(/^[0-9a-f]{64}$/.test(sha256), 'a picture taken has its sha256')
       if (one === undefined) continue
 
       this.sent.delete(sha256)
@@ -169,6 +173,7 @@ export class GifWords {
       told.push(next.at(-1)!)
     }
 
+    assert(told.length <= pictures_count_max, 'a picture is told of once')
     assert(told.length === 0 || gifs_told_valid(told), 'a host is told only what it can read')
     return told.length === 0 ? undefined : told
   }

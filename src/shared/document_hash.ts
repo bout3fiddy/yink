@@ -90,6 +90,7 @@ function hash_finish(state: HashState): string {
 export function text_hash(text: string): string {
   assert(text.length > 0, 'only something is named')
   const hash = hash_finish(hash_update({ high: 0xdeadbeef, low: 0x41c6ce57 }, text))
+  assert(hash.length === document_hash_length, 'hash has the fixed length')
   assert(document_hash_pattern.test(hash), 'hash is lowercase hex')
   return hash
 }

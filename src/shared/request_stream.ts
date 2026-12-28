@@ -50,6 +50,7 @@ export function request_frame(
   assert(!event.crop || event.crop.session === session, 'stream only this board’s crop reference')
   assert(!event.voice || event.voice.session === session, 'stream only this board’s recording')
   assert(!event.video || event.video.session === session, 'stream only this board’s video')
+  assert(gifs === undefined || (!!event.crop && gifs_told_valid(gifs)), 'words are of its pictures')
   const sketch_hash = include_sketch === false ? undefined : event.sketch_hash
   const frame = JSON.stringify({
     protocol: whiteboard_protocol,
