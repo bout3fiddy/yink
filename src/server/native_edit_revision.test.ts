@@ -1205,3 +1205,26 @@ test('minted ids skip records and tombstones already holding the next id', async
   expect(board.record(live).x).toBe(60)
   expect(board.room.getRecord(`shape:edit-${id_namespace}-4`)).toBeDefined()
 })
+
+test('a hidden guest view mark cannot block a controls edit', async () => {
+  const board = board_open()
+  const controls = [{ kind: 'toggle', id: 'details', label: 'Details' }]
+  board.human_put({
+    ...geo('shape:guest-view'),
+    meta: {
+      guest: { id: '0123456789abcdef', name: 'Guest' },
+      view: { visible_when: [{ control: 'missing', values: ['on'] }] },
+    },
+  })
+  const config = controls_snapshot(controls_project(board.record(TLDOCUMENT_ID))!)
+  const parsed = scene_request_parse({
+    adds: [],
+    updates: [],
+    deletes: [],
+    view_controls: { ...config, controls },
+  })
+  assert(parsed.ok, 'the controls edit parses')
+  const sequence = written(await board.edit(parsed.request))
+  expect(sequence).toBe(1)
+  expect(board.record(TLDOCUMENT_ID).meta).toEqual({ view_controls: controls })
+})

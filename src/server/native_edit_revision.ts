@@ -744,8 +744,10 @@ function pages_check(checking: Checking): void {
 // page also matter. The room clock guards this scan, including shapes that did not exist yet.
 function views_check(checking: Checking): void {
   const replacing = checking.final.has(TLDOCUMENT_ID)
-  const mark_of = (record: SceneRecord | null) => record?.typeName === 'shape'
-    ? (record.meta as Json | undefined)?.[view_shape_key] : undefined
+  const mark_of = (record: SceneRecord | null) =>
+    record?.typeName === 'shape' && !shape_is_guest(record)
+      ? (record.meta as Json | undefined)?.[view_shape_key]
+      : undefined
 
   if (!replacing && !Array.from(checking.final.values()).some((r) => mark_of(r) !== undefined)) {
     return
