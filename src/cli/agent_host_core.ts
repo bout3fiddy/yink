@@ -403,6 +403,14 @@ export class HostCore {
     const pending = this.recovering.get(id)
     if (!pending || pending.key !== undefined) return []
 
+    if (this.owned.has(id)) {
+      this.recovering.delete(id)
+      if (words === null) return this.dispatch(pending.request, [])
+      return this.outward([
+        { kind: 'ack', id, state: 'updated', message: answer_text(words, false) },
+      ])
+    }
+
     if (words !== null) {
       const message = answer_text(words, false)
       return this.recovered({ kind: 'ack', id, state: 'updated', message })
@@ -654,7 +662,7 @@ export class HostCore {
     this.stopped_forget()
     for (const request of [...this.turn.requests, ...this.sent.values()]) {
       const { id } = request
-      if (this.owned.delete(id) || this.stopped.has(id)) continue
+      if (this.stopped.has(id)) continue
       this.recovering.set(id, { request })
       actions.push({ kind: 'recall', id })
     }

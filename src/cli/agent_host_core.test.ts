@@ -1002,3 +1002,27 @@ test('a stop after the turn began saves the work in hand from the interrupt', ()
   expect(core.holding()).toEqual([])
   expect(core.busy()).toBe(false)
 })
+
+test('a host note in hand is sent again after a silent engine is replaced', () => {
+  const { core, written } = host()
+  const back = 'Your drawer gave back the drawing. Draw it yourself now.'
+  const [own] = written(core.own(back))
+  core.claude(replay(own.uuid))
+
+  const actions = core.restarted()
+  expect(actions).toEqual([{ kind: 'recall', id: expect.stringContaining('host-') }])
+  const id = (actions[0] as { id: string }).id
+  const [again] = written(core.recalled(id, null))
+  expect(again.uuid).not.toBe(own.uuid)
+  expect(again.message.content[0].text).toBe(back)
+  core.claude(replay(again.uuid))
+  expect(core.claude(result('Drawn myself.'))).toEqual([{ kind: 'say', text: 'Drawn myself.' }])
+  expect(core.idle()).toBe(true)
+
+  const [unechoed] = written(core.own(back))
+  const second = core.restarted()
+  expect(second).toEqual([{ kind: 'recall', id: expect.stringContaining('host-') }])
+  const [resent] = written(core.recalled((second[0] as { id: string }).id, null))
+  expect(resent.uuid).not.toBe(unechoed.uuid)
+  expect(resent.message.content[0].text).toBe(back)
+})
