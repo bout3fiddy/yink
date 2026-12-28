@@ -398,7 +398,15 @@ export class BoardTakes {
     }
 
     // A new take takes the place of the oldest when the board holds as many as it keeps.
-    const others = at < 0 ? takes.slice(-(takes_kept_max - 1)) : takes
+    // A guest may only take the place of one of its own takes.
+    const full = at < 0 && takes.length >= takes_kept_max
+    const evict = full
+      ? guest_id === null
+        ? 0
+        : takes.findIndex((take) => take.guest_id === guest_id)
+      : -1
+    if (full && evict < 0) return 'full'
+    const others = at < 0 ? takes.filter((_, i) => i !== evict).slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
     this.commit(backlog_trimmed(next), { id: value.take, elapsed_ms: this.time.elapsed_ms() })

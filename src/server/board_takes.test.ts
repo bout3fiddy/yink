@@ -407,3 +407,24 @@ test('a long list of thrown-away takes never closes a new take', () => {
   expect(takes.drop(id(2500))).toBe('kept')
   expect(takes.piece(fresh(2500))).toBe('gone')
 })
+
+test('a guest take does not replace a take another sender keeps', () => {
+  const { open } = board()
+  const takes = open()
+  const guest = 'a'.repeat(32)
+  const other = 'b'.repeat(32)
+  const fresh = (n: number) => piece(1, 0, { take: id(n), audio: '', closed: true })
+
+  expect(takes.piece(fresh(1), null)).toBe('kept')
+  for (let n = 2; n <= takes_kept_max; n += 1) {
+    expect(takes.piece(fresh(n), guest)).toBe('kept')
+  }
+  expect(takes.piece(fresh(99), other)).toBe('full')
+  expect(takes.view(id(1))).not.toBeNull()
+
+  expect(takes.piece(fresh(9), guest)).toBe('kept')
+  expect(takes.view(id(1))).not.toBeNull()
+  expect(takes.view(id(2))).toBeNull()
+  expect(takes.view(id(9))).not.toBeNull()
+  expect(takes.view(id(3))).not.toBeNull()
+})
