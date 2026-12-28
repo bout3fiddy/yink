@@ -89,3 +89,49 @@ test('a saved title or note with a disallowed mark is repaired and kept', async 
   disk.write_atomic('todos.state', damaged)
   expect(() => new TodoStore(disk).read(60)).toThrow(StorageError)
 })
+
+test('a saved suggested to-do with an old agent name is repaired and kept', async () => {
+  const { envelope_decode, envelope_encode } = await import('./storage')
+  const disk = new SimulatedDisk()
+  const store = new TodoStore(disk, () => '0123456789abcdef')
+  expect(store.suggest({ ...item, who: 'Birch', key: 'lesson' }, 10).ok).toBe(true)
+  const second = { id: '00000000-0000-0000-0000-000000000002', title: 'second', board, who: 'Sage' }
+  expect(store.add(second, 15).ok).toBe(true)
+  const saved = disk.read('todos.state')
+  expect(saved).not.toBeNull()
+  if (saved === null) return
+  const decoded = envelope_decode(saved, 'todos')
+  expect(decoded.ok).toBe(true)
+  if (!decoded.ok) return
+  const parsed = JSON.parse(
+    new TextDecoder().decode(decoded.envelope.payload),
+  ) as ReturnType<TodoStore['read']>
+  const edited = {
+    ...parsed,
+    items: parsed.items.map((one) =>
+      one.who === 'Birch'
+        ? { ...one, who: 'Bir\u200fch' }
+        : { ...one, who: 'Sage\u{e0067}\u{e007f}' },
+    ),
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(edited))
+  disk.write_atomic('todos.state', envelope_encode({ kind: 'todos', label: '-', payload }))
+  const resumed = new TodoStore(disk, () => '0123456789abcdef')
+  let loaded: ReturnType<TodoStore['read']> | null = null
+  try {
+    loaded = resumed.read(20)
+  } catch {
+    loaded = null
+  }
+  expect(loaded).not.toBeNull()
+  if (loaded === null) return
+  expect(loaded.items.map((one) => one.title).sort()).toEqual(['first', 'second'])
+  expect(loaded.items.find((one) => one.title === 'first')?.who).toBe('Birch')
+  expect(loaded.items.find((one) => one.title === 'second')?.who).toBe('Sage')
+  const third = { ...item, id: '00000000-0000-0000-0000-000000000003', title: 'third' }
+  expect(resumed.add(third, 30).ok).toBe(true)
+  const restarted = new TodoStore(disk, () => 'fedcba9876543210')
+  const after = restarted.read(40)
+  expect(after.items.map((one) => one.title).sort()).toEqual(['first', 'second', 'third'])
+  expect(after.items.find((one) => one.title === 'first')?.who).toBe('Birch')
+})

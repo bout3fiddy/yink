@@ -4,7 +4,7 @@
 // inspection instead of being replaced.
 
 import { assert } from '../shared/assert'
-import { board_id_pattern } from '../shared/board_session'
+import { board_id_pattern, board_name_saved } from '../shared/board_session'
 import { unplain_pattern } from '../shared/multiplayer'
 import {
   todo_epoch_pattern,
@@ -76,14 +76,17 @@ function state_repaired(value: unknown): TodoState | null {
     if (typeof item.title !== 'string' || item.title.length > todo_title_length_max) return null
     if (item.note !== null && typeof item.note !== 'string') return null
     if (typeof item.note === 'string' && item.note.length > todo_note_length_max) return null
+    if (item.who !== null && typeof item.who !== 'string') return null
     const title_plain = item.title.replace(legacy_strip_pattern, '')
     const note_plain = item.note === null ? null : item.note.replace(legacy_strip_pattern, '')
     if (unplain_pattern.test(title_plain)) return null
     if (note_plain !== null && unplain_pattern.test(note_plain)) return null
+    const who = item.who === null ? null : board_name_saved(item.who, 64)
     items.push({
       ...(item as TodoItem),
       title: saved_title_repaired(title_plain),
       note: saved_note_repaired(note_plain),
+      who: who === null || who.length === 0 ? null : who,
     })
   }
   assert(items.length === state.items.length, 'repair keeps every saved item')
