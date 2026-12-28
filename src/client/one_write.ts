@@ -18,22 +18,22 @@ export function use_one_write(key?: string) {
   const going = useRef<Going | null>(null)
   const next = useRef<Next | null>(null)
   const live = useRef(key)
+  const gone = useRef(false)
   live.current = key
   useEffect(() => {
     if (pending.current === null) set({ phase: 'ready' })
   }, [key])
-  useEffect(
-    () => () => {
-      pending.current = null
-      next.current = null
-    },
-    [],
-  )
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+    }
+  }, [])
   const start = (entry: Next) => {
     const request = entry.write()
     pending.current = request
     going.current = entry
-    set({ phase: 'saving' })
+    if (!gone.current) set({ phase: 'saving' })
     void request.then((done) => {
       if (pending.current !== request) return
 
@@ -43,6 +43,7 @@ export function use_one_write(key?: string) {
       going.current = null
       next.current = null
       if (after !== null) return start(after)
+      if (gone.current) return
       if (said === null || said.key !== live.current) return set({ phase: 'ready' })
       if (!done.ok) return set({ phase: 'refused', message: done.message ?? 'Could not save.' })
 
