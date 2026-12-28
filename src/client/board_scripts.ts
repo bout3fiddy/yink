@@ -182,16 +182,23 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     return { ok: false, reason: script_edit_refused.shapes }
   }
 
+  const removed = edit.remove.length > 0
+    ? editor.getShapeAndDescendantIds(edit.remove as TLShapeId[])
+    : new Set<TLShapeId>()
+
   // tldraw deletes bindings pointing at a removed shape, which would detach a locked or
   // scripted shape bound to it (#183).
   if (edit.remove.length > 0) {
-    const removed = editor.getShapeAndDescendantIds(edit.remove as TLShapeId[])
     const tied = [...removed].flatMap((id) =>
       editor.getBindingsInvolvingShape(id).filter((binding) => binding.toId === id),
     )
     if (!tied.every((b) => removed.has(b.fromId) || editable(editor, editor.getShape(b.fromId)))) {
       return { ok: false, reason: script_edit_refused.shapes }
     }
+  }
+
+  if (edit.add.length > 0 && !adds_fit(editor, removed, edit.add.length)) {
+    return { ok: false, reason: script_edit_refused.shapes }
   }
 
   // Props are checked by tldraw before anything is made, so one it refuses makes nothing.
@@ -224,6 +231,12 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     'removed',
   )
   return { ok: true }
+}
+
+function adds_fit(editor: Editor, removed: ReadonlySet<string>, count: number): boolean {
+  const current = editor.getCurrentPageShapeIds()
+  const freed = [...removed].filter((id) => current.has(id as TLShapeId)).length
+  return current.size - freed + count <= editor.options.maxShapesPerPage
 }
 
 // What tldraw's schema says of a shape once a change's props are laid over its own, or null.

@@ -391,3 +391,49 @@ test('a script stopped in one tab stops in a tab already open', async () => {
     }
   }
 })
+
+test('a script edit that adds more shapes than a page holds changes nothing', () => {
+  const shapes = new Map<string, Record<string, unknown>>([
+    ['shape:one', { id: 'shape:one', type: 'geo', x: 0, y: 0, props: {}, meta: {} }],
+    ['shape:two', { id: 'shape:two', type: 'geo', x: 0, y: 0, props: {}, meta: {} }],
+  ])
+  let made = 0
+  const full = () => shapes.size >= 2
+  const editor = {
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getBindingsInvolvingShape: () => [],
+    isShapeOrAncestorLocked: () => false,
+    getCurrentPageShapeIds: () => new Set(shapes.keys()),
+    canCreateShapes: (given: unknown[]) => given.length + shapes.size <= 2,
+    options: { maxShapesPerPage: 2 },
+    markHistoryStoppingPoint() {},
+    store: { schema: { types: { shape: { validate() {} } } } },
+    run: (fn: () => void) => fn(),
+    updateShape: (partial: Record<string, unknown>) => {
+      const id = String(partial.id)
+      shapes.set(id, { ...shapes.get(id), ...partial })
+    },
+    deleteShapes: (ids: string[]) => {
+      for (const id of ids) shapes.delete(id)
+    },
+    createShape: (partial: Record<string, unknown>) => {
+      if (full()) return
+      made += 1
+      shapes.set(`shape:made-${made}`, { ...partial, meta: {} })
+    },
+  }
+  const add = { type: 'geo' as const, x: 10, y: 10, text: 'new' }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  const update = { id: 'shape:one', x: 50 }
+
+  expect(edit_apply(editor as never, { update: [update], remove: [], add: [add] })).toEqual(refused)
+  expect(shapes.get('shape:one')?.x).toBe(0)
+  expect(shapes.size).toBe(2)
+  expect(edit_apply(editor as never, { update: [update], remove: ['shape:two'], add: [add] }))
+    .toEqual({ ok: true })
+  expect(shapes.get('shape:one')?.x).toBe(50)
+  expect(shapes.size).toBe(2)
+})
