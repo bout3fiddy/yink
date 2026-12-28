@@ -931,3 +931,50 @@ test('a run waiting for its agent waits out its time on the elapsed clock', asyn
     agents_none()
   }
 })
+
+test('a run saved under an old agent name still opens', async () => {
+  const { envelope_encode } = await import('./storage')
+  const { workflows_read } = await import('./workflow_store')
+  const disk = new SimulatedDisk()
+  const state = {
+    version: 2,
+    cursor: 0,
+    workflows: [
+      {
+        id: '2222222222222222',
+        name: 'Read',
+        board: 'default',
+        recipe: 'Read.',
+        schedule: null,
+        chats: ['Bir\u200fch', 'Moss', 'Birch'],
+        created_at_ms: 1,
+      },
+    ],
+    runs: [
+      {
+        id: '1111111111111111',
+        workflow: '2222222222222222',
+        board: 'default',
+        request_id: '00000000-0000-7000-8000-000000000001',
+        cause: 'play:k',
+        by: { kind: 'agent', name: 'Bir\u200fch' },
+        phase: 'started',
+        started_at_ms: 10,
+        outcome: null,
+        agent: 'Bir\u200fch',
+      },
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic('workflows.state', envelope_encode({ kind: 'workflows', label: '-', payload }))
+  let read: WorkflowState | null = null
+  try {
+    read = workflows_read(disk)
+  } catch {
+    read = null
+  }
+  expect(read?.runs.map((run) => [run.agent, run.by])).toEqual([
+    ['Birch', { kind: 'agent', name: 'Birch' }],
+  ])
+  expect(read?.workflows[0]?.chats).toEqual(['Birch', 'Moss'])
+})

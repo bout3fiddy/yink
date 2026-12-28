@@ -16,7 +16,7 @@
 
 import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
-import { board_id_pattern } from '../shared/board_session'
+import { board_id_pattern, board_name_saved } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
 import type { RunOutcome } from '../shared/run_outcome'
 import { request_id_pattern, request_text_clean, stopped_message } from '../shared/whiteboard'
@@ -43,6 +43,7 @@ import {
   workflow_add,
   workflow_change,
   workflow_chat_add,
+  workflow_chats_max,
   workflow_done,
   workflow_done_clean,
   workflow_id_pattern,
@@ -69,6 +70,32 @@ import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
 import { StorageError, type Disk } from './storage'
 
+function saved_label(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const saved = board_name_saved(value, 64)
+  return saved === null || saved.length === 0 ? null : saved
+}
+
+function run_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const run = value as Partial<Run>
+  const cleaned: Record<string, unknown> = { ...run }
+  const by = run.by as { kind?: unknown; name?: unknown } | null | undefined
+  if (by !== null && typeof by === 'object' && !Array.isArray(by) && by.kind === 'agent') {
+    const name = saved_label(by.name)
+    if (name !== null) cleaned.by = { ...by, name }
+  }
+  if (typeof run.agent === 'string') {
+    const agent = saved_label(run.agent)
+    if (agent === null) delete cleaned.agent
+    else cleaned.agent = agent
+  }
+  assert(cleaned.id === run.id, 'cleaning keeps the run id')
+  assert(cleaned.request_id === run.request_id, 'cleaning keeps the run request')
+  return cleaned
+}
+
 function workflow_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
@@ -84,6 +111,36 @@ function workflow_stored_clean(value: unknown): unknown {
   if (typeof workflow.done_means === 'string') {
     cleaned.done_means =
       workflow_done_clean(request_text_clean(workflow.done_means)) ?? 'Hidden text removed.'
+  }
+
+  if (Array.isArray(workflow.chats)) {
+    const chats: string[] = []
+    for (const chat of workflow.chats) {
+      const saved = saved_label(chat)
+      if (saved !== null && !chats.includes(saved)) chats.push(saved)
+    }
+    assert(chats.length <= workflow.chats.length, 'cleaning only drops chats')
+    cleaned.chats = chats.slice(-workflow_chats_max)
+  }
+  for (const key of ['thinking', 'fallback'] as const) {
+    const thinking = workflow[key]
+    if (thinking === null || thinking === undefined || typeof thinking.agent !== 'string') {
+      continue
+    }
+    const agent = saved_label(thinking.agent)
+    if (agent !== null) cleaned[key] = { ...thinking, agent }
+  }
+  if (
+    cleaned.thinking !== undefined &&
+    cleaned.thinking !== null &&
+    cleaned.fallback !== undefined &&
+    cleaned.fallback !== null &&
+    workflow_same_model(
+      cleaned.thinking as WorkflowThinking,
+      cleaned.fallback as WorkflowThinking,
+    )
+  ) {
+    cleaned.fallback = null
   }
 
   const schedule = workflow.schedule
@@ -112,9 +169,10 @@ function workflows_stored_clean(value: unknown): unknown {
     ...(Array.isArray(state.workflows)
       ? { workflows: state.workflows.map(workflow_stored_clean) }
       : {}),
+    ...(Array.isArray(state.runs) ? { runs: state.runs.map(run_stored_clean) } : {}),
   }
   assert(cleaned.cursor === state.cursor, 'cleaning keeps the stream cursor')
-  assert(cleaned.runs === state.runs, 'cleaning leaves every run untouched')
+  assert(cleaned.version === state.version, 'cleaning keeps the version')
   return cleaned
 }
 
