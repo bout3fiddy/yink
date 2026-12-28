@@ -333,3 +333,22 @@ test('a saved board with blank-only chat or draft text still opens', () => {
     'Hidden text removed.',
   ])
 })
+
+test('saved orders from an earlier run do not outrank a new guest', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const first = new BoardMultiplayer(new VirtualTime(), disk)
+  expect(first.post_message('owner', null, 'Owner', 'old one')).not.toBeNull()
+  expect(first.post_message('owner', null, 'Owner', 'old two')).not.toBeNull()
+  expect(first.post_message('owner', null, 'Owner', 'old three')).not.toBeNull()
+  const time = new VirtualTime()
+  expect([time.order_next(), time.order_next(), time.order_next(), time.order_next()]).toEqual([
+    1, 2, 3, 4,
+  ])
+  const reopened = new BoardMultiplayer(time, disk)
+  expect(reopened.list_messages(1).map((one: { text: string }) => one.text)).toEqual([])
+  expect(reopened.list_messages().map((one: { text: string }) => one.text)).toEqual([
+    'old one', 'old two', 'old three',
+  ])
+})

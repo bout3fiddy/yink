@@ -32,6 +32,21 @@ type MultiplayerState = {
   readonly messages: readonly MessageEntry[]
   readonly drafts: readonly FrozenDraft[]
   readonly changes: number
+  readonly order_epoch?: string
+}
+
+const order_epochs = new WeakMap<Time, string>()
+
+function order_epoch_of(time: Time): string {
+  const known = order_epochs.get(time)
+  if (known !== undefined) {
+    assert(known.length > 0, 'a known order epoch is named')
+    return known
+  }
+  const epoch = randomUUID()
+  assert(epoch.length > 0, 'a new order epoch is named')
+  order_epochs.set(time, epoch)
+  return epoch
 }
 
 const visible_flag_pattern = new RegExp(
@@ -90,6 +105,7 @@ function state_valid(value: unknown): value is MultiplayerState {
   assert(guest_chat_messages_max > 0, 'chat length is bounded')
   assert(guest_drafts_max > 0, 'draft history is bounded')
   if (state === null || typeof state !== 'object' || !count_ok(state.changes) ||
+      (state.order_epoch !== undefined && !nonempty(state.order_epoch)) ||
       !Array.isArray(state.messages) || state.messages.length > guest_chat_messages_max ||
       !Array.isArray(state.drafts) || state.drafts.length > guest_drafts_max * 2 ||
       !state.messages.every(message_entry_valid) || !state.drafts.every(draft_valid)) {
@@ -279,28 +295,31 @@ export class BoardMultiplayer {
   private messages: MessageEntry[] = []
   private drafts: FrozenDraft[] = []
   private changes_count = 0
+  private readonly order_epoch: string
 
   constructor(private readonly time: Time = time_real, private readonly disk?: Disk) {
+    this.order_epoch = order_epoch_of(time)
     if (disk === undefined) return
     const saved = state_file_read(disk, multiplayer_state)
     if (saved === null) return
     this.messages = saved.messages.map((entry) => ({ ...entry }))
     this.drafts = saved.drafts.map((draft) => ({ ...draft }))
     this.changes_count = saved.changes
-    this.orders_rebased()
+    this.orders_rebased(saved.order_epoch === this.order_epoch)
   }
 
   get changes(): number {
     return this.changes_count
   }
 
-  private orders_rebased(): void {
+  private orders_rebased(current: boolean): void {
     assert(this.messages.length <= guest_chat_messages_max, 'loaded chat is bounded')
     if (this.messages.length === 0) return
     const next = this.time.order_next()
     assert(Number.isSafeInteger(next) && next > 0, 'the message order is exact')
-    if (next > this.messages.at(-1)!.order) return
+    if (current && next > this.messages.at(-1)!.order) return
     this.messages = this.messages.map((entry) => ({ ...entry, order: 0 }))
+    this.commit(this.messages, this.drafts, this.changes_count)
   }
 
   private commit(messages: MessageEntry[], drafts: FrozenDraft[], changes: number): void {
@@ -309,7 +328,9 @@ export class BoardMultiplayer {
     assert(changes >= this.changes_count, 'changes never go back')
     if (this.disk !== undefined) {
       const kept = drafts.filter((draft) => draft.state !== 'accepted')
-      state_file_write(this.disk, multiplayer_state, { messages, drafts: kept, changes })
+      state_file_write(this.disk, multiplayer_state, {
+        messages, drafts: kept, changes, order_epoch: this.order_epoch,
+      })
     }
     this.messages = messages
     this.drafts = drafts
