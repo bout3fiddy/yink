@@ -181,3 +181,35 @@ test('retiring an approved guest draft whose state write failed removes it', asy
     registry.destroy()
   }
 })
+
+test('a guest draft saved under an old agent name loads with the name repaired', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { envelope_encode } = require('./storage')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const state = {
+    changes: 1,
+    messages: [],
+    drafts: [
+      {
+        id: 'draft-1', guest_id: 'guest-1', guest_name: 'Guest', agent: 'Bir\u200fch',
+        text: 'hello', shapes: [], shape_ids: [], shape_count: 0, extracted_texts: [],
+        bundle_hash: 'a'.repeat(16), created_at_ms: 10, state: 'pending',
+      },
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic(
+    'multiplayer.state',
+    envelope_encode({ kind: 'multiplayer', label: '-', payload }),
+  )
+  let loaded: InstanceType<typeof BoardMultiplayer> | null = null
+  try {
+    loaded = new BoardMultiplayer(new VirtualTime(), disk)
+  } catch {
+    loaded = null
+  }
+  expect(loaded?.list_drafts().map((draft: { agent: string | null }) => draft.agent)).toEqual([
+    'Birch',
+  ])
+})

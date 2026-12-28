@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
+import { board_name_saved } from '../shared/board_session'
 import { script_key } from '../shared/board_script'
 import {
   guest_chat_messages_max,
@@ -99,9 +100,25 @@ function state_valid(value: unknown): value is MultiplayerState {
   return state.drafts.filter((draft) => draft.state === 'pending').length <= guest_drafts_max
 }
 
+// Names saved by an older release may hold signs new names refuse: repair them the way member
+// and project labels are repaired, so one old agent name cannot make the whole board damaged.
+function multiplayer_state_clean(value: unknown): unknown {
+  const state = value as Partial<MultiplayerState> | null
+  if (state === null || typeof state !== 'object' || !Array.isArray(state.drafts)) return value
+  return {
+    ...state,
+    drafts: state.drafts.map((draft) => {
+      const agent = (draft as Partial<FrozenDraft> | null)?.agent
+      if (typeof agent !== 'string') return draft
+      return { ...draft, agent: board_name_saved(agent, 64) }
+    }),
+  }
+}
+
 const multiplayer_state: StateFile<MultiplayerState> = {
   name: 'multiplayer.state', kind: 'multiplayer', bytes_max: 32 * 1024 * 1024,
   valid: state_valid,
+  clean: multiplayer_state_clean,
 }
 
 export type DraftCreateInput = {
