@@ -170,10 +170,14 @@ function mutation_response(result: TodoMutation, agent_board: string | null = nu
     )
   }
   assert(result.state.version >= 0, 'mutation state version is non-negative')
+  const item =
+    result.item !== undefined && (agent_board === null || result.item.board === agent_board)
+      ? result.item
+      : undefined
   return json_no_store({
     version: result.state.version,
     changed: result.changed,
-    ...(result.item !== undefined ? { item: result.item } : {}),
+    ...(item !== undefined ? { item } : {}),
     ...(result.deduped === true ? { deduped: true } : {}),
     ...(result.offer_mute === true ? { offer_mute: true } : {}),
     ...(agent_board === null ? { state: result.state } : {}),

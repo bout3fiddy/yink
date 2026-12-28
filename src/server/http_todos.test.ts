@@ -802,3 +802,74 @@ test('late actions cannot change a suggestion after its board is removed', async
     reopened.destroy()
   }
 })
+
+test('bound agent dedupe never returns another board to-do', async () => {
+  const { origin, project_id, board, agent_headers } = await setup_agent_board()
+  const added = await post(origin, {
+    action: 'add',
+    title: 'Private plan',
+    note: 'Private note',
+    due_date: '2026-12-20',
+    key: 'flag:follow',
+    project: project_id,
+  })
+  expect(added.status).toBe(200)
+  const private_id = ((await added.json()) as { item: { id: string } }).item.id
+
+  const answer = await post(
+    origin,
+    { action: 'suggest', title: 'Agent idea', note: 'Do it.', key: 'flag:follow' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(answer.status).toBe(200)
+  const body = (await answer.json()) as Record<string, unknown>
+  expect(body.item).toBeUndefined()
+  expect(body.deduped).toBe(true)
+  const text = JSON.stringify(body)
+  expect(text.includes('Private plan')).toBe(false)
+  expect(text.includes('Private note')).toBe(false)
+  expect(text.includes(private_id)).toBe(false)
+
+  const other = registry!.create('Other', undefined, project_id)
+  if (other.kind !== 'created') throw Error(other.kind)
+  const other_board = other.session.id
+  const joined = registry!.change_members(machine_key, other_board, 'Wren')
+  if (typeof joined !== 'object' || !joined.member) throw Error('join')
+  const other_headers = {
+    'x-board-owner': joined.member.id,
+    authorization: `Bearer ${registry!.credential(machine_key, other_board, joined.member.id)}`,
+  }
+  const secret = await post(
+    origin,
+    { action: 'suggest', title: 'Other board secret', note: 'Other note', key: 'shared:topic' },
+    `?session=${other_board}`,
+    other_headers,
+  )
+  expect(secret.status).toBe(200)
+  const secret_id = ((await secret.json()) as { item: { id: string } }).item.id
+
+  const cross = await post(
+    origin,
+    { action: 'suggest', title: 'Agent idea', note: 'Do it.', key: 'shared:topic' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(cross.status).toBe(200)
+  const cross_body = (await cross.json()) as Record<string, unknown>
+  expect(cross_body.item).toBeUndefined()
+  expect(cross_body.deduped).toBe(true)
+  const cross_text = JSON.stringify(cross_body)
+  expect(cross_text.includes('Other board secret')).toBe(false)
+  expect(cross_text.includes('Other note')).toBe(false)
+  expect(cross_text.includes(secret_id)).toBe(false)
+
+  const fresh = await post(
+    origin,
+    { action: 'suggest', title: 'Own board item', note: 'Do it.', key: 'own:topic' },
+    `?session=${board}`,
+    agent_headers,
+  )
+  expect(fresh.status).toBe(200)
+  expect(((await fresh.json()) as { item?: { board: string } }).item?.board).toBe(board)
+})

@@ -290,3 +290,47 @@ export async function ideas_story(
   }
   for (const hand of hands) await hand.leaves()
 }
+
+async function suggests_with_dedupe_item(ideas: Ideas): Promise<void> {
+  const restore = ideas.hands.map((hand) => {
+    const ask = hand.asks
+    const mutable = hand as unknown as { asks: Hand['asks'] }
+    mutable.asks = async (path, json) => {
+      const answer = await ask(path, json)
+      const body = answer.json
+      if (
+        path !== path_todos ||
+        json.action !== 'suggest' ||
+        !answer.ok ||
+        body === null ||
+        body.deduped !== true ||
+        body.item !== undefined ||
+        typeof json.key !== 'string'
+      ) {
+        return answer
+      }
+      const all = (await listed(ideas.world)) as (Item & { project: string | null })[] | null
+      const board = about(hand)
+      const project = ideas.projects.get(board) ?? null
+      const item = all?.find(
+        (one) =>
+          one.status !== 'done' &&
+          one.key === json.key &&
+          one.project === project &&
+          (project !== null || one.board === board),
+      )
+      return item === undefined ? answer : { ...answer, json: { ...body, item } }
+    }
+    return () => {
+      mutable.asks = ask
+    }
+  })
+  try {
+    await suggests(ideas)
+  } finally {
+    for (const undo of restore) undo()
+  }
+}
+const acts_with_dedupe = acts as unknown as [typeof suggests_with_dedupe_item, number][]
+acts_with_dedupe[0] = [suggests_with_dedupe_item, 10]
+names.set(suggests_with_dedupe_item, 'a suggestion')

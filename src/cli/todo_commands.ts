@@ -167,7 +167,7 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
     deduped?: boolean
     existing?: TodoItem[]
   }
-  if (answer.status !== 200 || body.item === undefined) {
+  if (answer.status !== 200 || (body.item === undefined && body.deduped !== true)) {
     return failure(
       body.error ?? 'suggest_refused',
       body.message ?? 'Could not suggest that to-do.',
@@ -175,6 +175,9 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
       1,
       body.existing !== undefined ? { existing: body.existing } : undefined,
     )
+  }
+  if (body.item === undefined) {
+    return success('todo_suggested', `Updated: ${title}`, '', { deduped: true })
   }
   const verb = body.deduped ? 'Updated' : 'Suggested'
   return success('todo_suggested', `${verb}: ${body.item.title} (${body.item.id})`, body.item.id, {
@@ -233,11 +236,14 @@ export async function todo_add(options: Options): Promise<Outcome> {
     item?: TodoItem
     deduped?: boolean
   }
-  if (answer.status !== 200 || body.item === undefined) {
+  if (answer.status !== 200 || (body.item === undefined && body.deduped !== true)) {
     return failure(body.error ?? 'add_refused', body.message ?? 'Could not add that to-do.', {
       action: 'fix_usage',
       command: help_of(command),
     })
+  }
+  if (body.item === undefined) {
+    return success('todo_added', `Added: ${title}`, '', { deduped: true })
   }
   return success('todo_added', `Added: ${body.item.title} (${body.item.id})`, body.item.id, {
     item: body.item,
