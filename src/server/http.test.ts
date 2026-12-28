@@ -693,3 +693,29 @@ test('an agent bound to one board may not write a picture on another board', asy
     own.destroy()
   }
 })
+
+test('unmatched guest codes open no board page to a machine from away', async () => {
+  const { guests_store } = await import('./http_guest_gate')
+  const invite = guests_store().invite_create(board_default_id)
+  const away = { 'x-forwarded-for': '203.0.113.9' }
+  const ask = (route: string) => fetch(`${origin}${route}`, { headers: away })
+
+  for (const route of [
+    '/',
+    '/draw',
+    '/draw?guest=',
+    '/?guest=deadbeef',
+    `/?guest=${invite.code}`,
+    `/draw?guest=${invite.code}`,
+    `/s/${board_default_id}?guest=`,
+    `/s/${board_default_id}?guest=${'0'.repeat(32)}`,
+  ]) {
+    const answer = await ask(route)
+    expect(answer.status).toBe(403)
+    expect(await answer.text()).toContain('Pair this device')
+  }
+
+  const named = await ask(`/s/${board_default_id}?guest=${invite.code}`)
+  expect(named.status).toBe(200)
+  expect(await named.text()).toContain('<title>Board</title>')
+})

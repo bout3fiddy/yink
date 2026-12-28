@@ -1794,5 +1794,5 @@ function guest_knock_allowed(request: Request, url: URL): boolean {
   if (parsed === null || parsed.role !== 'draw' || code === null) return false
   const invited = guests_store().invite_board(code)
   assert(invited === null || invited.length > 0, 'invited board id is non-empty')
-  return invited === parsed.id
+  return invited !== null && invited === parsed.id
 }
