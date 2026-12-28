@@ -72,8 +72,10 @@ export function voice_joined(
     peaks: voice_peaks(levels.map((level) => level / strip_level_max)),
   }
   const { session, type } = prior
-  const heard = piece.early !== undefined && after === prior.audio && { early: piece.early }
-  const raw = prior.raw && piece.raw && { raw: piece.raw }
+  const held = prior.raw === true || piece.raw === true
+  const heard =
+    !held && piece.early !== undefined && after === prior.audio && { early: piece.early }
+  const raw = held && { raw: true as const }
   const draft = { session, type, seconds, audio: bytes_base64(whole), ...drawn, ...heard, ...raw }
   return voice_draft_valid(draft, session) ? draft : null
 }

@@ -354,3 +354,34 @@ test('a voice recording stays on the board where it was spoken when switching bo
     env.restore()
   }
 })
+
+test('joining held sound with speech keeps it held and names no transcriber', () => {
+  const { early: _, ...without_early } = piece([9], 1)
+  const held: VoiceDraft = { ...without_early, raw: true }
+  const speech = piece([1], 1)
+
+  expect(voice_keep(session, moss, held, heard)).toBe(true)
+  const after = draft_chat_load(session, stores, moss).voice!.audio
+  expect(voice_keep(session, moss, speech, { ...heard, after })).toBe(true)
+  const continued = draft_chat_load(session, stores, moss).voice!
+  expect(continued.raw).toBe(true)
+  expect(continued.early).toBeUndefined()
+
+  const request = { ...send_prepare('look'), voice: speech }
+  const back = request_handed_back(
+    { ...draft_empty, pending: request, voice: held },
+    request,
+    'look',
+  )!
+  expect(back.voice?.raw).toBe(true)
+  expect(back.voice?.early).toBeUndefined()
+
+  const raw_request = { ...request, voice: held }
+  const reversed = request_handed_back(
+    { ...draft_empty, pending: raw_request, voice: speech },
+    raw_request,
+    'look',
+  )!
+  expect(reversed.voice?.raw).toBe(true)
+  expect(reversed.voice?.early).toBeUndefined()
+})
