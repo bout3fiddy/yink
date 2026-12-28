@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
 import { member_label_given, member_label_valid } from '../shared/board_member'
 import {
@@ -636,7 +636,12 @@ export function device_forget_route(local: boolean, authorized: boolean) {
     return json_error(403, 'forbidden', 'Not authorized.')
   }
 
-  state.devices.forget_all()
+  try {
+    state.devices.forget_all()
+  } catch (error) {
+    if (!(error instanceof AssertionError) && state.devices.list(null).length === 0) devices_end()
+    throw error
+  }
   assert(!state.devices.paired(null), 'no device is paired once forgotten')
   devices_end()
   console.error('pairing: every device forgotten')

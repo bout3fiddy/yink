@@ -393,3 +393,57 @@ test('a saved device name with a refused sign opens, its name repaired', () => {
   }
   expect(names).toEqual(['Device', 'Tag', 'KitcheniPad'])
 })
+
+import { spyOn } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { disk_open } from './storage'
+
+test('a failed directory sync does not bring a forgotten device back', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'devices-forget-sync-'))
+  const sync = fs.fsyncSync.bind(fs)
+  let failing: ReturnType<typeof spyOn> | null = null
+  const fail_directory_sync = () => spyOn(fs, 'fsyncSync').mockImplementation(
+    (fd: number, ...rest: unknown[]) => {
+      if (fs.fstatSync(fd).isDirectory()) throw new Error('EIO')
+      return (sync as (fd: number, ...rest: unknown[]) => number)(fd, ...rest)
+    },
+  )
+  try {
+    const disk = disk_open(directory)
+    const time = new VirtualTime()
+    const devices = Devices.open(disk, time)
+    const gone = pair(devices, 'Phone')
+    const kept = pair(devices, 'Laptop')
+    const gone_id = devices.id_of(gone)!
+
+    failing = fail_directory_sync()
+    expect(() => devices.forget_one(gone_id)).toThrow()
+    failing.mockRestore()
+    failing = null
+
+    expect(devices.paired(gone)).toBe(false)
+    expect(devices.paired(kept)).toBe(true)
+    expect(devices.admitted().devices).toEqual([sha(kept)])
+    expect(devices.forget_one(gone_id)).toBe(true)
+    expect(devices.forget_one(gone_id)).toBe(false)
+    expect(devices.pair(devices.code(), 'Tablet')).not.toBeNull()
+    const reopened = Devices.open(disk)
+    expect(reopened.paired(gone)).toBe(false)
+    expect(reopened.paired(kept)).toBe(true)
+
+    failing = fail_directory_sync()
+    expect(() => devices.forget_all()).toThrow()
+    failing.mockRestore()
+    failing = null
+
+    expect(() => devices.forget_all()).not.toThrow()
+    expect(devices.admitted().devices).toEqual([])
+    expect(devices.list(null)).toEqual([])
+    expect(Devices.open(disk).list(null)).toEqual([])
+  } finally {
+    if (failing !== null) failing.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

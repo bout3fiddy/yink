@@ -121,6 +121,7 @@ export function registry_bytes(devices: readonly KeptDevice[]): Uint8Array {
 
 export class Devices {
   private readonly codes = new Map<string, { until_steady_ms: number; pairs: number }>()
+  private readonly forgotten = new Set<string>()
   private listener: (() => void) | null = null
 
   private constructor(
@@ -129,7 +130,7 @@ export class Devices {
     private devices: readonly Device[],
   ) {}
 
-  static open(store: Disk | DeviceStore, time: Time = time_real): Devices {
+  private static load(store: Disk | DeviceStore, time: Time): readonly Device[] {
     let devices: readonly KeptDevice[]
     if ('devices_list' in store) devices = store.devices_list()
     else {
@@ -140,19 +141,41 @@ export class Devices {
     // A restart loses the elapsed origin. Recover the remaining throttle once from the date.
     const wall = time.now_ms()
     const elapsed = time.elapsed_ms()
-    return new Devices(store, time, devices.map((device) => {
+    const timed = devices.map((device) => {
       const age = Math.min(seen_keep_ms, Math.max(0, wall - device.seen_ms))
       const kept_elapsed_ms = elapsed - age
       return { ...device, seen_elapsed_ms: kept_elapsed_ms, kept_elapsed_ms }
-    }))
+    })
+    assert(timed.every((d) => d.kept_elapsed_ms <= d.seen_elapsed_ms),
+      'each pending sighting follows the last saved one')
+    return timed
+  }
+
+  static open(store: Disk | DeviceStore, time: Time = time_real): Devices {
+    return new Devices(store, time, Devices.load(store, time))
   }
 
   private write(devices: readonly Device[], change: (store: DeviceStore) => void): void {
     assert(devices.length <= devices_max, 'a write never needs to evict a device')
     assert(devices.every((d) => d.kept_elapsed_ms <= d.seen_elapsed_ms),
       'each pending sighting follows the last saved one')
-    if ('devices_list' in this.store) change(this.store)
-    else this.store.write_atomic('devices.registry', registry_bytes(devices))
+    try {
+      if ('devices_list' in this.store) change(this.store)
+      else this.store.write_atomic('devices.registry', registry_bytes(devices))
+    } catch (error) {
+      const previous = this.devices
+      this.devices = Devices.load(this.store, this.time).map((device) => {
+        const old = previous.find((one) => one.digest === device.digest)
+        if (!old) return device
+        return {
+          ...device,
+          seen_ms: Math.max(device.seen_ms, old.seen_ms),
+          seen_elapsed_ms: Math.max(device.seen_elapsed_ms, old.seen_elapsed_ms),
+          kept_elapsed_ms: Math.max(device.kept_elapsed_ms, old.kept_elapsed_ms),
+        }
+      })
+      throw error
+    }
     for (const device of devices) device.kept_elapsed_ms = device.seen_elapsed_ms
   }
 
@@ -241,11 +264,30 @@ export class Devices {
     assert(remaining.length <= this.devices.length, 'withdrawal adds no devices')
     assert(removed ? !remaining.includes(removed) : !remaining.length,
       'the new list omits every withdrawn device')
-    this.write(remaining, (store) => {
-      if (!removed) return store.devices_clear()
-      const forgotten = store.device_remove(removed.digest, remaining)
-      assert(forgotten, 'only a kept device can be forgotten')
-    })
+    const before = this.devices
+    try {
+      this.write(remaining, (store) => {
+        if (!removed) return store.devices_clear()
+        const forgotten = store.device_remove(removed.digest, remaining)
+        assert(forgotten, 'only a kept device can be forgotten')
+      })
+    } catch (error) {
+      const gone = removed
+        ? !this.devices.some((device) => device.digest === removed.digest)
+        : this.devices.length === 0
+      if (gone) {
+        for (const device of removed ? [removed] : before) {
+          const id = device_id(device.digest)
+          if (this.forgotten.size >= devices_max) {
+            this.forgotten.delete(this.forgotten.values().next().value!)
+          }
+          this.forgotten.add(id)
+        }
+        this.codes.clear()
+        this.listener?.()
+      }
+      throw error
+    }
     this.devices = remaining
     this.codes.clear()
     assert(this.codes.size === 0, 'a forgotten device cannot use an old code')
@@ -265,6 +307,7 @@ export class Devices {
     assert(this.devices.length <= devices_max, 'the devices kept are few')
 
     if (typeof id !== 'string' || !id_pattern.test(id)) return false
+    if (this.forgotten.delete(id)) return true
 
     const removed = this.devices.find((device) => device_id(device.digest) === id)
     if (!removed) return false
@@ -382,7 +425,8 @@ export class Devices {
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
-      // Tried again in an hour, not at this device's every request.
+      const current = this.find(token) ?? device
+      current.kept_elapsed_ms = current.seen_elapsed_ms
       device.kept_elapsed_ms = device.seen_elapsed_ms
     }
 

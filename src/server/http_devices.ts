@@ -8,7 +8,7 @@
 //     It has no entry, so it names none.
 // Loopback alone is no one: any program on the Mac could ask. A device not paired gets nothing.
 
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { device_name_length_max, devices_max } from './devices'
 import {
   device_named, device_paired, devices_end, devices_serving, unpaired,
@@ -89,10 +89,23 @@ function device_forget_one(request: Request, mac: boolean, body: unknown): Respo
   assert(serving !== null, 'a device is forgotten on a board that serves devices')
   const id = (body as { id?: unknown } | null)?.id
 
-  if (typeof id !== 'string' || !serving.forget_one(id)) {
+  let forgotten: boolean
+  try {
+    forgotten = typeof id === 'string' && serving.forget_one(id)
+  } catch (error) {
+    if (!(error instanceof AssertionError) && typeof id === 'string' &&
+        !serving.list(null).some((device) => device.id === id)) {
+      devices_end(id)
+      if (admission_revoked(request)) body_released(request)
+    }
+    throw error
+  }
+
+  if (!forgotten) {
     return json_error(404, 'unknown_device', 'No such device is paired.')
   }
 
+  assert(typeof id === 'string', 'a forgotten device has an id')
   assert(!serving.list(null).some((device) => device.id === id), 'a forgotten device left')
   devices_end(id)
   if (admission_revoked(request)) body_released(request)
