@@ -125,8 +125,10 @@ export class Door {
     // server restores its sockets and advances its stream-id epoch without any device list.
     void ctx.blockConcurrencyWhile(async () => {
       const origin = await ctx.storage.get<string>('origin')
+      const macs = this.ctx.getWebSockets('mac')
+      const said = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))
       this.direct_kept = (await ctx.storage.get<boolean>('direct')) === true
-      this.direct_seen = this.direct_kept
+      this.direct_seen = this.direct_kept || said?.app?.direct === true
       this.origin = origin ?? null
       await ctx.storage.delete?.('keys')
       await ctx.storage.delete?.('keys_recovered')
@@ -191,6 +193,7 @@ export class Door {
 
     if (this.core === null) return refusal(nothing_here)
     const core = this.core
+    if (this.direct_seen && !this.direct_kept) await this.direct_save()
 
     const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
     const visit = {
@@ -331,6 +334,7 @@ export class Door {
     if (core === null) return
 
     if (this.ctx.getTags(ws).includes('mac')) {
+      if (this.direct_seen && !this.direct_kept) await this.direct_save()
       // Only the Mac's current connection ending ends its streams; a replaced one says nothing.
       if (this.open_sockets('mac').some((other) => other !== ws)) return
       return this.act(core.mac_closed())

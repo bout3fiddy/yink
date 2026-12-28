@@ -610,3 +610,81 @@ test('a direct Mac reconnecting carries no board traffic before naming its build
     refused: not_carried,
   })
 })
+
+const direct_sock = () => {
+  const ws = {
+    readyState: WebSocket.OPEN as number,
+    kept: null as unknown,
+    sent: [] as Uint8Array[],
+    serializeAttachment: (value: unknown) => (ws.kept = value),
+    deserializeAttachment: () => ws.kept,
+    send: (bytes: Uint8Array) => ws.sent.push(bytes),
+    close: () => (ws.readyState = WebSocket.CLOSED),
+  }
+  return ws
+}
+
+type DirectSock = ReturnType<typeof direct_sock>
+
+const direct_wake = async (values: Map<string, unknown>, fail: { once: number }) => {
+  const { Door } = await import('./worker')
+  const sockets: DirectSock[] = []
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => {
+        if (key === 'direct' && fail.once--) throw new Error('no')
+        values.set(key, value)
+      },
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket(ws: WebSocket) {
+      sockets.push(ws as unknown as DirectSock)
+    },
+    getWebSockets: () => sockets as unknown as WebSocket[],
+    getTags: () => ['mac'],
+  } as unknown as DurableObjectState
+  const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+  await ready
+  return [door, sockets] as const
+}
+
+type DirectDoor = Awaited<ReturnType<typeof direct_wake>>[0]
+const direct_connect = async (door: DirectDoor, sockets: DirectSock[]) => {
+  const headers = { upgrade: 'websocket', 'x-relay-origin': own }
+  await door.fetch(new Request('https://handshake.internal/mac', { headers }))
+  return sockets.at(-1)!
+}
+
+test('a direct Mac whose flag write failed carries no board traffic after waking', async () => {
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  Object.assign(globalThis, { WebSocketRequestResponsePair: class {} })
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = direct_sock()
+    1 = direct_sock()
+  }
+  try {
+    const values = new Map<string, unknown>([['origin', own]])
+    const fail = { once: 1 }
+    const [first_door, first] = await direct_wake(values, fail)
+    const mac = (await direct_connect(first_door, first)) as unknown as WebSocket
+    type Frame = Parameters<typeof frame_encode>[0]
+    const head: Frame = { type: frame.app, id: 0, app, generation: null, direct: true }
+    await first_door.webSocketMessage(mac, frame_encode(head).slice().buffer as ArrayBuffer)
+    await first_door.webSocketClose(mac, 1006, '')
+    const [second_door, second] = await direct_wake(values, fail)
+    const reconnected = await direct_connect(second_door, second)
+    const path = `${own}/api/status?session=0123456789abcdef`
+    const answer = second_door.fetch(new Request(path, { headers: { 'x-relay-origin': own } }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(reconnected.sent.length).toBe(0)
+    expect((await answer).status).toBe(404)
+    expect(await (await answer).text()).toContain('carries nothing of a board')
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})
