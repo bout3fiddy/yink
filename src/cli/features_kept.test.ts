@@ -135,3 +135,23 @@ test('the list shows each feature, whose say it is, and one past its day as over
   const late = features_shown(home, '2999-01-01').find((one) => one.name === 'workflows')
   expect(late).toMatchObject({ on: false, switched: false, overdue: true })
 })
+
+test('the switches are read from their own file, never a link in its place', () => {
+  fs.mkdirSync(home)
+  const outside = path.join(path.dirname(home), 'outside.json')
+  fs.writeFileSync(outside, JSON.stringify({ workflows: false }, null, 2) + '\n', { mode: 0o600 })
+
+  fs.symlinkSync(outside, features_file(home))
+  expect(features_switched(home)).toEqual({})
+  expect(feature_is_on('workflows', home)).toBe(features.workflows.on)
+
+  fs.unlinkSync(features_file(home))
+  fs.linkSync(outside, features_file(home))
+  expect(features_switched(home)).toEqual({})
+
+  fs.unlinkSync(features_file(home))
+  fs.copyFileSync(outside, features_file(home))
+  expect(features_switched(home)).toEqual({ workflows: false })
+  expect(feature_is_on('workflows', home)).toBe(false)
+  expect(feature_switch(home, 'workflows', true)).toBe(true)
+})

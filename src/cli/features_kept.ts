@@ -29,12 +29,13 @@ export function features_switched(home: string | null): Switched {
   let count = 0
 
   try {
-    const fd = fs.openSync(features_file(home), 'r')
+    const fd = fs.openSync(features_file(home), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW |
+      fs.constants.O_NONBLOCK)
 
     try {
       const stat = fs.fstatSync(fd)
 
-      if (!stat.isFile() || stat.size > features_file_bytes_max) return {}
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > features_file_bytes_max) return {}
 
       while (count < bytes.length) {
         const read = fs.readSync(fd, bytes, count, bytes.length - count, count)
