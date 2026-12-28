@@ -454,6 +454,9 @@ async function draft_cancel_route(
   if (typeof draft_id !== 'string' || draft_id.length === 0) {
     return json_error(400, 'invalid_draft', 'Name the draft to cancel.')
   }
+  if (lookup.board.events.approval_recorded(draft_id)) {
+    lookup.board.multiplayer.draft_approved(draft_id)
+  }
   if (!lookup.board.multiplayer.draft_cancel(draft_id, ctx.guest.id)) {
     return json_error(404, 'unknown_draft', 'No such pending draft.')
   }
@@ -489,6 +492,13 @@ async function draft_decide_route(
     (action !== 'accept' && action !== 'dismiss')
   ) {
     return json_error(400, 'invalid_decision', 'Provide draft_id, bundle_hash, and action.')
+  }
+
+  // An approval committed to the journal may not have reached multiplayer.state, so settle the
+  // draft from the journal before any decision reads it: a replayed accept gets its receipt back
+  // and a late dismiss or cancel finds a settled draft.
+  if (lookup.board.events.approval_recorded(draft_id)) {
+    lookup.board.multiplayer.draft_approved(draft_id)
   }
 
   if (action === 'accept') {

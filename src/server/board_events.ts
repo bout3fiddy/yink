@@ -922,6 +922,13 @@ export class BoardEvents {
     return { event_id: event.id, request_id: event.request_id }
   }
 
+  // Whether the journal already holds this draft's approval. A cancel or a dismiss reads only
+  // multiplayer.state, which the approval may not have reached when a write failed between them.
+  approval_recorded(draft: string): boolean {
+    assert(draft.length > 0, 'an approval names its draft')
+    return this.events.some((one) => one.approval?.draft === draft)
+  }
+
   // The receipt already given for this request, if it was made before. A retry gets the same
   // receipt and never a second request. Words alone are the same words whatever the sketch
   // has become since; a request with the sketch is also the same sketch.

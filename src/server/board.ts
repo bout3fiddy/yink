@@ -300,6 +300,12 @@ export class Board {
       }
 
       const board = new Board(environment, opening, snapshot, image, events, journal, pictures)
+
+      // The journal commits an approval before multiplayer.state does. A crash or failed write
+      // between the two must not open the room with the settled draft pending or dismissed.
+      for (const event of events.chat().events) {
+        if (event.approval) board.multiplayer.draft_approved(event.approval.draft)
+      }
       pictures.keep(stayed)
 
       // A video sent ahead of a message that never went, or left half arrived, goes as it would

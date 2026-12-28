@@ -378,6 +378,21 @@ export class BoardMultiplayer {
     this.commit(this.messages, next, this.changes_count + 1)
   }
 
+  // The events journal commits the approval before this state file is written, so a crash or a
+  // failed write between the two reloads a settled draft as pending or dismissed. The journal
+  // wins: wherever it already approved this draft, the draft settles as accepted here.
+  draft_approved(draft_id: string): void {
+    assert(draft_id.length > 0, 'an approved draft is named')
+    const at = this.drafts.findIndex((draft) => draft.id === draft_id)
+    const draft = this.drafts[at]
+    if (draft === undefined || draft.state === 'accepted') return
+    const next = this.drafts.map((entry, index) =>
+      index === at ? { ...draft, state: 'accepted' as const } : entry)
+    assert(next.length === this.drafts.length, 'settling a draft keeps the draft history')
+    this.commit(this.messages, next, this.changes_count + 1)
+    assert(this.drafts[at]!.state === 'accepted', 'a journal approval settles its draft')
+  }
+
   list_drafts(guest_id: string | null = null): GuestDraftView[] {
     assert(guest_id === null || guest_id.length > 0, 'optional guest filter is non-empty')
     const matching =

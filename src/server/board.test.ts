@@ -161,3 +161,60 @@ test('a room write holding a proto key anywhere in its record is refused', async
   push(nested)
   expect(board.document_state()).toEqual(before)
 })
+test('a journaled approval settles its draft before any late dismiss or cancel', async () => {
+  const { multiplayer_route } = await import('./http_multiplayer')
+  const { pairing_create } = await import('./pairing')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  registries.push(registry)
+  env.disk.write_atomic('whiteboard.key', Buffer.from('a'.repeat(64)))
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw new Error('board link failed')
+  const session = linked.session.id
+  const opened = registry.board(session)
+  if (opened.kind !== 'board') throw new Error('board not open')
+  const draft = opened.board.multiplayer.draft_create({
+    guest_id: 'guest-sam', guest_name: 'Sam', agent: null,
+    text: 'Please draw', shapes: [], now_ms: time.now_ms(),
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const disk = env.disks.get(session)!
+  disk.on_write = (name) => {
+    if (name === 'events.state') disk.write_fault_armed = true
+  }
+  const post = async (sub: string, body: Record<string, unknown>, guest: boolean) => {
+    const url = new URL(`http://board.test/api/multiplayer/${sub}?session=${session}`)
+    const text = JSON.stringify(body)
+    const ctx = guest ? {
+      registry, home: null, owner: false, secure: false,
+      guest: { id: 'guest-sam', name: 'Sam', admitted_ms: 1, board: session,
+        expires_ms: time.now_ms() + 60_000, admitted_order: 1 },
+      pairing: pairing_create('127.0.0.1', 5173),
+    } : {
+      registry, home: null, owner: true, guest: null, secure: false,
+      pairing: pairing_create('127.0.0.1', 5173),
+    }
+    return multiplayer_route(new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+      body: text,
+    }), url, ctx)
+  }
+  try {
+    await post('draft/decide', {
+      draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept',
+    }, false)
+  } catch {}
+  disk.on_write = undefined
+  disk.write_fault_armed = false
+  expect(opened.board.events.chat().events.filter((one) => one.approval)).toHaveLength(1)
+  const dismissed = await post('draft/decide', {
+    draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'dismiss',
+  }, false)
+  expect(dismissed.ok).toBe(false)
+  const cancelled = await post('draft/cancel', { draft_id: draft.id }, true)
+  expect(cancelled.ok).toBe(false)
+  expect(opened.board.multiplayer.list_drafts().map((one) => one.state))
+    .not.toContain('pending')
+})
