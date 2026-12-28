@@ -17,6 +17,7 @@ import {
 import { assert } from '../shared/assert'
 import { BoardScripts } from './board_scripts'
 import { demo_assets, demo_board_fetch, demo_folder, type DemoBoard } from './demo_board'
+import { finger_board_install } from './finger_board'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice } from './notice'
@@ -114,6 +115,7 @@ function demo_mount(editor: Editor, views: NativeViewChoice): () => void {
   editor.updateInstanceState({ isGridMode: true, isPenMode: true })
   const stops = [
     pencil_contact_install(editor),
+    finger_board_install(editor),
     view_render_install(editor, views),
     native_ink_scope_install(editor, views),
     removal_repaint_install(editor),
