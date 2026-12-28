@@ -72,22 +72,44 @@ type Capture =
       held: Recording
       session: string
       chat: string | undefined
+      place: Place
       kept: Promise<boolean>
     }
 
 type Owner = Atom<Capture>
+type Place = { chat: string | undefined }
+type Trouble = { session: string; chat: string | undefined; text: string }
+type TroubleSet = (session: string, chat: string | undefined, text: string) => void
+
+function use_trouble(session: string, at: string | undefined) {
+  const [trouble, trouble_state] = useState<Trouble | null>(null)
+  const trouble_set: TroubleSet = (session, chat, text) =>
+    trouble_state((prior) => {
+      if (text === '') return prior?.session === session && prior.chat === chat ? null : prior
+
+      return { session, chat, text }
+    })
+  const move = (before: string | undefined, chat: string | undefined) =>
+    trouble_state((prior) =>
+      prior?.session === session && prior.chat === before ? { ...prior, chat } : prior,
+    )
+  const text = trouble !== null && trouble.session === session && trouble.chat === at
+    ? trouble.text : ''
+  return { text, set: trouble_set, move }
+}
 
 // The recording ends and becomes its chat's, after what that chat holds.
-function recording_save(owner: Owner, trouble_set: (text: string) => void): Promise<boolean> {
+function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<boolean> {
   const current = owner.get()
   assert(current.phase === 'recording' || current.phase === 'paused', 'something is recorded')
   const { held, session, chat, raw } = current
+  const place: Place = { chat }
   // Idle in the same turn as the chat has the piece, or its bars are drawn twice for a frame.
   const done = (added: boolean, said = '') => {
     const now = owner.get()
     if (now.phase === 'saving' && now.held === held) owner.set({ phase: 'idle' })
 
-    if (said) trouble_set(said)
+    if (said) trouble_set(session, place.chat, said)
 
     return added
   }
@@ -106,7 +128,7 @@ function recording_save(owner: Owner, trouble_set: (text: string) => void): Prom
       return done(false, error.message)
     },
   )
-  const saving: Capture = { phase: 'saving', raw, held, session, chat, kept }
+  const saving: Capture = { phase: 'saving', raw, held, session, chat, place, kept }
   // The composer may be gone before the chat has the piece: until this save is done, nothing
   // puts the page anew, or its speech would be cut off before it is kept.
   const release = page_holds(() => true)
@@ -130,7 +152,7 @@ type Start = {
   spent: VoiceSpent
   raw: boolean
   full: () => void
-  trouble_set: (text: string) => void
+  trouble_set: TroubleSet
 }
 
 async function recording_start(
@@ -148,7 +170,7 @@ async function recording_start(
   const press = {}
   const mine: Capture = { phase: 'starting', raw, session, chat, press }
   owner.set(mine)
-  trouble_set('')
+  trouble_set(session, chat, '')
 
   const opening = () => {
     const now = owner.get()
@@ -169,11 +191,11 @@ async function recording_start(
     if (now === null) return begun.cancel()
     owner.set({ phase: 'recording', raw, held: begun, session, chat: now.chat })
   } catch (error) {
-    const current = opening() !== null
-    if (current) owner.set({ phase: 'idle' })
+    const now = opening()
+    if (now !== null) owner.set({ phase: 'idle' })
     if (error instanceof AssertionError) throw error
-    if (!current) return
-    trouble_set(error instanceof VoiceError ? error.message : late_text)
+    if (now === null) return
+    trouble_set(now.session, now.chat, error instanceof VoiceError ? error.message : late_text)
   }
 }
 
@@ -239,15 +261,15 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const [owner] = useState<Owner>(() => atom<Capture>('chat recorder', { phase: 'idle' }))
   const capture = useValue(owner)
   useEffect(() => page_holds(() => owner.get().phase !== 'idle'), [owner])
-  const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
   const [waking, waking_set] = useState(false)
   const { session } = composer_props
+  const trouble = use_trouble(session, composer.at)
   const stays = use_stays(scope, session, composer.at)
   const recording = () => recording_of(owner)
   const save = () => {
     dead_set(false)
-    return recording_save(owner, trouble_set)
+    return recording_save(owner, trouble.set)
   }
   // Leaving what it was recorded in keeps it; a microphone still opening is let go.
   const leave = () => {
@@ -256,7 +278,9 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   }
   const full = () => void save()
   const start = (spent: Start['spent'], raw = false) =>
-    recording_start(owner, { scope, session, chat: composer.at, spent, raw, full, trouble_set })
+    recording_start(owner, {
+      scope, session, chat: composer.at, spent, raw, full, trouble_set: trouble.set,
+    })
   const release = () => recording_release(owner, () => void save())
   const pause = () => recording_pause(owner, () => void save())
   const resume = () => recording_resume(owner)
@@ -278,7 +302,7 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
     then()
   }
 
-  use_leaving(session, composer.at, owner, leave, listed === true, scope)
+  use_leaving(session, composer.at, owner, leave, listed === true, scope, trouble.move)
   use_watched(capture.phase === 'recording', scope, () => {
     dead_set(recording()?.dead() ?? false)
     waking_set(recording()?.waking() ?? false)
@@ -293,14 +317,14 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
     discard()
     again()
   }
-  const said = trouble || (dead ? silent_text : null)
+  const said = trouble.text || (dead ? silent_text : '')
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
   // Ends it and keeps it with its chat. Says whether the chat has it.
   const keep = () => recording_kept(owner, save)
   // Whether sound alone is being taken now, or its microphone is opening.
   const sounds = () => sound_taken(owner.get())
   const acts = { recording, sounds, start, release, pause, resume, discard, finish, keep, stays }
-  return { ...mends, ...acts, capture, said, trouble_set }
+  return { ...mends, ...acts, capture, said, trouble_set: trouble.set }
 }
 
 function use_stays(scope: ChatScope | null, session: string, chat: string | undefined) {
@@ -330,6 +354,7 @@ function use_leaving(
   leave: () => void,
   listed: boolean,
   scope: ChatScope | null,
+  move_trouble: (before: string | undefined, chat: string | undefined) => void,
 ) {
   const latest = useRef(leave)
   latest.current = leave
@@ -346,8 +371,10 @@ function use_leaving(
 
     if (before !== undefined) latest.current()
     else if (current.phase !== 'idle' && current.session === session) {
+      if (current.phase === 'saving') current.place.chat = at
       owner.set({ ...current, chat: at })
     }
+    if (before === undefined || at === undefined) move_trouble(before, at)
   }, [at, owner, session])
   useEffect(() => {
     if (listed) latest.current()
@@ -438,15 +465,13 @@ function voice_remove(composer: ChatProps['composer']) {
 
 export function use_voice(props: ChatProps, scope: ChatScope | null) {
   const { composer, composer_props } = props
+  const { session } = composer_props
   const ability = useMemo(voice_ability, [])
   useEffect(() => void microphone_permission_read(), [])
   const recorder = use_recorder(props, scope)
   const { capture, recording } = recorder
   const { phase, before, joins, continues, here, saving, raw } = voice_shown(
-    props,
-    capture,
-    recorder.waking,
-    ability,
+    props, capture, recorder.waking, ability,
   )
   const attached = composer.voice ?? composer.pending?.voice
   const blocked = !composer.readable || !composer_props.linked
@@ -454,7 +479,7 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
   const starts =
     (phase === 'idle' && !composer.voice) || (capture.phase !== 'paused' && continues && !saving)
   const press = () => {
-    if (ability === 'insecure') return recorder.trouble_set(insecure_text)
+    if (ability === 'insecure') return recorder.trouble_set(session, composer.at, insecure_text)
 
     // A touch the device took away leaves held sound recording: a tap ends it.
     if (raw) return recorder.release()

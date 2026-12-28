@@ -626,3 +626,55 @@ test('saving sound alone in one chat leaves no Stop recording in another', async
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a failed save in one chat leaves no error caption on another', async () => {
+  const { doc, saved } = browser_install()
+  const { VoiceError } = await import('./voice_record')
+  const session = 'abcdabcdabcdabcd'
+  let held: unknown
+  let voice: Voice | null = null
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  function Page({ at }: { at: string | undefined }) {
+    const props = { composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+      send() {} }, composer_props: { session, linked: true, online: true } }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const first = createRoot(doc.createElement('DIV') as unknown as Element)
+  let second: ReturnType<typeof createRoot> | null = null
+  try {
+    held = {
+      levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+      heard: () => true, pause() {}, resume() {},
+      finish: () => Promise.reject(new VoiceError('Nothing was recorded. Try again.')),
+    }
+    await act(async () => { first.render(createElement(Page, { at: 'a' })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => { first.render(createElement(Page, { at: 'b' })); await Bun.sleep(20) })
+    expect(voice!.caption).toBe('')
+    await act(async () => { first.render(createElement(Page, { at: 'a' })) })
+    expect(voice!.caption).toBe('Nothing was recorded. Try again.')
+    await act(async () => { first.unmount() })
+
+    const failed = Promise.withResolvers<never>()
+    held = {
+      levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+      heard: () => true, pause() {}, resume() {}, cancel() {}, finish: () => failed.promise,
+    }
+    second = createRoot(doc.createElement('DIV') as unknown as Element)
+    await act(async () => { second!.render(createElement(Page, { at: undefined })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    await act(async () => { second!.render(createElement(Page, { at: 'a' })); await Bun.sleep(0) })
+    await act(async () => { voice!.discard() })
+    await act(async () => { failed.reject(new VoiceError('late')); await Bun.sleep(20) })
+    expect(voice!.caption).toBe('late')
+  } finally {
+    await act(async () => { first.unmount(); second?.unmount() })
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})
