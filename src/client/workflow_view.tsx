@@ -32,8 +32,11 @@ import { use_turn } from './motion'
 import { use_update_offered } from './newer_page'
 import { reload_when_free } from './kept_page'
 import {
+  ago_said,
   count_said,
   run_open,
+  run_title,
+  run_title_agent,
   runs_of,
   runs_said,
   runs_this_week,
@@ -281,11 +284,14 @@ function WorkflowRow(props: RowProps) {
   const runs = runs_of(state, workflow.id)
   const doing = run_doing(run_open(runs), props.agents)
   const stands = standing(runs, now_ms)
+  const done = stands.kind === 'done' ? done_said(runs, now_ms) : null
   const week = runs_this_week(runs, now_ms)
   const when = when_words(workflow, now_ms)
   const stand_shown = project !== null || stands.kind !== 'done' ? stand_said(stands) : null
   const count = count_said(project === null ? week : runs.length, project !== null)
-  const named = [workflow.name, board, stand_said(stands) ?? when, `${runs_said(week)} this week`]
+  const stand_label =
+    done?.agent === true ? `Its agent said: ${done.title} ${done.ago}` : stand_said(stands)
+  const named = [workflow.name, board, stand_label ?? when, `${runs_said(week)} this week`]
   return (
     <li
       className="workflows__row"
@@ -304,7 +310,7 @@ function WorkflowRow(props: RowProps) {
           <span className="workflows__name">{workflow.name}</span>
           <span className="workflows__meta">
             {project === null && <span className="workflows__board">{board}</span>}
-            {stand_shown !== null && <StandWords stands={stands} doing={doing} />}
+            {stand_shown !== null && <StandWords stands={stands} doing={doing} done={done} />}
             <span className="workflows__when-inline">{when}</span>
             {week > 0 && <span className="workflows__week">{runs_said(week)} this week</span>}
           </span>
@@ -321,6 +327,20 @@ function WorkflowRow(props: RowProps) {
 const stand_said = (stands: Standing): string | null =>
   stands.kind === 'running' ? 'Running' : stands.kind === 'none' ? null : stands.words
 
+type Done = { readonly title: string; readonly ago: string; readonly agent: boolean }
+
+function done_said(runs: readonly Run[], now_ms: number): Done | null {
+  const last = runs.find((run) => run.outcome !== null)
+
+  if (last?.outcome == null) return null
+
+  return {
+    title: run_title(last),
+    ago: ago_said(last.outcome.ended_at_ms, now_ms),
+    agent: run_title_agent(last),
+  }
+}
+
 // What a running line says: its agent and that agent's latest line, as Home's card says it.
 type Doing = { name: string; text: string } | null
 
@@ -331,10 +351,33 @@ function run_doing(open: Run | null, agents: readonly AgentNow[]): Doing {
   return { name: open.agent, text: now?.text ?? '' }
 }
 
-function StandWords({ stands, doing }: { stands: Standing; doing: Doing }) {
+function StandWords({
+  stands,
+  doing,
+  done,
+}: {
+  stands: Standing
+  doing: Doing
+  done: Done | null
+}) {
   const said = stand_said(stands)
 
   if (said === null) return null
+
+  if (stands.kind === 'done' && done !== null) {
+    return (
+      <span className="workflows__stand" data-stand="done">
+        {done.agent ? (
+          <span className="chat-text">
+            <span className="chat-text__paragraph">{done.title}</span>
+          </span>
+        ) : (
+          done.title
+        )}
+        {` ${done.ago}`}
+      </span>
+    )
+  }
 
   if (stands.kind === 'running' && doing !== null) {
     return (

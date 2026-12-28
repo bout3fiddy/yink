@@ -277,3 +277,64 @@ test('an older write arriving after the corrective does not win', async () => {
     env.restore()
   }
 })
+
+test('the agent’s done line stands under its own word, not as the screen’s hint', async () => {
+  const env = browser_install()
+  stub(env)
+  const wf = {
+    id: '000000000000000d',
+    name: 'Digest',
+    schedule: {
+      days: [1, 2, 3, 4, 5],
+      minute: 9 * 60,
+      due_ms: 0,
+      on: true,
+      from: null,
+      until: null,
+    },
+    done_means: 'Every page loads in a second.',
+  } as unknown as Workflow
+  const resize0 = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () =>
+      root.render(
+        createElement(WhenChoices, {
+          workflow: wf,
+          sheet: { open: true, close() {}, pull: false, away() {}, turned: false, line: null },
+          done() {},
+        }),
+      ),
+    )
+    await press(root, 'no end')
+    let radio: ReturnType<typeof root_container> | null = null
+    const walk = (node: ReturnType<typeof root_container>) => {
+      if (node.attributes.role === 'radio' && node.textContent.includes('When it’s done')) {
+        radio = node
+      }
+      node.childNodes.forEach(walk)
+    }
+    walk(root_container(root))
+    expect(radio).not.toBeNull()
+    const parts: string[] = []
+    const classes = (node: ReturnType<typeof root_container>) => {
+      const named = node as unknown as { className?: string }
+      return `${named.className ?? ''} ${node.attributes.class ?? ''}`
+    }
+    const has = (node: ReturnType<typeof root_container>, name: string) =>
+      classes(node).split(/\s+/u).includes(name)
+    const collect = (node: ReturnType<typeof root_container>) => {
+      if (has(node, 'workflow-when__hint')) parts.push(`hint:${node.textContent}`)
+      if (has(node, 'chat-text')) parts.push(`agent:${node.textContent}`)
+      node.childNodes.forEach(collect)
+    }
+    collect(radio!)
+    expect(parts).toContain('hint:Its agent says when')
+    expect(parts).toContain('agent:Every page loads in a second.')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})

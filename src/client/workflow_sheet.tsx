@@ -34,6 +34,7 @@ import {
   run_by_said,
   run_open,
   run_title,
+  run_title_agent,
   run_when_said,
   runs_of,
   standing,
@@ -346,7 +347,15 @@ function RunRow({ run, now_ms, open, onToggle }: RunProps) {
           {run_mark(kind)}
         </span>
         <span className="workflow-sheet__run-body">
-          <span className="workflow-sheet__run-title">{run_title(run)}</span>
+          <span className="workflow-sheet__run-title">
+            {run_title_agent(run) ? (
+              <span className="chat-text">
+                <span className="chat-text__paragraph">{run_title(run)}</span>
+              </span>
+            ) : (
+              run_title(run)
+            )}
+          </span>
           <span className="workflow-sheet__run-when">
             <span>{run_when_said(run.started_at_ms, now_ms)}</span>
             <span>{run_by_said(run.by)}</span>

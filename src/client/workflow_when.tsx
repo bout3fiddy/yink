@@ -346,10 +346,20 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
 }
 
 // Why nothing runs on it now: what its agent said when it was done, or its last day gone.
-function ended_said(workflow: Workflow, now_ms: number): string {
+function ended_said(workflow: Workflow, now_ms: number) {
   const why = workflow.schedule?.done?.why ?? null
   const said = when_words(workflow, now_ms)
-  return why === null ? `${said}. Play still runs it.` : `${said}: ${why}`
+
+  if (why === null) return `${said}. Play still runs it.`
+
+  return (
+    <>
+      {`${said}, as its agent said: `}
+      <span className="chat-text">
+        <span className="chat-text__paragraph">{why}</span>
+      </span>
+    </>
+  )
 }
 
 type Part = 'days' | 'time' | 'from' | 'until'
@@ -476,7 +486,8 @@ function Ends({ asked, set, today, means }: EndsProps) {
     <div className="workflow-when__ends" role="radiogroup" aria-label="Stops">
       <EndRow
         name="When it’s done"
-        line={means ?? 'Its agent says when'}
+        line="Its agent says when"
+        agent_line={means}
         chosen={asked.done}
         choose={() => choose('done')}
       />
@@ -499,9 +510,15 @@ function Ends({ asked, set, today, means }: EndsProps) {
   )
 }
 
-type EndRowProps = { name: string; line?: string; chosen: boolean; choose: () => void }
+type EndRowProps = {
+  name: string
+  line?: string
+  agent_line?: string | null
+  chosen: boolean
+  choose: () => void
+}
 
-function EndRow({ name, line, chosen, choose }: EndRowProps) {
+function EndRow({ name, line, agent_line, chosen, choose }: EndRowProps) {
   return (
     <Button
       kind="row"
@@ -513,6 +530,11 @@ function EndRow({ name, line, chosen, choose }: EndRowProps) {
       <span className="workflow-when__words">
         <span className="workflow-when__name">{name}</span>
         {line !== undefined && <span className="workflow-when__hint">{line}</span>}
+        {agent_line != null && (
+          <span className="chat-text">
+            <span className="chat-text__paragraph">{agent_line}</span>
+          </span>
+        )}
       </span>
       {chosen && icon_check_small}
     </Button>

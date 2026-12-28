@@ -200,6 +200,27 @@ export function run_when_said(at_ms: number, now_ms: number): string {
 
 const outcome_words = { done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const
 
+function title_line(output: string): string {
+  const line = output.split('\n').find((one) => one.trim() !== '')
+  return line?.replace(/^[#>*\s-]+/u, '').trim() ?? ''
+}
+
+function agent_title(run: Run): string | null {
+  const outcome = run.outcome
+
+  if (outcome === null || outcome.outcome !== 'done') return null
+
+  if (outcome.title !== null && outcome.title.trim() !== '') return outcome.title.trim()
+
+  const said = title_line(outcome.output)
+  return said === '' ? null : clipped(said, run_title_code_points_max)
+}
+
+// Whether a run's title is its agent's words, not the screen's own word for how it went.
+export function run_title_agent(run: Run): boolean {
+  return agent_title(run) !== null
+}
+
 // A run's title: the one its agent gave its answer, else the answer's first line, else how it
 // ended. An open run is running.
 export function run_title(run: Run): string {
@@ -212,8 +233,7 @@ export function run_title(run: Run): string {
 
   if (outcome.title !== null && outcome.title.trim() !== '') return outcome.title.trim()
 
-  const line = outcome.output.split('\n').find((one) => one.trim() !== '')
-  const said = line?.replace(/^[#>*\s-]+/u, '').trim() ?? ''
+  const said = title_line(outcome.output)
   return said === '' ? outcome_words[outcome.outcome] : clipped(said, run_title_code_points_max)
 }
 
