@@ -2,7 +2,7 @@
 // for, a recording, a video on its way. Whoever has such a thing says so here while the page is
 // theirs, and the page is not changed for a newer build (kept_page.ts) until none has.
 
-import { kept_json, kept_read, kept_write, type Store } from './kept'
+import { kept_json, kept_prefix, kept_read, kept_write, type Store } from './kept'
 import { assert } from '../shared/assert'
 
 type Held = () => boolean
@@ -137,20 +137,39 @@ export function strokes_held(session: string): readonly RecordLike[] {
   const p = held_pending(session)
   return p ? [...p.added, ...p.updated.map(([, to]) => to)] : []
 }
-export function strokes_take(session: string, store?: () => Store): Pending | null {
+export type Taken = { pending: Pending | null; text: string | null }
+export function strokes_take_kept(session: string, store?: () => Store): Taken {
   const memory = held_pending(session)
   kept.delete(session)
-  const found = kept_read(`strokes.${session}`, (text) => pending_from_json(kept_json(text)), store)
+  let text: string | null = null
+  try {
+    text = (store ?? (() => window.localStorage))().getItem(kept_prefix + `strokes.${session}`)
+  } catch {
+    text = null
+  }
+  const found = text === null ? null : pending_from_json(kept_json(text))
   const rows: Pending[] = []
   const seen = new Set<string>()
   for (const row of [...(memory === null ? [] : [memory]), ...(found === null ? [] : [found])]) {
-    const text = JSON.stringify(row)
-    if (seen.has(text)) continue
-    seen.add(text)
+    const json = JSON.stringify(row)
+    if (seen.has(json)) continue
+    seen.add(json)
     rows.push(row)
   }
-  if (rows.length === 0) return null
-  return rows.length === 1 ? rows[0]! : pending_union(rows)
+  const pending = rows.length === 0 ? null : rows.length === 1 ? rows[0]! : pending_union(rows)
+  return { pending, text }
+}
+export function strokes_take(session: string, store?: () => Store): Pending | null {
+  return strokes_take_kept(session, store).pending
+}
+export function strokes_clear(name: string, text: string | null, store?: () => Store): void {
+  if (text === null) return
+  try {
+    const held = (store ?? (() => window.localStorage))()
+    if (held.getItem(kept_prefix + name) === text) held.removeItem(kept_prefix + name)
+  } catch {
+    return
+  }
 }
 
 // Keeps the strokes an opening may not have answered for, replacing whatever was kept of the
