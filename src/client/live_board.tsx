@@ -4,6 +4,7 @@ import { use_features } from './features_data'
 import { LiveSession } from './live_session'
 
 export const LiveBoard = createContext<LiveSession | null>(null)
+export const LiveReader = createContext(true)
 
 // Only the owner's drawing page supplies this context. A guest, render, thumbnail or
 // screen with the switch off sees the ordinary shape and can never start a document.
@@ -16,8 +17,10 @@ export function LiveProvider(props: { editor: Editor | null; children: ReactNode
     return session.listen(editor)
   }, [editor, session, enabled])
   return (
-    <LiveBoard.Provider value={enabled && editor ? session : null}>
-      {children}
-    </LiveBoard.Provider>
+    <LiveReader.Provider value={false}>
+      <LiveBoard.Provider value={enabled && editor ? session : null}>
+        {children}
+      </LiveBoard.Provider>
+    </LiveReader.Provider>
   )
 }

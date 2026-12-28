@@ -286,3 +286,72 @@ test('a knock ends on the server’s word and never on a wall clock step', async
     page.restore()
   }
 })
+
+test('a guest sees a live component’s shared source without running it', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Surface } = await import('./surface')
+  const { createTLSchema, createTLStore, PageRecordType, toRichText } = await import('tldraw')
+  const page = await refused_page('0123456789abcdef0123456789abcdef')
+  const win = page.win
+  const extra: Record<string, unknown> = {
+    navigator: win.navigator, location: win.location, HTMLElement: win.HTMLElement,
+    Element: win.Element, Node: win.Node, SVGElement: win.SVGElement,
+    HTMLIFrameElement: win.HTMLIFrameElement,
+    getComputedStyle: win.getComputedStyle.bind(win),
+    matchMedia: win.matchMedia.bind(win),
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    FontFace: class { status = 'loaded'; load() { return Promise.resolve(this) } },
+  }
+  const saved = Object.entries(extra).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  Object.defineProperty(win.document, 'fonts', { configurable: true, value: {
+    [Symbol.iterator]: function* () {}, add() {}, load: async () => [], check: () => true,
+  } })
+  Object.defineProperty(win.Element.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({
+      x: 0, y: 0, top: 0, left: 0, right: 1024, bottom: 768,
+      width: 1024, height: 768, toJSON: () => ({}),
+    }),
+  })
+  const store = createTLStore({ schema: createTLSchema() })
+  const board_page = PageRecordType.create({
+    id: PageRecordType.createId('page'), name: 'Page 1', index: 'a1' as never,
+  })
+  store.put([board_page])
+  const container = win.document.createElement('div')
+  const root = createRoot(container as unknown as Element)
+  const source = 'const shared_secret = 7734'
+  try {
+    await act(async () => root.render(createElement(Surface, {
+      store,
+      visibility: () => 'inherit' as const,
+      onMount: (editor: import('tldraw').Editor) => {
+        editor.setCurrentPage(board_page.id)
+        editor.createShape({
+          type: 'geo', x: 20, y: 20,
+          props: { w: 560, h: 420, richText: toRichText('Greenhouse.tsx') },
+          meta: { live: { name: 'Greenhouse.tsx', source } },
+        })
+      },
+    })))
+    await act(async () => {
+      for (let n = 0; n < 30; n += 1) await Promise.resolve()
+      for (let n = 0; n < 8; n += 1) await new Promise((done) => setTimeout(done, 5))
+    })
+    expect(container.textContent).toContain(source)
+    expect(container.querySelectorAll('iframe').length).toBe(0)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [key, prior] of saved) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    page.restore()
+  }
+})

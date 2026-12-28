@@ -5,8 +5,9 @@ import {
 import { HTMLContainer, toRichText, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import { shape_is_guest } from '../shared/multiplayer'
 import { Button } from './button'
+import { use_features } from './features_data'
 import { icon_import, icon_play, icon_stop } from './icons'
-import { LiveBoard } from './live_board'
+import { LiveBoard, LiveReader } from './live_board'
 import { live_frame, live_source_bytes_max, live_source_too_large } from './live_frame'
 import {
   current_file, live_count_max, read_source, same_file, type LiveSession, type Run, type Source,
@@ -20,14 +21,32 @@ const stale = 'The source changed. Check the latest version before trying again.
 
 export function LiveComponent({ shape, drawn }: { shape: TLGeoShape; drawn: ReactNode }) {
   const session = useContext(LiveBoard)
+  const reader = useContext(LiveReader)
   const file = read_source(shape.meta.live)
   const editor = useEditor()
+  const features = use_features()
   const available = useValue('component on the board', () =>
     !editor.isShapeOrAncestorLocked(shape) && !editor.isShapeHidden(shape) &&
     editor.isShapeInPage(shape), [editor, shape])
-  if (!file || !session || !available || shape_is_guest(shape)) return drawn
+  if (!file || !available || shape_is_guest(shape)) return drawn
   if (shape.props.w < live_min.minWidth || shape.props.h < live_min.minHeight) return drawn
-  return <ComponentBody shape={shape} session={session} file={file} />
+  if (session) return <ComponentBody shape={shape} session={session} file={file} />
+  if (!reader || features?.components !== true) return drawn
+  return <ReadOnlySource shape={shape} file={file} />
+}
+
+function ReadOnlySource({ shape, file }: { shape: TLGeoShape; file: Source }) {
+  return (
+    <HTMLContainer
+      className="live-component"
+      style={{ width: shape.props.w, height: shape.props.h }}
+    >
+      <div className="live-component__head">
+        <span title={file.name}>{file.name}</span>
+      </div>
+      <pre className="live-source" style={{ overflow: 'auto' }}>{file.source}</pre>
+    </HTMLContainer>
+  )
 }
 
 type Props = { shape: TLGeoShape; file: Source; session: LiveSession }

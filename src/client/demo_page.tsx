@@ -25,6 +25,7 @@ import { pencil_tools } from './pencil_selection'
 import { PlaceWash } from './place_go'
 import { removal_repaint_install } from './removal_repaint'
 import { ScriptsLayer } from './scripts_layer'
+import { LiveReader } from './live_board'
 import { Surface } from './surface'
 import { pen_ink_set } from './tool_strip'
 import { view_render_expect, view_render_install } from './view_render_batches'
@@ -86,17 +87,19 @@ function DemoBoardView({ name, store }: { name: string; store: TLStore }) {
   view_render_expect(store, views)
   return (
     <main className="board board--demo">
-      <Surface
-        store={store}
-        initial_tool="draw"
-        onMount={mount}
-        visibility={scripts.visibility}
-        tools={pencil_tools}
-      >
-        <NativeViews choice={views} />
-        <PlaceWash />
-        <ScriptsLayer store={scripts} />
-      </Surface>
+      <LiveReader.Provider value={false}>
+        <Surface
+          store={store}
+          initial_tool="draw"
+          onMount={mount}
+          visibility={scripts.visibility}
+          tools={pencil_tools}
+        >
+          <NativeViews choice={views} />
+          <PlaceWash />
+          <ScriptsLayer store={scripts} />
+        </Surface>
+      </LiveReader.Provider>
     </main>
   )
 }
