@@ -2420,15 +2420,22 @@ async function earlier_read(
 async function leave(place: Place, binding: Binding | null) {
   if (binding === null) return true
 
-  const roster = await members(place)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const roster = await members(place)
 
-  if (roster === null) return false
+    if (roster === null) return false
 
-  if (!roster.members.some((member) => member.id === binding.owner)) return true
+    if (!roster.members.some((member) => member.id === binding.owner)) return true
 
-  const fields = { session: place.session, member: binding.owner, revision: roster.revision }
-  const result = await membership_command('revoke', membership_options(fields))
-  return result.kind === 'success'
+    const fields = { session: place.session, member: binding.owner, revision: roster.revision }
+    const result = await membership_command('revoke', membership_options(fields))
+
+    if (result.kind === 'success') return true
+
+    if (result.code !== 'membership_changed') return false
+  }
+
+  return false
 }
 
 type Listing = { names: Map<string, string> }

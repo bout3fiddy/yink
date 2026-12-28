@@ -940,3 +940,70 @@ test('a woken sleeper keeps its place when the board is briefly unreachable', as
     host.kill('SIGKILL')
   }
 }, 90_000)
+
+test('a host leaving while the roster changes still removes its member', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Leaving')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    "const p = (o) => console.log(JSON.stringify({ ...o, session_id:",
+    "  '11111111-1111-4111-8111-111111111111' }))",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    'p({ type: "user", isReplay: true, uuid: m.uuid })',
+    'p({ type: "result", subtype: "success", result: "Wren" })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    let binding = '', member = ''
+    expect(await until(async () => {
+      const names = fs.existsSync(at('agents'))
+        ? fs.readdirSync(at('agents')).filter((name) => name.endsWith('.binding')) : []
+      if (names.length !== 1) return false
+      binding = path.join(at('agents'), names[0]!)
+      const members = await board.run('whiteboard-members', '--session', session)
+      if ((members.listening ?? []).length !== 1) return false
+      member = members.listening[0]
+      return true
+    }, 25_000)).toBe(true)
+    const original = fs.readFileSync(at('server.json'), 'utf8')
+    let conflict = true
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${board.origin}${url.pathname}${url.search}`
+      if (url.pathname === '/api/status') {
+        const status = await (await fetch(`${board.origin}/api/status?server=1`)).json() as
+          Record<string, unknown>
+        return Response.json({ ...status, port: proxy!.port })
+      }
+      const body = request.method === 'GET' ? undefined : await request.text()
+      if (url.pathname === '/api/whiteboard/members' && conflict && body !== undefined &&
+        (JSON.parse(body) as { action?: string }).action === 'revoke') {
+        conflict = false
+        await board.run('whiteboard-join', '--session', session, '--label', 'Other',
+          '--out', at('other.binding'))
+      }
+      return fetch(target, { method: request.method, headers: request.headers, body })
+    } })
+    const state = JSON.parse(original) as Record<string, unknown>
+    fs.writeFileSync(at('server.json'), JSON.stringify({ ...state, port: proxy.port }))
+    host.kill('SIGINT')
+    expect(await until(() => host.exitCode !== null || host.signalCode !== null, 15_000)).toBe(true)
+    const after = await board.run('whiteboard-members', '--session', session)
+    expect((after.members ?? []).some((one: { label: string }) => one.label === 'Other'))
+      .toBe(true)
+    expect((after.members ?? []).some((one: { id: string }) => one.id === member)).toBe(false)
+    expect(fs.existsSync(binding)).toBe(false)
+    expect(fs.readdirSync(at('agents')).filter((name) => name.endsWith('.sleep'))).toEqual([])
+  } finally { proxy?.stop(true); host.kill('SIGKILL') }
+}, 90_000)
