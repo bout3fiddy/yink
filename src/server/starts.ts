@@ -60,7 +60,8 @@ function start_valid(value: unknown): value is Start {
 }
 
 export class Starts {
-  private starts: readonly Start[]
+  private starts: readonly Start[] | null = null
+  private readonly unstarted = new Set<string>()
   private timer: TimerHandle | null = null
   private closed = false
 
@@ -71,11 +72,11 @@ export class Starts {
     this.starts = this.file_read()
     this.look_later()
     assert(!this.closed, 'opened, it looks')
-    assert(this.starts.length <= starts_max, 'the starts kept are few')
+    assert(this.current().length <= starts_max, 'the starts kept are few')
   }
 
   close(): void {
-    assert(this.starts.every(start_valid), 'what is left on disk is whole')
+    assert(this.starts === null || this.starts.every(start_valid), 'what is left on disk is whole')
     this.closed = true
     if (this.timer !== null) this.registry.clock().timeout_clear(this.timer)
     this.timer = null
@@ -93,11 +94,11 @@ export class Starts {
     if (this.closed || pick === null) return 'no_agent'
     if (this.registry.find(ask.board) === null) return 'no_board'
 
-    const known = this.starts.find((one) => same(one.ask, ask))
+    const known = this.current().find((one) => same(one.ask, ask))
 
     if (known !== undefined && known.phase !== 'failed') return 'starting'
 
-    const others = this.starts.filter((one) => one !== known)
+    const others = this.current().filter((one) => one !== known)
 
     if (others.some((one) => one.phase === 'starting' && one.ask.board === ask.board)) return 'busy'
 
@@ -113,8 +114,13 @@ export class Starts {
       phase: 'starting', who: null, end: null,
     }
     assert(kept.length < starts_max, 'room was made for it')
-    this.save([...kept, start])
-    assert(this.starts.includes(start), 'a press is saved before anything starts')
+    try {
+      this.save([...kept, start])
+    } catch (error) {
+      this.unstarted.add(start.request_id)
+      throw error
+    }
+    assert(this.current().includes(start), 'a press is saved before anything starts')
     const launched = start_offered(this.registry, ask.board, pick)
 
     if (launched === null) {
@@ -133,7 +139,7 @@ export class Starts {
   shown(): StartsShown {
     this.ends_keep()
     const boards = this.registry.list().map((one) => [one.id, board_label(one)] as const)
-    const starts = this.starts.map((start) => ({
+    const starts = this.current().map((start) => ({
       key: start.ask.key, from: start.ask.from, board: start.ask.board, who: start.who,
       phase: start.phase === 'sent' ? this.work_phase(start) : start.phase,
       said: start.end?.said ?? null,
@@ -180,7 +186,7 @@ export class Starts {
 
   private ends_keep(): void {
     let changed = false
-    const next = this.starts.map((start) => {
+    const next = this.current().map((start) => {
       if (start.phase !== 'sent' || start.end !== null) return start
 
       const event = this.event(start)
@@ -195,13 +201,13 @@ export class Starts {
       }
     })
     if (changed) this.save(next)
-    assert(next.length === this.starts.length, 'an end takes no start away')
+    assert(next.length === this.current().length, 'an end takes no start away')
     assert(next.every((one) => one.end === null || one.phase === 'sent'), 'only work ends')
   }
 
   private look_later(): void {
     if (this.closed || this.timer !== null) return
-    if (!this.starts.some((one) => one.phase === 'starting')) return
+    if (this.starts !== null && !this.current().some((one) => one.phase === 'starting')) return
 
     assert(look_ms < starting_ms_max, 'it looks many times before it gives up')
     this.timer = this.registry.clock().timeout_set(() => {
@@ -220,7 +226,7 @@ export class Starts {
 
   private look(): void {
     assert(!this.closed, 'closed, it looks no more')
-    for (const start of this.starts) {
+    for (const start of this.current()) {
       if (start.phase !== 'starting') continue
 
       const { board } = start.ask
@@ -267,24 +273,41 @@ export class Starts {
   }
 
   private change(request_id: string, now: Partial<Pick<Start, 'phase' | 'who'>>): void {
-    assert(this.starts.some((one) => one.request_id === request_id), 'a start kept is changed')
+    assert(this.current().some((one) => one.request_id === request_id), 'a start kept is changed')
     assert(now.phase !== 'sent' || typeof now.who === 'string', 'a task sent has a taker')
-    this.save(this.starts.map((one) => (one.request_id === request_id ? { ...one, ...now } : one)))
+    const next = this.current().map((one) =>
+      one.request_id === request_id ? { ...one, ...now } : one)
+    this.save(next)
   }
 
   private save(next: readonly Start[]): void {
     assert(next.length <= starts_max && next.every(start_valid), 'only whole starts are kept')
     const payload = new TextEncoder().encode(JSON.stringify({ starts: next }))
     const bytes = envelope_encode({ kind: 'starts', label: '-', payload })
-    this.registry.environment_disk().write_atomic(file_name, bytes)
+    try {
+      this.registry.environment_disk().write_atomic(file_name, bytes)
+    } catch (error) {
+      this.starts = null
+      this.look_later()
+      throw error
+    }
     this.starts = next
     assert(bytes.length > 0, 'a file is written whole')
     this.registry.news.ring()
   }
 
+  private current(): readonly Start[] {
+    if (this.starts === null) this.starts = this.file_read()
+    assert(this.starts !== null, 'the starts are read')
+    for (const id of this.unstarted) {
+      if (!this.starts.some((one) => one.request_id === id)) this.unstarted.delete(id)
+    }
+    assert(this.unstarted.size <= starts_max, 'the unstarted starts are few')
+    return this.starts.filter((one) => !this.unstarted.has(one.request_id))
+  }
+
   private file_read(): readonly Start[] {
     const bytes = this.registry.environment_disk().read(file_name)
-    assert(this.timer === null, 'it is read before anything is looked at')
 
     if (bytes === null) return []
 

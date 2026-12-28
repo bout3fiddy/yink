@@ -186,3 +186,40 @@ test('only the person presses: an agent’s binding is refused, to read or to st
   expect(w.launches).toHaveLength(1)
   w.registry.destroy()
 })
+
+test('a timed-out start stays failed after a failed save that landed', async () => {
+  const w = world()
+  try {
+    await w.registry.starts().press(w.ask)
+    const { StorageError } = await import('./storage')
+    const disk = w.registry.environment_disk() as SimulatedDisk
+    disk.on_write = (name) => {
+      if (name === 'starts.state') throw new StorageError('directory sync failed')
+    }
+    w.look(starting_ms_max + 2000)
+    disk.on_write = undefined
+    w.join('Late')
+    w.look()
+    expect(w.requests()).toHaveLength(0)
+    expect(w.now()).toEqual([{ phase: 'failed', who: null }])
+  } finally {
+    w.registry.destroy()
+  }
+})
+
+test('a press whose save landed unconfirmed can be pressed again and starts', async () => {
+  const w = world()
+  try {
+    const { StorageError } = await import('./storage')
+    const disk = w.registry.environment_disk() as SimulatedDisk
+    disk.on_write = (name) => {
+      if (name === 'starts.state') throw new StorageError('directory sync failed')
+    }
+    await expect(w.registry.starts().press(w.ask)).rejects.toBeInstanceOf(StorageError)
+    disk.on_write = undefined
+    expect(await w.registry.starts().press(w.ask)).toBe('starting')
+    expect(w.launches).toHaveLength(1)
+  } finally {
+    w.registry.destroy()
+  }
+})
