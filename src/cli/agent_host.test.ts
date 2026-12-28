@@ -1067,3 +1067,83 @@ test('an engine whose host has ended is neither restarted nor written to', async
     }
   }
 })
+
+function hydrate_fake(at: (name: string) => string) {
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import { createInterface } from 'node:readline'",
+    `const p = (o) => console.log(JSON.stringify({ ...o, session_id:` +
+      ` '16161616-1616-4616-8616-161616161616' }))`,
+    `p({ type: 'system', subtype: 'init' })`,
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    'p({ type: "user", isReplay: true, uuid: m.uuid })',
+    'const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    'p({ type: "result", subtype: "success", result: t.includes("Choose") ? "Wren" : "Done." })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+}
+test('a host interrupted while hydrating a take leaves a wakeable record', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Hydrating')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const q = '00000000-0001-7aaa-8000-0000000000c1'
+  const take = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e56'
+  hydrate_fake(at)
+  const agents = at('agents'), root = board.origin
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}`,
+      TLDRAW_SYNC_DAEMON_GONE_MS: '100' },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  let release = () => {}
+  try {
+    expect(await until(async () => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((name) => name.endsWith('.binding')) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      return names.length === 1 && (members.listening ?? []).length === 1
+    }, 25_000)).toBe(true)
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let asked = false
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${root}${url.pathname}${url.search}`
+      try {
+        if (url.pathname === '/api/status') {
+          const status = await (await fetch(`${root}/api/status?server=1`)).json() as
+            Record<string, unknown>
+          return Response.json({ ...status, port: proxy!.port })
+        }
+        if (url.pathname === '/api/whiteboard/take/read') {
+          asked = true
+          await held
+          return new Response(null, { status: 503 })
+        }
+        const body = request.method === 'GET' ? undefined : await request.text()
+        return await fetch(target, { method: request.method, headers: request.headers, body })
+      } catch {
+        return new Response(null, { status: 503 })
+      }
+    } })
+    const file = at('server.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...saved, port: proxy.port }))
+    expect((await fetch(`${root}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: `Talked while sketching: take ${take}`,
+        include_sketch: false, request_id: q }) })).status).toBe(200)
+    expect(await until(() => asked, 15_000)).toBe(true)
+    await board.run('stop')
+    host.kill('SIGINT'); await host.exited
+    release()
+    const sleeps = fs.readdirSync(agents).filter((name) => name.endsWith('.sleep'))
+    expect(sleeps.length).toBe(1)
+    expect(JSON.parse(fs.readFileSync(path.join(agents, sleeps[0]!), 'utf8')).leaving).toBe(true)
+    expect(fs.readdirSync(agents).some((name) => name.endsWith('.binding'))).toBe(true)
+  } finally {
+    release(); proxy?.stop(true); host.kill('SIGKILL')
+  }
+}, 120_000)

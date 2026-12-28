@@ -2253,7 +2253,7 @@ class AgentHost {
       // The board's data directory may already be gone; still exit cleanly.
     }
 
-    if (!left && !this.core.idle() && this.sleep_leaving(code, why)) return
+    if (!left && this.local_busy() && this.sleep_leaving(code, why)) return
 
     this.end(code, why, left ? 'removed' : 'kept')
   }
