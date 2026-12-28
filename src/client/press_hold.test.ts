@@ -93,3 +93,74 @@ test('a different finger lifting cannot release the held button', () => {
   expect(seen).toEqual(['sure', 'held'])
   expect(press.tapped(click)).toBeFalse()
 })
+
+test('a hold is let go when the window loses the focus, and never held', async () => {
+  const { Window } = require('happy-dom') as typeof import('happy-dom')
+  const react = require('react') as typeof import('react')
+  const { act } = react
+  const { createRoot } = require('react-dom/client') as typeof import('react-dom/client')
+  const { use_press_hold } = require('./press_hold') as typeof import('./press_hold')
+  const win = new Window({ url: 'http://localhost/' })
+  const keys = [
+    'window', 'document', 'HTMLElement', 'Node', 'Event', 'getComputedStyle',
+    'requestAnimationFrame', 'cancelAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT',
+  ]
+  const saved = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  const gives: Record<string, unknown> = {
+    window: win,
+    document: win.document,
+    HTMLElement: win.HTMLElement,
+    Node: win.Node,
+    Event: win.Event,
+    getComputedStyle: win.getComputedStyle,
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  for (const key of keys)
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value: gives[key],
+    })
+
+  const seen: string[] = []
+  const got: { events?: ReturnType<typeof use_press_hold>['events'] } = {}
+  function Harness() {
+    const hold = use_press_hold({
+      able: () => true,
+      sure: () => seen.push('sure'),
+      held: () => seen.push('held'),
+      let_go: () => seen.push('let go'),
+    })
+    got.events = hold.events
+    return react.createElement('button')
+  }
+  const box = win.document.createElement('div')
+  win.document.body.appendChild(box)
+  const root = createRoot(box as unknown as Element)
+  await act(async () => root.render(react.createElement(Harness)))
+
+  got!.events?.onPointerDown({ pointerId: 1, clientX: 10, clientY: 10, button: 0 } as never)
+  await act(async () => {
+    win.dispatchEvent(new win.Event('blur'))
+  })
+  jest.advanceTimersByTime(hold_ms * 2)
+  expect(seen).toEqual([])
+
+  // The next press, with the focus back, works as before.
+  await act(async () => {
+    win.dispatchEvent(new win.Event('focus'))
+  })
+  got!.events?.onPointerDown({ pointerId: 2, clientX: 10, clientY: 10, button: 0 } as never)
+  jest.advanceTimersByTime(hold_ms)
+  expect(seen).toEqual(['sure', 'held'])
+  got!.events?.onPointerUp({ pointerId: 2 } as never)
+
+  await act(async () => root.unmount())
+  for (const [key, prior] of saved.reverse()) {
+    if (prior) Object.defineProperty(globalThis, key, prior)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+  win.close()
+})

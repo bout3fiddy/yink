@@ -99,6 +99,18 @@ export function use_press_hold(hold: Hold) {
   latest.current = hold
   const press = useMemo(() => new PressHold(() => latest.current), [])
   useEffect(() => press.end, [press])
+
+  // A framed page loses the focus to the page around it while a press goes on, and its pointer
+  // events still come, so only an unfocused whole window ends the press.
+  useEffect(() => {
+    const away = new AbortController()
+    const reset = () => press.end()
+    const options = { signal: away.signal }
+    if (window.parent === window) window.addEventListener('blur', reset, options)
+    window.addEventListener('pagehide', reset, options)
+    document.addEventListener('visibilitychange', reset, options)
+    return () => away.abort()
+  }, [press])
   useEffect(() => {
     if (!hold.able()) press.end()
   })
