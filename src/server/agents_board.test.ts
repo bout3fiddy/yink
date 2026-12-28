@@ -457,6 +457,15 @@ test('an agent works with its model: Claude Code told with --model, Codex in its
   }
 })
 
+test('variables are let through to an agent by name, and only by name', () => {
+  const claude = '[Claude]\nstart = "claude"\n'
+  expect(agents_parse(`${claude}env = ["ANTHROPIC_API_KEY"]`))
+    .toMatchObject([{ env: ['ANTHROPIC_API_KEY'] }])
+  for (const bad of ['"ANTHROPIC_API_KEY"', '["A=b"]', '["sk-1"]', '[1]']) {
+    expect(agents_parse(`${claude}env = ${bad}`)).toHaveProperty('error')
+  }
+})
+
 test("a model chosen on a board is kept in the agent's own table, the rest as written", () => {
   const file = [
     '# The agents you can start from a board.',

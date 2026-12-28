@@ -821,7 +821,10 @@ Start on a board; run it manually to start an agent from a terminal. It launches
 lets it pick a one-word name, joins the board, and relays requests, progress, and replies. Uses
 --model if passed, otherwise the model in agents.toml, otherwise the CLI default; picking a model
 in the board UI updates agents.toml. With thinking enabled, --effort sets a supported level for
-this session only. Every message goes to this agent. Stop interrupts the turn. End removes it.
+this session only. The agent gets no keys from your environment, only a few basics (PATH, HOME)
+and Yink's own settings. To let a variable through, name it in agents.toml, such as
+env = ["ANTHROPIC_API_KEY"], and restart the board. Every message goes to this agent. Stop
+interrupts the turn. End removes it.
 Logs are written under data/agents/.`,
   install: `Usage: yink install [--permissions ask|auto|never-ask] [--folder <path>]
     [--voice here|openai|groq]

@@ -6,6 +6,7 @@
 //   start = "claude"
 //   permissions = "never-ask"   # or "ask", or "auto"
 //   folder = "~"
+//   env = ["ANTHROPIC_API_KEY"]   # only to let a variable through; agents get no keys otherwise
 //
 //   [ChatGPT]
 //   start = "codex"
@@ -16,6 +17,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { env_name_pattern } from '../runtime/agent_env'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
 import { file_forced, folder_forced } from '../cli/context_files'
@@ -44,11 +46,16 @@ export type AgentConfig = {
   // program's own default.
   readonly model?: string
 
+  // Variables of the person's environment it is told besides the usual few, by name: see
+  // runtime/agent_env.ts.
+  readonly env?: readonly string[]
+
   // Per start, never saved to agents.toml.
   readonly effort?: Effort
 }
 
 export const agents_max = 8
+const env_names_max = 16
 export const agent_name_pattern = /^[A-Za-z][A-Za-z0-9 ]{0,23}$/
 
 export function agents_config_path(): string {
@@ -114,6 +121,34 @@ function model_unnamed(name: string, models: Record<string, unknown>): { error: 
   return null
 }
 
+// The names a person lets through, or the file's error when what is written is no list of names.
+// A value written there by mistake is refused, never shown.
+function env_named(name: string, value: unknown): readonly string[] | { error: string } {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+
+  if (value === undefined) return []
+
+  const listed = Array.isArray(value) ? value : []
+  const names = listed.filter((one) => typeof one === 'string' && env_name_pattern.test(one))
+
+  if (!Array.isArray(value) || names.length < value.length || value.length > env_names_max) {
+    return { error: `[${name}] env is a list of names, such as ["ANTHROPIC_API_KEY"].` }
+  }
+
+  assert(names.length <= env_names_max, 'the names let through are few')
+  return names
+}
+
+// Every name let through for any agent: what the board must hold to hand it on.
+export function agents_env_names(agents = agents_read()): readonly string[] {
+  if (!Array.isArray(agents)) return []
+
+  assert(agents.length <= agents_max, 'the agents set up are few')
+  const names = [...new Set(agents.flatMap((agent) => agent.env ?? []))]
+  assert(names.length <= agents_max * env_names_max, 'the names let through are few')
+  return names
+}
+
 export function agents_parse(text: string): AgentConfig[] | { error: string } {
   let parsed: Record<string, unknown>
 
@@ -154,6 +189,10 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] transcriber is the path of a program.` }
     }
 
+    const env = env_named(name, entry.env)
+
+    if ('error' in env) return env
+
     const unnamed = model_unnamed(name, { notes, drawer, model })
 
     if (unnamed !== null) return unnamed
@@ -167,6 +206,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       ...(typeof notes === 'string' && { notes }),
       ...(typeof drawer === 'string' && { drawer }),
       ...(typeof model === 'string' && { model }),
+      ...(env.length > 0 && { env }),
     })
   }
 

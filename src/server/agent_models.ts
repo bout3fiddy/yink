@@ -35,6 +35,7 @@ import {
   codex_argv,
   type AgentConfig,
 } from './agents_config'
+import { agent_env } from '../runtime/agent_env'
 
 // A model as its program lists it, and whether the program keeps it apart from those it offers.
 type Variant = { family: string; name: string; level: Effort }
@@ -319,7 +320,7 @@ function program_ask<Answer>(
         child = spawn(argv[0]!, argv.slice(1), {
           cwd: agent_folder(agent),
           stdio: ['pipe', 'pipe', 'ignore'],
-          env: process.env,
+          env: agent_env(process.env, agent.env),
         })
       } catch {
         run.exited()
@@ -479,6 +480,7 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
         child = spawn(words[0]!, [...words.slice(1), 'models'], {
           cwd: agent_folder(agent),
           stdio: ['ignore', 'pipe', 'ignore'],
+          env: agent_env(process.env, agent.env),
         })
       } catch {
         run.exited()
