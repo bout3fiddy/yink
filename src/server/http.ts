@@ -671,8 +671,10 @@ function route(
   if (pathname === path_held) return held_upgrade(request, server, options, local, held)
 
   if (pathname === path_latest || registry_paths.includes(pathname)) {
-    const route = pathname === path_latest ? latest_route : sessions_route
-    return route(request, options.registry).catch((error) => {
+    const routed = pathname === path_latest
+      ? latest_route(request, options.registry, options.machine_key)
+      : sessions_route(request, options.registry)
+    return routed.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')

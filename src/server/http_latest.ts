@@ -27,15 +27,27 @@ import { json_error } from './http_body'
 import { news_get, news_waits } from './http_news'
 import { boards_about } from './http_settings'
 import { json_no_store } from './http_sessions'
+import { agent_header_claimed, bound_agent } from './http_todos'
 
-export async function latest_route(request: Request, registry: BoardRegistry): Promise<Response> {
+export async function latest_route(
+  request: Request,
+  registry: BoardRegistry,
+  machine_key?: string,
+): Promise<Response> {
   const url = new URL(request.url)
   assert(url.pathname === path_latest, 'only the latest route comes here')
 
   if (request.method !== 'GET') return json_error(405, 'wrong_method', 'Use GET to read this.')
 
+  // A claim of an agent binding that admitted no grant is refused, as on the other routes, and
+  // never read as an unbound owner; a binding admitted reads Home for its board alone.
+  const agent = bound_agent(request, registry)
+  if (agent_header_claimed(request, machine_key) && agent === null) {
+    return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+  }
+
   const held = url.searchParams.has('since')
-  const read = () => latest_response(registry, opens_now(registry, held))
+  const read = () => latest_response(registry, opens_now(registry, held), agent?.board ?? null)
   return news_get(request, registry.news, read)
 }
 
@@ -69,19 +81,25 @@ const unopened = new Set<string>()
 // request reads a few of them, opening each and closing it again, and the screen, which asks
 // again and again, has them all within seconds. One that does not open is placed by when it was
 // made.
-export function latest_response(registry: BoardRegistry, opens_max = latest_opens_max): Response {
+export function latest_response(
+  registry: BoardRegistry,
+  opens_max = latest_opens_max,
+  board: string | null = null,
+): Response {
   const entries: LatestEntry[] = []
   const boards: LatestBoard[] = []
-  const about = boards_about(registry.list().map((one) => one.id))
+  const all = registry.list()
+  const about = boards_about(all.map((one) => one.id))
+  const seen = board === null ? all : all.filter((one) => one.id === board)
   const agents: AgentNow[] = []
   const asks: Ask[] = []
   const days: AskDays[] = []
   const now_ms = registry.now_ms()
   const starts_ms = day_starts(now_ms)
   let opens = 0
-  assert(registry.list().length <= board_sessions_count_max, 'sessions are bounded')
+  assert(all.length <= board_sessions_count_max, 'sessions are bounded')
 
-  for (const { id, created_at_ms } of registry.list()) {
+  for (const { id, created_at_ms } of seen) {
     let summary = registry.summary(id)
 
     if (summary === null && opens < opens_max && !unopened.has(id)) {
@@ -105,7 +123,7 @@ export function latest_response(registry: BoardRegistry, opens_max = latest_open
   }
 
   const latest = latest_merge(entries, boards)
-  assert(latest.boards.length === registry.list().length, 'every listed board has its place')
+  assert(latest.boards.length === seen.length, 'every listed board has its place')
   assert(opens <= opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
   // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of; one

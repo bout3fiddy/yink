@@ -486,3 +486,70 @@ test('what the person asked of every board is told of, newest first, by its titl
   expect(asks[1]).toMatchObject({ seq: 1, chat: 'initial', ended_ms: now_ms + 20 })
   registry.destroy()
 })
+
+// Home is the person's screen: a binding admitted reads it for that board alone, another board's
+// answers stay its own, and a claim that admits no grant is refused as on the other routes.
+test('a board-bound agent reads only its own board latest on the server', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-latest-bound-'))
+  fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><html></html>')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const machine_key = '07'.repeat(32)
+  const server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const [mine, theirs] = ['Mines', 'Theirs'].map((name) => board_make(registry, name))
+  const base = `http://127.0.0.1:${server.port}${path_latest}`
+  const address = `${base}?session=${mine!.session}`
+  const joined = registry.change_members(machine_key, mine!.session, 'Birch')
+
+  try {
+    if (typeof joined === 'string' || joined.member === null) throw new Error('No member added.')
+    const credential = registry.credential(machine_key, mine!.session, joined.member.id)
+    const headers = { authorization: `Bearer ${credential}`, 'x-board-owner': joined.member.id }
+    const now_ms = 5
+    answered(mine!, now_ms, now_ms + 4, 'Mine.')
+    answered(theirs!, now_ms, now_ms + 4, 'Theirs.')
+
+    const told = async (extra?: Record<string, string>) => {
+      const read = await fetch(address, { headers: extra })
+      expect(read.status).toBe(200)
+      const body = (await read.json()) as { entries: { board: string; text: string }[] }
+      return body.entries.map(({ board, text }) => [board, text]).sort()
+    }
+
+    expect(await told()).toEqual([
+      [mine!.session, 'Mine.'],
+      [theirs!.session, 'Theirs.'],
+    ])
+    expect(await told(headers)).toEqual([[mine!.session, 'Mine.']])
+
+    // The computer's own key claims no agent and reads Home whole.
+    const own = await fetch(address, { headers: { authorization: `Bearer ${machine_key}` } })
+    expect(own.status).toBe(200)
+
+    // Every claim that admits no grant is refused: no session, a bad token, no binding header,
+    // another board to read, or a binding credential on its own.
+    const refused: { headers: Record<string, string>; sought: string }[] = [
+      { headers, sought: base },
+      { headers: { ...headers, authorization: `Bearer ${'0'.repeat(64)}` }, sought: address },
+      { headers: { 'x-board-owner': joined.member.id }, sought: address },
+      { headers, sought: `${base}?session=${theirs!.session}` },
+      { headers: { authorization: `Bearer ${credential}` }, sought: address },
+    ]
+    for (const { headers: sent, sought } of refused) {
+      expect((await fetch(sought, { headers: sent })).status).toBe(403)
+    }
+  } finally {
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
