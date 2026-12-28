@@ -71,7 +71,9 @@ function parse_batch(body: unknown): FeedQueryItem[] | null {
     if (obj.params !== undefined) {
       if (!obj.params || typeof obj.params !== 'object' || Array.isArray(obj.params)) return null
       for (const [k, v] of Object.entries(obj.params as Record<string, unknown>)) {
-        if (v === null || typeof v === 'string' || typeof v === 'number') params[k] = v
+        if (v !== null && typeof v !== 'string' && typeof v !== 'number') return null
+        if (typeof v === 'number' && !Number.isFinite(v)) return null
+        params[k] = v
       }
     }
     out.push({ id: obj.id, sql: obj.sql, params })
