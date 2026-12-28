@@ -122,6 +122,7 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
   events: readonly E[],
   messages: readonly M[],
   joined: Joined,
+  include_checked = false,
 ): readonly Answered<E, M>[] {
   const answers: Answered<E, M>[] = []
   const read = chats_heard([...events, ...messages], joined)
@@ -136,7 +137,7 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
       seq !== undefined &&
       ended &&
       !event_kind_retired(event.kind) &&
-      event.checked_at_ms === undefined
+      (include_checked || event.checked_at_ms === undefined)
     ) {
       const chat = chat_of(here, event.claim && read(event.claim), event.text)
       answers.push({ seq, chat, request: event, said: null })

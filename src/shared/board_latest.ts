@@ -119,9 +119,11 @@ export function board_latest(
   events: readonly LatestAsked[],
   messages: readonly LatestSaid[],
   joined: Joined,
+  include_checked = false,
 ): readonly LatestEntry[] {
   assert(board_id_pattern.test(board), 'the answers are of a board')
-  const entries = answers_latest(events, messages, joined).map(({ seq, chat, request, said }) => {
+  const answers = answers_latest(events, messages, joined, include_checked)
+  const entries = answers.map(({ seq, chat, request, said }) => {
     assert((request === null) !== (said === null), 'an answer ends a request or is said unasked')
     return {
       board,

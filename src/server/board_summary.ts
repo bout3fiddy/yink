@@ -68,11 +68,12 @@ export function board_summary(
     (event) => event.agent_sent !== true && event.guest_name === undefined,
   )
   const entries = board_latest(session.id, persons, messages, joined)
+  const touched_entries = board_latest(session.id, shown, messages, joined, true)
   const read = chats_heard([...shown, ...messages], joined)
   const summary: BoardSummary = {
     entries,
     news: board_news(persons, messages, joined),
-    touched_ms: board_touched(session.created_at_ms, persons, entries),
+    touched_ms: board_touched(session.created_at_ms, shown, touched_entries),
     agents: board_agents_now(session.id, joined.map(read), () => true, events),
     asks: asks_merge(board_asks(session.id, events, kept, joined, now_ms)),
     asked_ms: ask_times(events, kept).filter((at_ms) => now_ms - at_ms <= asked_kept_ms),
