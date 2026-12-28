@@ -194,7 +194,7 @@ export function kept_page_install(): void {
   looked_ms = Date.now()
   let waiting = 0
   look = () => {
-    if (shown === null || (carrier === null && watching === 0)) return
+    if (shown === null) return
     window.clearTimeout(waiting)
     // Too soon after the last, it is put off and not dropped: a computer started again may have
     // changed since. A line lost by then asks when it is back. A clock put back is not too soon.

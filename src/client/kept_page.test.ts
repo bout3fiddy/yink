@@ -218,3 +218,57 @@ test('a backward date step does not stretch the page waits', () => {
     close()
   }
 })
+
+test('a page on the computer itself asks again when come back to', async () => {
+  const { page, close } = page_open()
+  const date_now = Date.now
+  const perf_now = performance.now
+  const before = globalThis.fetch
+  const parser_before = Object.getOwnPropertyDescriptor(globalThis, 'DOMParser')
+  let wall = 0
+  let elapsed = 0
+  let calls = 0
+  class Parser {
+    parseFromString() {
+      return {
+        documentElement: { dataset: { boardGeneration: 'n1' } },
+        querySelector: () => ({ content: '/assets/two.js' }),
+      }
+    }
+  }
+  try {
+    Object.assign(window.location, { protocol: 'http:' })
+    Object.defineProperty(globalThis, 'DOMParser', { value: Parser, configurable: true })
+    const base = date_now()
+    Date.now = () => base + wall
+    performance.now = () => perf_now.call(performance) + elapsed
+    globalThis.fetch = Object.assign(
+      async () => {
+        calls += 1
+        return new Response('<html data-board-generation="n1"></html>', {
+          headers: { 'content-type': 'text/html' },
+        })
+      },
+      { preconnect: before.preconnect },
+    ) as typeof fetch
+    const sight = (state: string) => {
+      Object.assign(document, { visibilityState: state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    kept_page_install()
+    sight('hidden')
+    wall += 60_000
+    elapsed += 60_000
+    sight('visible')
+    await passed(20)
+    expect(calls).toBe(1)
+    expect(page.reloads).toBe(1)
+  } finally {
+    globalThis.fetch = before
+    if (parser_before) Object.defineProperty(globalThis, 'DOMParser', parser_before)
+    else delete (globalThis as Record<string, unknown>).DOMParser
+    Date.now = date_now
+    performance.now = perf_now
+    close()
+  }
+})
