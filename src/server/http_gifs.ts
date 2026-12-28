@@ -106,7 +106,7 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
   assert(request.method === 'POST', 'a key is sent, never asked for')
   if (!asker.writer) {
     await body_discard(request)
-    return json_error(403, 'unpaired', 'Only a paired device keeps a key.')
+    return json_error(403, 'unpaired', 'Pair this device first: scan the code on your computer.')
   }
 
   const body = await body_read(request, request_bytes_max)

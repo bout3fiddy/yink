@@ -78,6 +78,7 @@ import {
   device_grant,
   devices_end,
   device_paired,
+  person_here,
 } from './http_agents'
 import {
   device_cookie_header,
@@ -742,8 +743,12 @@ function person_route(
   }
 
   assert(gifs_paths.includes(url.pathname), 'only settings and GIFs come here')
-  const { registry, on_fatal } = options
-  return gifs_route(request, url, { ...asker, time: registry.clock(), on_fatal })
+  const { registry, on_fatal, machine_key } = options
+  // A key for Giphy is less than an agent, which the page on the Mac may start.
+  const here = machine_key !== undefined &&
+    person_here(request, loopback_request(url, server, request, options), machine_key)
+  const writer = asker.writer || here
+  return gifs_route(request, url, { ...asker, writer, time: registry.clock(), on_fatal })
 }
 
 // A board's own routes, and the few that name none.

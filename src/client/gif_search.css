@@ -94,7 +94,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--corner-l);
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--white);
@@ -169,6 +169,4 @@
   width: 100px;
   height: 21px;
   margin: 0 auto;
-  border-radius: var(--corner-xs);
-  corner-shape: var(--corner);
 }

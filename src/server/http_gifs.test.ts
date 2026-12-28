@@ -144,6 +144,20 @@ test('a key is tried before it is kept, for this person only, and never read bac
   expect(await found.text()).not.toContain(key_good)
 })
 
+test('the page on the Mac itself keeps a key, and no other site or agent does', async () => {
+  const from = (headers: Record<string, string>) => fetch(`${origin}/api/gifs/key`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ key: key_good }),
+  })
+  const agent = await from({ origin, 'x-board-owner': 'm-1' })
+  expect(agent.ok).toBe(false)
+  expect((await from({ origin: 'https://elsewhere.example' })).ok).toBe(false)
+  expect((await from({ origin, 'x-forwarded-for': '10.0.0.7' })).ok).toBe(false)
+  expect(fs.existsSync(giphy_config_path())).toBe(false)
+  expect(await code(await from({ origin }))).toEqual([200, 'key_kept'])
+})
+
 test('a search gives what a tile needs, and the same words again ask nobody', async () => {
   await key_post(key_good)
   asked = []

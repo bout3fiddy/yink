@@ -224,6 +224,15 @@ export function agent_started(registry: BoardRegistry, session: string): { start
   return { started: label }
 }
 
+// The person, at a page on the Mac itself: no agent of theirs, and no guest.
+export function person_here(request: Request, local: boolean, key: string): boolean {
+  assert(typeof local === 'boolean', 'a request is from the Mac or not')
+  assert(key.length > 0, 'the Mac has a key')
+  const grant = body_grant(request)
+  return local && grant?.live !== false && grant?.kind !== 'agent' &&
+    grant?.kind !== 'guest' && !agent_header_claimed(request, key)
+}
+
 export function agents_power(
   request: Request,
   local: boolean,
@@ -235,8 +244,7 @@ export function agents_power(
   const paired = grant?.kind === 'device'
     ? grant.live
     : device_token(request, relay, device_paired) !== null
-  const own = local && grant?.live !== false && grant?.kind !== 'agent' &&
-    grant?.kind !== 'guest' && !agent_header_claimed(request, key)
+  const own = person_here(request, local, key)
   if (!own && !paired) {
     console.error(`pairing: ${device_named(request)}, not paired, asked for an agent`)
   }
