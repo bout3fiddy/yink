@@ -280,3 +280,56 @@ test('a saved board repairs refused marks in chat and draft text', () => {
   expect(messages.map((one: { text: string }) => one.text)).toEqual(['HelloSam', flags])
   expect(messages[0]?.author_name).toBe('Sam')
 })
+
+test('a saved board with blank-only chat or draft text still opens', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { envelope_encode } = require('./storage')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const state = {
+    changes: 1,
+    messages: [
+      {
+        order: 1,
+        message: {
+          id: 'message-1', author_kind: 'guest', author_id: 'guest-1',
+          author_name: 'Sam', text: ' \t\n\uFEFF\u2028', created_at_ms: 5,
+        },
+      },
+      {
+        order: 2,
+        message: {
+          id: 'message-2', author_kind: 'owner', author_id: null,
+          author_name: 'Owner', text: 'Hello owner', created_at_ms: 6,
+        },
+      },
+    ],
+    drafts: [
+      {
+        id: 'draft-1', guest_id: 'guest-1', guest_name: 'Guest', agent: null,
+        text: ' \u2028\uFEFF', shapes: [], shape_ids: [], shape_count: 0,
+        extracted_texts: ['line'], bundle_hash: 'a'.repeat(16),
+        created_at_ms: 10, state: 'pending',
+      },
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic(
+    'multiplayer.state',
+    envelope_encode({ kind: 'multiplayer', label: '-', payload }),
+  )
+  let loaded: InstanceType<typeof BoardMultiplayer> | null = null
+  try {
+    loaded = new BoardMultiplayer(new VirtualTime(), disk)
+  } catch {
+    loaded = null
+  }
+  expect(loaded).not.toBeNull()
+  if (loaded === null) return
+  expect(loaded.list_messages().map((one: { text: string }) => one.text)).toEqual([
+    'Hidden text removed.', 'Hello owner',
+  ])
+  expect(loaded.list_drafts().map((one: { text: string }) => one.text)).toEqual([
+    'Hidden text removed.',
+  ])
+})

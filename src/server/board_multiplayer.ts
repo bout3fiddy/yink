@@ -128,7 +128,7 @@ const saved_words = (value: unknown): unknown => {
   if (typeof value !== 'string') return value
   const plain = legacy_signs_removed(value)
   if (plain_words_ok(plain)) return plain
-  return plain.trim().length === 0 && plain !== value ? hidden_text_removed : plain
+  return plain.trim().length > 0 ? plain : hidden_text_removed
 }
 
 const saved_extracted_texts = (value: unknown): unknown => {
@@ -152,10 +152,7 @@ const saved_message_text = (value: unknown, author_kind: unknown): unknown => {
     (whole: string, kept: string | undefined) => (kept === undefined ? '' : whole),
   )
   if (people_words_ok(cleaned, author_kind)) return cleaned
-  const visible = cleaned.replace(visible_flag_pattern, '').replace(direction_mark_pattern, '')
-  return visible.trim().length === 0 && unplain_pattern.test(value)
-    ? hidden_text_removed
-    : cleaned
+  return hidden_text_removed
 }
 
 const draft_saved = (value: unknown): unknown => {
