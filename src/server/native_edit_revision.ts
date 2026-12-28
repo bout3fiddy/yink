@@ -25,7 +25,7 @@ import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
 import { sketch_present, sketch_read } from '../shared/living_sketch'
-import { shape_is_guest } from '../shared/multiplayer'
+import { shape_guest_stamp, shape_is_guest } from '../shared/multiplayer'
 import { native_mark_read, native_controls_read } from './scene_control_reader'
 import {
   controls_image, controls_image_valid, controls_merge, controls_project,
@@ -112,6 +112,7 @@ export type RevisionConflictReason =
   | 'parent_required'
   | 'invalid_view'
   | 'invalid_sketch'
+  | 'guest_stamp'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
   | 'pages_full'
@@ -561,6 +562,18 @@ function sketch_roles_rewrite(
   return { ...record, meta: { ...meta, sketch: { ...sketch, roles: next_roles } } }
 }
 
+function stamp_check(checking: Checking, record: SceneRecord, held: SceneRecord): void {
+  if (record.typeName !== 'shape' || held.typeName !== 'shape') return
+
+  const was = shape_guest_stamp(held)
+  const now = shape_guest_stamp(record)
+  const same = was === null
+    ? now === null
+    : now !== null && was.id === now.id && was.name === now.name
+
+  if (!same) conflict_add(checking, record.id, 'guest_stamp', null)
+}
+
 // Minted ids are new to this journal; one already in the room or its tombstones was forged.
 function add_check(checking: Checking, record: SceneRecord): void {
   assert(record.id.includes(':edit-'), 'adds carry minted ids')
@@ -592,7 +605,14 @@ function base_check(
 
   if (checking.guards.get(id) !== base_hash) return conflict_add(checking, id, 'stale_base', null)
 
-  if (update === null) return
+  if (update === null) {
+    if (state.typeName === 'shape' && shape_guest_stamp(state) !== null) {
+      conflict_add(checking, id, 'guest_stamp', null)
+    }
+    return
+  }
+
+  stamp_check(checking, update.record, state)
 
   const same_type = state.typeName === update.record.typeName
 

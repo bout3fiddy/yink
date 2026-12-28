@@ -348,6 +348,10 @@ function refused_message(conflicts: readonly RevisionConflict[]): string {
     return 'The scene has no single page: give added shapes a parentId. Nothing was written.'
   }
 
+  if (reasons.has('guest_stamp')) {
+    return 'A guest mark keeps the stamp the room gave it. Nothing was written.'
+  }
+
   return 'Records changed since they were read. Nothing was written.'
 }
 

@@ -70,3 +70,82 @@ test('an edit with a non-string record id is refused as an invalid edit', async 
     ),
   ).toBe(true)
 })
+
+const guest = { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' }
+
+function guest_box(id: string, page_id: string) {
+  return {
+    id, typeName: 'shape', type: 'geo', x: 10, y: 20, rotation: 0, index: 'a0',
+    parentId: page_id, isLocked: false, opacity: 1, meta: {},
+    props: {
+      w: 120, h: 40, geo: 'rectangle', color: 'blue', labelColor: 'black', fill: 'none',
+      dash: 'draw', size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
+      growY: 0, flipX: false, flipY: false, url: '', scale: 1,
+      richText: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Guest' }] }],
+      },
+    },
+  }
+}
+
+test('an agent edit keeps the stamp the room gave a guest shape', async () => {
+  const { createTLSchema } = await import('@tldraw/tlschema')
+  const { shape_guest_stamp } = await import('../shared/multiplayer')
+  const { record_hash } = await import('./native_room_view')
+  const { registry, session, token } = await linked()
+  try {
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw new Error('board')
+    const board = lookup.board
+    const answer = await whiteboard_route(
+      request(`native/scene?session=${session}`, token), registry, session, key, true,
+    )
+    const scene = (await answer.json()) as {
+      base_sequence: number
+      records: { id: string; typeName: string }[]
+    }
+    const page = scene.records.find((record) => record.typeName === 'page')!
+    const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
+    expect(board.session_open('guest-stamp', 'draw', socket as never, guest)).toBe(true)
+    board.session_message('guest-stamp', socket as never, JSON.stringify({
+      type: 'connect', connectRequestId: 'guest-stamp', lastServerClock: 0, protocolVersion: 8,
+      schema: createTLSchema().serialize(),
+    }))
+    const drawn = guest_box('shape:guest_box', page.id)
+    board.session_message('guest-stamp', socket as never, JSON.stringify({
+      type: 'push', clientClock: 1, diff: { [drawn.id]: ['put', drawn] },
+    }))
+    const live = () => board.shapes().find((shape) => shape.id === drawn.id)
+    const before = live()!
+    expect(shape_guest_stamp(before)).toEqual(guest)
+    const hash = record_hash(before as unknown as Parameters<typeof record_hash>[0])
+    const edit = (body: object) => whiteboard_route(
+      request(`native/edit?session=${session}`, token, body), registry, session, key, true,
+    )
+    const ask = (request_id: string, fields: object) => edit({
+      request_id, base_sequence: scene.base_sequence, adds: [], updates: [], deletes: [], ...fields,
+    })
+    const strip = await ask('strip_guest_0001', {
+      updates: [{ record: { id: drawn.id, type: 'geo', meta: {} }, base_hash: hash }],
+    })
+    expect(strip.status).toBe(409)
+    expect(shape_guest_stamp(live())).toEqual(guest)
+    const drop = await ask('drop_guest_0001', { deletes: [{ id: drawn.id, base_hash: hash }] })
+    expect(drop.status).toBe(409)
+    const placed = await ask('place_guest_0001', {
+      adds: [{ ...guest_box('shape:new-kept', page.id), index: 'a1',
+        meta: { guest: { id: 'f'.repeat(16), name: 'Fake' } } }],
+    })
+    expect(placed.status).toBe(200)
+    const moved = await ask('move_guest_0001', {
+      updates: [{ record: { id: drawn.id, type: 'geo', x: 99 }, base_hash: hash }],
+    })
+    expect(moved.status).toBe(200)
+    const after = live()!
+    expect(shape_guest_stamp(after)).toEqual(guest)
+    expect((after as unknown as { x?: unknown }).x).toBe(99)
+  } finally {
+    registry.close()
+  }
+})
