@@ -11,7 +11,12 @@ import {
 } from '../../src/shared/canvas_video'
 import type { VideoKept } from '../../src/shared/chat_video'
 import { canvas_records_count_max } from '../../src/shared/constants'
-import { guest_shapes_max, shape_as_guest, type GuestStamp } from '../../src/shared/multiplayer'
+import {
+  guest_shape_units_max,
+  guest_shapes_max,
+  shape_as_guest,
+  type GuestStamp,
+} from '../../src/shared/multiplayer'
 
 export type CanvasRecord = {
   readonly id: string
@@ -588,7 +593,19 @@ function guest_cap_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
   const cap_ok = geo_record('shape:cap_ok', 'Ok')
   const cap_full = geo_record('shape:cap_full', 'No')
   const owner_cap = geo_record('shape:owner_cap', 'Ok')
+  const sized = (record: CanvasRecord, props: Record<string, unknown>) =>
+    ({ ...record, props: { ...record.props, ...props } })
+  const n = seed.guest_shapes_seeded
+  const large = sized(geo_record('shape:large', 'Ok'), { h: guest_shape_units_max })
+  const endless = sized(geo_record('shape:endless', 'No'), { geo: 'cloud', growY: 2 ** 31 })
+  const sam_endless = sized(geo_record(seed.shape_sam.id, 'No', { guest: guest_sam }),
+    { scale: 1e300 })
+  const owner_large = sized(geo_record('shape:owner_large', 'Ok'), { h: 2 * guest_shape_units_max })
   return [
+    row('guest creates the largest shape', guest_sam, null, large, 'stamped', n),
+    row('guest creates a cloud without end', guest_sam, null, endless, 'refused', n),
+    row('guest draws a shape on without end', guest_sam, seed.shape_sam, sam_endless, 'refused', n),
+    row('owner creates a larger shape', null, null, owner_large, 'kept', n),
     row('guest creates shape at cap minus one', guest_sam, null, cap_ok, 'stamped', below),
     row('guest creates shape at cap', guest_sam, null, cap_full, 'refused', at_cap),
     row('guest updates own shape at cap', guest_sam, seed.shape_sam, sam_moved, 'kept', at_cap),

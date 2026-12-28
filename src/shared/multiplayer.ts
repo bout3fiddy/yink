@@ -20,6 +20,10 @@ export const person_name_length_max = 24
 export const invite_ttl_ms = 10 * 60_000
 export const guest_ttl_ms = 4 * 60 * 60_000
 export const guest_shapes_max = 500
+// How far a number in a guest's shape may be from none: twice what the widest screen shows at once.
+// tldraw draws as many points as a shape is long, so one without end keeps every page at work that
+// shows it.
+export const guest_shape_units_max = 100_000
 export const guest_chat_messages_max = 200
 export const guest_drafts_max = 24
 export const guest_draft_shapes_max = 64
@@ -150,6 +154,20 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   delete meta[script_key]
   delete meta.sketch
   return { ...record, meta }
+}
+
+// Whether a number in what a guest says of a shape is too large to be drawn.
+export function shape_too_far(props: unknown): boolean {
+  assert(guest_shape_units_max > 0, 'a shape of a guest has a size')
+  const left: unknown[] = [props]
+  while (left.length > 0) {
+    const value = left.pop()
+    if (typeof value === 'number' && !(Math.abs(value) <= guest_shape_units_max)) return true
+    if (value !== null && typeof value === 'object') {
+      for (const part of Object.values(value)) left.push(part)
+    }
+  }
+  return false
 }
 
 // Style props hold one of tldraw's names, checked by the schema when a shape is written.

@@ -38,7 +38,9 @@ const with_word = (hand: Hand, selector: string, word: string): Element | null =
     hand.look().drawn(one) && words_of(one).includes(word)) ?? null
 
 async function home_open(world: World, device: Device, word: string): Promise<Hand | null> {
-  const tab = device.shown!
+  // It may have closed its last page meanwhile.
+  const tab = device.shown
+  if (tab === null) return null
   tab.open('/')
   const page: Page | null = await loaded(world, tab)
   await settled(world, look_ms)

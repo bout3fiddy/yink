@@ -20,6 +20,7 @@ import {
   guest_shapes_max,
   shape_as_guest,
   shape_guest_stamp,
+  shape_too_far,
   type GuestStamp,
 } from './multiplayer'
 
@@ -312,7 +313,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (next === null) return { kind: 'kept', record }
 
   if (guest !== null) {
-    if (shape_has_script(next) || shape_has_data(next)) return refused
+    if (shape_has_script(next) || shape_has_data(next) || shape_too_far(next.props)) return refused
     if (prev === null) {
       if (typeof next.id !== 'string' || !guest_shape_id_pattern.test(next.id)) return refused
       if (canvas_records_full(context)) return refused
