@@ -278,6 +278,10 @@ export class TalkTake implements TakeShown {
   readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
 
+  private readonly chats = new Map<string, string | null>()
+  private shown: string | null = null
+  readonly live_chat = atom<string | null>('talk live chat', null)
+
   // Only this page knows of a take until it is sent or thrown away.
   readonly unsent = () => this.phase.get() !== 'idle' || this.held.get().length > 0
 
@@ -300,6 +304,29 @@ export class TalkTake implements TakeShown {
     this.owned?.close()
     this.owned = null
     this.bound = scope
+  }
+
+  chat_here(here: string | null, kept: ReadonlySet<string> | null): void {
+    this.shown = here
+    if (here !== null && this.live_chat.get() === null && this.phase.get() !== 'idle') {
+      this.live_chat.set(here)
+    }
+    for (const held of this.held.get()) {
+      const chat = this.chats.get(held.id)
+      if (chat === undefined) {
+        if (here !== null) this.chats.set(held.id, here)
+      } else if (chat !== null && kept !== null && !kept.has(chat)) {
+        this.chats.set(held.id, null)
+      }
+    }
+  }
+
+  held_here(here: string | null, kept: ReadonlySet<string> | null): readonly TalkHeld[] {
+    return this.held.get().filter((held) => {
+      const chat = this.chats.get(held.id)
+      if (here === null) return chat === null || chat === undefined || kept?.has(chat) === false
+      return chat === here || chat === undefined
+    })
   }
 
   private scope_now(): ChatScope {
@@ -368,6 +395,7 @@ export class TalkTake implements TakeShown {
     assert(format !== undefined, 'a page that can record has a format')
     const gather = this.gather(editor, mode, rt.elapsed_ms)
     this.mode.set(mode)
+    this.live_chat.set(this.shown)
     this.said.set([])
     this.pending.set([])
     this.aimed.set([])
@@ -941,6 +969,8 @@ export class TalkTake implements TakeShown {
       this.finish(run)
     }
     this.runs.set(run.id, run)
+    const chat = this.live_chat.get()
+    if (chat !== null) this.chats.set(run.id, chat)
     this.held.set([
       ...this.held.get(),
       { id: run.id, length_ms, said, mode: run.mode, board_ready: run.board_ready },
@@ -984,6 +1014,7 @@ export class TalkTake implements TakeShown {
     for (const id of ids) {
       this.unwatch(id)
       this.runs.delete(id)
+      this.chats.delete(id)
     }
 
     this.held.set(this.held.get().filter((held) => !ids.includes(held.id)))

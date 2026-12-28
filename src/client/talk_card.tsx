@@ -9,7 +9,15 @@
 // and each card is read from the board.
 
 import './talk.css'
-import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -22,12 +30,13 @@ import {
   type TakeView,
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
-import { lane_addressed } from './chat_lanes'
+import { chat_rooms, lane_addressed, lane_chat, reads_none } from './chat_lanes'
 import type { ChatProps } from './chat_pane'
 
 import { held_fetch } from './held_fetch'
 import { signal_within } from './signal_within'
 import { TalkBoard, VoiceBars } from './talk_board'
+import { thread_entries } from './chat_thread'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
 import { Button } from './button'
@@ -218,10 +227,42 @@ type Submission =
   | { phase: 'held' | 'checking' | 'sending' }
   | { phase: 'refused'; message: string }
 
-export function use_talk_draft({ composer, composer_props, chat, lane }: ChatProps) {
+function talk_here(props: ChatProps): [string | null, ReadonlySet<string> | null] {
+  const { chat, composer, lane } = props
+  const members = chat.members
+  if (chat.items === null) {
+    return [lane === null ? (composer.at ?? null) : lane_chat(members, lane), null]
+  }
+  const rooms = chat_rooms(
+    thread_entries(chat.items, [], null, chat.messages, members, chat.asked),
+    members,
+    reads_none,
+  )
+  const kept = new Set(rooms.map((room) => lane_chat(members, room.lane)))
+  if (composer.at !== undefined) return [composer.at, kept]
+  if (lane !== null) return [lane_chat(members, lane), kept]
+  return [rooms.length === 1 ? lane_chat(members, rooms[0]!.lane) : null, kept]
+}
+
+export function use_talk_draft(props: ChatProps) {
+  const { composer, composer_props, chat, lane } = props
   const take = useContext(TalkBoard)?.take ?? null
-  const takes = useValue('talk held', () => take?.held.get() ?? [], [take])
-  const live = useValue('talk live', () => (take?.phase.get() ?? 'idle') !== 'idle', [take])
+  const [here, kept] = useMemo(() => talk_here(props), [chat, composer.at, lane])
+  useEffect(() => {
+    if (take === null) return
+    take.chat_here(here, kept)
+    return () => take.chat_here(null, kept)
+  })
+  const takes = useValue('talk held', () => take?.held_here(here, kept) ?? [], [take, here])
+  const live = useValue(
+    'talk live',
+    () => {
+      if (take === null || take.phase.get() === 'idle') return false
+      const own = take.live_chat.get()
+      return own === null || own === here
+    },
+    [take, here],
+  )
   const [offer, change] = useState<Submission>({ phase: 'held' })
   const refusal = offer.phase === 'refused' ? offer.message : ''
   const blocked =
@@ -236,8 +277,8 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
   const send = async () => {
     if (take === null || blocked) return
 
-    take.stop()
-    const takes = take.held.get()
+    if (live) take.stop()
+    const takes = take.held_here(here, kept)
 
     if (takes.length === 0) return
 

@@ -217,3 +217,69 @@ test('a take card waits for a take the board has not kept yet', async () => {
     env.restore()
   }
 })
+
+test('a take stopped in one chat is not sent from another chat', async () => {
+  const { use_talk_draft } = await import('./talk_card')
+  const { TalkTake } = await import('./talk_take')
+  const held: import('./talk_take').TalkHeld = {
+    id,
+    length_ms: 1000,
+    mode: 'sketch',
+    board_ready: Promise.resolve(true),
+    said: [{ n: 1, start_ms: 0, end_ms: 1000, ids: [], drawn_ms: [] }],
+  }
+  const moss = 'm-1fd877e005778aba-1'
+  const env = browser_install()
+  const before = globalThis.fetch
+  globalThis.fetch = (async () =>
+    Response.json(view([phrase(1, 'heard', 'for Moss')], true, 5))) as unknown as typeof fetch
+  const take = new TalkTake(session)
+  take.held.set([held])
+  const sent: string[] = []
+  let drafted: ReturnType<typeof use_talk_draft> | null = null
+  function Field({ to }: { to?: string }) {
+    drafted = use_talk_draft({
+      composer: {
+        at: to,
+        text: '',
+        pending: null,
+        readable: true,
+        busy: false,
+        send_led: async (lead: string) => {
+          sent.push(lead)
+          return true
+        },
+      },
+      composer_props: { session, linked: true, online: true },
+      chat: { agents: ['Moss', 'Pip'], items: [], messages: [], crew: [], members: [] },
+      lane: to === moss ? 'Moss' : 'Pip',
+    } as never)
+    return null
+  }
+  const root = createRoot(env.win.document.createElement('div') as unknown as Element)
+  const show = (to?: string) =>
+    act(async () => {
+      root.render(
+        createElement(
+          TalkBoard.Provider,
+          { value: { session, editor: null, take, chat_open: true } },
+          createElement(Field, { to }),
+        ),
+      )
+    })
+  try {
+    await show(moss)
+    expect(drafted!.held).not.toBeNull()
+    await show(undefined)
+    await act(async () => {
+      drafted!.send()
+      await Bun.sleep(20)
+    })
+    expect(sent).toEqual([])
+    expect(take.held.get()).toEqual([held])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})
