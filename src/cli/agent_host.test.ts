@@ -869,3 +869,74 @@ test('a woken leaving host told to end still leaves the board', async () => {
     if (woken !== 0) try { process.kill(woken, 'SIGKILL') } catch {}
   }
 }, 120_000)
+
+test('a woken sleeper keeps its place when the board is briefly unreachable', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Waking')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const ans = 'Answered after the wake.'
+  const q = '00000000-0001-7aaa-8000-0000000000b1'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    'const p = (o) => console.log(JSON.stringify({ ...o,',
+    "  session_id: '13131313-1313-4313-8313-131313131313' }))",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    'p({ type: "user", isReplay: true, uuid: m.uuid })',
+    'const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    'p({ type: "result", subtype: "success", result:',
+    `  t.includes("Choose") ? "Wren" : ${JSON.stringify(ans)} })`,
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    expect(await until(async () => {
+      const members = await board.run('whiteboard-members', '--session', session)
+      return (members.listening ?? []).length === 1
+    }, 25_000)).toBe(true)
+    host.kill('SIGTERM')
+    expect(await until(() => fs.readdirSync(at('agents'))
+      .some((name) => name.endsWith('.sleep')), 15_000)).toBe(true)
+    const server = at('server.json')
+    const original = fs.readFileSync(server, 'utf8')
+    let fail = true
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${board.origin}${url.pathname}${url.search}`
+      if (url.pathname === '/api/status') {
+        const status = await (await fetch(`${target}?server=1`)).json() as Record<string, unknown>
+        return Response.json({ ...status, port: proxy!.port })
+      }
+      if (url.pathname === '/api/whiteboard/members' && fail) {
+        fail = false
+        fs.writeFileSync(server, original)
+        return new Response(null, { status: 503 })
+      }
+      const body = request.method === 'GET' ? undefined : await request.text()
+      return fetch(target, { method: request.method, headers: request.headers, body })
+    } })
+    const state = JSON.parse(original) as Record<string, unknown>
+    fs.writeFileSync(server, JSON.stringify({ ...state, port: proxy.port }))
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Do the work.', include_sketch: false, request_id: q }),
+    })).status).toBe(200)
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    const chat = async () => (await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat
+    expect(await until(async () =>
+      (await chat()).items?.some((one) => one.request_id === q && one.reply === ans) === true,
+    15_000)).toBe(true)
+  } finally {
+    proxy?.stop(true)
+    host.kill('SIGKILL')
+  }
+}, 90_000)

@@ -143,6 +143,7 @@ import {
   sleep_file,
   sleep_read,
   sleep_write,
+  type SleepRecord,
 } from '../server/agent_sleep'
 import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
@@ -359,7 +360,11 @@ export async function agent_host_main(args: string[]): Promise<number> {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
 
   // Of two hosts woken on one record, one takes it, and the other has nothing to do.
-  if (adopt?.record !== undefined && sleep_claim(adopt.record) === null) return 0
+  if (adopt?.record !== undefined) {
+    const claimed = sleep_claim(adopt.record)
+    if (claimed === null) return 0
+    adopt.claimed = claimed
+  }
 
   const host = new AgentHost({
     server: { pid, port },
@@ -520,6 +525,7 @@ type Adopt = {
   effort?: Effort
   // The record it was woken from, which the host takes before it starts.
   record?: string
+  claimed?: SleepRecord
   leaving?: true
 
   // The workflow it was started for, as its record says.
@@ -715,7 +721,8 @@ class AgentHost {
   }
 
   async run(): Promise<number> {
-    const roster = await members(this.place)
+    const adopt = this.place.adopt
+    const roster = adopt === undefined ? await members(this.place) : await members_wait(this.place)
     const taken = roster?.members.map((member) => member.label) ?? []
     const port = await host_port(this.place)
     const listing = port === null ? null : await sessions_read(port)
@@ -727,8 +734,6 @@ class AgentHost {
       this.end(1, 'could not open board folder', 'kept')
       return 1
     }
-    const adopt = this.place.adopt
-
     if (adopt === undefined) this.claude_start()
 
     process.on('SIGTERM', () => void this.host_stopped('SIGTERM'))
@@ -742,7 +747,12 @@ class AgentHost {
     // A place not taken over stays the handing host's: it goes on with it.
     if (joined === null) {
       if (adopt === undefined) this.end(1, 'could not join')
-      else this.end(1, 'could not take over', 'kept')
+      else {
+        if (roster === null && adopt.claimed !== undefined && fs.existsSync(adopt.binding_file)) {
+          sleep_write(adopt.binding_file, adopt.claimed)
+        }
+        this.end(1, 'could not take over', 'kept')
+      }
       return 1
     }
 
@@ -2344,6 +2354,18 @@ async function chat_watch(
       await sleep(1000)
     }
   }
+}
+
+async function members_wait(place: Place) {
+  const until_ms = performance.now() + start_wait_ms_max
+  let roster = await members(place)
+
+  while (roster === null && performance.now() < until_ms) {
+    await sleep(poll_interval_ms)
+    roster = await members(place)
+  }
+
+  return roster
 }
 
 async function members(place: Place) {
