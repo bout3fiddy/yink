@@ -206,6 +206,7 @@ export type WorkflowAsked = {
   readonly thinking?: WorkflowThinking | null
   readonly fallback?: WorkflowThinking | null
   readonly done_means?: string
+  readonly request_key?: string
 }
 
 export type WorkflowEditAsked = {

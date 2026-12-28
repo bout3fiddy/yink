@@ -167,7 +167,7 @@ const options_by_command = {
   },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
   'workflow-list': { ...bound, board: string_option },
-  'workflow-add': { ...workflow_fields, board: string_option },
+  'workflow-add': { ...workflow_fields, board: string_option, key: string_option },
   'workflow-change': { ...workflow_fields, id: string_option },
   'workflow-play': { ...bound, id: string_option, key: string_option },
   'workflow-stop': { ...bound, run: string_option },

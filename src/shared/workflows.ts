@@ -79,6 +79,7 @@ export type Workflow = {
   // that it runs until it is done, and told to each run.
   readonly done_means?: string
   readonly retired_causes?: readonly string[]
+  readonly request_key?: string
 }
 
 // What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
@@ -143,7 +144,7 @@ export type WorkflowState = {
   readonly runs: readonly Run[]
 }
 
-export type WorkflowRefusal = 'not_found' | 'invalid' | 'list_full' | 'runs_full'
+export type WorkflowRefusal = 'not_found' | 'invalid' | 'list_full' | 'runs_full' | 'conflict'
 
 export type WorkflowChange =
   | {
@@ -219,6 +220,7 @@ export type WorkflowAddInput = {
   readonly thinking?: WorkflowThinking | null
   readonly fallback?: WorkflowThinking | null
   readonly done_means?: string
+  readonly request_key?: string
 }
 
 export function workflow_same_model(
@@ -226,6 +228,52 @@ export function workflow_same_model(
   b: WorkflowThinking | null | undefined,
 ): boolean {
   return !!a && !!b && a.agent === b.agent && a.model === b.model
+}
+
+function schedule_added_same(a: Schedule | null, b: Schedule | null): boolean {
+  assert(a === null || schedule_valid(a), 'a kept schedule is whole')
+  assert(b === null || schedule_valid(b), 'a retried schedule is whole')
+  if (a === null || b === null) return a === b
+
+  const also_a = a.also ?? []
+  const also_b = b.also ?? []
+  return (
+    a.minute === b.minute &&
+    also_a.length === also_b.length &&
+    also_a.every((minute, i) => minute === also_b[i]) &&
+    a.days.length === b.days.length &&
+    a.days.every((day, i) => day === b.days[i]) &&
+    a.from === b.from &&
+    a.until === b.until &&
+    a.on === b.on &&
+    (a.done !== undefined) === (b.done !== undefined)
+  )
+}
+
+function thinking_added_same(
+  a: WorkflowThinking | null | undefined,
+  b: WorkflowThinking | null | undefined,
+): boolean {
+  assert(!a || workflow_thinking_valid(a), 'a kept model is whole')
+  assert(!b || workflow_thinking_valid(b), 'a retried model is whole')
+  const left = a ?? null
+  const right = b ?? null
+  if (left === null || right === null) return left === right
+  return left.agent === right.agent && left.model === right.model && left.effort === right.effort
+}
+
+function added_same(prior: Workflow, input: WorkflowAddInput): boolean {
+  assert(workflow_id_pattern.test(prior.id), 'the workflow kept has its id')
+  assert(prior.request_key === input.request_key, 'only the same request key is compared')
+  return (
+    prior.name === input.name &&
+    prior.board === input.board &&
+    prior.recipe === input.recipe &&
+    prior.done_means === input.done_means &&
+    thinking_added_same(prior.thinking, input.thinking) &&
+    thinking_added_same(prior.fallback, input.fallback) &&
+    schedule_added_same(prior.schedule, input.schedule)
+  )
 }
 
 export function workflow_add(
@@ -238,6 +286,19 @@ export function workflow_add(
   assert(input.schedule === null || schedule_valid(input.schedule), 'a schedule added is whole')
   assert(!input.thinking || workflow_thinking_valid(input.thinking), 'a model added is whole')
   assert(!input.fallback || workflow_thinking_valid(input.fallback), 'a fallback added is whole')
+  assert(
+    input.request_key === undefined || workflow_key_pattern.test(input.request_key),
+    'an add request key is whole',
+  )
+
+  if (input.request_key !== undefined) {
+    const prior = state.workflows.find((w) => w.request_key === input.request_key)
+    if (prior !== undefined) {
+      return added_same(prior, input)
+        ? { ok: true, state, workflow: prior }
+        : refused('conflict', 'That request key was used for a different workflow.')
+    }
+  }
 
   if (workflow_same_model(input.thinking, input.fallback)) {
     return refused('invalid', 'Fallback must be a different model than the primary model.')
@@ -478,6 +539,8 @@ function workflow_valid(value: unknown): value is Workflow {
             cause.length <= run_cause_length_max,
         ) &&
         new Set(w.retired_causes).size === w.retired_causes.length)) &&
+    (w.request_key === undefined ||
+      (typeof w.request_key === 'string' && workflow_key_pattern.test(w.request_key))) &&
     Number.isSafeInteger(w.created_at_ms)
   )
 }
@@ -529,6 +592,8 @@ export function workflows_state_valid(value: unknown): value is WorkflowState {
     workflows.length <= workflows_count_max &&
     workflows.every(workflow_valid) &&
     new Set(workflows.map((w) => w.id)).size === workflows.length &&
+    new Set(workflows.flatMap((w) => (w.request_key === undefined ? [] : [w.request_key])))
+      .size === workflows.filter((w) => w.request_key !== undefined).length &&
     Array.isArray(runs) &&
     runs.length <= workflow_runs_max &&
     runs.every(run_valid) &&

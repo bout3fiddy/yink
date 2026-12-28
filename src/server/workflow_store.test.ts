@@ -1032,3 +1032,64 @@ test('a saved workflow with unrecoverable agent labels still opens', async () =>
     expect(read?.runs[0]?.agent).toBeUndefined()
   }
 })
+
+test('a retried workflow add with the same key is stored once', async () => {
+  agents_none()
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const made = registry.create('Plans')
+    assert(made.kind === 'created', 'the board is made')
+    const board = made.session.id
+    const { path_workflows } = await import('../shared/workflows')
+    const { workflows_route } = await import('./http_workflows')
+    const post = async (body: Record<string, unknown>) => {
+      const url = new URL(`http://board.test${path_workflows}`)
+      const text = JSON.stringify(body)
+      return workflows_route(
+        new Request(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': String(text.length),
+          },
+          body: text,
+        }),
+        url,
+        { registry },
+      )
+    }
+    const key = '018f3f2a-0000-7000-8000-000000000001'
+    const add = { action: 'add', name: 'Demos', board, recipe: 'Post the demos.', request_id: key }
+    expect((await post(add)).status).toBe(200)
+    expect((await post(add)).status).toBe(200)
+    expect(registry.workflows().read().workflows.map((one) => one.name)).toEqual(['Demos'])
+    expect(
+      (
+        await post({
+          action: 'add',
+          name: 'Tests',
+          board,
+          recipe: 'Run the tests.',
+          request_id: key,
+        })
+      ).status,
+    ).toBe(409)
+    expect(
+      (
+        await post({
+          action: 'add',
+          name: 'Tests',
+          board,
+          recipe: 'Run the tests.',
+          request_id: '018f3f2a-0000-7000-8000-000000000002',
+        })
+      ).status,
+    ).toBe(200)
+    expect(registry.workflows().read().workflows.map((one) => one.name)).toEqual([
+      'Demos',
+      'Tests',
+    ])
+  } finally {
+    registry.destroy()
+  }
+})

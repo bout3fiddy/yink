@@ -1064,7 +1064,7 @@ List the workflows, when each runs, the model it runs on if it has its own (afte
 fallback), and how its last run ended. --json adds the runs.`,
   'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
     --recipe <what to do> [--at <HH:MM,...> [--days <days>] [--from <day>] [--until <day>|done]]
-    [--done-means <words>] [--model <model> [--thinking <level>]] [--json]
+    [--done-means <words>] [--model <model> [--thinking <level>]] [--key <key>] [--json]
 Add a workflow: a recipe the board's agent runs as a request marked with the workflow's name.
 It runs whenever it is played, by the person's Play or by an agent's workflow-play, and with
 --at on a schedule too, on this computer's clock (--at 09:00, or up to twelve times a day as
@@ -1074,8 +1074,8 @@ bound the days it runs; past --until the schedule has ended and only a play runs
 --until done it runs until the agent of a run says so with workflow-done, and --done-means says
 in one short line what done is ("Everything on the list is proved done"), which the person
 reads there.
-A bound agent adds to its own board only. To run workflows one after another, have the first
-run play the next.
+A bound agent adds to its own board only. The same --key is the same add, so a retried add
+leaves one workflow. To run workflows one after another, have the first run play the next.
 Each run is run by a fresh agent, started for the run and ended after it, never by the board's
 agents: at --model (such as opus, or a ChatGPT or Gemini model) and --thinking (low, medium,
 high...) if given. Any agent a board's Start offers can run it, at the models and levels its

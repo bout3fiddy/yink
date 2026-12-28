@@ -50,6 +50,7 @@ const refusal_status: Record<WorkflowRefusal, number> = {
   invalid: 400,
   list_full: 409,
   runs_full: 429,
+  conflict: 409,
 }
 
 export const stream_read_max = 64
@@ -315,10 +316,21 @@ function post_add(
     return json_error(400, 'invalid_board', 'Name the board the workflow runs on.')
   }
 
+  const given = input.request_id
+  if (given !== undefined && (typeof given !== 'string' || !workflow_key_pattern.test(given))) {
+    return json_error(400, 'invalid_request_id', 'Name the add request by its id.')
+  }
+
   const { name, recipe, schedule, done_means } = fields
   assert(name !== undefined && recipe !== undefined, 'the words are asked')
   const words = { name, board, recipe, ...(done_means !== undefined && { done_means }) }
-  const added = { ...words, schedule: schedule ?? null, thinking, fallback }
+  const added = {
+    ...words,
+    schedule: schedule ?? null,
+    thinking,
+    fallback,
+    ...(given !== undefined && { request_key: given }),
+  }
   return change_response(registry.workflows().add(added), asker.board)
 }
 

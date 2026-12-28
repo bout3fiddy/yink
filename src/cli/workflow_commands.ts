@@ -298,7 +298,13 @@ export async function workflow_add(options: Options): Promise<Outcome> {
   }
 
   const board = options.binding === undefined ? { board: options.board } : {}
-  const answer = await post(options, command, { action: 'add', ...fields, ...board })
+  const request_id = options.key ?? uuid_v7()
+  const answer = await post(options, command, {
+    action: 'add',
+    ...fields,
+    ...board,
+    request_id,
+  })
 
   if ('kind' in answer) return answer as Outcome
 
