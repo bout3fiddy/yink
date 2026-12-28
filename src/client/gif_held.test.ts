@@ -60,3 +60,83 @@ test('an answer that is not what was asked for reads as none', () => {
 
   expect(gifs_read({})).toBeNull()
 })
+
+let gif_mark = 0
+
+function gif_test_canvas() {
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      fillStyle: '', font: '', textBaseline: '', imageSmoothingQuality: '', fillRect() {},
+      fillText() {}, putImageData() {}, drawImage() {},
+    }),
+    toBlob(done: (blob: Blob | null) => void, type?: string) {
+      const b = new Uint8Array(58)
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      const v = new DataView(b.buffer)
+      const t = new TextEncoder()
+      const put = (at: number, n: number, k: string) => {
+        v.setUint32(at, n)
+        b.set(t.encode(k), at + 4)
+      }
+      put(8, 13, 'IHDR')
+      v.setUint32(16, canvas.width)
+      v.setUint32(20, canvas.height)
+      b.set([8, 6], 24)
+      put(33, 1, 'IDAT')
+      b[41] = ++gif_mark & 255
+      put(46, 0, 'IEND')
+      done(new Blob([b as unknown as BlobPart], { type: type ?? 'image/png' }))
+    },
+  }
+  return canvas
+}
+
+test('GIFs chosen on one board do not evict another board’s held GIF', async () => {
+  const { gif_made } = await import('../shared/gif_fixture')
+  const doc = {
+    documentElement: { dataset: {} as Record<string, string> },
+    createElement: (tag: string) => tag === 'canvas' ? gif_test_canvas() : new EventTarget(),
+  }
+  const values: Record<string, unknown> = {
+    document: doc,
+    ImageData: function (..._: unknown[]) {},
+    Image: function () {
+      return {
+        naturalWidth: 10, naturalHeight: 10,
+        onload: null as (() => void) | null,
+        removeAttribute() {},
+        set src(_: string) { queueMicrotask(() => this.onload?.()) },
+      }
+    },
+    createImageBitmap: async () => ({ close() {} }),
+    fetch: async () => new Response('{}', { status: 200 }),
+  }
+  const prior = Object.getOwnPropertyDescriptors(globalThis)
+  for (const [key, value] of Object.entries(values)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  }
+  try {
+    const module = await import(`./gif_held.ts?${gif_mark}`) as typeof import('./gif_held')
+    const add = async (session: string, fill: number) => {
+      const bytes = gif_made(2, 2, [{ ms: 100, fill }, { ms: 100, fill: 2 }])
+      const file = new Blob([bytes as unknown as BlobPart], { type: 'image/gif' })
+      const picture = await module.gif_draft(file, session)
+      expect(picture).not.toBeNull()
+      return picture!
+    }
+    const a = await add('aaaaaaaaaaaaaaaa', 1)
+    for (let i = 0; i < 20; i++) await add('bbbbbbbbbbbbbbbb', 2)
+    expect(module.gif_shown(a)).not.toBeNull()
+    expect('held' in (await module.picture_named(a))).toBe(true)
+    for (let i = 0; i < 20; i++) await add('aaaaaaaaaaaaaaaa', 3)
+    expect(module.gif_shown(a)).toBeNull()
+  } finally {
+    for (const key of Object.keys(values)) {
+      const found = prior[key]
+      if (found) Object.defineProperty(globalThis, key, found)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

@@ -45,10 +45,11 @@ export type GifHeld = {
 }
 
 // By the picture sent in its place. The oldest are let go first.
-const held = new Map<string, GifHeld>()
+const held = new Map<string, Map<string, GifHeld>>()
 const held_max = 2 * pictures_count_max
 
-export const gif_held = (picture: Pick<CropDraft, 'png'>) => held.get(picture.png)
+export const gif_held = (picture: Pick<CropDraft, 'png' | 'session'>) =>
+  held.get(picture.session)?.get(picture.png)
 
 // How a GIF held for a message is shown: where it plays from, its first frame, and what it is
 // called. Null for a picture that is no GIF.
@@ -206,23 +207,26 @@ export async function gif_draft(file: Blob, session: string): Promise<CropDraft 
 
   const { picture, still, frames, cells } = drawn
   const blob = new Blob([file], { type: 'image/gif' })
-  const before = held.get(picture.png)
+  const board = held.get(session) ?? new Map<string, GifHeld>()
+
+  held.set(session, board)
+  const before = board.get(picture.png)
 
   if (before !== undefined) URL.revokeObjectURL(before.url)
 
-  held.delete(picture.png)
-  held.set(picture.png, {
+  board.delete(picture.png)
+  board.set(picture.png, {
     url: URL.createObjectURL(blob), blob, seconds: gif.ms / 1000, still, frames,
     there: told({ sheet: picture, cells }),
   })
 
-  for (const [key, old] of [...held].slice(0, -held_max)) {
+  for (const [key, old] of [...board].slice(0, -held_max)) {
     URL.revokeObjectURL(old.url)
-    held.delete(key)
+    board.delete(key)
   }
 
-  assert(held.has(picture.png), 'the newest is held')
-  assert(held.size <= held_max, 'only the newest are held')
+  assert(board.has(picture.png), 'the newest is held')
+  assert(board.size <= held_max, 'only the newest are held')
   return picture
 }
 
