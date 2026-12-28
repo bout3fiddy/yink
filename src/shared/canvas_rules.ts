@@ -153,6 +153,14 @@ export function shape_has_script(record: Pick<CanvasRuleRecord, 'meta'>): boolea
   return typeof meta === 'object' && meta !== null && (script_key in meta || 'live' in meta)
 }
 
+const data_meta_keys = ['widget', 'bind', 'view_anchor', 'state_defaults'] as const
+
+function shape_has_data(record: Pick<CanvasRuleRecord, 'meta'>): boolean {
+  const { meta } = record
+  return typeof meta === 'object' && meta !== null &&
+    data_meta_keys.some((key) => key in meta)
+}
+
 export function guest_owns_shape(record: unknown, guest: GuestStamp): boolean {
   return shape_guest_stamp(record)?.id === guest.id
 }
@@ -304,7 +312,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (next === null) return { kind: 'kept', record }
 
   if (guest !== null) {
-    if (shape_has_script(next)) return refused
+    if (shape_has_script(next) || shape_has_data(next)) return refused
     if (prev === null) {
       if (typeof next.id !== 'string' || !guest_shape_id_pattern.test(next.id)) return refused
       if (canvas_records_full(context)) return refused

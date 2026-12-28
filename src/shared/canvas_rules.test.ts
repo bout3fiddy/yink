@@ -512,3 +512,33 @@ test('record_authorize refuses rich text tldraw cannot draw', async () => {
     { guest: guest_sam, prev: stamped, next: updated }, context,
   )).toEqual({ kind: 'refused' })
 })
+
+test('guest shapes refuse live data and board state metadata', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => seed.records.length,
+  }
+  const metas: readonly Record<string, unknown>[] = [
+    { widget: { kind: 'header', feed: 'runs', sql: 'SELECT 1' } },
+    { bind: { feed: 'runs', sql: 'SELECT 1' } },
+    { view_anchor: { id: 'spot', label: 'Spot', home: true } },
+    { state_defaults: { window: 'attacker' } },
+  ]
+  for (const [index, meta] of metas.entries()) {
+    const created = geo_record(`shape:g_data_${index}`, 'Data', meta)
+    expect(record_authorize({ guest: guest_sam, prev: null, next: created }, context)).toEqual({
+      kind: 'refused',
+    })
+    const held = geo_record(seed.shape_sam.id, 'Mine', { guest: guest_sam })
+    const updated = geo_record(seed.shape_sam.id, 'Mine', { ...meta, guest: guest_sam }, 30)
+    expect(record_authorize({ guest: guest_sam, prev: held, next: updated }, context)).toEqual({
+      kind: 'refused',
+    })
+  }
+})
