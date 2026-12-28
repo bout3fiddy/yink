@@ -31,6 +31,9 @@ export type Device = {
   readonly this: boolean
 }
 export type PairCode = { readonly code: string; readonly until_ms: number }
+export type ReadResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly code: string | null }
 
 export const asks_words: Readonly<Record<Asks, string>> = {
   ask: 'Asks first',
@@ -47,18 +50,22 @@ export const board_prompt_length_max = 8000
 const request_timeout_ms = 15_000
 const device_name_unknown = 'Device'
 
-async function read(path: string, gone: AbortSignal): Promise<unknown> {
+async function read(path: string, gone: AbortSignal): Promise<ReadResult<unknown>> {
   try {
     const signal = signal_within(request_timeout_ms, gone)
     const response = await fetch(path, { cache: 'no-store', signal })
-    if (!response.ok || signal.aborted) {
+    if (!response.ok) {
       reply_unused(response)
-      return null
+      return { ok: false, code: response.status === 403 ? 'unpaired' : null }
+    }
+    if (signal.aborted) {
+      reply_unused(response)
+      return { ok: false, code: null }
     }
     const result: unknown = await response.json()
-    return signal.aborted ? null : result
+    return signal.aborted ? { ok: false, code: null } : { ok: true, value: result }
   } catch {
-    return null
+    return { ok: false, code: null }
   }
 }
 
@@ -84,26 +91,50 @@ export async function write(path: string, body: object): Promise<string | null> 
   }
 }
 
-export async function settings_read(gone: AbortSignal): Promise<Settings | null> {
-  const value = (await read('/api/settings', gone)) as Partial<Settings> | null
-
-  if (value === null || typeof value.prompt !== 'string' || !Array.isArray(value.agents)) {
-    return null
-  }
-
-  return typeof value.version === 'string' && value.voice ? (value as Settings) : null
+function agents_valid(agents: readonly unknown[]): agents is readonly AgentSet[] {
+  return agents.every((agent) => {
+    const one = agent as Partial<AgentSet> | null
+    return (
+      typeof one?.name === 'string' &&
+      (one.permissions === 'ask' || one.permissions === 'auto' || one.permissions === 'never-ask')
+    )
+  })
 }
 
-export async function devices_read(gone: AbortSignal): Promise<readonly Device[] | null> {
-  const value = (await read('/api/devices', gone)) as { devices?: unknown } | null
-  return Array.isArray(value?.devices) ? (value.devices as Device[]) : null
+export async function settings_read(gone: AbortSignal): Promise<ReadResult<Settings>> {
+  const result = await read('/api/settings', gone)
+  if (!result.ok) return result
+  const value = result.value as Partial<Settings> | null
+  if (
+    value === null || typeof value !== 'object' ||
+    typeof value.prompt !== 'string' || !Array.isArray(value.agents) ||
+    !agents_valid(value.agents) || typeof value.version !== 'string' ||
+    value.voice === null || typeof value.voice !== 'object'
+  ) return { ok: false, code: null }
+  const { hear, keep } = value.voice
+  const whole =
+    (hear === null || hear === 'here' || hear === 'openai' || hear === 'groq') &&
+    (keep === undefined || typeof keep === 'boolean') &&
+    (value.link === undefined || value.link === null || typeof value.link === 'string')
+  return whole ? { ok: true, value: value as Settings } : { ok: false, code: null }
+}
+
+export async function devices_read(gone: AbortSignal): Promise<ReadResult<readonly Device[]>> {
+  const result = await read('/api/devices', gone)
+  if (!result.ok) return result
+  const value = result.value as { devices?: unknown } | null
+  return Array.isArray(value?.devices)
+    ? { ok: true, value: value.devices as Device[] }
+    : { ok: false, code: null }
 }
 
 export async function board_prompt_read(
   session: string, gone: AbortSignal,
 ): Promise<string | null> {
   const address = `/api/board/prompt?session=${encodeURIComponent(session)}`
-  const value = (await read(address, gone)) as { text?: unknown } | null
+  const result = await read(address, gone)
+  if (!result.ok) return null
+  const value = result.value as { text?: unknown } | null
   return typeof value?.text === 'string' ? value.text : null
 }
 

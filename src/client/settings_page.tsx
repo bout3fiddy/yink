@@ -42,7 +42,8 @@ type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { 
 const top: View = { at: 'top' }
 
 export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => void }) {
-  const [settings, reload] = use_settings()
+  const [loaded, reload] = use_settings()
+  const settings = loaded.settings
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
   const profile = use_profile_name(mp_on)
@@ -61,7 +62,11 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
   )
 
   if (settings === null) {
-    return turned(<SettingsFrame title="Settings" back="Home" onBack={onHome} />)
+    return turned(
+      <SettingsFrame title="Settings" back="Home" onBack={onHome}>
+        {loaded.failed && <SettingsUnread onRetry={reload} />}
+      </SettingsFrame>,
+    )
   }
 
   const agent = view.at === 'agent' ? settings.agents.find((one) => one.name === view.name) : null
@@ -102,6 +107,19 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
         </div>
       </div>
     </SettingsFrame>,
+  )
+}
+
+function SettingsUnread({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="settings__column" data-alone="true">
+      <p className="settings__refusal">
+        Settings could not be read. Check the computer, then retry.
+      </p>
+      <Button kind="action" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
   )
 }
 
@@ -160,8 +178,13 @@ function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name>
 // The settings as the Mac has them, and a way to read them again after one is changed.
 const settings_poll_ms = 5000
 
-function use_settings(): [Settings | null, () => void] {
-  const [settings, settings_set] = useState<Settings | null>(null)
+type SettingsState = {
+  readonly settings: Settings | null
+  readonly failed: boolean
+}
+
+function use_settings(): [SettingsState, () => void] {
+  const [state, state_set] = useState<SettingsState>({ settings: null, failed: false })
   const [asked, asked_set] = useState(0)
   use_visit((gone) => {
     let phase: 'idle' | 'reading' | 'closed' = 'idle'
@@ -172,7 +195,11 @@ function use_settings(): [Settings | null, () => void] {
       const next = await settings_read(gone)
       if (closed()) return
       phase = 'idle'
-      if (next !== null) settings_set(next)
+      if (next.ok) state_set({ settings: next.value, failed: false })
+      else state_set((now) => {
+        if (now.settings !== null || now.failed) return now
+        return { settings: null, failed: true }
+      })
     }
     void read()
     const timer = window.setInterval(() => void read(), settings_poll_ms)
@@ -181,7 +208,7 @@ function use_settings(): [Settings | null, () => void] {
       window.clearInterval(timer)
     }
   }, [asked])
-  return [settings, useCallback(() => asked_set((count) => count + 1), [])]
+  return [state, useCallback(() => asked_set((count) => count + 1), [])]
 }
 
 // A choice made while a save is in flight owns the next response. The

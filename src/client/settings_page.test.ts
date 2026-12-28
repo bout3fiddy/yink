@@ -152,3 +152,49 @@ test('Settings leaves out Agents when there are none', async () => {
     expect(headings).not.toContain('Agents')
   } finally { await page.finish() }
 })
+
+async function settle() {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+}
+
+test('Settings says it could not be read and retries until it can', async () => {
+  const env = browser_install()
+  const win = globalThis.window as unknown as Record<string, unknown>
+  win.setInterval = setInterval
+  win.clearInterval = clearInterval
+  let answer = () => Response.json({ code: 'storage_failure' }, { status: 503 })
+  const before = globalThis.fetch
+  const resize = globalThis.ResizeObserver
+  globalThis.fetch = (async (input: unknown) => {
+    const url = String(input)
+    if (url.includes('/api/settings')) return answer()
+    if (url.includes('/api/devices')) return Response.json({ code: 'unpaired' }, { status: 403 })
+    if (url.includes('/api/features')) return Response.json({ features: {} })
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const text = () => root_container(root).textContent
+  try {
+    await act(async () => root.render(createElement(SettingsPage, { entry: 0, onHome() {} })))
+    await settle()
+    expect(text()).toContain('could not')
+    expect(text()).toContain('Retry')
+    answer = () => Response.json({ prompt: '', agents: [], version: '2.1.0', voice: null })
+    await press(root, 'Retry')
+    await settle()
+    expect(text()).toContain('could not')
+    answer = () => Response.json({
+      prompt: '', agents: [], voice: { hear: null, keep: false }, link: null, version: '2.1.0',
+    })
+    await press(root, 'Retry')
+    await settle()
+    expect(text()).toContain('System prompt')
+    expect(text()).not.toContain('could not')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    globalThis.ResizeObserver = resize
+    env.restore()
+  }
+})

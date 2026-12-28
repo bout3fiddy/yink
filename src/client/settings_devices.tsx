@@ -27,10 +27,15 @@ import { Button } from './button'
 const kind_icons = { phone: icon_phone, tablet: icon_tablet, computer: icon_computer }
 const devices_poll_ms = 5000
 
+type DevicesState = {
+  readonly devices: readonly Device[] | null
+  readonly failed: boolean
+}
+
 // The paired devices, read again every few seconds, so one just paired appears while the
 // person still holds it. A device with no name of its own is given one first.
-function use_devices(): [readonly Device[] | null, () => void] {
-  const [devices, devices_set] = useState<readonly Device[] | null>(null)
+function use_devices(): [DevicesState, () => void] {
+  const [state, state_set] = useState<DevicesState>({ devices: null, failed: false })
   const [asked, asked_set] = useState(0)
   use_visit((gone) => {
     let phase: 'idle' | 'reading' | 'closed' = 'idle'
@@ -40,13 +45,18 @@ function use_devices(): [readonly Device[] | null, () => void] {
       phase = 'reading'
       let listed = await devices_read(gone)
       if (closed()) return
-      if (listed !== null && (await device_name_own(listed))) {
+      if (listed.ok && (await device_name_own(listed.value))) {
         if (closed()) return
         listed = await devices_read(gone)
       }
       if (closed()) return
       phase = 'idle'
-      if (listed !== null) devices_set(listed)
+      if (listed.ok) state_set({ devices: listed.value, failed: false })
+      else if (listed.code === 'unpaired') state_set({ devices: null, failed: false })
+      else state_set((now) => {
+        if (now.devices !== null || now.failed) return now
+        return { devices: null, failed: true }
+      })
     }
     void read()
     const timer = window.setInterval(() => void read(), devices_poll_ms)
@@ -55,7 +65,7 @@ function use_devices(): [readonly Device[] | null, () => void] {
       window.clearInterval(timer)
     }
   }, [asked])
-  return [devices, useCallback(() => asked_set((count) => count + 1), [])]
+  return [state, useCallback(() => asked_set((count) => count + 1), [])]
 }
 
 const seen_words = (seen_ms: number, now_ms: number) =>
@@ -64,11 +74,24 @@ const seen_words = (seen_ms: number, now_ms: number) =>
 // A page that is no paired device, the Mac's own browser, is told of none and pairs none.
 // Elsewhere the devices fold open as they arrive, moving what stands under them aside.
 export function DevicesSection({ onPair }: { onPair: () => void }) {
-  const [devices, reload] = use_devices()
+  const [state, reload] = use_devices()
+  const { devices, failed } = state
   return (
-    <Fold open={devices !== null}>
-      {devices !== null && <Devices devices={devices} reload={reload} onPair={onPair} />}
-    </Fold>
+    <>
+      <Fold open={devices !== null}>
+        {devices !== null && <Devices devices={devices} reload={reload} onPair={onPair} />}
+      </Fold>
+      {failed && (
+        <Section name="Devices">
+          <p className="settings__refusal">
+            Devices could not be read. Check the computer, then retry.
+          </p>
+          <Button kind="action" onClick={reload}>
+            Retry
+          </Button>
+        </Section>
+      )}
+    </>
   )
 }
 
