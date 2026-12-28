@@ -73,7 +73,8 @@ import { feature_closed } from './http_features'
 import { giphy_sheet } from './http_gifs'
 import { settings_home } from './http_settings'
 import {
-  body_admit, body_discard, body_grant, body_read, body_revoked, json_error, lookup_error,
+  body_admit, body_discard, body_grant, body_read, body_revoked, body_wait, json_error,
+  lookup_error,
 } from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
 import { agent_header_claimed } from './http_todos'
@@ -447,14 +448,16 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
-    return host_read(scoped, member, owner)
+    return host_read(scoped, member, owner, () => !wake?.owns(session, member.id))
   }
 
   await body_discard(request)
   return json_error(404, 'unknown_route', 'No such whiteboard operation.')
 }
 
-function host_read(scoped: ScopedRequest, member: BoardMember, owner: string) {
+async function host_read(
+  scoped: ScopedRequest, member: BoardMember, owner: string, current: () => boolean,
+): Promise<Response> {
   const { action, url, request, registry, session } = scoped
   const lookup = registry.board(session)
 
@@ -474,6 +477,19 @@ function host_read(scoped: ScopedRequest, member: BoardMember, owner: string) {
 
   if (!pictures_deliverable(pictures_level(request.headers), waiting)) {
     return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
+  }
+
+  // A GIF just sent is given with its words, once they are there or were waited for long enough.
+  const words = gif_words.coming(waiting)
+
+  if (words !== null) {
+    await body_wait(request, words)
+    const denied = body_revoked(request)
+    if (denied !== null) return denied
+
+    if (!current()) return json_error(409, 'wake_enabled', 'Disable daemon wake first.')
+
+    return host_read(scoped, member, owner, current)
   }
 
   return poll_route(url, board, owner, registry.managed(session) ? member : undefined)

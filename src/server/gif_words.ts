@@ -97,6 +97,9 @@ export class GifWords {
   // By that picture's sha256, once a message with it was taken.
   private readonly sent = new Map<string, string>()
 
+  // By that sha256 too, while a message with the picture waits for its words.
+  private readonly waited = new Map<string, Promise<void>>()
+
   // One look at a time: the model answers one question at a time anyway.
   private last: Promise<void> = Promise.resolve()
 
@@ -152,10 +155,31 @@ export class GifWords {
     assert(this.sent.size <= kept_max, 'only the newest are kept')
     if (coming.length === 0) return
 
+    const waiting = this.wait(Promise.all(coming), time)
+    for (const { sha256 } of pictures) this.waited.set(sha256, waiting)
+    await waiting
+    for (const { sha256 } of pictures) {
+      if (this.waited.get(sha256) === waiting) this.waited.delete(sha256)
+    }
+  }
+
+  private async wait(coming: Promise<unknown>, time: Time): Promise<void> {
+    assert(gif_words_wait_ms > 0, 'a wait ends')
     const tired = Promise.withResolvers<void>()
     const timer = time.timeout_set(() => tired.resolve(), gif_words_wait_ms, true)
-    await Promise.race([Promise.all(coming), tired.promise])
+    await Promise.race([coming, tired.promise])
     time.timeout_clear(timer)
+    assert(this.kept.size <= kept_max, 'only the newest are kept')
+  }
+
+  // Ends when no request of these still waits for words, as each does for a little while. Null
+  // when none waits now: whoever would be given them is given them at once.
+  coming(events: readonly Pick<BoardEvent, 'crop' | 'crops'>[]): Promise<void> | null {
+    const waits = events.flatMap((event) =>
+      event_pictures(event).flatMap(({ sha256 }) => this.waited.get(sha256) ?? []))
+    assert(waits.length <= events.length * pictures_count_max, 'a picture waits once')
+    assert(waits.length === 0 || this.waited.size > 0, 'only what waits is waited for')
+    return waits.length === 0 ? null : Promise.all(waits).then(() => {})
   }
 
   // What is known now of the GIFs a request carries, or undefined when nothing is.

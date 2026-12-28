@@ -47,12 +47,17 @@ test('a message goes without words that take long, and has them if handed over l
   const words = new GifWords(() => look.promise)
   words.ask(one.name, { title: 'Yes' }, frames)
   let gone = false
+  expect(words.coming([{ crop: one.ref }])).toBeNull()
   const taken = words.taken([one], time).then(() => { gone = true })
+  // Whoever would be given it meanwhile waits as long, and is told of no other message.
+  expect(words.coming([{ crop: one.ref }])).not.toBeNull()
+  expect(words.coming([{ crop: two.ref }, {}])).toBeNull()
   await time.advance(gif_words_wait_ms - 1)
   await settled()
   expect(gone).toBe(false)
   await time.advance(1)
   await taken
+  expect(words.coming([{ crop: one.ref }])).toBeNull()
   expect(words.told({ crop: one.ref })).toEqual([{ picture: 1, title: 'Yes' }])
   look.resolve(sight('A man nods.'))
   await settled()

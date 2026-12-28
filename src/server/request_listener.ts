@@ -109,9 +109,14 @@ export class RequestListener {
 
       const claim = this.registry.managed(this.session) ? this.member : undefined
 
-      if (!pictures_deliverable(this.pictures, room.board.events.eligible(claim?.id, true))) {
-        return this.stop(peer, 1002)
-      }
+      const eligible = room.board.events.eligible(claim?.id, true)
+
+      if (!pictures_deliverable(this.pictures, eligible)) return this.stop(peer, 1002)
+
+      // One whose GIF is still being put in words is told of once it is, or was long enough.
+      const next = eligible.find((event) => !this.seen.has(event.id))
+
+      if (next && gif_words.coming([next])) return
 
       const sent = room.board.events.stream_send(this.seen, claim, (event) => {
         assert(!this.seen.has(event.id), 'a live connection never repeats a request')
