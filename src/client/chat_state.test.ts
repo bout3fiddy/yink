@@ -575,3 +575,64 @@ test('a kept chat shows no question in a chat left out of the panel', async () =
   expect(shown.map((e) => e.type)).toEqual(['asked'])
   expect(lane_entries(shown, 'Builder', reads_none)).toHaveLength(1)
 })
+
+test('a confirmed aside reply keeps words typed while it was uncertain', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd'
+  const env = draft_browser_install()
+  const fetch_before = globalThis.fetch
+  let events = 0
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/status')) {
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) {
+      return Response.json({
+        protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+        items: [], messages: [], asked: [], listening: [], crew: ['Agent'],
+        members: [{ id: 'm-0000000000000001-1', label: 'Agent' }],
+      })
+    }
+    if (url.includes('event/v2')) {
+      events += 1
+      if (events === 1) return Response.json({ message: 'Connection lost' }, { status: 500 })
+      const send = JSON.parse(String(init?.body))
+      return Response.json({ ...send, id: 'event-1', sketch_hash: 'abc', state: 'queued',
+        created_at_ms: 1 })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  const reply = 'Ship it? Yes'
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await act(async () => Bun.sleep(20))
+    let kind = ''
+    await act(async () => { kind = (await board!.composer.say('Ship it?', 'Yes')).kind })
+    expect(kind).toBe('waiting')
+    const slot = slot_get(session, undefined)
+    await act(async () => { board!.composer.change(reply) })
+    expect(slot.view.draft.text).toBe(reply)
+    await act(async () => { board!.composer.retry() })
+    for (let turn = 0; turn < 200 && slot.view.draft.pending !== null; turn += 1)
+      await act(async () => Bun.sleep(2))
+    expect(slot.view.draft.pending).toBeNull()
+    expect(slot.view.draft.text).toBe(reply)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    slot_release(slot_get(session, undefined))
+    env.restore()
+  }
+})

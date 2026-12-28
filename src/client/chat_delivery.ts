@@ -110,6 +110,8 @@ export type Draft = {
   // The pending request was made beside the field, which keeps its own words and attachment.
   aside?: true
 
+  yes_field?: string | null
+
   // The chat the message is written in, by its id, on a board with several: each chat keeps its
   // own message and its own request (`draft_chat_load`). None for a board's one chat.
   chat?: string
@@ -261,6 +263,31 @@ export function draft_written(draft: Draft): boolean {
   return text !== '' || !!selection || !!crop || !!voice || !!video
 }
 
+export function draft_yes_kept(draft: Draft): Draft {
+  const words = draft.yes_field
+  if (words === null) return draft
+  if (words === undefined || draft_yes_valid(draft.text, words)) return draft
+  const { yes_field: _, ...rest } = draft
+  return rest
+}
+
+export function words_subsequence(text: string, words: string): boolean {
+  let at = 0
+  for (let index = 0; index < text.length && at < words.length; index += 1) {
+    if (text[index] === words[at]) at += 1
+  }
+  return at === words.length
+}
+
+function draft_yes_valid(text: string, words: unknown): words is string {
+  return (
+    typeof words === 'string' &&
+    words !== '' &&
+    request_text_valid(words) &&
+    words_subsequence(text, words)
+  )
+}
+
 // A video that has arrived, put in the message it was chosen for: in place of shapes, beside
 // anything else. A message whose words are being sent from the field takes none.
 export function draft_filmed(draft: Draft, video: VideoRef | undefined): Draft | null {
@@ -331,7 +358,10 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
 }
 
 // A selection's preview, and the chat the message is written in.
-function draft_marks(draft: Partial<Draft>): Pick<Draft, 'preview' | 'chat'> {
+function draft_marks(
+  draft: Partial<Draft>,
+  text: string,
+): Pick<Draft, 'preview' | 'chat' | 'yes_field'> {
   const { preview, chat } = draft
 
   if (preview !== undefined && (!draft.selection || !preview_valid(preview))) {
@@ -342,7 +372,13 @@ function draft_marks(draft: Partial<Draft>): Pick<Draft, 'preview' | 'chat'> {
     throw Error('Cannot read this board’s draft.')
   }
 
-  return { preview, chat }
+  const yes_field =
+    draft.yes_field === null
+      ? null
+      : draft_yes_valid(text, draft.yes_field)
+        ? draft.yes_field
+        : undefined
+  return { preview, chat, yes_field }
 }
 
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
@@ -375,7 +411,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   const { crop, crops, voice, video } = draft
   draft_carried(draft, session, selection !== undefined || include_sketch)
 
-  const { preview, chat } = draft_marks(draft)
+  const { preview, chat, yes_field } = draft_marks(draft, text)
 
   const fields = {
     text,
@@ -388,6 +424,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     ...(preview && { preview }),
     ...(selection && { selection }),
     ...(chat !== undefined && { chat }),
+    ...(yes_field !== undefined && { yes_field }),
   }
   const pending = draft.pending ?? null
 

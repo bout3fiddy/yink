@@ -13,6 +13,7 @@ import {
   draft_chat_load,
   draft_chat_save,
   draft_empty,
+  draft_yes_kept,
   draft_key,
   draft_length_max,
   draft_load,
@@ -313,7 +314,7 @@ export function slot_keep(
   follow = true,
 ): void {
   const before = slot.view.draft.text
-  const kept = slot.chat === undefined ? draft : { ...draft, chat: slot.chat }
+  const kept = draft_yes_kept(slot.chat === undefined ? draft : { ...draft, chat: slot.chat })
   const saved = save_for_visit(slot, kept)
   slot_set(slot, { ...also, draft: kept, stored: saved === 'saved' })
   if (follow && kept.text !== before) {
@@ -570,5 +571,8 @@ export function request_returned(field: Draft, request: Send, words: string): Dr
   const between = words === '' || field.text === '' ? '' : '\n\n'
   const text = `${words}${between}${field.text}`
   assert(text.length <= draft_length_max, 'handed-back words fit the draft')
-  return { ...draft_empty, ...chat, text, selection, preview, crop, crops, voice, video }
+  const returned = { ...draft_empty, ...chat, text, selection, preview, crop, crops, voice, video }
+  if (field.yes_field === null) return { ...returned, yes_field: null }
+  if (field.yes_field === undefined) return returned
+  return draft_yes_kept({ ...returned, yes_field: field.yes_field })
 }
