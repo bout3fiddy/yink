@@ -110,6 +110,23 @@ function page_reload(): void {
   window.location.reload()
 }
 
+let free_waiting = false
+
+// Loads the newer build once the page holds nothing the computer has not got.
+export function reload_when_free(): void {
+  if (free_waiting) return
+  const check = (): void => {
+    if (page_held()) {
+      window.setTimeout(check, held_look_ms)
+      return
+    }
+    free_waiting = false
+    page_reload()
+  }
+  free_waiting = true
+  check()
+}
+
 // Pressed, only what would be lost is waited for: words half typed are kept by their field.
 function saved_then_reload(page: Stand): void {
   if (page_held()) {

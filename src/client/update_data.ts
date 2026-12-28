@@ -6,6 +6,7 @@ import { createContext, useCallback, useRef, useState } from 'react'
 import { use_visit, use_visible_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
+import { reload_when_free } from './kept_page'
 import { signal_within } from './signal_within'
 
 export type UpdateState = 'idle' | 'updating' | 'done' | 'failed'
@@ -119,7 +120,7 @@ export function use_update() {
         if (run.aborted) return
         if (read && read.version !== before) {
           phase = 'reloading'
-          window.location.reload()
+          reload_when_free()
           return
         }
         phase = 'waiting'

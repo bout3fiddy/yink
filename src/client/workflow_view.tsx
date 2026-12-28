@@ -30,6 +30,7 @@ import { StepWords } from './chat_inline'
 import { DayBars } from './home_work'
 import { use_turn } from './motion'
 import { use_update_offered } from './newer_page'
+import { reload_when_free } from './kept_page'
 import {
   count_said,
   run_open,
@@ -164,7 +165,7 @@ function PageBehind() {
   return (
     <p className="page-behind" role="status">
       Yink has a newer version
-      <Button kind="action" onClick={() => window.location.reload()}>
+      <Button kind="action" onClick={reload_when_free}>
         Reload
       </Button>
     </p>
