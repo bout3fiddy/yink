@@ -25,6 +25,7 @@ Init == /\ clock = 0 /\ due = 0 /\ decided = <<>> /\ passed = <<>> /\ pending = 
 Tick == /\ clock < Last /\ clock' = clock + 1
         /\ UNCHANGED <<due, decided, passed, pending, on, switches, done>>
 \* SkipMissed: a due time found already past on restart is passed over.
+\* CatchUp: every time missed is taken in turn, one after the other.
 Fire == /\ (on \/ IgnoreOff) /\ ~pending /\ clock >= due
         /\ LET runs == (Within(due, clock) \/ IgnoreWindow)
                       /\ (~done \/ IgnoreDone) /\ Len(decided) < RunsMax
@@ -36,7 +37,7 @@ Fire == /\ (on \/ IgnoreOff) /\ ~pending /\ clock >= due
                                                 full |-> Len(decided) >= RunsMax,
                                                 done |-> done])
         /\ IF SplitDue THEN pending' = TRUE /\ UNCHANGED due
-           ELSE due' = (IF CatchUp THEN due + Period ELSE After(clock)) /\ UNCHANGED pending
+           ELSE due' = (IF CatchUp THEN After(due) ELSE After(clock)) /\ UNCHANGED pending
         /\ UNCHANGED <<clock, on, switches, done>>
 \* SplitDue only: the due time is written after the run, and a crash between
 \* the two writes loses it.
