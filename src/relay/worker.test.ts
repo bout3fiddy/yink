@@ -262,3 +262,83 @@ test('a woken Door deletes a legacy device roster and keeps origin and direct', 
     globalThis.WebSocketRequestResponsePair = old_pair
   }
 })
+
+function direct_door(values: Map<string, unknown>, fail: { once: boolean }) {
+  let ready: Promise<unknown> | undefined
+  const sockets: WebSocket[] = []
+  const tags = new WeakMap<WebSocket, string>()
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => {
+        if (key === 'direct' && fail.once) {
+          fail.once = false
+          throw new Error('storage write failed')
+        }
+        values.set(key, value)
+      },
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket(ws: WebSocket, names?: string[]) {
+      tags.set(ws, names?.[0] ?? '')
+      sockets.push(ws)
+    },
+    getWebSockets: (tag?: string) => sockets.filter((ws) => !tag || tags.get(ws) === tag),
+    getTags: (ws: WebSocket) => [tags.get(ws) ?? ''],
+  } as unknown as DurableObjectState
+  const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+  return {
+    door,
+    ready,
+    mac: async () => {
+      await door.fetch(
+        new Request('https://handshake.internal/mac', {
+          headers: { upgrade: 'websocket', 'x-relay-origin': origin },
+        }),
+      )
+      return sockets.filter((ws) => tags.get(ws) === 'mac').at(-1)!
+    },
+  }
+}
+
+test('a failed direct write is retried so a woken Door refuses board traffic', async () => {
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = stub_socket(null)
+    1 = stub_socket(null)
+  }
+  try {
+    const values = new Map<string, unknown>([['origin', origin]])
+    const fail = { once: true }
+    const direct = frame_encode({
+      type: frame.app, id: 0, app: 'b'.repeat(64), generation: null, direct: true,
+    })
+    const first = direct_door(values, fail)
+    await first.ready
+    const a = await first.mac()
+    await first.door
+      .webSocketMessage(a, direct.slice().buffer as ArrayBuffer)
+      .catch(() => undefined)
+    const b = await first.mac()
+    await first.door.webSocketMessage(b, direct.slice().buffer as ArrayBuffer)
+    fail.once = false
+    const second = direct_door(values, fail)
+    await second.ready
+    const mac = (await second.mac()) as unknown as ReturnType<typeof stub_socket>
+    const visit = second.door.fetch(
+      new Request(`${origin}/api/status?session=0123456789abcdef`, {
+        headers: { 'x-relay-origin': origin },
+      }),
+    )
+    expect(mac.sent.length).toBe(0)
+    expect((await visit).status).toBe(404)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})

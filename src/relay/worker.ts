@@ -108,6 +108,7 @@ export class Door {
   private core: HandshakeCore | null = null
   private origin: string | null = null
   private direct_seen = false
+  private direct_kept = false
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
 
@@ -121,11 +122,13 @@ export class Door {
     // server restores its sockets and advances its stream-id epoch without any device list.
     void ctx.blockConcurrencyWhile(async () => {
       const origin = await ctx.storage.get<string>('origin')
-      this.direct_seen = (await ctx.storage.get<boolean>('direct')) === true
+      this.direct_kept = (await ctx.storage.get<boolean>('direct')) === true
+      this.direct_seen = this.direct_kept
       this.origin = origin ?? null
       await ctx.storage.delete?.('keys')
       await ctx.storage.delete?.('keys_recovered')
       if (origin !== undefined) this.core_make(origin)
+      await this.direct_save()
     })
   }
 
@@ -167,7 +170,9 @@ export class Door {
         this.origin = origin
         await this.ctx.storage.put('origin', origin)
       }
-      return this.mac_came(this.core_make(origin))
+      const response = this.mac_came(this.core_make(origin))
+      await this.direct_save()
+      return response
     }
 
     if (this.core === null) return refusal(nothing_here)
@@ -288,9 +293,8 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
-      const kept = this.direct_seen
       this.act(core.from_mac(message))
-      if (!kept && this.direct_seen) await this.ctx.storage.put('direct', true)
+      await this.direct_save()
       return
     }
 
@@ -321,7 +325,18 @@ export class Door {
   private async core_ready(): Promise<HandshakeCore | null> {
     if (this.core !== null) return this.core
     const origin = await this.ctx.storage.get<string>('origin')
-    return origin === undefined ? null : this.core_make(origin)
+    if (origin === undefined) return null
+    const core = this.core_make(origin)
+    await this.direct_save()
+    return core
+  }
+
+  private async direct_save(): Promise<void> {
+    if (!this.direct_seen || this.direct_kept) return
+    try {
+      await this.ctx.storage.put('direct', true)
+      this.direct_kept = true
+    } catch {}
   }
 
   private act(actions: HandshakeAction[]): void {
