@@ -226,3 +226,39 @@ test('a Mac reconnecting after an old-attachment close starts clean at epoch 0',
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws_pair
   }
 })
+
+test('a woken Door deletes a legacy device roster and keeps origin and direct', async () => {
+  const values = new Map<string, unknown>([
+    ['origin', origin],
+    ['direct', true],
+    ['keys', { devices: [token], codes: [] }],
+    ['keys_recovered', { devices: ['c'.repeat(64)], codes: [] }],
+  ])
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+      delete: async (key: string) => void values.delete(key),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    getWebSockets: () => [],
+    getTags: () => [],
+  } as unknown as DurableObjectState
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  try {
+    const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+    await ready
+    expect(door).toBeDefined()
+    expect(values.get('keys')).toBeUndefined()
+    expect(values.get('keys_recovered')).toBeUndefined()
+    expect(values.get('origin')).toBe(origin)
+    expect(values.get('direct')).toBe(true)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+  }
+})

@@ -123,6 +123,8 @@ export class Door {
       const origin = await ctx.storage.get<string>('origin')
       this.direct_seen = (await ctx.storage.get<boolean>('direct')) === true
       this.origin = origin ?? null
+      await ctx.storage.delete?.('keys')
+      await ctx.storage.delete?.('keys_recovered')
       if (origin !== undefined) this.core_make(origin)
     })
   }
@@ -498,6 +500,7 @@ declare global {
     storage: {
       get<T>(key: string): Promise<T | undefined>
       put(key: string, value: unknown): Promise<void>
+      delete?(key: string): Promise<void>
     }
     blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T>
     acceptWebSocket(ws: WebSocket, tags?: string[]): void
