@@ -9,18 +9,19 @@ type Save = { phase: 'ready' | 'saving' } | { phase: 'refused'; message: string 
 
 type Going = { key: string | undefined; then?: () => void }
 
-type Next = Going & { write: () => Promise<Written> }
+type Next = Going & { slot: string | undefined; write: () => Promise<Written> }
 
 // `key` names what is being changed: another, and what was said of the last goes.
 export function use_one_write(key?: string) {
   const [save, set] = useState<Save>({ phase: 'ready' })
   const pending = useRef<Promise<Written> | null>(null)
   const going = useRef<Going | null>(null)
-  const next = useRef<Next | null>(null)
+  const next = useRef<Next[]>([])
   const live = useRef(key)
   const gone = useRef(false)
   live.current = key
   useEffect(() => {
+    next.current = []
     if (pending.current === null) set({ phase: 'ready' })
   }, [key])
   useEffect(() => {
@@ -39,9 +40,8 @@ export function use_one_write(key?: string) {
 
       pending.current = null
       const said = going.current
-      const after = next.current
+      const after = next.current.shift() ?? null
       going.current = null
-      next.current = null
       if (after !== null) return start(after)
       if (gone.current) return
       if (said === null || said.key !== live.current) return set({ phase: 'ready' })
@@ -51,12 +51,17 @@ export function use_one_write(key?: string) {
       said.then?.()
     })
   }
-  const run = (write: () => Promise<Written>, then?: () => void) => {
+  const run = (
+    write: () => Promise<Written>,
+    then?: () => void,
+    slot: string | undefined = key,
+  ) => {
+    const entry = { key, slot, write, then }
     if (pending.current) {
-      next.current = { key, write, then }
+      next.current = [...next.current.filter((one) => one.slot !== slot), entry]
       return
     }
-    start({ key, write, then })
+    start(entry)
   }
   const error = save.phase === 'refused' ? save.message : null
   return { busy: save.phase === 'saving', error, run }

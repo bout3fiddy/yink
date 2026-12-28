@@ -167,9 +167,9 @@ export function ModelChoice({ workflow, sheet }: Props) {
   const names = offered(thinkers)
   const kept = thinking_of(workflow, thinkers)
   const chosen = (thinking: WorkflowThinking) =>
-    save.run(() => workflow_thinking(workflow.id, thinking))
+    save.run(() => workflow_thinking(workflow.id, thinking), undefined, 'primary')
   const chosen_fallback = (next: WorkflowThinking | null) =>
-    save.run(() => workflow_fallback(workflow.id, next))
+    save.run(() => workflow_fallback(workflow.id, next), undefined, 'fallback')
   return (
     <BottomSheet name="model" {...sheet} title="Model">
       {thinkers === null ? (
