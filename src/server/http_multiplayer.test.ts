@@ -209,3 +209,52 @@ test('non-string chat texts are refused without posting', async () => {
   expect(posted?.status).toBe(200)
   expect(lookup.board.multiplayer.list_messages().map((m) => m.text)).toEqual(['hello'])
 })
+
+test('a slow people-chat post does not overwrite a reopened board', async () => {
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { board_idle_close_ms } = await import('./board_registry')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const local = BoardRegistry.open(env)
+  let id = ''
+  try {
+    const created = local.create('Chat board')
+    if (created.kind !== 'created') throw new Error('board create failed')
+    id = created.session.id
+    const before = local.board(id)
+    if (before.kind !== 'board') throw new Error('board open failed')
+    const url = new URL(`http://board.test/api/multiplayer/chat?session=${id}`)
+    const body = '{"text":"first"}'
+    const request = new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+      body,
+    })
+    const ctx: MultiplayerContext = {
+      registry: local,
+      home: null,
+      owner: true,
+      guest: null,
+      secure: false,
+      pairing: pairing_create('127.0.0.1', 5173),
+    }
+    const pending = multiplayer_route(request, url, ctx)
+    time.advance(board_idle_close_ms)
+    expect(local.boards_close_idle()).toEqual([])
+    const reopened = local.board(id)
+    if (reopened.kind !== 'board') throw new Error('board reopen failed')
+    expect(reopened.board).not.toBe(before.board)
+    expect(reopened.board.multiplayer.post_message('owner', null, 'Owner', 'second')).not.toBeNull()
+    await pending
+  } finally {
+    local.destroy()
+  }
+  const again = BoardRegistry.open(env)
+  try {
+    const after = again.board(id)
+    if (after.kind !== 'board') throw new Error('board reread failed')
+    expect(after.board.multiplayer.list_messages().map((one) => one.text)).toContain('second')
+  } finally {
+    again.destroy()
+  }
+})

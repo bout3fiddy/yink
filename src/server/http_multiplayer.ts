@@ -323,11 +323,11 @@ async function people_chat_route(
   ctx: MultiplayerContext,
 ): Promise<Response> {
   assert(ctx.owner || ctx.guest !== null, 'people chat requires owner or guest')
-  const lookup = ctx.registry.board(session)
-  if (lookup.kind !== 'board') return lookup_error(lookup)
-  const board = lookup.board
 
   if (request.method === 'GET') {
+    const lookup = ctx.registry.board(session)
+    if (lookup.kind !== 'board') return lookup_error(lookup)
+    const board = lookup.board
     const messages = board.multiplayer.list_messages(ctx.guest?.admitted_order)
     const drafts = board.multiplayer.list_drafts(ctx.guest?.id ?? null)
     const owner_name = profile_name_read(ctx.home, ctx.home_file) || 'Host'
@@ -365,6 +365,9 @@ async function people_chat_route(
   const body = await body_read(request, small_body_bytes_max)
   if (!body.ok) return body.response
 
+  const lookup = ctx.registry.board(session)
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+  const board = lookup.board
   const text = (body.value as { text?: unknown } | null)?.text
   const kind = ctx.guest !== null ? 'guest' : 'owner'
   const author_id = ctx.guest?.id ?? null
