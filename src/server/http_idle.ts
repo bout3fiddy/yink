@@ -67,6 +67,7 @@ export function idle_verdict(
   const track_reads = follow.version > 0
   const all: AgentActivity[] = []
   const sessions = registry.list()
+  const now_elapsed_ms = registry.clock().elapsed_ms()
   assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
 
   for (const listed of sessions) {
@@ -77,10 +78,15 @@ export function idle_verdict(
 
     const board = registry.board_open(listed.id)
     const viewers = board?.viewers_count() ?? 0
-    const { events, messages } = registry.events_read(listed.id)?.chat() ?? {
+    const { events: raw, messages } = registry.events_read(listed.id)?.chat() ?? {
       events: [],
       messages: [],
     }
+    const events = raw.map((event) => {
+      if (event.answer_seq === undefined) return event
+      const elapsed = registry.answer_elapsed_ms(listed.id, event.id, event.answer_seq)
+      return elapsed === null ? event : { ...event, answered_elapsed_ms: elapsed }
+    })
     const reads = track_reads ? follow.reads[listed.id] : undefined
 
     for (const member of active) {
@@ -97,6 +103,7 @@ export function idle_verdict(
           events,
           messages,
           read_seq,
+          now_elapsed_ms,
         }),
       )
     }

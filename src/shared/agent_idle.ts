@@ -45,6 +45,7 @@ export type AgentActivity = {
   readonly busy: boolean
   readonly unread: boolean
   readonly unread_at_ms: number
+  readonly unread_age_ms?: number
 }
 
 // What the server tells one agent about its standing across all boards.
@@ -53,6 +54,7 @@ export type IdleVerdict = {
   readonly busy: boolean
   readonly unread: boolean
   readonly unread_at_ms: number
+  readonly unread_age_ms?: number
   readonly last_active_ms: number
   readonly rank: number
   readonly total: number
@@ -64,6 +66,7 @@ export type IdleEvent = {
   readonly state: string
   readonly created_at_ms: number
   readonly answered_at_ms?: number | null
+  readonly answered_elapsed_ms?: number
   readonly answer_seq?: number
   readonly unpolled?: boolean
   readonly claim?: { readonly id: string; readonly label?: string; readonly chat?: string }
@@ -85,17 +88,23 @@ export function agent_activity(input: {
   readonly events: readonly IdleEvent[]
   readonly messages: readonly IdleMessage[]
   readonly read_seq: number | null
+  readonly now_elapsed_ms?: number
 }): AgentActivity {
   assert(board_id_pattern.test(input.board), 'activity belongs to one board')
   assert(member_id_valid(input.member.id), 'activity belongs to one member')
   assert(Number.isSafeInteger(input.joined_ms) && input.joined_ms >= 0, 'join time is valid')
   assert(Number.isSafeInteger(input.viewers) && input.viewers >= 0, 'viewer count is valid')
+  assert(
+    input.now_elapsed_ms === undefined || Number.isSafeInteger(input.now_elapsed_ms),
+    'elapsed reading is valid',
+  )
 
   const lane = member_chat(input.member)
   let last_active_ms = input.joined_ms
   let busy = false
   let unread_seq = 0
   let unread_at_ms = 0
+  let unread_elapsed_ms: number | undefined
 
   for (const event of input.events) {
     const holder = event.unpolled ? null : (event.claim?.id ?? 'initial')
@@ -113,6 +122,7 @@ export function agent_activity(input: {
     if (event_lane === lane && event.answer_seq !== undefined && event.answer_seq > unread_seq) {
       unread_seq = event.answer_seq
       unread_at_ms = event.answered_at_ms ?? event.created_at_ms
+      unread_elapsed_ms = event.answered_elapsed_ms
     }
   }
 
@@ -123,6 +133,10 @@ export function agent_activity(input: {
   }
 
   const unread = input.read_seq !== null && unread_seq > input.read_seq
+  const unread_age_ms =
+    unread && input.now_elapsed_ms !== undefined && unread_elapsed_ms !== undefined
+      ? Math.max(0, input.now_elapsed_ms - unread_elapsed_ms)
+      : undefined
   return {
     board: input.board,
     member: input.member.id,
@@ -131,6 +145,7 @@ export function agent_activity(input: {
     busy,
     unread,
     unread_at_ms: unread ? unread_at_ms : 0,
+    ...(unread_age_ms !== undefined && { unread_age_ms }),
   }
 }
 
@@ -164,6 +179,7 @@ export function idle_verdict_for(
     busy: found.busy,
     unread: found.unread,
     unread_at_ms: found.unread_at_ms,
+    ...(found.unread_age_ms !== undefined && { unread_age_ms: found.unread_age_ms }),
     last_active_ms: found.last_active_ms,
     rank,
     total: ordered.length,
@@ -182,6 +198,8 @@ export function idle_verdict_valid(value: unknown): value is IdleVerdict {
     typeof v.unread === 'boolean' &&
     Number.isSafeInteger(v.unread_at_ms) &&
     v.unread_at_ms! >= 0 &&
+    (v.unread_age_ms === undefined ||
+      (Number.isSafeInteger(v.unread_age_ms) && v.unread_age_ms! >= 0)) &&
     Number.isSafeInteger(v.last_active_ms) &&
     v.last_active_ms! >= 0 &&
     Number.isSafeInteger(v.rank) &&
@@ -220,10 +238,10 @@ export function idle_decide(
 
   if (verdict.board_open || verdict.busy) return 'keep'
 
-  const unread_age_ms =
-    verdict.unread && verdict.unread_at_ms > 0
-      ? Math.max(0, state.now_ms - verdict.unread_at_ms)
-      : 0
+  const wall_age_ms = verdict.unread_at_ms > 0
+    ? Math.max(0, state.now_ms - verdict.unread_at_ms)
+    : 0
+  const unread_age_ms = !verdict.unread ? 0 : verdict.unread_age_ms ?? wall_age_ms
   const unread_blocks_retire = verdict.unread && unread_age_ms < policy.unread_stale_ms
 
   if (state.idle_ms >= policy.retire_idle_ms && !verdict.kept && !unread_blocks_retire) {

@@ -70,10 +70,12 @@ import { envelope_decode, envelope_encode, StorageError, type Disk } from './sto
 import '../shared/card_geo' // the card is a geo value every schema here reads
 
 export { StorageError } from './storage'
+export type AnswerElapsed = { readonly seq: number; readonly elapsed_ms: number }
 export type BoardEnvironment = {
   readonly time: Time
   readonly disk: Disk
   readonly session?: string
+  readonly answers_elapsed?: Map<string, Map<string, AnswerElapsed>>
 }
 export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
@@ -992,15 +994,29 @@ export class Board {
   ) {
     assert(!this.closed, 'board is open')
     const revision = this.native.revision
+    const prior = this.events.chat().events.find((event) => event.id === id)
+    const now_ms = this.environment.time.now_ms()
+    const elapsed_ms = this.environment.time.elapsed_ms()
     const answered = {
       turn,
       rebind,
       revision,
-      now_ms: this.environment.time.now_ms(),
+      now_ms,
       page: (event: BoardEvent) => this.native.answer_page(event, revision),
     }
     const result = this.events.ack(id, state, message, answered, member, draft, heard, said)
     assert(typeof result === 'string' || result.id === id, 'an acknowledgement names its event')
+    const answers = this.environment.answers_elapsed?.get(this.session)
+    if (
+      answers !== undefined &&
+      typeof result !== 'string' &&
+      result.answer_seq !== undefined &&
+      prior?.answer_seq !== result.answer_seq
+    ) {
+      const live = new Set(this.events.chat().events.map((event) => event.id))
+      for (const id of [...answers.keys()]) if (!live.has(id)) answers.delete(id)
+      answers.set(result.id, { seq: result.answer_seq, elapsed_ms })
+    }
     return result
   }
 

@@ -181,3 +181,41 @@ describe('idle_decide', () => {
     expect(idle_verdict_valid(base_verdict())).toBe(true)
   })
 })
+
+test('unread answer age runs on elapsed time, not a wall-clock step', () => {
+  const now_ms = 10_000_000_000
+  const verdict: IdleVerdict = {
+    board_open: false,
+    busy: false,
+    unread: true,
+    unread_at_ms: now_ms - 8 * 24 * 60 * 60_000,
+    unread_age_ms: 1000,
+    last_active_ms: 1000,
+    rank: 6,
+    total: 6,
+    warm: false,
+    kept: false,
+  }
+  const state = {
+    now_ms,
+    idle_ms: idle_policy_default.retire_idle_ms + 1000,
+    local_busy: false,
+    live_jobs: false,
+    has_thinker: false,
+    can_resume: true,
+    verdict,
+  }
+  expect(idle_decide(state)).toBe('keep')
+  expect(
+    idle_decide({
+      ...state,
+      verdict: { ...verdict, unread_age_ms: idle_policy_default.unread_stale_ms },
+    }),
+  ).toBe('retire')
+  expect(
+    idle_decide({
+      ...state,
+      verdict: { ...verdict, unread_age_ms: idle_policy_default.unread_stale_ms - 1 },
+    }),
+  ).toBe('keep')
+})

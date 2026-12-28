@@ -75,7 +75,7 @@ import {
 } from '../shared/agent_helpers'
 import { grant_open, type Grant } from './grant'
 import type { Time } from '../shared/time'
-import { Board } from './board'
+import { Board, type AnswerElapsed } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
 import { summaries_read, summaries_write } from './summaries_store'
 import { FollowStore } from './follow_store'
@@ -282,6 +282,9 @@ export class BoardRegistry {
   }
 
   private readonly agent_grants = new Map<string, Grant>()
+  private readonly answers_elapsed_ms = new Map<string, Map<string, AnswerElapsed>>()
+  private readonly anchor_wall_ms: number
+  private readonly anchor_elapsed_ms: number
 
   // A membership lasts across listener reconnects, up to removal or a binding handoff.
   agent_grant(board: string, member: string): Grant {
@@ -424,7 +427,40 @@ export class BoardRegistry {
       this.find(board) !== null,
     ),
     readonly stream = new BoardStream(environment.disk),
-  ) {}
+  ) {
+    this.anchor_wall_ms = environment.time.now_ms()
+    this.anchor_elapsed_ms = environment.time.elapsed_ms()
+  }
+
+  private seed_answers(session: string, events: readonly BoardEvent[]): void {
+    assert(board_id_pattern.test(session), 'answers belong to a named board')
+    assert(events.length <= events_count_max, 'a journal is bounded')
+    let answers = this.answers_elapsed_ms.get(session)
+    if (answers === undefined) {
+      answers = new Map()
+      this.answers_elapsed_ms.set(session, answers)
+    }
+    for (const event of events) {
+      if (event.answer_seq === undefined) continue
+      if (answers.get(event.id)?.seq === event.answer_seq) continue
+      const wall_ms = event.answered_at_ms ?? event.created_at_ms
+      assert(Number.isSafeInteger(wall_ms), 'an answer carries its wall date')
+      if (wall_ms > this.anchor_wall_ms) continue
+      answers.set(event.id, {
+        seq: event.answer_seq,
+        elapsed_ms: this.anchor_elapsed_ms + wall_ms - this.anchor_wall_ms,
+      })
+    }
+    const live = new Set(events.map((event) => event.id))
+    for (const id of [...answers.keys()]) if (!live.has(id)) answers.delete(id)
+  }
+
+  answer_elapsed_ms(session: string, event_id: string, answer_seq: number): number | null {
+    assert(board_id_pattern.test(session), 'an answer belongs to a named board')
+    assert(Number.isSafeInteger(answer_seq), 'an answer has a sequence')
+    const found = this.answers_elapsed_ms.get(session)?.get(event_id)
+    return found !== undefined && found.seq === answer_seq ? found.elapsed_ms : null
+  }
 
   // Behind the flag `workflows` (workflow_host.ts): nothing of them is read or written until
   // they are opened, and nothing starts while `workflows_on` says the flag is off.
@@ -600,7 +636,13 @@ export class BoardRegistry {
     registry.environment.disk_unlisted_remove?.(registry.ids())
 
     if (registry.find(board_default_id) !== null) {
-      const board = Board.open({ time: environment.time, disk: environment.disk })
+      const board = Board.open({
+        time: environment.time,
+        disk: environment.disk,
+        session: board_default_id,
+        answers_elapsed: registry.answers_elapsed_ms,
+      })
+      registry.seed_answers(board_default_id, board.events.chat().events)
       registry.boards.set(board_default_id, board)
       registry.board_observed(board_default_id, board)
     }
@@ -1411,6 +1453,7 @@ export class BoardRegistry {
     this.listener_activity.delete(id)
     this.boards.delete(id)
     this.used_ms.delete(id)
+    this.answers_elapsed_ms.delete(id)
     this.summary_forget(id)
     board?.destroy()
     this.removed_cb?.(id)
@@ -1462,13 +1505,22 @@ export class BoardRegistry {
 
       const disk = this.environment.disk_board(id)
       const cut = this.terms.get(id)?.cut
-      board = Board.open({ time: this.environment.time, disk, session: id }, cut)
+      board = Board.open(
+        {
+          time: this.environment.time,
+          disk,
+          session: id,
+          answers_elapsed: this.answers_elapsed_ms,
+        },
+        cut,
+      )
     } catch (error) {
       if (!(error instanceof StorageError)) throw error
 
       return { kind: 'damaged', message: error.message }
     }
 
+    this.seed_answers(id, board.events.chat().events)
     this.boards.set(id, board)
     this.used_ms.set(id, this.clock().elapsed_ms())
     this.summary_forget(id)
@@ -1632,7 +1684,10 @@ export class BoardRegistry {
     const open = this.boards.get(id)
     assert(open === undefined || open.session === id, 'an open board is filed under its own id')
 
-    if (open !== undefined) return open.events
+    if (open !== undefined) {
+      this.seed_answers(id, open.events.chat().events)
+      return open.events
+    }
 
     if (this.find(id) === null) return null
 
@@ -1640,7 +1695,9 @@ export class BoardRegistry {
 
     try {
       const disk = id === board_default_id ? this.environment.disk : this.environment.disk_board(id)
-      return BoardEvents.read(disk, this.terms.get(id)?.cut)
+      const journal = BoardEvents.read(disk, this.terms.get(id)?.cut)
+      this.seed_answers(id, journal.chat().events)
+      return journal
     } catch (error) {
       if (error instanceof StorageError) return null
 
