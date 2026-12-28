@@ -864,8 +864,10 @@ export class TalkTake implements TakeShown {
 
       if (run.upload.phase === 'failed') return
       if (refusal === null) {
-        run.board_known(true)
-        if (body && 'length_ms' in body) run.upload = { phase: 'stopped' }
+        if (body && 'length_ms' in body) {
+          run.board_known(true)
+          run.upload = { phase: 'stopped' }
+        }
         return
       }
 
