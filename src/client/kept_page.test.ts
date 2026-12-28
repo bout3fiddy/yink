@@ -159,3 +159,39 @@ test('a line found again soon after an opening still asks, once it may', () => {
     close()
   }
 })
+
+test('a forward date step while hidden does not take the hand mark', () => {
+  const { page, touch, tell, close } = page_open()
+  const date_now = Date.now
+  const perf_now = performance.now
+  let wall_ms = 0
+  let elapsed_ms = 0
+  const sight = (state: string) => {
+    Object.assign(document, { visibilityState: state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  Date.now = () => date_now() + wall_ms
+  performance.now = () => perf_now.call(performance) + elapsed_ms
+  try {
+    kept_page_install()
+    touch()
+    tell('newer')
+    expect(page.reloads).toBe(0)
+
+    sight('hidden')
+    wall_ms = 45_000
+    elapsed_ms = 5_000
+    sight('visible')
+    expect(page.reloads).toBe(0)
+
+    sight('hidden')
+    wall_ms += 45_000
+    elapsed_ms += 45_000
+    sight('visible')
+    expect(page.reloads).toBe(1)
+  } finally {
+    Date.now = date_now
+    performance.now = perf_now
+    close()
+  }
+})

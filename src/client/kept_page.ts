@@ -157,6 +157,7 @@ export function kept_page_install(): void {
 
   const page: Stand = { touched: false, newer: false, pressed: false, waiting: 0 }
   let left_ms: number | null = null
+  let left_wall_ms = 0
   for (const kind of ['pointerdown', 'keydown', 'input', 'wheel']) {
     window.addEventListener(kind, () => (page.touched = true), { capture: true, passive: true })
   }
@@ -194,10 +195,12 @@ export function kept_page_install(): void {
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') {
-      left_ms = Date.now()
+      left_ms = performance.now()
+      left_wall_ms = Date.now()
       return
     }
-    if (left_ms !== null && Date.now() - left_ms >= away_ms_min) page.touched = false
+    if (left_ms !== null && (performance.now() - left_ms >= away_ms_min
+      || (page_busy() && Date.now() - left_wall_ms >= away_ms_min))) page.touched = false
     look()
     if (page.newer) turn_to(page, 'newer')
   })
