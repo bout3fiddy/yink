@@ -74,11 +74,12 @@ type Capture =
       session: string
       chat: string | undefined
       place: Place
-      kept: Promise<boolean>
+      kept: Promise<Saved>
     }
 
 type Owner = Atom<Capture>
 type Place = { chat: string | undefined }
+type Saved = { kept: boolean; chat: string | undefined }
 type Trouble = { session: string; chat: string | undefined; text: string }
 type TroubleSet = (session: string, chat: string | undefined, text: string) => void
 
@@ -100,7 +101,7 @@ function use_trouble(session: string, at: string | undefined) {
 }
 
 // The recording ends and becomes its chat's, after what that chat holds.
-function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<boolean> {
+function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
   const current = owner.get()
   assert(current.phase === 'recording' || current.phase === 'paused', 'something is recorded')
   const { held, session, chat, raw } = current
@@ -114,19 +115,18 @@ function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<boolean>
 
     return added
   }
-  const kept: Promise<boolean> = held.finish().then(
+  const kept: Promise<Saved> = held.finish().then(
     (piece) => {
       // Discarded while it was being put away.
-      if (discarded.has(held)) return false
+      if (discarded.has(held)) return { kept: false, chat: place.chat }
 
-      const now = owner.get()
-      const home = now.phase === 'saving' && now.held === held ? now.chat : chat
-      return voice_keep(session, home, piece, held) ? done(true) : done(false, unjoined_text)
+      const added = voice_keep(session, place.chat, piece, held)
+      return { kept: added ? done(true) : done(false, unjoined_text), chat: place.chat }
     },
     (error) => {
       if (!(error instanceof VoiceError)) throw error
 
-      return done(false, error.message)
+      return { kept: done(false, error.message), chat: place.chat }
     },
   )
   const saving: Capture = { phase: 'saving', raw, held, session, chat, place, kept }
@@ -242,12 +242,13 @@ function recording_discard(owner: Owner) {
   owner.set({ phase: 'idle' })
 }
 
-async function recording_kept(owner: Owner, save: () => Promise<boolean>) {
+async function recording_kept(owner: Owner, save: () => Promise<Saved>) {
   const current = owner.get()
   if (current.phase !== 'recording' && current.phase !== 'paused') return false
-  const { session, chat } = current
-  if (!(await save())) return false
-  const slot = slot_get(session, chat)
+  const { session } = current
+  const saved = await save()
+  if (!saved.kept) return false
+  const slot = slot_get(session, saved.chat)
   try {
     return slot.view.draft.voice?.audio ?? true
   } finally {
@@ -293,9 +294,9 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const finish = (then: () => void) => {
     const current = owner.get()
 
-    if (current.phase === 'saving') return void current.kept.then((kept) => kept && then())
+    if (current.phase === 'saving') return void current.kept.then((saved) => saved.kept && then())
 
-    if (recording()) return void save().then((kept) => kept && then())
+    if (recording()) return void save().then((saved) => saved.kept && then())
 
     // Sent before the microphone had opened: the rest goes, with nothing recorded.
     if (current.phase === 'starting') owner.set({ phase: 'idle' })

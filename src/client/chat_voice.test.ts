@@ -678,3 +678,55 @@ test('a failed save in one chat leaves no error caption on another', async () =>
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+test('a saving recording the board split moves to a new chat stays in that chat', async () => {
+  const { doc, saved } = browser_install()
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: storage, sessionStorage: storage })
+  const session = 'eeeeeeeeeeeeeeee'
+  const chat = 'm-1fd877e005778aba-1'
+  const other = 'm-1fd877e005778aba-2'
+  const deferred = Promise.withResolvers<VoiceDraft>()
+  const piece: VoiceDraft = {
+    session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  const held = (finish: () => Promise<VoiceDraft>): Recording => ({
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {}, finish, cancel() {},
+  })
+  let calls = 0
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => (++calls === 1 ? held(() => deferred.promise)
+      : held(() => new Promise<VoiceDraft>(() => {}))) } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {} },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: undefined })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    await act(async () => { root.render(createElement(Page, { at: chat })); await Bun.sleep(0) })
+    await act(async () => { root.render(createElement(Page, { at: other })); await Bun.sleep(0) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    await act(async () => { deferred.resolve(piece); await Bun.sleep(20) })
+    expect(slot_get(session, chat).view.draft.voice).toBeDefined()
+    expect(slot_get(session, undefined).view.draft.voice).toBeUndefined()
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    for (const at of [undefined, chat, other]) slot_release(slot_get(session, at))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})
