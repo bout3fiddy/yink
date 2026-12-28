@@ -243,7 +243,8 @@ async function geometry_ipad(ipad: Page, info: TestInfo, name: string) {
   expect(await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')).toBe(ink)
   expect(await at_rest(ipad, '.tl-shape[data-shape-type="geo"]')).toBe(marker)
   const controls = await targets(ipad, '.chat__composer button')
-  expect(controls).toHaveLength(2)
+  // The paperclip, the GIFs and the microphone.
+  expect(controls).toHaveLength(3)
   expect(target_problems(controls, screen)).toEqual([])
   expect(target_problems(await targets(ipad, '.chat__open'), screen)).toEqual([])
   expect(target_problems(await targets(ipad, '.chat-toggle__button'), screen)).toEqual([])

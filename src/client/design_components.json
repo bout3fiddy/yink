@@ -510,7 +510,7 @@
       "name": "GifSearch",
       "paper": "Ca7V",
       "file": "gif_search.tsx",
-      "draws": ["GifSearch"]
+      "draws": ["GifPicker"]
     },
     {
       "name": "GuestAsk",

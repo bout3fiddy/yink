@@ -76,8 +76,8 @@ async function geometry(page: Page) {
       expect(mic.y + mic.height / 2).toBe(send.y + send.height / 2)
       expect(mic.x + mic.width).toBeLessThanOrEqual(send.x)
 
-      // One line stands between the attachment, with the GIFs beside it, and the controls. More take the whole width
-      // above them, and past six they scroll.
+      // One line stands between the attachment, with the GIFs beside it, and the controls. More
+      // take the whole width above them, and past six they scroll.
       if (n === 1) {
         expect(input.height).toBe(44)
         expect(input.x).toBe(left.x + 2 * 44)
