@@ -75,6 +75,7 @@ export class DirectRoad {
   // Whether a line that lasted was lost, and none has been had since.
   private returning = false
   private again: Promise<void> | null = null
+  private again_end: (() => void) | null = null
   private readonly turned = new Set<() => void>()
   // Whether the live connection was last made by the handshake server, for want of a line.
   private live_waits = false
@@ -108,7 +109,8 @@ export class DirectRoad {
     // a line that hardly lasted, what is asked meanwhile waits for the next: there was a way
     // a moment ago, and nothing of the board goes round it.
     if (this.again !== null) {
-      if (this.state.at !== 'idle') return Promise.resolve('handshake')
+      const waiting = this.state.at === 'idle' || (this.state.at === 'unmet' && this.returning)
+      if (!waiting) return Promise.resolve('handshake')
       return this.again.then(() => this.ready())
     }
 
@@ -201,17 +203,22 @@ export class DirectRoad {
     const waits_ms = this.returning && this.state.at === 'unmet' ? return_ms : retry_ms
     const wait_ms = waits_ms[Math.min(this.failures, waits_ms.length) - 1] ?? waits_ms[0]!
     assert(wait_ms >= 1000, 'a meeting is not asked for in a hurry')
-    const again = this.deps.wait(wait_ms).then(() => {
+    let end = () => {}
+    const again = new Promise<void>((done) => (end = done))
+    this.again = again
+    this.again_end = end
+    void this.deps.wait(wait_ms).then(() => {
       // A wait the page cut short (`look`) is not this one's to end.
       if (this.again !== again) return
       this.again = null
+      this.again_end = null
+      end()
       // A network in the way, a line that hardly lasted and a computer that was there a moment
       // ago are tried on their own: any other meeting not had waits to be wanted.
       const { at } = this.state
       const tried = at === 'blocked' || at === 'idle' || (at === 'unmet' && this.returning)
       if (!this.open && this.wanted && tried) void this.ready()
     })
-    this.again = again
   }
 
   // Whether anything has asked for the line since the page was last told to rest it.
@@ -229,6 +236,8 @@ export class DirectRoad {
     if (this.open) return this.line!.probe(probe_wait_ms)
     if (!this.wanted || this.state.at === 'off') return
     this.again = null
+    this.again_end?.()
+    this.again_end = null
     const { trying } = this
 
     if (trying !== null) {

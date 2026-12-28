@@ -659,3 +659,60 @@ test('a meeting let go that opens all the same is closed, and the new line kept'
   expect(lines[0]!.line.ended).toBe(false)
   expect(road.open).toBe(true)
 })
+
+// Found in review: while a computer that restarted was looked for, a board write went to the
+// handshake server instead of waiting for the line, and failed even though it came back.
+test(
+  'a board request while a lost line is looked for waits, not the handshake server',
+  async () => {
+    const { road, lines, waits, handshake, state } = road_fixture()
+    expect(await text(road.fetch('/api/first'))).toBe('/api/first')
+    state.now += 60_000
+    state.next = { unmet: 'now' }
+    lines[0]!.cut()
+    await tick()
+    expect(state.meetings).toBe(2)
+    expect(waits.at(-1)!.ms).toBe(1000)
+
+    const asked = text(road.fetch('/api/after-restart', { method: 'POST', body: 'board words' }))
+    await tick()
+    expect(handshake).toEqual([])
+
+    state.next = 'line'
+    waits.at(-1)!.end()
+    await tick()
+    expect(await asked).toBe('/api/after-restart')
+    expect(state.meetings).toBe(3)
+    expect(lines).toHaveLength(2)
+    expect(Buffer.concat(lines[1]!.seen[0]!.body).toString()).toBe('board words')
+  },
+)
+
+// Found in review: a request left waiting on a retry stayed bound to the abandoned wait when the
+// page looked and had the line at once, instead of going down the line that was opened.
+test('a request waiting on a retry goes down a line looked for at once', async () => {
+  const { road, lines, waits, handshake, state } = road_fixture()
+  expect(await text(road.fetch('/api/first'))).toBe('/api/first')
+  state.now += 60_000
+  state.next = { unmet: 'now' }
+  lines[0]!.cut()
+  await tick()
+  expect(waits.at(-1)!.ms).toBe(1000)
+
+  const asked = text(road.fetch('/api/after-look', { method: 'POST', body: 'board words' }))
+  await tick()
+  expect(handshake).toEqual([])
+
+  state.next = 'line'
+  road.look()
+  const settled = await Promise.race([
+    asked.then(() => 'asked'),
+    tick(20).then(() => 'stuck'),
+  ])
+  expect(settled).toBe('asked')
+  expect(road.open).toBe(true)
+  expect(handshake).toEqual([])
+  expect(waits).toHaveLength(1)
+  expect(state.meetings).toBe(3)
+  expect(Buffer.concat(lines[1]!.seen[0]!.body).toString()).toBe('board words')
+})
