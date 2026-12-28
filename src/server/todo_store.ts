@@ -160,7 +160,7 @@ export class TodoStore {
     return loaded.state
   }
 
-  private save(state: TodoState): void {
+  private save(state: TodoState): TodoState {
     assert(todos_state_valid(state), 'only valid todo state reaches disk')
     const should_stamp =
       !this.saved_once && (this.recovered || lineage_saved) && state.epoch === undefined
@@ -192,6 +192,7 @@ export class TodoStore {
     this.recovered = false
     this.saved_once = true
     lineage_saved = true
+    return stamped
   }
 
   read(now_ms: number): TodoState {
@@ -209,9 +210,9 @@ export class TodoStore {
     assert(typeof result.ok === 'boolean', 'mutation reports ok flag')
     if (!result.ok || !result.changed) return result
     assert(todos_state_valid(result.state), 'committed todo state is valid')
-    this.save(result.state)
+    const saved = this.save(result.state)
     this.notify()
-    return result
+    return { ...result, state: saved }
   }
 
   add(input: TodoAddInput, now_ms: number): TodoMutation {
@@ -271,9 +272,9 @@ export class TodoStore {
     assert(typeof muted === 'boolean', 'mute is a boolean')
     const next = todos_board_mute(this.read(now_ms), board, muted, now_ms)
     if (!next.changed) return next
-    this.save(next.state)
+    const saved = this.save(next.state)
     this.notify()
-    return next
+    return { state: saved, changed: true }
   }
 
   prune_board(board: string): void {

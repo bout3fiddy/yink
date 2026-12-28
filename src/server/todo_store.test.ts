@@ -205,3 +205,18 @@ test('an epoch stamp never refuses a to-do file that fits without it', async () 
   expect(stamped.epoch).toBe('0123456789abcdef')
   expect(stamped.items[0]?.due_date).toBe('2026-01-02')
 })
+
+test('a committed to-do mutation returns the epoch it stamped', async () => {
+  const { todos_state_bytes_max } = await import('../shared/todos')
+  const oversized = new Uint8Array(todos_state_bytes_max + 1)
+  for (const kind of ['add', 'mute'] as const) {
+    const disk = new SimulatedDisk()
+    disk.write_atomic('todos.state', oversized)
+    const store = new TodoStore(disk, () => '0123456789abcdef')
+    const result = kind === 'add' ? store.add(item, 10) : store.mute_board(board, true, 10)
+    const state = 'state' in result ? result.state : null
+    expect(state).not.toBeNull()
+    expect(state?.epoch).toBe('0123456789abcdef')
+    expect(store.read(20).epoch).toBe('0123456789abcdef')
+  }
+})
