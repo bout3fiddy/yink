@@ -6,7 +6,7 @@ declare const __LIVE_STYLE__: string
 
 const policy = [
   "default-src 'none'",
-  "script-src 'nonce-KEY'",
+  "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
   'font-src data:',
   'img-src data:',
