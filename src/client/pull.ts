@@ -52,13 +52,23 @@ export function pull_listen(
     ['pointermove', (event) => finger.move(event as PointerEvent)],
     ['pointerup', (event) => finger.up(event as PointerEvent)],
     ['pointercancel', (event) => finger.cancel(event as PointerEvent)],
+    ['lostpointercapture', (event) => finger.lost(event as PointerEvent)],
     ['click', (event) => finger.click(event), { capture: true }],
   ]
 
   for (const [type, listener, options] of heard) node.addEventListener(type, listener, options)
 
+  const reset = () => finger.reset()
+  const page: [EventTarget, string, EventListener][] = []
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    page.push([window, 'pagehide', reset], [document, 'visibilitychange', reset])
+    if (window.parent === window) page.push([window, 'blur', reset])
+  }
+  for (const [target, type, listener] of page) target.addEventListener(type, listener)
+
   return () => {
     for (const [type, listener, options] of heard) node.removeEventListener(type, listener, options)
+    for (const [target, type, listener] of page) target.removeEventListener(type, listener)
   }
 }
 
@@ -140,6 +150,16 @@ class Finger {
     this.state = { phase: 'idle' }
     event.preventDefault()
     event.stopPropagation()
+  }
+
+  lost(event: PointerEvent) {
+    if (event.buttons === 0) this.cancel(event)
+  }
+
+  reset() {
+    if (!('id' in this.state)) return
+    if (this.state.phase === 'pulling') pull_show(this.node, null)
+    this.state = { phase: 'idle' }
   }
 
   // A pointer the browser no longer tracks cannot be held; the pull goes on without.

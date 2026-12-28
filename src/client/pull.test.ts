@@ -71,3 +71,81 @@ test('a slow single-move drag past the slop springs back instead of dismissing',
   expect(left.style.has('--pull')).toBe(false)
   left.stop()
 })
+
+function pull_page_harness(way: 1 | -1) {
+  const saved = { window: globalThis.window, document: globalThis.document }
+  const page = Object.assign(new EventTarget(), { parent: null as unknown })
+  page.parent = page
+  globalThis.window = page as Window & typeof globalThis
+  globalThis.document = new EventTarget() as unknown as Document
+  const listeners = new Map<string, EventListener>()
+  const style = new Map<string, string>()
+  const attrs = new Map<string, string>()
+  const node = {
+    addEventListener(type: string, listener: EventListener) {
+      listeners.set(type, listener)
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      if (listeners.get(type) === listener) listeners.delete(type)
+    },
+    setPointerCapture() {},
+    setAttribute(name: string, value: string) {
+      attrs.set(name, value)
+    },
+    removeAttribute(name: string) {
+      attrs.delete(name)
+    },
+    style: {
+      setProperty(name: string, value: string) {
+        style.set(name, value)
+      },
+      removeProperty(name: string) {
+        style.delete(name)
+      },
+    },
+  } as unknown as HTMLElement
+  let away = 0
+  const stop = pull_listen(node, way, () => (away += 1), () => false)
+  const pointer = (type: string, id: number, x: number, timeStamp: number) =>
+    listeners.get(type)!({
+      clientX: x,
+      clientY: 100,
+      isPrimary: true,
+      pointerType: 'touch',
+      pointerId: id,
+      button: 0,
+      timeStamp,
+    } as unknown as Event)
+  return {
+    page,
+    pointer,
+    away: () => away,
+    style,
+    attrs,
+    stop() {
+      stop()
+      globalThis.window = saved.window
+      globalThis.document = saved.document
+    },
+  }
+}
+
+test('a pull is released when the page loses focus', () => {
+  const pull = pull_page_harness(-1)
+  try {
+    pull.pointer('pointerdown', 1, 100, 0)
+    pull.pointer('pointermove', 1, 50, 20)
+    expect(pull.attrs.get('data-pulling')).toBe('true')
+    expect(pull.style.get('--pull')).toBe('-40px')
+    pull.page.dispatchEvent(new Event('blur'))
+    expect(pull.attrs.has('data-pulling')).toBe(false)
+    expect(pull.style.has('--pull')).toBe(false)
+    pull.pointer('pointerdown', 2, 100, 1000)
+    pull.pointer('pointermove', 2, 40, 1020)
+    expect(pull.attrs.get('data-pulling')).toBe('true')
+    expect(pull.style.get('--pull')).toBe('-50px')
+    expect(pull.away()).toBe(0)
+  } finally {
+    pull.stop()
+  }
+})
