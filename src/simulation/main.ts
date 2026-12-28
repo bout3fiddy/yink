@@ -189,11 +189,15 @@ function lines_json(found: readonly Found[]): string[] {
   }))
 }
 
+// What a process says last when it is stopped (processes.ts).
+const stopped_words = /(?:It took too much memory\. )?It was stopped after .*/
+
 // A run that was stopped: something in it goes round for ever, or is too much work, or its
 // process died.
 const hung = (printed: string): Finding => ({
   check: 'the rest keeps working', key: 'a run does not end', at_ms: 0, step: 0,
-  words: 'A run did not end: a program in it goes round for ever, or it was too much work.',
+  words: 'A run did not end: a program in it goes round for ever, or it was too much work. ' +
+    (stopped_words.exec(printed)?.[0] ?? 'Its process ended by itself.'),
   detail: printed, known: null,
 })
 
