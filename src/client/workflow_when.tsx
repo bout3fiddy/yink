@@ -176,7 +176,22 @@ const sendable = (write: ScheduleWrite) => write.kind === 'set' || write.kind ==
 // Sends numbered for the whole file, and the newest send each workflow has begun: what a
 // retired panel left behind yields its retry to a save begun after its own attempt.
 const begun = new Map<string, number>()
+const sending = new Map<string, Promise<void>>()
 let sends = 0
+
+function in_turn<T>(id: string, send: () => Promise<T>): Promise<T> {
+  const before = sending.get(id) ?? Promise.resolve()
+  const request = before.then(send)
+  const done = request.then(
+    () => undefined,
+    () => undefined,
+  )
+  sending.set(id, done)
+  void done.then(() => {
+    if (sending.get(id) === done) sending.delete(id)
+  })
+  return request
+}
 
 // What was set is saved as the panel goes, however it goes: put away, another tab, another
 // sheet. Not again once Done or Back saved it, and not where it is incomplete or wrong.
@@ -199,7 +214,7 @@ function use_saved_on_leave(
     const attempt: Attempt = { key, order: ++sends, watch, status: 'pending' }
     begun.set(id, attempt.order)
     attempts.current.push(attempt)
-    const request = send()
+    const request = in_turn(id, send)
     void request.then((done) => {
       attempt.status = done.ok ? 'ok' : 'failed'
       if (done.ok) return

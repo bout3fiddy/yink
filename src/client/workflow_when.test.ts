@@ -223,3 +223,57 @@ test('a retired panel yields its retry while a newer save is pending', async () 
     env.restore()
   }
 })
+
+test('an older write arriving after the corrective does not win', async () => {
+  const env = browser_install()
+  stub(env)
+  const wf = { ...workflow, id: '000000000000000c' }
+  let applied: number[] = [], first: number[] = []
+  let release: () => void = () => {}
+  let posts = 0
+  const held = new Promise<Response>((ok) => {
+    release = () => {
+      applied = first
+      ok(Response.json({}))
+    }
+  })
+  const fetch0 = globalThis.fetch, resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    posts += 1
+    const asked = JSON.parse(String(init.body)) as { schedule: { days: number[] } }
+    if (posts === 1) {
+      first = asked.schedule.days
+      return held
+    }
+    applied = asked.schedule.days
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const sheet = (open: boolean) =>
+    createElement(WhenChoices, {
+      workflow: wf,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(sheet(true)))
+    await press(root, 'On a schedule')
+    await press(root, 'weekday')
+    await press(root, 'Every day')
+    await press(root, 'Done')
+    await press(root, 'Weekends')
+    await act(async () => root.render(sheet(false)))
+    await act(async () => {
+      release()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(applied).toEqual([0, 6])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})
