@@ -56,6 +56,11 @@ export class AgentsAsleep {
   private full_since_ms: number | null = null
   private full_total_ms = 0
   private overflowed = false
+  // The wall and elapsed readings this instance began with: a record's wall date reaches
+  // elapsed time only through this anchor, so a restart or a clock corrected forward across
+  // a sleep can never make a sleeper look older to the idle policy than elapsed time says.
+  private readonly anchor_wall_ms: number
+  private readonly anchor_elapsed_ms: number
   private timer: TimerHandle | null = null
   private records_timer: TimerHandle | null = null
 
@@ -68,6 +73,8 @@ export class AgentsAsleep {
   ) {
     assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
+    this.anchor_wall_ms = time.now_ms()
+    this.anchor_elapsed_ms = time.elapsed_ms()
   }
 
   // At start: each record whose member is still on its board sleeps there; any other goes, and
@@ -167,9 +174,15 @@ export class AgentsAsleep {
       if (record_exists(file)) sleep_write(binding_file_of(file), record)
     }
 
-    const age_ms = Math.max(0, this.time.now_ms() - record.last_active_ms)
+    // A wall date reaches elapsed time only through a wall/elapsed pair around it: the anchor
+    // this instance began with, or this read itself. A clock corrected across either end
+    // skews one pair, so the record keeps the age the other still carries — older than the
+    // anchor or this read can show, and never older than now: no correction adds idle.
+    const elapsed_ms = this.time.elapsed_ms()
+    const at_anchor = this.anchor_elapsed_ms + record.last_active_ms - this.anchor_wall_ms
+    const at_read = elapsed_ms - (this.time.now_ms() - record.last_active_ms)
     this.asleep.set(id, {
-      last_active_elapsed_ms: this.time.elapsed_ms() - age_ms,
+      last_active_elapsed_ms: Math.min(elapsed_ms, Math.max(0, at_anchor, at_read)),
       file, record, wake: { phase: 'sleeping' },
     })
     assert(this.asleep.size <= asleep_max, 'the sleeping fit the service budget')

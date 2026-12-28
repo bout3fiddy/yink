@@ -1729,3 +1729,51 @@ test('the retire sweep reads its clock after the journal retry that wakes the sl
     registry.close()
   }
 })
+
+test('a sleeper is retired by elapsed time and never by a wall clock step', () => {
+  const floors = [
+    process.env.TLDRAW_SYNC_WARM_AGENTS,
+    process.env.TLDRAW_SYNC_KEPT_AGENTS,
+    process.env.TLDRAW_SYNC_IDLE_RETIRE_MS,
+  ]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '1000'
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+
+  try {
+    const created = registry.create('Clock')
+    if (created.kind !== 'created') throw Error('expected a board')
+    const session = created.session.id
+    const joined = registry.change_members(key, session, 'Quill')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected Quill')
+    const quill = joined.member.id
+    const binding = binding_for(session)
+    sleep_write(binding, record(session, quill, time.now_ms()))
+
+    // The machine's clock is corrected days forward while the host sleeps, and the record's
+    // date then lies far beyond the elapsed time this process has seen.
+    time.wall_step(3 * 24 * 60 * 60_000)
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    asleep.open()
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
+
+    // Retirement still happens once the sleeper's own idle time has really elapsed.
+    time.advance(1000)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+    expect(fs.existsSync(sleep_file(binding))).toBe(false)
+    expect(fs.existsSync(binding)).toBe(false)
+  } finally {
+    registry.close()
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+    process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = floors[2]
+
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+    if (floors[2] === undefined) delete process.env.TLDRAW_SYNC_IDLE_RETIRE_MS
+  }
+})
