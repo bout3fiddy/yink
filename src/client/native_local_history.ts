@@ -16,6 +16,7 @@ type Diff = RecordsDiff<TLRecord>
 type Stack = { head: TLHistoryEntry<TLRecord> | null; length: number; tail: Stack }
 
 type Manager = {
+  state: string
   stacks: { get(): { undos: Stack; redos: Stack } }
   pendingDiff: { isEmpty(): boolean; debug(): { diff: Diff } }
   undo(): unknown
@@ -31,6 +32,7 @@ export function history_manager(editor: Editor): Manager {
   const { history } = editor as unknown as { history: Manager }
   assert(typeof history.stacks.get === 'function', 'the pinned manager exposes its stacks')
   assert(typeof history.pendingDiff.debug === 'function', 'pending edits are inspectable')
+  assert(typeof history.state === 'string', 'the pinned manager exposes its recording state')
   return history
 }
 

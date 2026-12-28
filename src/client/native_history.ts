@@ -403,6 +403,7 @@ class NativeHistory {
     }
 
     if (this.phase !== 'listening' || !scene_changed(changes)) return
+    if (this.history.state === 'paused') return
 
     this.apply(flow_edited(this.flow.get(), this.ink_continues(changes), this.local))
   }

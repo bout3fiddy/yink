@@ -945,3 +945,53 @@ test('a shortcut captured before uninstall cannot act on the restored editor', (
   expect(getCanUndo()).toBe(false)
   expect(pad.editor.getCanUndo()).toBe(true)
 })
+
+test('page and folder changes outside history keep the agent Redo and queued taps', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  pad.remote([stroke(pad, rough.id, tidy_points)], { sequence: 1, reverts: null })
+  pad.answers = [{ kind: 'reverted', sequence: 2 }]
+  await pad.press('undo')
+  pad.remote([rough], { sequence: 2, reverts: 1 })
+  expect(pad.editor.getCanRedo()).toBe(true)
+
+  const page = pad.store.allRecords().find((record) => record.typeName === 'page')!
+  const document = pad.store.get(TLDOCUMENT_ID)!
+  pad.history.batch(
+    () => {
+      pad.store.put([{ ...page, name: 'Renamed' } as unknown as TLRecord])
+      const meta = { ...document.meta, folders: [] }
+      pad.store.put([{ ...document, meta } as unknown as TLRecord])
+    },
+    { history: 'ignore' },
+  )
+  expect(pad.editor.getCanRedo()).toBe(true)
+  expect(pad.notices).toEqual([])
+  pad.uninstall()
+
+  const queued = new Pad()
+  const second = stroke(queued, 'shape:rough', rough_points)
+  queued.person('box', () => queued.store.put([second]))
+  queued.remote([stroke(queued, second.id, tidy_points)], { sequence: 1, reverts: null })
+  let answer: (value: RevertAnswer) => void = () => {}
+  queued.board = () => new Promise((resolve) => (answer = resolve))
+  queued.editor.undo()
+  expect(queued.asked).toEqual([1])
+  queued.editor.undo()
+  const held = queued.store.allRecords().find((record) => record.typeName === 'page')!
+  queued.history.batch(
+    () => queued.store.put([{ ...held, name: 'Renamed' } as unknown as TLRecord]),
+    { history: 'ignore' },
+  )
+  expect(queued.notices).toEqual([])
+  answer({ kind: 'reverted', sequence: 2 })
+  await Promise.resolve()
+  await Promise.resolve()
+  queued.remote([second], { sequence: 2, reverts: 1 })
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(queued.points(second.id)).toBe(null)
+  expect(queued.notices).toEqual([])
+  queued.uninstall()
+})
