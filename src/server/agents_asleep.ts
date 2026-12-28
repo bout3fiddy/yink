@@ -563,9 +563,6 @@ export class AgentsAsleep {
 
   // As a host awake retires itself when long idle and not among the kept: so for one asleep.
   retire(): void {
-    const now = this.time.now_ms()
-    const elapsed = this.time.elapsed_ms()
-
     // Drop any sleep record whose member left before or after its removal scan.
     const readable = sleepers_sweep(
       this.directory,
@@ -588,6 +585,9 @@ export class AgentsAsleep {
       }
       this.dispatch_ready(session)
     }
+
+    const now = this.time.now_ms()
+    const elapsed = this.time.elapsed_ms()
 
     const sessions = new Set<string>()
     const prior = this.deferred_ready

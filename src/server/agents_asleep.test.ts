@@ -1676,3 +1676,56 @@ test('asleep sweeps survive a non-directory agents folder and keep the sleeper',
     registry.close()
   }
 })
+
+test('the retire sweep reads its clock after the journal retry that wakes the sleeper',
+  async () => {
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(environment)
+
+  try {
+    const { session, members } = board_with_members(registry, 'Recovery', ['Quill'])
+    const quill = members[0]!.id
+    const binding = binding_for(session)
+    sleep_write(binding, record(session, quill, 0))
+    await queue_request(registry, session, '@Quill finish the restart work', time)
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    registry.close()
+
+    const disk = environment.disk_board(session)
+    const read = disk.read.bind(disk)
+    let failures = 1
+    let drift = 0
+    disk.read = (name) => {
+      if (name === 'events.state') {
+        if (failures > 0) {
+          failures--
+          throw new StorageError('Temporary journal read failure.')
+        }
+        drift = 1
+      }
+      return read(name)
+    }
+
+    registry = BoardRegistry.open(environment)
+    const clock = {
+      now_ms: () => time.now_ms() + drift,
+      elapsed_ms: () => time.elapsed_ms() + drift,
+      order_next: () => time.order_next(),
+      timeout_set: (callback: () => void, delay_ms: number, unref?: boolean) =>
+        time.timeout_set(callback, delay_ms, unref),
+      timeout_clear: (handle: Parameters<typeof time.timeout_clear>[0]) =>
+        time.timeout_clear(handle),
+    }
+    const woken: string[] = []
+    const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), clock)
+    asleep.open()
+    expect(woken).toEqual([])
+
+    expect(() => asleep.retire()).not.toThrow()
+    expect(woken).toEqual([sleep_file(binding)])
+    expect(registry.sleeping(session, quill)).toBe(true)
+  } finally {
+    registry.close()
+  }
+})
