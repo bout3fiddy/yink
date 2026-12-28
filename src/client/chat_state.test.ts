@@ -373,3 +373,82 @@ test('a board with no agent is asked again until its question is answered', asyn
     reader.stop()
   })
 })
+
+function draft_browser_install() {
+  const doc: any = Object.assign(new EventTarget(), { hidden: false })
+  const node = (tag: string): any => Object.assign(new EventTarget(), { nodeType: 1,
+    tagName: tag.toUpperCase(), nodeName: tag.toUpperCase(), ownerDocument: doc,
+    childNodes: [], style: {} })
+  doc.createElement = node
+  const store = (kept: Map<string, string>) => ({ getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key) })
+  const entries: Record<string, unknown> = {
+    document: doc, IS_REACT_ACT_ENVIRONMENT: true, HTMLElement: class {}, Element: class {},
+    window: Object.assign(new EventTarget(), {
+      document: doc, localStorage: store(new Map()), sessionStorage: store(new Map()),
+      location: { protocol: 'https:', host: 'x' }, setTimeout, clearTimeout,
+      HTMLIFrameElement: class {},
+    }),
+  }
+  for (const [key, value] of Object.entries(entries))
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+  return { node, restore: () => {
+    for (const key of Object.keys(entries)) Reflect.deleteProperty(globalThis, key)
+  } }
+}
+
+test('settling a waiting request keeps newer field words from another device', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { draft_empty } = await import('./chat_delivery')
+  const { slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { follow_hub } = await import('./follow_client')
+  const { follow_apply, follow_empty } = await import('../shared/follow_state')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd'
+  const env = draft_browser_install()
+  const request_id = '00000000-0000-7000-8000-000000000000'
+  let server = follow_apply(follow_empty(), { kind: 'draft', board: session,
+    text: 'newer words', writer: 'tab_device_b' }).state
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/whiteboard/chat')) {
+      return Response.json({
+        protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+        items: [{ id: '11111111-1111-4111-8111-111111111111', request_id, kind: 'sketch_notify',
+          include_sketch: false, text: 'Yes', sketch_hash: null, shapes_count: null,
+          created_at_ms: 1, state: 'queued', status: null, reply: null, answer_seq: null,
+          answered_at_ms: null, canvas_revision: null }],
+        messages: [], asked: [], listening: [], crew: ['Agent'],
+        members: [{ id: 'm-0000000000000001-1', label: 'Agent' }],
+      })
+    }
+    if (init?.method !== 'POST') return Response.json({})
+    const applied = follow_apply(server, JSON.parse(String(init.body)))
+    if (applied.changed) server = applied.state
+    return Response.json({})
+  }) as typeof fetch
+  const slot = slot_get(session, undefined)
+  const pending = { kind: 'sketch_notify' as const, request_id, include_sketch: false, text: 'Yes' }
+  slot_keep(slot, { ...draft_empty, aside: true, pending }, {}, false)
+  const root = createRoot(env.node('DIV'))
+  try {
+    follow_hub.enable(true)
+    await act(async () => root.render(createElement(function Page() {
+      use_board_chat({ session, linked: true, online: true, editor: null, viewing: true }, 'board')
+      return null
+    })))
+    for (let turn = 0; turn < 200 && slot.view.draft.pending !== null; turn += 1)
+      await act(async () => Bun.sleep(2))
+    expect(slot.view.draft.pending).toBe(null)
+    expect(Object.values(server.drafts)[0]?.text).toBe('newer words')
+  } finally {
+    await act(async () => root.unmount())
+    follow_hub.enable(false)
+    slot_release(slot)
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})

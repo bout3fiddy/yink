@@ -904,11 +904,13 @@ function use_composer(props: ComposerProps) {
   return { ...shown, at: on, film, ...acts, ...carried }
 }
 
-// Keep a local field and make sure the other devices can catch up, even when the words
-// themselves did not change because a waiting request came back or went.
+// Keep a local field and make sure the other devices can catch up: only words this device
+// changed go out, so settling a waiting request never republishes stale ones over newer
+// words typed on another device.
 function slot_keep_synced(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
+  const before = slot.view.draft.text
   slot_keep(slot, draft, also, false)
-  follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
+  if (draft.text !== before) follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
 }
 
 function composer_change(slot: Slot, text: string): void {
