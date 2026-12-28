@@ -644,6 +644,7 @@ class AgentHost {
   private admission: Admission = { phase: 'initial' }
   private exit: 'running' | 'leaving' | 'retaining' = 'running'
   private leaving_board = false
+  private leave_try: { abort: AbortController } | null = null
 
   private get listener() {
     return this.listening.phase === 'listening' ? this.listening.host : null
@@ -1041,6 +1042,7 @@ class AgentHost {
   // This host was stopped from outside. Its place is kept, and its work marked, in the record of
   // one asleep: the board starts a host on it at once when it holds a request, else when asked.
   private async host_stopped(signal: string) {
+    this.cancel_leave()
     const id = this.thinker_resume()
     const kept = this.binding !== null && fs.existsSync(this.binding_file)
     if (this.ending || id === undefined || !kept || this.run_phase !== 'none') {
@@ -1464,6 +1466,7 @@ class AgentHost {
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
     if (this.ending || this.leaving_board) return
+    this.cancel_leave()
     const now = Date.now()
     this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
@@ -2093,20 +2096,20 @@ class AgentHost {
     this.act(this.core.heartbeat(line))
   }
 
-  private local_busy(): boolean {
-    const draw_busy =
-      this.lanes().some((lane) => !lane.core.idle()) ||
-      this.drawings.size > 0 ||
-      this.spares.length > 0
+  private work_busy(): boolean {
     return (
       !this.core.idle() ||
       this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||
-      draw_busy ||
-      this.note !== null ||
-      this.brief !== null
+      this.lanes().some((lane) => !lane.core.idle()) ||
+      this.drawings.size > 0 ||
+      this.spares.length > 0
     )
+  }
+
+  private local_busy(): boolean {
+    return this.work_busy() || this.note !== null || this.brief !== null
   }
 
   private thinker_child_jobs(now_ms: number): LiveChildJob[] {
@@ -2241,21 +2244,43 @@ class AgentHost {
     return true
   }
 
+  private cancel_leave() {
+    const attempt = this.leave_try
+    if (attempt === null) return
+    this.leave_try = null
+    attempt.abort.abort()
+  }
+
   private async leave_and_end(code: number, why: string) {
+    if (this.leave_try !== null) return
+    if (fs.existsSync(sleep_file(this.binding_file))) return
+
     // A finished answer the board may not have must not go with the binding: keep the place
     // and leave the record of one asleep, which delivers it and then leaves.
-    if (this.core.owes() && this.sleep_leaving(code, why)) return
+    if (this.work_busy() && this.sleep_leaving(code, why)) return
 
-    let left = false
+    const attempt = { abort: new AbortController() }
+    this.leave_try = attempt
+    let result: LeaveResult
     try {
-      left = await leave(this.place, this.binding)
+      result = await leave(this.place, this.binding, attempt.abort.signal)
     } catch {
       // The board's data directory may already be gone; still exit cleanly.
+      result = attempt.abort.signal.aborted ? 'cancelled' : 'unreached'
+    } finally {
+      if (this.leave_try === attempt) this.leave_try = null
     }
-
-    if (!left && this.local_busy() && this.sleep_leaving(code, why)) return
-
-    this.end(code, why, left ? 'removed' : 'kept')
+    if (result === 'cancelled') return
+    if (this.ending) {
+      if (result === 'left' && this.exit === 'retaining') {
+        this.exit = 'leaving'
+        binding_drop(this.binding_file)
+      }
+      return
+    }
+    if ((this.core.owes() || (result === 'unreached' && this.local_busy())) &&
+      this.sleep_leaving(code, why)) return
+    this.end(code, why, result === 'left' ? 'removed' : 'kept')
   }
 
   // The binding goes with the host, unless it is kept for the host taking over.
@@ -2380,7 +2405,7 @@ async function members_wait(place: Place) {
   return roster
 }
 
-async function members(place: Place) {
+async function members(place: Place, signal?: AbortSignal) {
   const port = await host_port(place)
   if (port === null) return null
 
@@ -2389,6 +2414,7 @@ async function members(place: Place) {
     `${whiteboard_path}members?session=${place.session}`,
     JSON.stringify({ action: 'list' }),
     { ...machine_headers(), ...generation_headers(place.generation) },
+    signal,
   )
 
   if (answer.kind !== 'answer' || answer.status !== 200) return null
@@ -2429,25 +2455,30 @@ async function earlier_read(
 }
 
 // The host leaves the board when it ends on its own, so no chip is left for an agent gone.
-async function leave(place: Place, binding: Binding | null) {
-  if (binding === null) return true
+type LeaveResult = 'left' | 'unreached' | 'cancelled'
+
+async function leave(
+  place: Place,
+  binding: Binding | null,
+  signal: AbortSignal,
+): Promise<LeaveResult> {
+  if (binding === null) return 'left'
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const roster = await members(place)
-
-    if (roster === null) return false
-
-    if (!roster.members.some((member) => member.id === binding.owner)) return true
+    if (signal.aborted) return 'cancelled'
+    const roster = await members(place, signal)
+    if (signal.aborted) return 'cancelled'
+    if (roster === null) return 'unreached'
+    if (!roster.members.some((member) => member.id === binding.owner)) return 'left'
 
     const fields = { session: place.session, member: binding.owner, revision: roster.revision }
-    const result = await membership_command('revoke', membership_options(fields))
-
-    if (result.kind === 'success') return true
-
-    if (result.code !== 'membership_changed') return false
+    const result = await membership_command('revoke', membership_options(fields), signal)
+    if (signal.aborted) return 'cancelled'
+    if (result.kind === 'success') return 'left'
+    if (result.code !== 'membership_changed') return 'unreached'
   }
 
-  return false
+  return 'unreached'
 }
 
 type Listing = { names: Map<string, string> }

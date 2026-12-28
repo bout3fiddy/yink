@@ -1147,3 +1147,67 @@ test('a host interrupted while hydrating a take leaves a wakeable record', async
     release(); proxy?.stop(true); host.kill('SIGKILL')
   }
 }, 120_000)
+
+test('a second ending signal does not revoke an answer already kept for wake', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Signals')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const q = '00000000-0001-7000-8000-000000000101'
+  hydrate_fake(at)
+  const agents = at('agents'), root = board.origin
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    expect(await until(async () => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((name) => name.endsWith('.binding')) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      return names.length === 1 && (members.listening ?? []).length === 1
+    }, 25_000)).toBe(true)
+    let refused = false
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${root}${url.pathname}${url.search}`
+      try {
+        if (url.pathname === '/api/status') {
+          const status = await (await fetch(`${root}/api/status?server=1`)).json() as
+            Record<string, unknown>
+          return Response.json({ ...status, port: proxy!.port })
+        }
+        if (url.pathname === '/api/whiteboard/ack') {
+          refused = true
+          return new Response(null, { status: 503 })
+        }
+        const body = request.method === 'GET' ? undefined : await request.text()
+        return await fetch(target, { method: request.method, headers: request.headers, body })
+      } catch {
+        return new Response(null, { status: 503 })
+      }
+    } })
+    const file = at('server.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...saved, port: proxy.port }))
+    expect((await fetch(`${root}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Do it.', include_sketch: false, request_id: q }) })).status)
+      .toBe(200)
+    expect(await until(() => refused, 15_000)).toBe(true)
+    host.kill('SIGHUP')
+    const sleep_file = () => fs.existsSync(agents)
+      ? fs.readdirSync(agents).find((name) => name.endsWith('.sleep')) : undefined
+    expect(await until(() => sleep_file() !== undefined, 1_000)).toBe(true)
+    host.kill('SIGINT')
+    expect(await until(() => host.exitCode !== null || host.signalCode !== null, 15_000)).toBe(true)
+    type Chat = { items?: { request_id?: string; state?: string }[] }
+    const chat = await (await fetch(`${root}/api/whiteboard/chat?session=${session}`))
+      .json() as Chat
+    expect(chat.items?.find((one) => one.request_id === q)?.state).not.toBe('failed')
+    const after = await board.run('whiteboard-members', '--session', session)
+    expect(after.members.some((one: { label: string }) => one.label === 'Wren')).toBe(true)
+  } finally {
+    proxy?.stop(true)
+    host.kill('SIGKILL')
+  }
+}, 120_000)

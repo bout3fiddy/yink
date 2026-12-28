@@ -14,7 +14,7 @@ const inspect = {
   message: 'Check whiteboard-members before retrying.',
 }
 
-export async function membership_command(operation: string, options: Options) {
+export async function membership_command(operation: string, options: Options, sig?: AbortSignal) {
   const { session, member, revision, label, out, chat } = options
   const action = operation === 'members' ? 'list' : operation
   const adding = action === 'join' || action === 'replace'
@@ -53,6 +53,7 @@ export async function membership_command(operation: string, options: Options) {
     `${whiteboard_path}members?session=${session}`,
     JSON.stringify({ action, label, member, revision, chat }),
     { ...machine_headers(), ...generation_headers(generation) },
+    sig,
   )
 
   if (answer.kind !== 'answer') return failure('unconfirmed', 'No membership receipt.', inspect)
