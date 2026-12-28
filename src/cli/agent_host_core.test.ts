@@ -1076,3 +1076,61 @@ test('paused work whose cuts are spent is asked about after a restart', async ()
     kind: 'unsure', id: id(1), key: expect.any(String),
   })
 })
+
+test('a restart and a person’s yes do not renew the unasked cut budget', async () => {
+  const { cuts_max } = await import('./agent_host_core')
+  const { work_kept_file, work_store } = await import('./work_kept')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-cut-budget-'))
+  try {
+    const run = (name: string, before: number, after: number) => {
+      const binding = path.join(folder, `${name.repeat(16)}-${id(9)}.binding`)
+      const store = () => work_store(work_kept_file(binding))
+      let count = 0
+      const uuid = () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`
+      const lines = (actions: HostAction[]) =>
+        actions.flatMap((action) => action.kind === 'write' ? [JSON.parse(action.line)] : [])
+      const request = { id: id(1), state: 'queued', text: 'Deploy it' }
+      let core = new HostCore(uuid, undefined, undefined, store())
+      core.claude(result('Wren'))
+      const [first] = lines(core.request(request))
+      core.claude(replay(first.uuid))
+
+      for (let n = 0; n < before; n++) {
+        core.cut()
+        core.returned()
+        const [again] = lines(core.recalled(id(1), null))
+        core.claude(replay(again.uuid))
+      }
+
+      core = new HostCore(uuid, undefined, undefined, store())
+      expect(core.request({ ...request, state: 'working' })).toEqual([
+        { kind: 'recall', id: id(1) },
+      ])
+      const [asked] = core.recalled(id(1), null)
+      expect(asked).toMatchObject({ kind: 'unsure', id: id(1) })
+      const key = (asked as { key: string }).key
+      const [allowed] = lines(core.answer(key, true))
+      core.claude(replay(allowed.uuid))
+
+      for (let n = 0; n < after; n++) {
+        core.cut()
+        core.returned()
+        const resumed = lines(core.recalled(id(1), null))
+        expect(resumed).toHaveLength(1)
+        core.claude(replay(resumed[0].uuid))
+      }
+      core.cut()
+      core.returned()
+      expect(core.recalled(id(1), null)).toContainEqual({
+        kind: 'unsure', id: id(1), key: expect.any(String),
+      })
+    }
+    run('a', 1, cuts_max - 1)
+    run('b', 0, cuts_max)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

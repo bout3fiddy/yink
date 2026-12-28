@@ -35,9 +35,11 @@ export type WorkKept = {
 }
 export type WorkStore = {
   read(): readonly WorkKept[]
-  write(kept: readonly WorkKept[]): void
+  write(kept: readonly WorkKept[], cuts?: Readonly<Record<string, number>>): void
+  read_cuts?(): Readonly<Record<string, number>>
 }
 export const work_kept_max = 256
+const cuts_in_memory = new WeakMap<WorkStore, Readonly<Record<string, number>>>()
 
 // An agent stopped from outside goes on with a request this many times by itself. Stopped in it
 // once more, the person is asked: the request itself may be what stops it.
@@ -295,6 +297,25 @@ export class HostCore {
     private readonly pauses = true,
   ) {
     this.kept = store?.read().slice(-work_kept_max) ?? []
+    const kept_ids = new Set(this.kept.map(({ id }) => id))
+    const cuts = (store && cuts_in_memory.get(store)) ?? store?.read_cuts?.() ?? {}
+    for (const [id, count] of Object.entries(cuts)) {
+      if (kept_ids.has(id) && Number.isSafeInteger(count) && count > 0 && count <= cuts_max) {
+        this.cuts.set(id, count)
+      }
+    }
+  }
+
+  private write_kept(kept: readonly WorkKept[]): void {
+    const ids = new Set(kept.map(({ id }) => id))
+    const cuts = Object.fromEntries(
+      [...this.cuts].filter(([id, count]) => count > 0 && ids.has(id)),
+    )
+    this.store?.write(kept, cuts)
+    if (this.store !== undefined) cuts_in_memory.set(this.store, cuts)
+    for (const id of this.cuts.keys()) {
+      if (!ids.has(id)) this.cuts.delete(id)
+    }
   }
 
   // Replace all the records of a turn together. Without a store they live for this host alone.
@@ -303,7 +324,7 @@ export class HostCore {
     if (rest.length === this.kept.length && add.length === 0) return
 
     const next = [...rest, ...add].slice(-work_kept_max)
-    this.store?.write(next)
+    this.write_kept(next)
     this.kept = next
   }
 
@@ -313,7 +334,7 @@ export class HostCore {
   }
 
   private remember_finished(id: string): void {
-    this.cuts.delete(id)
+    if (this.cuts.delete(id)) this.write_kept(this.kept)
     this.rebounds.delete(id)
     this.after_stop.delete(id)
     this.finished.delete(id)
@@ -426,7 +447,8 @@ export class HostCore {
     // Its conversation holds what the agent had done, so it goes on, and nobody is asked.
     const kept = this.kept.find((one) => one.id === id)
     const paused = kept !== undefined && (kept.paused === true || kept.cut === 0)
-    const spent = paused && (kept.cut ?? 0) >= cuts_max
+    const spent = paused &&
+      Math.max(kept.cut ?? 0, this.cuts.get(id) ?? 0) >= cuts_max
     if (kept?.cut !== undefined && !spent) {
       this.recovering.delete(id)
       return this.dispatch(pending.request, [])
@@ -496,12 +518,24 @@ export class HostCore {
     const kept = this.kept.find((one) => one.id === request.id)
     const cut = kept?.cut
     const paused = kept?.paused === true || cut === 0
-    if (cut !== undefined) this.cuts.set(request.id, cut)
     if (!this.owned.has(request.id) &&
       (request.state === 'working' || (kept !== undefined && cut !== 0))) {
       this.rebounds.add(request.id)
     }
-    if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
+    if (!this.owned.has(request.id)) {
+      const prior = this.cuts.get(request.id) ?? 0
+      const next = cut === undefined ? prior : Math.max(prior, cut)
+      if (next !== prior) this.cuts.set(request.id, next)
+      try {
+        this.keep([request.id], [{ id: request.id }])
+      } catch (error) {
+        if (next !== prior) {
+          if (prior === 0) this.cuts.delete(request.id)
+          else this.cuts.set(request.id, prior)
+        }
+        throw error
+      }
+    }
     const uuid = this.uuid()
     this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
@@ -743,7 +777,9 @@ export class HostCore {
     this.held.length = 0
     this.hand_clear()
     this.owned.clear()
+    const had_cuts = this.cuts.size > 0
     this.cuts.clear()
+    if (had_cuts) this.write_kept(this.kept)
     return failed
   }
 
