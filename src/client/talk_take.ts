@@ -158,6 +158,7 @@ type Run = {
   unhook: Stop
   readonly gather: Gather
   readonly shapes: Map<string, DrawnMs>
+  board_has: boolean
 
   // Those of `shapes` that are there only because their drawing was tapped.
   readonly carried: Set<string>
@@ -183,6 +184,7 @@ const piece_tries = 4
 const queued_max = 64
 const view_retry_ms = 1000
 const view_timeout_ms = 15_000
+const view_absent_max = 5
 
 // How long without a loudness reading before the page takes it that it has no meter, and
 // cuts by the clock alone.
@@ -280,6 +282,8 @@ export class TalkTake implements TakeShown {
 
   private readonly chats = new Map<string, string | null>()
   private shown: string | null = null
+  private kept: ReadonlySet<string> | null = null
+  private chat_showing = false
   readonly live_chat = atom<string | null>('talk live chat', null)
 
   // Only this page knows of a take until it is sent or thrown away.
@@ -301,13 +305,17 @@ export class TalkTake implements TakeShown {
   bind_scope(scope: ChatScope | null): void {
     if (this.bound === scope) return
     this.stop()
+    for (const id of [...this.watching.keys()]) this.unwatch(id)
     this.owned?.close()
     this.owned = null
     this.bound = scope
+    this.watch_shown()
   }
 
-  chat_here(here: string | null, kept: ReadonlySet<string> | null): void {
+  chat_here(here: string | null, kept: ReadonlySet<string> | null, showing = true): void {
     this.shown = here
+    this.kept = kept
+    this.chat_showing = showing
     if (here !== null && this.live_chat.get() === null && this.phase.get() !== 'idle') {
       this.live_chat.set(here)
     }
@@ -318,6 +326,22 @@ export class TalkTake implements TakeShown {
       } else if (chat !== null && kept !== null && !kept.has(chat)) {
         this.chats.set(held.id, null)
       }
+    }
+    this.watch_shown()
+  }
+
+  private watch_shown(): void {
+    const shown = new Set(
+      this.chat_showing ? this.held_here(this.shown, this.kept).map((held) => held.id) : [],
+    )
+    if (this.run !== null) shown.add(this.run.id)
+    for (const id of [...this.watching.keys()]) {
+      if (!shown.has(id)) this.unwatch(id)
+    }
+    for (const id of shown) {
+      if (this.watching.has(id)) continue
+      const run = this.runs.get(id) ?? (this.run?.id === id ? this.run : null)
+      if (run?.board_has === true) void this.watch(id)
     }
   }
 
@@ -536,6 +560,7 @@ export class TalkTake implements TakeShown {
         unhook: noop,
         gather,
         shapes: gather.shapes,
+        board_has: false,
         carried: new Set(),
         segment: null,
         closing: [],
@@ -857,13 +882,10 @@ export class TalkTake implements TakeShown {
       const refusal = body === null ? null : await take_post(this.session, body, this.time_now())
       run.queued -= 1
 
-      // The board has the take from its first piece: its words are read from then on.
-      const shown = this.run === run || this.held.get().some((held) => held.id === run.id)
-
-      if (refusal === null && shown && !this.watching.has(run.id)) void this.watch(run.id)
-
       if (run.upload.phase === 'failed') return
       if (refusal === null) {
+        run.board_has = true
+        this.watch_shown()
         if (body && 'length_ms' in body) {
           run.board_known(true)
           run.upload = { phase: 'stopped' }
@@ -977,6 +999,7 @@ export class TalkTake implements TakeShown {
       ...this.held.get(),
       { id: run.id, length_ms, said, mode: run.mode, board_ready: run.board_ready },
     ])
+    this.watch_shown()
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
@@ -1045,19 +1068,29 @@ export class TalkTake implements TakeShown {
     const gone = new AbortController()
     this.watching.set(id, gone)
     let rev = -1
+    let absent = view_absent_max
 
     while (this.watching.get(id) === gone) {
-      const view = await take_view(this.session, id, rev, gone.signal, this.time_now())
+      const read = await take_read(this.session, id, rev, gone.signal, this.time_now())
 
       if (this.watching.get(id) !== gone) return
 
-      if (view === null) {
+      if (read.view === null) {
+        if (read.gone) {
+          absent -= 1
+          if (rev !== -1 || absent === 0) {
+            const run = this.runs.get(id) ?? (this.run?.id === id ? this.run : null)
+            if (run !== null) run.board_has = false
+            this.unwatch(id)
+            return
+          }
+        }
         await rested(this.time_now(), view_retry_ms, gone.signal)
         continue
       }
 
-      rev = view.rev
-      this.views.set({ ...this.views.get(), [id]: view })
+      rev = read.view.rev
+      this.views.set({ ...this.views.get(), [id]: read.view })
     }
   }
 
@@ -1112,6 +1145,18 @@ export async function take_view(
   gone: AbortSignal | null = null,
   time: Time = time_real,
 ): Promise<TakeView | null> {
+  return (await take_read(session, id, rev, gone, time)).view
+}
+
+type TakeRead = { view: TakeView | null; gone: boolean }
+
+async function take_read(
+  session: string,
+  id: string,
+  rev: number,
+  gone: AbortSignal | null = null,
+  time: Time = time_real,
+): Promise<TakeRead> {
   const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
   const [signal, stop_wait] = timed_signal(time, view_timeout_ms, gone)
 
@@ -1120,12 +1165,14 @@ export async function take_view(
       cache: 'no-store',
       signal,
     })
-    const view: unknown = response.ok ? await response.json() : null
-    return take_view_valid(view, session) && view.id === id ? view : null
+    if (!response.ok) return { view: null, gone: response.status === 404 }
+    const view: unknown = await response.json()
+    const kept = take_view_valid(view, session) && view.id === id ? view : null
+    return { view: kept, gone: false }
   } catch (error) {
     if (!(error instanceof Error)) throw error
 
-    return null
+    return { view: null, gone: false }
   } finally {
     stop_wait()
   }

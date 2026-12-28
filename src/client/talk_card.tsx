@@ -251,8 +251,11 @@ export function use_talk_draft(props: ChatProps) {
   useEffect(() => {
     if (take === null) return
     take.chat_here(here, kept)
-    return () => take.chat_here(null, kept)
   })
+  useEffect(() => {
+    if (take === null) return
+    return () => take.chat_here(null, null, false)
+  }, [take])
   const takes = useValue('talk held', () => take?.held_here(here, kept) ?? [], [take, here])
   const live = useValue(
     'talk live',

@@ -78,3 +78,73 @@ test('a stopped take is ready only once its closing piece is kept', async () => 
   expect(kept.posts.some((body) => 'length_ms' in body)).toBe(true)
   expect(kept.ready).toBe(true)
 })
+test('a closed chat stops asking the board for its held take', async () => {
+  class Recorder {
+    onstop?: () => void; static isTypeSupported = () => true; state = 'inactive'
+    start() { this.state = 'recording' }; stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: () => {} })
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const grants = [Promise.resolve(stream as unknown as MediaStream)]
+  const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
+  const saved: [string, PropertyDescriptor | undefined][] = []
+  const put = (values: Record<string, unknown>) => {
+    for (const [name, value] of Object.entries(values)) {
+      saved.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+      Object.defineProperty(globalThis, name, { value, configurable: true })
+    }
+  }
+  const win = Object.assign(new EventTarget(), {
+    isSecureContext: true, location: { protocol: 'https:', host: 'x' } })
+  put({
+    document: new EventTarget(),
+    window: win,
+    MediaRecorder: Recorder,
+    navigator: {
+      audioSession: { type: 'auto' },
+      mediaDevices: { getUserMedia: () => grants.shift() ?? denied() },
+    },
+  })
+  const time = new VirtualTime(); const before = globalThis.fetch
+  let closed = false, after = 0
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://board.test')
+    if (url.pathname !== '/api/whiteboard/take/view') return new Response(null, { status: 200 })
+    if (closed) after += 1
+    const view = {
+      id: url.searchParams.get('take') ?? '', page: 'page:test', length_ms: 2100,
+      stopped: true, hearing: false, rev: 1,
+      phrases: [{ n: 1, start_ms: 0, end_ms: 2100, ids: [], drawn_ms: [], state: 'unheard' }],
+    }
+    return await new Promise<Response>((resolve, reject) => {
+      const timer = time.timeout_set(() => resolve(Response.json(view)), 8000)
+      const abort = () => { time.timeout_clear(timer); reject(new Error('aborted')) }
+      init?.signal?.addEventListener('abort', abort, { once: true })
+    })
+  }, { preconnect: before.preconnect }) as typeof fetch
+  const scope = chat_scope('default', time)
+  const editor = { getCurrentPageId: () => 'page:test', isIn: () => false } as unknown as Editor
+  const take = new TalkTake('default', scope)
+  const drain = async (n = 10) => { for (let i = 0; i < n; i += 1) await microtasks_drain() }
+  try {
+    take.chat_here('Pip', null)
+    take.start(editor, 'lasso')
+    await drain()
+    time.advance(2100)
+    take.stop()
+    await drain(20)
+    expect(take.held.get().length).toBe(1)
+    closed = true
+    take.chat_here(null, null)
+    for (let step = 0; step < 120; step += 1) { time.advance(500); await drain(4) }
+    expect(after).toBe(0)
+  } finally {
+    take.dispose(); scope.close()
+    await microphone_taken(time).catch(() => undefined)
+    globalThis.fetch = before
+    for (const [name, was] of saved) {
+      was ? Object.defineProperty(globalThis, name, was)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
