@@ -33,7 +33,8 @@ export function page_turn(
   told: PageTold, touched: boolean, reloaded_ms: number | null, now_ms: number,
 ): 'forget' | 'reload' | 'stay' {
   if (told === 'refused') return 'forget'
-  const just_reloaded = reloaded_ms !== null && now_ms - reloaded_ms < reload_every_ms
+  const since_ms = reloaded_ms === null ? null : now_ms - reloaded_ms
+  const just_reloaded = since_ms !== null && since_ms >= 0 && since_ms < reload_every_ms
   return touched || just_reloaded ? 'stay' : 'reload'
 }
 
@@ -85,7 +86,8 @@ export function kept_watch(): () => void {
   watching += 1
   const due = () => {
     if (document.visibilityState !== 'visible' || line_lost()) return
-    if (Date.now() - looked_ms >= watch_every_ms) look()
+    const since_ms = Date.now() - looked_ms
+    if (since_ms >= watch_every_ms || since_ms < 0) look()
   }
   due()
   const timer = window.setInterval(due, look_every_ms)
@@ -178,13 +180,15 @@ export function kept_page_install(): void {
     if (shown === null || (carrier === null && watching === 0)) return
     window.clearTimeout(waiting)
     // Too soon after the last, it is put off and not dropped: a computer started again may have
-    // changed since. A line lost by then asks when it is back.
-    const early_ms = Math.min(looked_ms + look_every_ms - Date.now(), look_every_ms)
+    // changed since. A line lost by then asks when it is back. A clock put back is not too soon.
+    const now_ms = Date.now()
+    const since_ms = now_ms - looked_ms
+    const early_ms = since_ms < 0 ? 0 : Math.min(look_every_ms - since_ms, look_every_ms)
     if (early_ms > 0) {
       waiting = window.setTimeout(() => line_lost() || look(), early_ms)
       return
     }
-    looked_ms = Date.now()
+    looked_ms = now_ms
     if (carrier) carrier.controller?.postMessage({ board_shown: shown, board_look: true })
     else {
       void page_newest().then((mark) => {

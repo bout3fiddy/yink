@@ -195,3 +195,26 @@ test('a forward date step while hidden does not take the hand mark', () => {
     close()
   }
 })
+
+test('a backward date step does not stretch the page waits', () => {
+  const { page, close } = page_open()
+  const now = Date.now
+  let wall = now()
+  Date.now = () => wall
+  const looks = () => page.asked.filter((said) => (said as { board_look?: true }).board_look)
+  const sight = () => document.dispatchEvent(new Event('visibilitychange'))
+  try {
+    kept_page_install()
+    wall += 30_000
+    sight()
+    expect(looks().length).toBe(1)
+
+    wall -= 3_600_000
+    wall += 30_000
+    sight()
+    expect(looks().length).toBe(2)
+  } finally {
+    Date.now = now
+    close()
+  }
+})
