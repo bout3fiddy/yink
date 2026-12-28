@@ -20,6 +20,7 @@ type Feed =
   | { phase: 'offline'; state: TodoState | null }
   // The computer answered in a way this page is too old to read: what it shows is not the latest.
   | { phase: 'behind'; state: TodoState | null }
+  | { phase: 'failed'; state: TodoState | null; problem: string }
 
 export type TodosSnapshot = {
   readonly state: TodoState | null
@@ -27,6 +28,7 @@ export type TodosSnapshot = {
   readonly offline: boolean
   readonly behind: boolean
   readonly closed: boolean
+  readonly problem: string | null
 }
 
 const request_timeout_ms = 15_000
@@ -109,6 +111,18 @@ async function poll_loop(): Promise<void> {
       } else if (response.status === 401 || response.status === 403) {
         publish({ phase: 'closed', state: null })
         return
+      } else if (!response.ok) {
+        const refusal = (await response.json().catch(() => null)) as {
+          code?: unknown
+          message?: unknown
+        } | null
+        if (abort.signal.aborted) return
+        if (refusal?.code === 'storage_failure' && typeof refusal.message === 'string') {
+          publish({ phase: 'failed', state: snapshot.state, problem: refusal.message })
+          await delay(retry_delay_ms, abort.signal)
+          if (abort.signal.aborted) return
+          continue
+        }
       }
       if (response.ok) {
         const body = (await response.json()) as Record<string, unknown>
@@ -186,6 +200,7 @@ export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: (
     offline: current.phase === 'offline',
     behind: current.phase === 'behind',
     closed: current.phase === 'closed',
+    problem: current.phase === 'failed' ? current.problem : null,
     retry: restart_poll,
   }
 }

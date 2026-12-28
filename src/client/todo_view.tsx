@@ -398,6 +398,7 @@ type ViewProps = {
   state: TodoState | null
   loaded: boolean
   offline: boolean
+  problem: string | null
   onRetry: () => void
   items: readonly TodoItem[]
   show_project: boolean
@@ -499,8 +500,22 @@ function todos_order(items: readonly TodoItem[]): string {
 
 const offline_said = 'Your list loads again as soon as your Mac reconnects.'
 
+function lane_offline(props: ViewProps) {
+  if (props.state !== null) return null
+  if (props.problem !== null) {
+    return (
+      <LaneOffline
+        title="Could not read your to-dos"
+        said={props.problem}
+        onRetry={props.onRetry}
+      />
+    )
+  }
+  return props.offline ? <LaneOffline said={offline_said} onRetry={props.onRetry} /> : null
+}
+
 export function TodoView(props: ViewProps) {
-  const { state, loaded, offline, onRetry, show_project, empty_place } = props
+  const { state, loaded, show_project, empty_place } = props
   const [done_open, done_open_set] = useState(false)
   const [busy_id, busy_id_set] = useState<string | null>(null)
   const [dismissed, dismissed_set] = useState<ReadonlySet<string>>(new Set())
@@ -508,9 +523,8 @@ export function TodoView(props: ViewProps) {
   const lane = useRef<HTMLDivElement>(null)
   const items = use_relisted(props.items, todos_order(props.items), lane)
 
-  if (offline && state === null) {
-    return <LaneOffline said={offline_said} onRetry={onRetry} />
-  }
+  const offline_lane = lane_offline(props)
+  if (offline_lane !== null) return offline_lane
 
   if (!loaded && state === null) return null
 

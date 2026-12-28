@@ -28,12 +28,14 @@ type Feed =
   | { phase: 'offline'; state: WorkflowState | null }
   // The computer answered in a way this page is too old to read: what it shows is not the latest.
   | { phase: 'behind'; state: WorkflowState | null }
+  | { phase: 'failed'; state: WorkflowState | null; problem: string }
 
 export type WorkflowsSnapshot = {
   readonly state: WorkflowState | null
   readonly loaded: boolean
   readonly offline: boolean
   readonly behind: boolean
+  readonly problem: string | null
 }
 
 const request_timeout_ms = 15_000
@@ -88,6 +90,18 @@ async function read_once(): Promise<number | null> {
       }
     } else if (response.status === 403) {
       publish({ phase: 'closed', state: null })
+      return read_every_ms
+    } else if (!response.ok) {
+      const refusal = (await response.json().catch(() => null)) as {
+        code?: unknown
+        message?: unknown
+      } | null
+      if (owner.signal.aborted) return null
+      if (refusal?.code === 'storage_failure' && typeof refusal.message === 'string') {
+        publish({ phase: 'failed', state: feed.state, problem: refusal.message })
+        return read_every_ms
+      }
+      publish({ phase: 'offline', state: feed.state })
       return read_every_ms
     }
 
@@ -160,6 +174,7 @@ export function use_workflows(enabled: boolean): WorkflowsSnapshot & { retry: ()
     loaded: current.state !== null || !['loading', 'behind'].includes(current.phase),
     offline: current.phase === 'offline',
     behind: current.phase === 'behind',
+    problem: current.phase === 'failed' ? current.problem : null,
     retry: read_now,
   }
 }

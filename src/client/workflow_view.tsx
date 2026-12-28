@@ -198,7 +198,17 @@ type ViewProps = {
 const offline_said = 'Your workflows load again as soon as your Mac reconnects.'
 
 export function WorkflowsView({ page, workflows, boards, project, agents }: ViewProps) {
-  const { state, loaded, offline } = page.snapshot
+  const { state, loaded, offline, problem } = page.snapshot
+
+  if (problem !== null && state === null) {
+    return (
+      <LaneOffline
+        title="Could not read your workflows"
+        said={problem}
+        onRetry={page.snapshot.retry}
+      />
+    )
+  }
 
   if (offline && state === null) {
     return <LaneOffline said={offline_said} onRetry={page.snapshot.retry} />

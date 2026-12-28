@@ -55,3 +55,69 @@ test('play sends a request from a page at the plain http address of the computer
     globalThis.fetch = fetch_before
   }
 })
+
+test('a damaged workflows file says what is wrong instead of only offline', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Window } = await import('happy-dom')
+  const { use_workflows } = await import('./workflows_data')
+  const { WorkflowsView } = await import('./workflow_view')
+  const win = new Window({ url: 'http://localhost/' })
+  const values: [string, unknown][] = [
+    ['window', win],
+    ['document', win.document],
+    ['navigator', win.navigator],
+    ['HTMLElement', win.HTMLElement],
+    ['Element', win.Element],
+    ['Node', win.Node],
+    ['localStorage', win.localStorage],
+    ['IS_REACT_ACT_ENVIRONMENT', true],
+  ]
+  const saved = values.map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const fetch_before = globalThis.fetch
+  const message = 'Damaged workflows.state holds what it may not. Check the workflows file.'
+  globalThis.fetch = (async () =>
+    Response.json({ code: 'storage_failure', message }, { status: 503 })) as unknown as typeof fetch
+  function Probe() {
+    const snapshot = use_workflows(true)
+    return createElement(WorkflowsView, {
+      page: {
+        enabled: true,
+        snapshot,
+        selected: null,
+        open() {},
+        close() {},
+        typed: { current: () => false },
+      },
+      workflows: [],
+      boards: [],
+      project: null,
+      agents: [],
+    })
+  }
+  const box = win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Probe)))
+    for (let i = 0; i < 100 && !(box.textContent ?? '').includes('Damaged'); i += 1) {
+      await act(async () => {
+        await Promise.resolve()
+      })
+    }
+    const shown = box.textContent ?? ''
+    expect(shown).toContain(message)
+    expect(shown).not.toContain('Could not reach your Mac')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    win.close()
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

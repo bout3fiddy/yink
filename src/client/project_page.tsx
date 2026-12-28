@@ -87,6 +87,7 @@ function ProjectBody(props: BodyProps) {
             state={todo.snapshot.state}
             loaded={todo.snapshot.loaded}
             offline={todo.snapshot.offline}
+            problem={todo.snapshot.problem}
             onRetry={todo.snapshot.retry}
             items={todo.items}
             show_project={false}
