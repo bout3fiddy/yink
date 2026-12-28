@@ -98,10 +98,16 @@ export function spool_open(directory: string): (() => void) | null {
 
   const beat = beat_of(directory)
   file_replace(directory, beat, `${process.pid}\n`, uptime_ms())
-  const timer = setInterval(
-    () => file_replace(directory, beat, `${process.pid}\n`, uptime_ms()),
-    beat_ms,
-  )
+  const timer = setInterval(() => {
+    const at_ms = uptime_ms()
+    const stamp = new Date(at_ms)
+    try {
+      fs.utimesSync(beat, stamp, stamp)
+    } catch (error) {
+      if (code_of(error) !== 'ENOENT') throw error
+      file_replace(directory, beat, `${process.pid}\n`, at_ms)
+    }
+  }, beat_ms)
 
   return () => {
     clearInterval(timer)

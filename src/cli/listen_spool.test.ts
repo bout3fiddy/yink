@@ -159,3 +159,23 @@ test('at the hand-over limit the spool forgets an earlier epoch before the newes
 })
 
 import { spool_listening, spool_taken_max } from './listen_spool'
+
+test('an idle listener does not rewrite its listening file', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-idle-'))
+  const close = spool_open(directory)!
+  const beat = path.join(directory, 'listening')
+  const original = path.join(directory, 'original-beat')
+  try {
+    const opened = fs.statSync(beat)
+    fs.linkSync(beat, original)
+    await Bun.sleep(spool_stale_ms + 400)
+    expect({
+      replaced: fs.statSync(beat).ino !== opened.ino,
+      listening: spool_listening(directory, Math.floor(os.uptime() * 1000)),
+    }).toEqual({ replaced: false, listening: true })
+  } finally {
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}, 20_000)
+import { spool_stale_ms } from './listen_spool'
