@@ -454,6 +454,7 @@ function dedupe_open(
     note: string | null
     due_date: string | null
     now_ms: number
+    rewrite: boolean
   },
 ): TodoMutation | null {
   assert(params.key.length > 0, 'dedupe key is non-empty')
@@ -464,6 +465,9 @@ function dedupe_open(
       same_scope(one, params),
   )
   if (match === undefined) return null
+  if (!params.rewrite) {
+    return { ok: true, state, changed: false, item: match, deduped: true }
+  }
   const note = params.note ?? match.note
   const due_date = params.due_date ?? match.due_date
   if (params.title === match.title && note === match.note && due_date === match.due_date) {
@@ -517,6 +521,35 @@ function todo_open_item(
   }
 }
 
+function add_dedupe(
+  current: TodoState,
+  state: TodoState,
+  params: {
+    key: string
+    project: string | null
+    board: string | null
+    title: string
+    note: string | null
+    due_date: string | null
+    now_ms: number
+    who: string | null
+    event: string | null
+  },
+): TodoMutation | null {
+  assert(params.key.length > 0, 'add dedupe key is non-empty')
+  const agent_turn = params.who !== null && params.event !== null
+  return dedupe_open(state, current.version + 1, {
+    key: params.key,
+    project: params.project,
+    board: params.board,
+    title: params.title,
+    note: params.note,
+    due_date: params.due_date,
+    now_ms: params.now_ms,
+    rewrite: !agent_turn,
+  })
+}
+
 export function todos_add(
   current: TodoState,
   input: TodoAddInput,
@@ -544,7 +577,7 @@ export function todos_add(
     }
   }
   if (key !== null) {
-    const deduped = dedupe_open(state, current.version + 1, {
+    const deduped = add_dedupe(current, state, {
       key,
       project,
       board,
@@ -552,6 +585,8 @@ export function todos_add(
       note,
       due_date,
       now_ms,
+      who,
+      event,
     })
     if (deduped !== null) return deduped
   }

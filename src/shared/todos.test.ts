@@ -564,3 +564,74 @@ test('a keyed re-add with identical content reports no change', () => {
   expect(moved.state.version).toBe(first.state.version + 1)
   expect(moved.state.items[0]?.note).toBe('Check it daily')
 })
+
+test('an agent keyed add leaves the person accepted open to-do unchanged', () => {
+  const added = todos_add(
+    todos_empty(),
+    {
+      id: id(10, 1),
+      title: 'Person task',
+      note: 'person note',
+      due_date: '2026-12-20',
+      key: 'flag:follow',
+      project: p1,
+    },
+    t0,
+  )
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  const first = todos_add(
+    added.state,
+    {
+      id: id(10, 2),
+      title: 'First asked',
+      project: p1,
+      board: b1,
+      who: 'Flint',
+      event: ev(1),
+    },
+    t0 + 100,
+  )
+  expect(first.ok).toBe(true)
+  if (!first.ok) return
+  const rewrite = todos_add(
+    first.state,
+    {
+      id: id(10, 3),
+      title: 'Agent rewrite',
+      note: 'agent note',
+      due_date: '2026-12-30',
+      key: 'flag:follow',
+      project: p1,
+      board: b1,
+      who: 'Flint',
+      event: ev(1),
+    },
+    t0 + 200,
+  )
+  expect(rewrite.ok).toBe(true)
+  if (!rewrite.ok) return
+  expect(rewrite.deduped).toBe(true)
+  expect(rewrite.item).toMatchObject({
+    id: id(10, 1),
+    status: 'open',
+    title: 'Person task',
+    note: 'person note',
+    due_date: '2026-12-20',
+  })
+  expect(rewrite.state.items).toHaveLength(2)
+  expect(rewrite.state.added_events?.[`${b1}:${ev(1)}`]).toBe(1)
+  const second = todos_add(
+    rewrite.state,
+    {
+      id: id(10, 4),
+      title: 'Second asked',
+      project: p1,
+      board: b1,
+      who: 'Flint',
+      event: ev(1),
+    },
+    t0 + 300,
+  )
+  expect(second.ok).toBe(true)
+})
