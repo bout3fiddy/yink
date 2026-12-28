@@ -394,6 +394,34 @@ function kept_release_whole(folder: string, version: string): boolean {
   }
 }
 
+function stage_owner_alive(folder: string): boolean {
+  try {
+    const file = path.join(folder, '.staging')
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    if (stat === undefined || !stat.isFile()) return false
+    const text = fs.readFileSync(file, 'utf8').trim()
+    const space = text.search(/\s/u)
+    if (space <= 0) return false
+    const pid_text = text.slice(0, space)
+    const started = text.slice(space).trim()
+    if (!/^\d+$/.test(pid_text) || started === '') return false
+    const live = process_started(Number(pid_text))
+    if (live === null) return false
+    const live_ms = Date.parse(`${live} UTC`)
+    const owner_ms = Date.parse(`${started} UTC`)
+    if (!Number.isFinite(live_ms) || !Number.isFinite(owner_ms)) return false
+    // An installer writes its local wall-clock start time; accept any real zone offset.
+    const offset_ms = owner_ms - live_ms
+    return (
+      offset_ms >= -12 * 60 * 60 * 1000 &&
+      offset_ms <= 14 * 60 * 60 * 1000 &&
+      offset_ms % 1000 === 0
+    )
+  } catch {
+    return false
+  }
+}
+
 function kept_release_discard(home: string, version: string): void {
   const releases = path.join(home, 'releases')
   const prefix = `${version}.`
@@ -405,6 +433,7 @@ function kept_release_discard(home: string, version: string): void {
     const folder = path.join(releases, entry)
     const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
     if (stat === undefined || !stat.isDirectory()) continue
+    if (stage_owner_alive(folder)) continue
     folders.push(folder)
   }
   const whole = folders.some((folder) => kept_release_whole(folder, version))

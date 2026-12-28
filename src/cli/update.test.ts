@@ -718,3 +718,52 @@ test('a kept release missing a page asset is discarded before the installer sees
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a live stage another update is placing is not discarded', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tldraw-sync-stage-'))
+  const holder = Bun.spawn(['sleep', '60'])
+  try {
+    const home = path.join(root, 'home')
+    const data = path.join(home, 'data')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    const stage = path.join(home, 'releases', '1.13.0.abc123')
+    const gone = path.join(home, 'releases', '1.13.0.def456')
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(stage, { recursive: true })
+    fs.mkdirSync(gone, { recursive: true })
+    const local = Bun.spawnSync(
+      ['ps', '-o', 'lstart=', '-p', String(holder.pid)],
+      { env: { ...process.env, LC_ALL: 'C', TZ: 'America/New_York' } },
+    ).stdout.toString().trim().replace(/\s+/gu, ' ')
+    fs.writeFileSync(path.join(stage, '.staging'), `${holder.pid} ${local}\n`)
+    fs.writeFileSync(path.join(gone, '.staging'), '999999 Mon Jan 1 00:00:00 2020\n')
+    const repo = path.resolve(import.meta.dir, '../..')
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(install, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: data,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    expect(fs.existsSync(stage)).toBe(true)
+    expect(fs.existsSync(gone)).toBe(false)
+  } finally {
+    holder.kill()
+    await holder.exited
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
