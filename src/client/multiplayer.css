@@ -91,6 +91,7 @@
   padding: 0;
   overflow: auto;
   border-radius: var(--corner-s);
+  corner-shape: var(--corner);
 }
 
 .rail__confirm.mp-invite[open] {
@@ -295,6 +296,7 @@
     max-width: 100%;
     max-height: 92dvh;
     border-radius: var(--corner-s) var(--corner-s) 0 0;
+    corner-shape: var(--corner);
   }
 
   .rail__confirm.mp-invite[open] {

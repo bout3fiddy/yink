@@ -272,6 +272,7 @@ button.media__tile:active {
   max-width: none;
   height: 56px;
   border-radius: var(--corner-s);
+  corner-shape: var(--corner);
 }
 
 /* Over a picture the cross is cream, on a stone of its own that a dark picture or a light one

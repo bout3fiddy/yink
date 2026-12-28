@@ -334,6 +334,7 @@
 .visual-box[data-ground] {
   padding: 14px 16px;
   border-radius: var(--corner-m);
+  corner-shape: var(--corner);
 }
 .visual-box[data-ground='well'] {
   background: var(--blotter);
@@ -436,6 +437,7 @@
   max-width: 100%;
   max-height: 420px;
   border-radius: var(--corner-s);
+  corner-shape: var(--corner);
   object-fit: contain;
 }
 
@@ -448,6 +450,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--corner-s);
+  corner-shape: var(--corner);
   background: none;
   color: var(--ink);
   font: inherit;
@@ -491,6 +494,7 @@
   padding: 12px 14px;
   border: 0;
   border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
   font: inherit;
@@ -548,6 +552,7 @@
   padding: 10px 14px;
   border: 0;
   border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
   font: var(--text-yours);

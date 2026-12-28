@@ -2806,18 +2806,21 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   gap: 2px;
   padding: 8px 14px 8px 8px;
   border-radius: var(--corner-2xl);
+  corner-shape: var(--corner);
   background: var(--moss);
 }
 
 .chat__asked[data-state='answered'],
 .chat__asked[data-state='failed'] {
   border-radius: var(--round);
+  corner-shape: round;
 }
 
 /* Open, and while its fold closes: a pill's round ends on a box still tall draw a circle. */
 .chat__asked:has(> .fold) {
   padding-bottom: 12px;
   border-radius: var(--corner-2xl);
+  corner-shape: var(--corner);
 }
 
 /* The fold's head: a line of the chat, 26 tall, whose press reaches the 44 a finger needs. */
@@ -2934,6 +2937,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: var(--corner-2xs);
+  corner-shape: var(--corner);
 }
 
 .chat__asked-answer[data-more='true'] {
@@ -4153,6 +4157,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
     margin: auto 0 0;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
     border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
+    corner-shape: var(--corner);
   }
 
   .rail__confirm[open] {

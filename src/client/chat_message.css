@@ -115,6 +115,7 @@
 .chat-text__code {
   padding: 2px 6px;
   border-radius: var(--corner-2xs);
+  corner-shape: var(--corner);
   background: var(--blotter);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -374,7 +375,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: var(--corner-m);
+  border-radius: 50%;
   background: var(--ink);
   color: var(--vellum);
   font: var(--text-count);

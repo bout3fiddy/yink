@@ -192,6 +192,7 @@
   max-width: 260px;
   padding: 10px 14px;
   border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--lead);

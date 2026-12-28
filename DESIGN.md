@@ -126,6 +126,8 @@ capitals or tracked out.
 
 One scale. Every step but the hair turns with `--turn` (a squircle needs a longer radius to look
 as soft); `--corner` is round, or squircle where the browser draws one. Circles are `50%`.
+A part that takes a step takes its shape too, `corner-shape: var(--corner)`: the longer radius
+without it is a corner far too round. A pill, `--round`, stays round.
 
 | Token | Value | For |
 |---|---|---|

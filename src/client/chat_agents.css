@@ -140,6 +140,7 @@
   padding: 12px 14px;
   overflow-x: auto;
   border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
   font: var(--text-code);

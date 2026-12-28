@@ -98,6 +98,23 @@ test('a corner is a step of the one scale, a full round, a circle or none', () =
   expect(wrong.map(where)).toEqual([])
 })
 
+// Where the browser draws squircles the scale's steps are longer (--turn). A part that takes the
+// step and not the shape is drawn far too round there: an ask between agents, 2026-12-28.
+test('a part that takes a corner of the scale takes its shape with it', () => {
+  const shaped = new Set(
+    all
+      .filter(({ property }) => property === 'corner-shape')
+      .map((d) => `${d.sheet} ${d.selector}`),
+  )
+  const wrong = all.filter(
+    ({ sheet, selector, property, value }) =>
+      /^border(-[a-z]+)*-radius$/.test(property) &&
+      /var\(--corner-(?!hair)/.test(value) &&
+      !shaped.has(`${sheet} ${selector}`),
+  )
+  expect(wrong.map(where)).toEqual([])
+})
+
 test('the scale holds each step the stylesheets ask for, and nothing they do not', () => {
   const defined = [...palette.matchAll(/^\s*(--corner-[\w-]+):/gm)].map((match) => match[1]!)
   const asked = new Set(
