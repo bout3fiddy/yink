@@ -67,6 +67,7 @@ function close_db(handle: FeedHandle): void {
 }
 
 export class SqliteFeedStore {
+  private readonly epoch = crypto.randomUUID()
   private readonly handles = new Map<string, FeedHandle>()
   private watcher: FeedDirWatch | null = null
   private debounce: TimerHandle | null = null
@@ -106,7 +107,12 @@ export class SqliteFeedStore {
     const handle = this.ensure_handle(name)
     this.check_handle(handle, true)
     assert(handle.rev >= 0, 'feed revision is non-negative')
-    return { feed: handle.name, rev: handle.rev, updated_ms: handle.updated_ms }
+    return {
+      feed: handle.name,
+      epoch: this.epoch,
+      rev: handle.rev,
+      updated_ms: handle.updated_ms,
+    }
   }
 
   query_batch(name: string, queries: readonly FeedQueryItem[]): FeedBatchResponse {
@@ -122,7 +128,13 @@ export class SqliteFeedStore {
       for (const q of slice) {
         results[q.id] = { ok: false, error: `Feed "${name}" is not available yet.` }
       }
-      return { feed: name, rev: handle.rev, updated_ms: handle.updated_ms, results }
+      return {
+        feed: name,
+        epoch: this.epoch,
+        rev: handle.rev,
+        updated_ms: handle.updated_ms,
+        results,
+      }
     }
 
     const db = handle.db
@@ -141,7 +153,13 @@ export class SqliteFeedStore {
         : { ok: false, error: told.error }
     }
     assert(Object.keys(results).length <= slice.length, 'each query yields at most one result')
-    return { feed: name, rev: handle.rev, updated_ms: handle.updated_ms, results }
+    return {
+      feed: name,
+      epoch: this.epoch,
+      rev: handle.rev,
+      updated_ms: handle.updated_ms,
+      results,
+    }
   }
 
   close(): void {
@@ -289,6 +307,7 @@ export class SqliteFeedStore {
     if (!notify) return
     const ping: FeedPingEvent = {
       feed: handle.name,
+      epoch: this.epoch,
       rev: handle.rev,
       updated_ms: handle.updated_ms,
     }

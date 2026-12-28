@@ -29,6 +29,7 @@ export type FeedQueryResult =
 
 export type FeedBatchResponse = {
   readonly feed: string
+  readonly epoch?: string
   readonly rev: number
   readonly updated_ms: number
   readonly results: Readonly<Record<string, FeedQueryResult>>
@@ -36,6 +37,7 @@ export type FeedBatchResponse = {
 
 export type FeedPingEvent = {
   readonly feed: string
+  readonly epoch?: string
   readonly rev: number
   readonly updated_ms: number
 }

@@ -40,10 +40,18 @@ type ActiveQuery = {
 
 // Which state of a feed an answer is of. The count starts again with the computer's program, so
 // alone it could name two states.
-type FeedMark = Pick<FeedPingEvent, 'rev' | 'updated_ms'>
+type FeedMark = {
+  readonly epoch: string
+  readonly rev: number
+}
+
+const mark_of = (said: Pick<FeedPingEvent, 'epoch' | 'rev'>): FeedMark => ({
+  epoch: said.epoch ?? '',
+  rev: said.rev,
+})
 
 const mark_same = (a: FeedMark | undefined, b: FeedMark | undefined) =>
-  a?.rev === b?.rev && a?.updated_ms === b?.updated_ms
+  a?.epoch === b?.epoch && a?.rev === b?.rev
 
 const cache_prefix = feed_cache_prefix
 
@@ -335,7 +343,7 @@ export class DataFeedStore {
   private open_stream(name: string): () => void {
     return feed_follow(name, (ping) => {
       if (this.disposed) return
-      this.newest.set(name, ping)
+      this.newest.set(name, mark_of(ping))
       // Also when nothing changed: what could not be asked while the way was lost is asked now.
       this.schedule_flush(name)
     })
@@ -419,9 +427,11 @@ export class DataFeedStore {
           return
         }
         const payload = (await res.json()) as FeedBatchResponse
-        const mark = { rev: payload.rev, updated_ms: payload.updated_ms }
+        const mark = mark_of(payload)
         const newest = this.newest.get(feed)
-        if (!newest || mark.updated_ms >= newest.updated_ms) this.newest.set(feed, mark)
+        if (!newest || (mark.epoch === newest.epoch && mark.rev >= newest.rev)) {
+          this.newest.set(feed, mark)
+        }
         for (const [wire_id, result] of Object.entries(payload.results)) {
           const key = id_to_key.get(wire_id)
           if (key) found.set(key, { result, mark })
@@ -430,14 +440,18 @@ export class DataFeedStore {
       // Another batch may have answered since this one was asked: add to what is there now, but
       // for what it answered of a newer state.
       const next_results = new Map(this.results.get())
+      const newest = this.newest.get(feed)
       for (const [key, { result, mark }] of found) {
-        if (mark.updated_ms < (this.fetched.get(key)?.updated_ms ?? 0)) continue
+        if (newest !== undefined && mark.epoch !== newest.epoch) continue
+        const fetched = this.fetched.get(key)
+        if (fetched?.epoch === mark.epoch && mark.rev < fetched.rev) continue
         next_results.set(key, result)
         this.fetched.set(key, mark)
       }
       this.results.set(next_results)
       write_cache(this.session, next_results)
-      this.clear_retry(feed)
+      if (this.has_stale(feed)) this.retry_later(feed)
+      else this.clear_retry(feed)
     } catch {
       // Offline: keep cached query results visible.
       this.retry_later(feed)

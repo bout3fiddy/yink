@@ -124,3 +124,71 @@ test('an extreme anchored shape opens the board at a finite camera', async () =>
     Object.assign(globalThis, saved)
   }
 })
+
+function feed_editor(shape: object) {
+  return {
+    getCurrentPageShapes: () => [shape],
+    getOnlySelectedShape: () => null,
+    on: () => {},
+    off: () => {},
+    getCamera: () => ({ x: 0, y: 0, z: 1 }),
+    setCamera: () => {},
+    getShapePageBounds: () => null,
+    getViewportScreenBounds: () => ({ w: 900, h: 600 }),
+  } as never
+}
+
+const ping_text = (rev: number, updated_ms: number) =>
+  `event: rev\ndata: ${JSON.stringify({ feed: 'runs', rev, updated_ms })}\n\n`
+
+test('a backward wall clock step does not freeze a live feed on stale rows', async () => {
+  const encoder = new TextEncoder()
+  const stream: { current: ReadableStreamDefaultController<Uint8Array> | null } = { current: null }
+  let state = { rev: 1, updated_ms: 1_700_000_100_000, v: 1 }
+  const shape = {
+    id: 'shape:feed',
+    meta: { widget: { kind: 'table', feed: 'runs', sql: 'SELECT v FROM t' } },
+  }
+  globalThis.fetch = (async (input: unknown) => {
+    if (String(input).includes('/api/feeds/stream')) {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void (stream.current = c) })
+      return new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    return Response.json({
+      feed: 'runs',
+      rev: state.rev,
+      updated_ms: state.updated_ms,
+      results: { q0: { ok: true, rows: [{ v: state.v }] } },
+    })
+  }) as unknown as typeof fetch
+  const store = new DataFeedStore('backward-clock')
+  let unregister: (() => void) | null = null
+  try {
+    store.attach(feed_editor(shape))
+    await settled()
+    stream.current!.enqueue(encoder.encode(ping_text(1, 1_700_000_100_000)))
+    const { key, unregister: stop } = store.register('runs', 'SELECT v FROM t', {})
+    unregister = stop
+    await settled()
+    const shown = () => {
+      const result = store.results.get().get(key)
+      return result?.ok ? (result.rows[0] as { v: number }).v : null
+    }
+    expect(shown()).toBe(1)
+    state = { rev: 2, updated_ms: 1_700_000_200_000, v: 2 }
+    stream.current!.enqueue(encoder.encode(ping_text(2, 1_700_000_200_000)))
+    await settled()
+    expect(shown()).toBe(2)
+    state = { rev: 3, updated_ms: 1_700_000_050_000, v: 3 }
+    stream.current!.enqueue(encoder.encode(ping_text(3, 1_700_000_050_000)))
+    await settled()
+    expect(shown()).toBe(3)
+  } finally {
+    unregister?.()
+    store.dispose()
+    stream.current?.close()
+  }
+})

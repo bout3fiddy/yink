@@ -129,7 +129,10 @@ export function ping_read(event: string): FeedPingEvent | null {
   if (line === undefined) return null
   try {
     const said = JSON.parse(line.slice('data: '.length)) as FeedPingEvent | null
-    const whole = typeof said?.rev === 'number' && typeof said.updated_ms === 'number'
+    const whole =
+      typeof said?.rev === 'number' &&
+      typeof said.updated_ms === 'number' &&
+      (said.epoch === undefined || typeof said.epoch === 'string')
     return whole ? said : null
   } catch {
     return null
