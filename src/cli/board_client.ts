@@ -34,9 +34,8 @@ export async function board_find(data_directory: string, signal?: AbortSignal): 
   if (state === null) return { kind: 'not_running' }
   const status = await status_get(state.port, signal)
   if (status !== null && status.pid === state.pid) return { kind: 'running', status }
-  if (state.pid === process.pid) return { kind: 'not_running' }
-  if (process_is_board(state.pid)) return { kind: 'not_responding', state }
-  return { kind: 'not_running' }
+  if (state.pid === process.pid || !process_is_board(state.pid)) return { kind: 'not_running' }
+  return { kind: 'not_responding', state }
 }
 
 const bounded_signal = (ms: number, signal?: AbortSignal) => signal

@@ -103,7 +103,10 @@ export function process_is_board(pid: number): boolean {
     const name = path.basename(entry)
     const source = entry === 'src/cli/main.ts' || entry === 'src/cli/release.ts'
       || entry.endsWith('/src/cli/main.ts') || entry.endsWith('/src/cli/release.ts')
-    if (args[at + 1] === 'serve' && (board_entry_names.has(name) || source)) return true
+    const board = board_entry_names.has(name) || source
+    const plausible = at <= 1 || entry.includes('/') || args[at - 1]!.includes('/')
+    const flagged = args.slice(0, at).some((arg) => arg.startsWith('-'))
+    if (args[at + 1] === 'serve' && board && plausible && !flagged) return true
   }
   return false
 }

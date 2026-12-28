@@ -987,3 +987,8 @@ const escape_menu = known.findIndex((one) =>
   one.words.startsWith('The key Escape, pressed to close a menu of the chat'),
 )
 if (escape_menu >= 0) (known as Known[]).splice(escape_menu, 1)
+
+const crash_start = known.findIndex((one) =>
+  one.words.startsWith('After a crash or a power cut the board can refuse to start'),
+)
+if (crash_start >= 0) (known as Known[]).splice(crash_start, 1)
