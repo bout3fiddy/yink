@@ -18,8 +18,9 @@ import { assert } from '../shared/assert'
 import { sketch_read } from '../shared/living_sketch'
 import { pencil_quiet_ms } from './block_scroll'
 import { downloadable } from './download'
-import { tap_slop_px } from './contacts'
+import { contacts_listen, tap_slop_px } from './contacts'
 import { board_tap, type BoardTap } from './data_widget_parts'
+import { finger_holds_tool } from './finger'
 import { holding, join, lift, type Gesture } from './gesture'
 
 // Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
@@ -139,12 +140,20 @@ class FingerBoard {
     on('lostpointercapture', (event) => {
       if (event.buttons === 0) this.lift(event, false)
     })
+    const uncontact = contacts_listen({
+      ended: ({ contact, reason }) => {
+        if (contact.primary && contact.type === 'touch' && reason !== 'up') {
+          this.end_finger_stroke()
+        }
+      },
+    })
     const reset = () => this.reset()
     if (window.parent === window) window.addEventListener('blur', reset, { signal: events.signal })
     window.addEventListener('pagehide', reset, options)
     document.addEventListener('visibilitychange', reset, options)
     return () => {
       events.abort()
+      uncontact()
       this.reset()
     }
   }
@@ -163,8 +172,15 @@ class FingerBoard {
     })
   }
 
+  private end_finger_stroke() {
+    if (finger_holds_tool(this.editor) && this.editor.isIn('draw.drawing')) {
+      this.editor.complete()
+    }
+  }
+
   private reset() {
     this.pinch_end()
+    this.end_finger_stroke()
     this.change({ phase: 'free' })
   }
 
@@ -175,6 +191,7 @@ class FingerBoard {
   }
 
   private down = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' && event.isPrimary) this.end_finger_stroke()
     if (event.target instanceof HTMLVideoElement) return
     if (event.target instanceof Element && event.target.closest('[data-live-control]')) return
 
