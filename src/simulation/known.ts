@@ -982,3 +982,8 @@ const readded = known.findIndex((one) =>
   one.words.startsWith('A to-do that an agent adds again under the same key'),
 )
 if (readded >= 0) (known as Known[]).splice(readded, 1)
+
+const escape_menu = known.findIndex((one) =>
+  one.words.startsWith('The key Escape, pressed to close a menu of the chat'),
+)
+if (escape_menu >= 0) (known as Known[]).splice(escape_menu, 1)

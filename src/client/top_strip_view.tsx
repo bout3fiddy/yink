@@ -50,19 +50,29 @@ export function use_strip(
       if (strip_folds(press_place(event.target), opened())) fold_back(false)
     }
     const keyed = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !strip_folds('escape', opened())) return
+      if (event.key !== 'Escape' || event.defaultPrevented || escape_elsewhere(event)) return
+
+      if (!strip_folds('escape', opened())) return
 
       fold_back(document.activeElement?.closest('.headline') !== null)
     }
     document.addEventListener('pointerdown', pressed, true)
-    window.addEventListener('keydown', keyed, true)
+    window.addEventListener('keydown', keyed)
     return () => {
       document.removeEventListener('pointerdown', pressed, true)
-      window.removeEventListener('keydown', keyed, true)
+      window.removeEventListener('keydown', keyed)
     }
   }, [phase, fold_back])
 
   return { open: phase !== 'folded', fold, unfold }
+}
+
+function escape_elsewhere(event: KeyboardEvent): boolean {
+  if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]') !== null) return true
+
+  return event.composedPath().some(
+    (node) => node instanceof Element && node.matches('aside, dialog, .bottom-sheet, .chat__sheet'),
+  )
 }
 
 // The row going back under its first stone the way it came out, at the board's time for a
