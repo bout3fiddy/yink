@@ -1847,7 +1847,7 @@ const saved_name = (value: unknown, length_max: number): string | null => {
 }
 
 function member_kept(value: unknown): BoardMember | null {
-  const saved = member_saved(value)
+  const saved = member_saved(value, 'Agent')
   if (saved) return saved
   const member = value as Partial<BoardMember> | null
   if (!member || typeof member !== 'object' || Array.isArray(member)) return null

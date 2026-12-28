@@ -1,5 +1,10 @@
 import { assert } from './assert'
-import { board_name_clean, board_name_given, board_name_saved } from './board_session'
+import {
+  board_name_clean,
+  board_name_given,
+  board_name_saved,
+  text_shows_words,
+} from './board_session'
 
 // An agent that carries on a chat another agent began names that chat, by the id of the agent
 // that began it. An agent that began its own chat names none: its chat is its own id, so an agent
@@ -13,15 +18,40 @@ export const member_label_valid = (label: unknown): label is string =>
   typeof label === 'string' && board_name_clean(label, 64) === label
 export const member_label_given = (label: unknown): label is string =>
   typeof label === 'string' && board_name_given(label, 64) === label
-export const member_saved = (value: unknown): BoardMember | null => {
+type MemberName = string | (() => string)
+
+function member_name_saved(
+  value: unknown,
+  placeholder: () => string,
+  drop_blank: boolean,
+): string | null {
+  const saved = board_name_saved(value, 64)
+  assert(saved === null || saved.length <= 64, 'a saved member name is bounded')
+  if (saved !== null && saved.length > 0) return member_label_valid(saved) ? saved : null
+  if (typeof value !== 'string' || value.length > 64 || text_shows_words(value)) return null
+  if (drop_blank) return ''
+  const repaired = placeholder()
+  assert(member_label_valid(repaired), 'a repaired member name is clean')
+  return repaired
+}
+
+export const member_saved = (
+  value: unknown,
+  placeholder: MemberName = 'Member',
+): BoardMember | null => {
   const member = value as Partial<BoardMember> | null
   if (!member || typeof member !== 'object' || Array.isArray(member)) return null
   const carries = member.chat !== undefined
   if (!member_id_valid(member.id) || Object.keys(member).length !== 2 + Number(carries) ||
     (carries && typeof member.chat !== 'string')) return null
-  const label = board_name_saved(member.label, 64) ?? ''
-  const chat = carries ? board_name_saved(member.chat as string, 64) : undefined
-  if (chat === null) return null
+  let repaired: string | null = null
+  const next = (): string =>
+    (repaired ??= typeof placeholder === 'string' ? placeholder : placeholder())
+  const label = member_name_saved(member.label, next, false)
+  if (label === null) return null
+  const saved_chat = carries ? member_name_saved(member.chat as string, next, true) : undefined
+  if (saved_chat === null) return null
+  const chat = saved_chat === '' ? undefined : saved_chat
   const own = chat === undefined || chat === label || chat === member.id
   const read: BoardMember = own ? { id: member.id, label } : { id: member.id, label, chat: chat! }
   assert(read.id === member.id, 'cleaning keeps the member id')

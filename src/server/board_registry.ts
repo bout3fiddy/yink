@@ -184,14 +184,46 @@ const allocation_initial = (): Allocation => ({ serial: 0, legacy: [] })
 // A board nobody has used for this long is closed (`boards_close_idle`).
 export const board_idle_close_ms = 10 * 60_000
 
+function member_placeholder(used: ReadonlySet<string>): string {
+  let count = 1
+  let candidate = 'Member'
+  while (used.has(candidate.toLowerCase())) {
+    count += 1
+    assert(count <= used.size + 1, 'a roster has an unused member label')
+    candidate = `Member ${count}`
+  }
+  assert(!used.has(candidate.toLowerCase()), 'a placeholder is an unused label')
+  return candidate
+}
+
 function rosters_saved(input: unknown): unknown {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input
   const saved: Record<string, unknown> = {}
   for (const [id, value] of Object.entries(input)) {
     const roster = value as { members?: unknown } | null
     if (!Array.isArray(roster?.members)) { saved[id] = value; continue }
+    const used = new Set<string>()
+    for (const member of roster.members) {
+      const label = (member as { label?: unknown } | null)?.label
+      if (typeof label !== 'string') continue
+      used.add(label.toLowerCase())
+      const clean = board_name_saved(label, 64)
+      if (clean !== null && clean.length > 0) used.add(clean.toLowerCase())
+    }
     const members: unknown[] = []
-    for (const member of roster.members) members.push(member_saved(member) ?? member)
+    for (const member of roster.members) {
+      let placeholder: string | null = null
+      const next = (): string => {
+        if (placeholder === null) {
+          placeholder = member_placeholder(used)
+          used.add(placeholder.toLowerCase())
+        }
+        return placeholder
+      }
+      const kept = member_saved(member, next)
+      if (kept !== null) used.add(kept.label.toLowerCase())
+      members.push(kept ?? member)
+    }
     saved[id] = { ...roster, members }
   }
   assert(Object.keys(saved).length === Object.keys(input).length, 'cleaning keeps every roster')
