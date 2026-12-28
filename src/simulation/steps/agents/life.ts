@@ -6,6 +6,7 @@ import type { Prng } from '../../prng'
 import { uuid_v7 } from '../../agents/commands_canvas'
 import { ledger_of, type Request } from '../../agents/ledger'
 import { png } from '../../agents/picture'
+import { picture_name } from '../../../shared/gifs'
 import { untroubled } from '../../agents/untroubled'
 import type { Answer, Browser } from '../../world/browser'
 import { settled, waited } from '../../world/run'
@@ -317,6 +318,14 @@ const agents_shown: Step = {
     const text = mark === null ? undefined : world.words(prng, mark, 1000)
     const told = request_noted(world, { board, request_id, mark,
       pictures: drafts.map(({ bytes }) => bytes) })
+    // Some of them stand for a GIF, and the page has it put in words for the agent.
+    if (prng.chance(0.4)) {
+      const { status, json } = await browser.ask('/api/gifs/words', { json: {
+        name: picture_name(crop!.png), frames: [crop],
+        from: { searched: 'wave', title: pick(prng, ['Wave', 'A "wave"\u202e', '']) },
+      } })
+      world.note(`a GIF to put in words: ${status} ${json?.code ?? ''}`)
+    }
     const well = untroubled(world)
     const answer = await browser.ask(`${whiteboard}event/crop?session=${board}`, { json: {
       kind: 'sketch_notify', request_id, include_sketch: false, crop,

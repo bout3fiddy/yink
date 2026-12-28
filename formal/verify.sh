@@ -794,6 +794,10 @@ mutate Gifs StaleShows Forward
 mutate Gifs LateHolds Asked
 mutate Gifs TwoTaken Once
 
+check GifWords GifWords pass
+mutate GifWords WaitsForever Goes
+mutate GifWords TellsNewest Own
+
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
 mutate Room SweepBeforeWait ShownKept

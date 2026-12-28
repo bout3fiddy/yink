@@ -3,12 +3,16 @@
 // device, where it plays in the row above the words and in the message once sent. A page
 // reloaded before the message is sent keeps only the picture.
 
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import {
   crop_bytes_max, crop_edge_max, crop_pixels_max, pictures_count_max, type CropDraft,
 } from '../shared/chat_crop'
+import {
+  gif_frame_edge_max, gif_frames_seen_max, gifs_path, picture_name, type GifFrom,
+} from '../shared/gifs'
 import { gif_moments, gif_pictures, gif_read, pixels_shrunk, type Gif } from '../shared/gif'
 import { picture_shrink } from '../shared/picture_fit'
+import { page_write, reply_unused } from './page_generation'
 import { picture_draft } from './picture_attach'
 
 // Three rows of three: enough to follow a motion, each large enough to read a face in.
@@ -24,6 +28,9 @@ const cell_edge_max = 480
 const strip_edge_px = 160
 const attempts_max = 8
 
+const words_ms = 30_000
+const asked_ms = 2000
+
 // Work done before the page is let breathe.
 const breath_ms = 12
 
@@ -37,6 +44,9 @@ export type GifHeld = {
   // Its first frame, as a picture of the message's own: for a small copy, and where nothing moves.
   readonly still: CropDraft
   readonly frames: readonly GifFrame[]
+
+  // Settles once the computer has been asked for its words, or could not be.
+  readonly asked: Promise<void>
 }
 
 // By the picture sent in its place. The oldest are let go first.
@@ -44,6 +54,19 @@ const held = new Map<string, GifHeld>()
 const held_max = 2 * pictures_count_max
 
 export const gif_held = (picture: Pick<CropDraft, 'png'>) => held.get(picture.png)
+
+// A message waits this long at most to come after the asking for words of its GIFs: sent before,
+// it would reach the agent without them.
+export async function gifs_asked(pictures: readonly Pick<CropDraft, 'png'>[]): Promise<void> {
+  const asking = pictures.flatMap((picture) => gif_held(picture)?.asked ?? [])
+
+  if (asking.length === 0) return
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tired = new Promise<void>((done) => { timer = setTimeout(done, asked_ms) })
+  await Promise.race([Promise.all(asking), tired])
+  clearTimeout(timer)
+}
 
 // A second and a half is 1.5 s; twelve are 12 s.
 export function gif_length(seconds: number): string {
@@ -185,11 +208,7 @@ async function strip_drawn(cells: readonly Cell[]): Promise<GifFrame[] | null> {
   const frames: GifFrame[] = []
 
   for (const { canvas, at_ms } of cells) {
-    const scale = Math.min(1, strip_edge_px / Math.max(canvas.width, canvas.height))
-    const width = Math.max(1, Math.round(canvas.width * scale))
-    const small = canvas_of(width, Math.max(1, Math.round(canvas.height * scale)))
-    small?.context.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height)
-    const blob = small && (await png_of(small.canvas))
+    const blob = await cell_small(canvas, strip_edge_px)
 
     if (!blob) return null
 
@@ -199,9 +218,59 @@ async function strip_drawn(cells: readonly Cell[]): Promise<GifFrame[] | null> {
   return frames
 }
 
+// The moments the computer looks at, evenly apart, the first among them.
+export function moments_seen(count: number): number[] {
+  assert(count > 0, 'there is a moment to see')
+  const seen = Math.min(count, gif_frames_seen_max)
+  const moments = Array.from({ length: seen }, (_, at) => Math.floor((at * count) / seen))
+  assert(new Set(moments).size === seen, 'each moment is seen once')
+  return moments
+}
+
+// Asks the computer what this GIF shows, in words for the agent it goes to. It answers at once,
+// and nothing is said when they cannot be had: the picture goes as it always did.
+async function words_ask(picture: CropDraft, seen: Promise<Blob | null>[], from?: GifFrom) {
+  try {
+    const frames: CropDraft[] = []
+
+    for (const one of seen) {
+      const blob = await one
+      if (blob !== null) frames.push(await picture_draft(blob, picture.session))
+    }
+
+    if (frames.length === 0) return
+
+    const response = await page_write(`${gifs_path}/words`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: picture_name(picture.png), frames, ...(from && { from }) }),
+      signal: AbortSignal.timeout(words_ms),
+    })
+    reply_unused(response)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+  }
+}
+
+// A cell made small, as it is now: its canvas may be let go of at once.
+function cell_small(canvas: HTMLCanvasElement, edge_px: number): Promise<Blob | null> {
+  const scale = Math.min(1, edge_px / Math.max(canvas.width, canvas.height))
+  const width = Math.max(1, Math.round(canvas.width * scale))
+  const small = canvas_of(width, Math.max(1, Math.round(canvas.height * scale)))
+
+  if (small === null) return Promise.resolve(null)
+
+  small.context.imageSmoothingQuality = 'high'
+  small.context.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height)
+  return png_of(small.canvas)
+}
+
 // The picture a message carries for this GIF, which is held here from now on; null for one that
 // does not move, or that cannot be read frame by frame, which goes as the picture it shows.
-export async function gif_draft(file: Blob, session: string): Promise<CropDraft | null> {
+// `from` is how it was found, when it was looked for.
+export async function gif_draft(
+  file: Blob, session: string, from?: GifFrom,
+): Promise<CropDraft | null> {
   const gif = gif_read(new Uint8Array(await file.arrayBuffer()))
 
   if (gif === null || gif.frames.length < 2) return null
@@ -213,6 +282,9 @@ export async function gif_draft(file: Blob, session: string): Promise<CropDraft 
   const picture = await sheet_draft(gif, cells, session)
   const first = await png_of(cells[0]!.canvas)
   const frames = await strip_drawn(cells)
+  const seen = moments_seen(cells.length).map((at) =>
+    cell_small(cells[at]!.canvas, gif_frame_edge_max))
+  await Promise.all(seen)
 
   for (const { canvas } of cells) canvas.width = canvas.height = 0
 
@@ -227,6 +299,7 @@ export async function gif_draft(file: Blob, session: string): Promise<CropDraft 
   held.delete(picture.png)
   held.set(picture.png, {
     url: URL.createObjectURL(blob), blob, seconds: gif.ms / 1000, still, frames,
+    asked: words_ask(picture, seen, from),
   })
 
   for (const [key, old] of [...held].slice(0, -held_max)) {

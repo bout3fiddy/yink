@@ -42,6 +42,7 @@ export const addresses_asked: Readonly<Record<string, string>> = {
   '/api/gifs': gifs,
   '/api/gifs/file': gifs,
   '/api/gifs/key': gifs,
+  '/api/gifs/words': life,
   '/api/held': 'screens/life.ts',
   '/api/latest': read,
   '/api/page-shots': files,

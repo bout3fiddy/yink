@@ -100,13 +100,15 @@ test('a GIF plays in the chat, and its agent is given the frames in order', asyn
 })
 
 test('a GIF is found by its words and put in the message with one press', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     const asked: string[] = []
     let keyed = false
     let away = false
     await ipad.route(/\/api\/gifs(?:[/?]|$)/, async (route) => {
       const url = new URL(route.request().url())
 
+      // The words of the GIF taken go to the board itself.
+      if (url.pathname.endsWith('/words')) return route.continue()
       if (url.pathname.endsWith('/key')) {
         keyed = true
         return route.fulfill({ json: { status: 'success', code: 'key_kept' } })
@@ -124,6 +126,7 @@ test('a GIF is found by its words and put in the message with one press', async 
       const heights = words === 'nothing' ? [] : [120, 200, 160, 120, 200]
       const found = heights.map((height, index) => ({
         id: `gif${index}`, width: 200, height, title: `${words || 'liked'} ${index}`,
+        alt: 'Someone waves.',
       }))
       return route.fulfill({ json: { found } })
     })
@@ -185,5 +188,15 @@ test('a GIF is found by its words and put in the message with one press', async 
     await ipad.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await expect(ipad.getByRole('group', { name: 'GIF, 1.2 s' })).toHaveCount(1)
+
+    // Its agent is told in words how it was found, beside the picture of its frames.
+    await send_button(ipad).click()
+    await expect.poll(() => bound('poll').events.length).toBe(1)
+    const [event] = bound('poll').events
+    expect(event.gifs).toMatchObject([
+      { picture: 1, searched: 'wave', title: 'wave 1', alt: 'Someone waves.' },
+    ])
+    expect(event).toMatchObject({ crop: {} })
+    expect(event).not.toHaveProperty('text')
   })
 })

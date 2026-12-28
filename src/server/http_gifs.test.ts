@@ -11,12 +11,15 @@ import { AssertionError } from '../shared/assert'
 import { gif_made } from '../shared/gif_fixture'
 import { gifs_found_max } from '../shared/gifs'
 import { time_real } from '../shared/time'
+import { png } from '../simulation/agents/picture'
+import { prng_named } from '../simulation/outside/chance'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { gifs_found } from './http_gifs'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
+import { png_encode } from './png_scale'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-gifs-'))
 const statics = path.join(directory, 'static')
@@ -31,6 +34,15 @@ const cat = {
   id: 'cat1',
   title: 'Happy Cat GIF by Somebody',
   images: { fixed_width: { width: '200', height: '150' } },
+}
+
+// Pixels that no encoder makes smaller.
+function png_noisy(edge: number): string {
+  const rgba = new Uint8Array(4 * edge * edge)
+  for (let at = 0; at < rgba.length; at += 65_536) {
+    crypto.getRandomValues(rgba.subarray(at, at + 65_536))
+  }
+  return Buffer.from(png_encode({ width: edge, height: edge, rgba })).toString('base64')
 }
 
 let asked: string[] = []
@@ -225,4 +237,37 @@ test('what is found is checked: ids, shapes, count and doubles', () => {
   expect(gifs_found({ data: [{ ...cat, title: 7 }] })[0]!.title).toBe('GIF')
 
   for (const value of [null, {}, { data: 'x' }, []]) expect(gifs_found(value)).toEqual([])
+})
+
+test('what Giphy says a GIF shows comes with it, on one plain line', () => {
+  const alt_text = 'A cat\n "dances"\u202e   by the  sea. ' + 'x'.repeat(400)
+  const [found] = gifs_found({ data: [{ ...cat, alt_text }] })
+  expect(found!.alt).toStartWith("A cat 'dances' by the sea. xxx")
+  expect([...found!.alt!]).toHaveLength(240)
+  expect(gifs_found({ data: [{ ...cat, alt_text: ' ' }] })[0]).not.toHaveProperty('alt')
+})
+
+test('a GIF held is taken to be put in words, and nothing else is', async () => {
+  const words = (body: unknown) => fetch(`${origin}/api/gifs/words`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...mac },
+    body: JSON.stringify(body),
+  })
+  const frame_png = Buffer.from(png(prng_named(1, 'gif'), 2, 2)).toString('base64')
+  const frame = { session: 'a'.repeat(16), width: 2, height: 2, png: frame_png }
+  const good = { name: '0123456789abcdef', frames: [frame], from: { searched: 'cat' } }
+  expect(await code(await words(good))).toEqual([200, 'gif_taken'])
+  const odd = [
+    null, {}, { ...good, name: '../x' }, { ...good, frames: [] }, { ...good, frames: [null] },
+    { ...good, frames: Array(5).fill(frame) }, { ...good, frames: [{ ...frame, width: 3 }] },
+  ]
+  for (const body of odd) expect(await code(await words(body))).toEqual([400, 'invalid_gif'])
+  // Four frames that no encoder makes smaller still fit; a larger one is refused.
+  const noisy = (edge: number) => ({
+    session: frame.session, width: edge, height: edge, png: png_noisy(edge),
+  })
+  expect(await code(await words({ ...good, frames: Array(4).fill(noisy(320)) })))
+    .toEqual([200, 'gif_taken'])
+  expect(await code(await words({ ...good, frames: [noisy(321)] }))).toEqual([400, 'invalid_gif'])
+  expect(await code(await get('/words'))).toEqual([405, 'method_not_allowed'])
 })

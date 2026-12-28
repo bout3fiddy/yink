@@ -14,6 +14,7 @@ import { video_among } from './chat_film'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
+import type { GifFrom } from '../shared/gifs'
 import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
 import { icon_delete } from './icons'
 import { Presence } from './motion'
@@ -122,8 +123,10 @@ function attached_read(composer: ChatProps['composer'], count: number) {
 }
 
 // What a message carries for a chosen file: of a GIF that moves, all its frames in order.
-async function file_draft(file: File, session: string, gifs: boolean): Promise<CropDraft> {
-  const moving = gifs && file.type === 'image/gif' ? await gif_draft(file, session) : null
+async function file_draft(
+  file: File, session: string, gifs: boolean, from?: GifFrom,
+): Promise<CropDraft> {
+  const moving = gifs && file.type === 'image/gif' ? await gif_draft(file, session, from) : null
   return moving ?? picture_draft(file, session)
 }
 
@@ -162,7 +165,7 @@ function use_picture(
   }
   // Several may be chosen at once: as many as the message has room for are attached, in the
   // order chosen, and the menu says why the rest were not.
-  const chosen = async (picked: readonly File[]) => {
+  const chosen = async (picked: readonly File[], from?: GifFrom) => {
     if (picked.length === 0 || blocked || preparing) return
 
     if (panel.room <= 0) return panel.refuse(pictures_full)
@@ -173,7 +176,7 @@ function use_picture(
 
     try {
       for (const one of picked.slice(0, panel.room)) {
-        const draft = await file_draft(one, composer_props.session, panel.gifs)
+        const draft = await file_draft(one, composer_props.session, panel.gifs, from)
 
         if (ticket.current !== current) return
 
@@ -220,7 +223,7 @@ function GifButton({ attachment }: { attachment: Attachment }) {
 
   if (!gifs) return null
 
-  const take = (gif: File) => void chosen([gif])
+  const take = (gif: File, from: GifFrom) => void chosen([gif], from)
   return <GifPicker {...{ take, editing, focus_return }} disabled={blocked || preparing || full} />
 }
 

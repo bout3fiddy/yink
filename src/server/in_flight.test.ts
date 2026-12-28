@@ -17,6 +17,8 @@ import { gif_made } from '../shared/gif_fixture'
 import { guest_header, guest_ttl_ms } from '../shared/multiplayer'
 import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
+import { png } from '../simulation/agents/picture'
+import { prng_named } from '../simulation/outside/chance'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -240,6 +242,11 @@ function ask_in_parts(
   return promise
 }
 
+const frame = {
+  session: 'a'.repeat(16), width: 2, height: 2,
+  png: Buffer.from(png(prng_named(1, 'gif'), 2, 2)).toString('base64'),
+}
+
 // A server with one board, one paired device, and the moment that its access ends.
 async function world() {
   const root = fs.mkdtempSync(path.join(directory, 'run-'))
@@ -396,6 +403,9 @@ const kinds: Record<string, Kind> = {
     query: () => `q=${Bun.randomUUIDv7()}`,
   },
   'a GIF taken': { path: '/api/gifs/file', query: () => 'id=cat1' },
+  'a GIF to put in words': {
+    path: '/api/gifs/words', body: () => ({ name: '0123456789abcdef', frames: [frame] }),
+  },
   'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },
   'words to a board': {
     path: '/api/board/prompt', query: session, body: () => ({ text: 'Be brief.' }),

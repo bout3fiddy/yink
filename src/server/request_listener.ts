@@ -4,6 +4,7 @@ import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { request_frame, stream_busy, stream_detached } from '../shared/request_stream'
 import { events_count_max, whiteboard_protocol } from '../shared/whiteboard'
+import { gif_words } from './gif_words'
 import type { Grant } from './grant'
 import type { BoardRegistry } from './board_registry'
 import { thinking_wanted } from './http_agents'
@@ -116,7 +117,9 @@ export class RequestListener {
         assert(!this.seen.has(event.id), 'a live connection never repeats a request')
         assert(this.seen.size < events_count_max, 'there is space for this pending request')
         const wanted = thinking_wanted(this.session, this.member.id)
-        const frame = request_frame(this.session, this.owner, event, wanted)
+        const frame = request_frame(
+          this.session, this.owner, event, wanted, gif_words.told(event),
+        )
         this.registry.listener_seen(this.session)
         this.seen.add(event.id)
         subscription.phase = 'delivered'

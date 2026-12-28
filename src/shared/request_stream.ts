@@ -5,6 +5,7 @@ import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
 import { thinking_wanted_valid, type ThinkingWanted } from './agent_models'
 import { document_hash_pattern } from './constants'
+import { gifs_told_valid, type GifTold } from './gifs'
 import {
   delivery_text,
   event_carried_here,
@@ -31,12 +32,14 @@ assert(
 export const stream_detached = 4403
 export const stream_busy = 4409
 
+// `gifs` is what is known in words of the GIFs among its pictures.
 // `thinking` is the level the person chose for the agent, when it is not the one it works at.
 export function request_frame(
   session: string,
   owner: string,
   event: BoardEvent,
   thinking?: ThinkingWanted,
+  gifs?: readonly GifTold[],
 ): string {
   const { id, kind, created_at_ms, state, request_id, include_sketch } = event
   assert(kind === 'sketch_notify', 'retired kinds never wake a listener')
@@ -71,6 +74,7 @@ export function request_frame(
     sketch_hash,
     crop: event.crop,
     crops: event.crops,
+    gifs,
     voice: event.voice,
     video: event.video,
     selection: event.selection,
@@ -191,6 +195,8 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     crop: value.crop,
     crops: value.crops,
     pictures_count: value.crops ? 1 + value.crops.length : undefined,
+    // Words of a GIF it cannot read are let be: the picture is still there.
+    gifs: value.crop && gifs_told_valid(value.gifs) ? value.gifs : undefined,
     voice: value.voice,
     video: value.video,
     selection: value.selection,

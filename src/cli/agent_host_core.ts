@@ -11,6 +11,7 @@ import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
 import { helpers_of_tasks } from '../shared/agent_helpers'
 import { address_set, addressed_to } from '../shared/addressed'
+import { gifs_said, gifs_told_valid } from '../shared/gifs'
 import { lane_of, type Joined, type Who } from '../shared/board_news'
 import {
   type Turn,
@@ -88,6 +89,7 @@ export type HostRequest = {
   crop?: unknown
   crops?: unknown
   pictures_count?: number
+  gifs?: unknown
   voice?: unknown
   video?: unknown
   selection?: unknown
@@ -1170,11 +1172,12 @@ export function request_words(request: HostRequest, person: string | null = null
   else if (request.include_sketch !== false && request.crop === undefined)
     carried.push('the sketch')
 
-  const { hydrated, viewing_folder: _viewing_folder, ...raw } = request
+  const { hydrated, viewing_folder: _viewing_folder, gifs, ...raw } = request
 
   if (carried.length > 0) {
     parts.push(`It came with ${carried.join(', ')}. The request as the board sent it:`)
     parts.push(JSON.stringify(raw))
+    if (gifs_told_valid(gifs)) parts.push(gifs_said(gifs, from))
   }
 
   if (hydrated !== undefined && hydrated !== '') parts.push(hydrated)

@@ -7,6 +7,7 @@ import { answers_shown, directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { selection_delivery_valid } from '../shared/chat_selection'
 import { asker_valid, guest_valid } from '../shared/request_stream'
+import { gifs_told_valid } from '../shared/gifs'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
 import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
@@ -800,6 +801,7 @@ function carried_handed(event: BoardEvent) {
     selected_shapes,
   } = event
   const { guest_name, agent_sent } = event
+  const { gifs } = event as { gifs?: unknown }
   return {
     ...(agent_sent === true && { agent_sent: true }),
     ...(guest_name !== undefined && { guest_name }),
@@ -811,6 +813,7 @@ function carried_handed(event: BoardEvent) {
     ...(viewing_page_name !== undefined && { viewing_page_name }),
     ...(crop && { crop }),
     ...(crops && { crops, pictures_count: 1 + crops.length }),
+    ...(crop && gifs_told_valid(gifs) && { gifs }),
     ...(voice && { voice }),
     ...(video && { video }),
     ...(selection && { selection, selected_shapes }),

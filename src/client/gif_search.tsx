@@ -9,7 +9,7 @@ import { Gif } from '@phosphor-icons/react/dist/csr/Gif'
 import { assert } from '../shared/assert'
 import { gif_bytes_max } from '../shared/gif'
 import { gif_id_pattern, gif_query_chars_max, gifs_found_max, gifs_path } from '../shared/gifs'
-import type { GifFound } from '../shared/gifs'
+import type { GifFound, GifFrom } from '../shared/gifs'
 import { Button, ButtonLink } from './button'
 import { giphy_mark } from './giphy_mark'
 import { GifMoving, Presence } from './motion'
@@ -53,6 +53,7 @@ export function gifs_read(value: unknown): GifFound[] | null {
       typeof one?.id === 'string' &&
       gif_id_pattern.test(one.id) &&
       typeof one.title === 'string' &&
+      (one.alt === undefined || typeof one.alt === 'string') &&
       size(one.width) &&
       size(one.height),
   )
@@ -116,7 +117,7 @@ type PickerProps = {
   disabled: boolean
 
   // Puts the GIF in the message.
-  take: (gif: File) => void
+  take: (gif: File, from: GifFrom) => void
 
   // Whether words were being written as the panel opened, and how the keyboard goes back there.
   editing: MutableRefObject<boolean>
@@ -139,9 +140,9 @@ export function GifPicker({ disabled, take, editing, focus_return }: PickerProps
     editing.current = document.activeElement?.id === 'chat-field'
     open_set(true)
   }
-  const took = (gif: File) => {
+  const took = (gif: File, from: GifFrom) => {
     close()
-    take(gif)
+    take(gif, from)
   }
   return (
     <div ref={root} className="gif-picker">
@@ -166,7 +167,7 @@ export function GifPicker({ disabled, take, editing, focus_return }: PickerProps
   )
 }
 
-type SearchProps = { take: (gif: File) => void; close: () => void }
+type SearchProps = { take: PickerProps['take']; close: () => void }
 
 function Search({ take, close }: SearchProps) {
   const [words, words_set] = useState('')
@@ -220,7 +221,7 @@ function Search({ take, close }: SearchProps) {
       </div>
       <Nothing found={found} />
       {found?.state === 'found' && found.gifs.length > 0 && (
-        <Tiles key={asked} gifs={found.gifs} take={take} />
+        <Tiles key={asked} searched={asked} gifs={found.gifs} take={take} />
       )}
       <img className="gifs__giphy" src={giphy_mark} alt="Powered by GIPHY" />
     </>
@@ -254,13 +255,15 @@ function Nothing({ found }: { found: Found | null }) {
   )
 }
 
-function Tiles({ gifs, take }: Pick<SearchProps, 'take'> & { gifs: readonly GifFound[] }) {
+type TilesProps = Pick<SearchProps, 'take'> & { searched: string; gifs: readonly GifFound[] }
+
+function Tiles({ searched, gifs, take }: TilesProps) {
   const [taking, taking_set] = useState<string | null>(null)
   const [missed, missed_set] = useState<string | null>(null)
   const gone = useRef<AbortController | null>(null)
   const columns = useMemo(() => gif_columns(gifs), [gifs])
   useEffect(() => () => gone.current?.abort(), [])
-  const press = async (id: string) => {
+  const press = async ({ id, title, alt = '' }: GifFound) => {
     // One press takes one GIF: a second waits for nothing, as the panel is on its way out.
     if (gone.current !== null) return
 
@@ -271,7 +274,7 @@ function Tiles({ gifs, take }: Pick<SearchProps, 'take'> & { gifs: readonly GifF
     const gif = await whole(id, own.signal)
 
     if (own.signal.aborted) return
-    if (gif !== null) return take(gif)
+    if (gif !== null) return take(gif, { searched, title, alt })
 
     gone.current = null
     taking_set(null)
@@ -287,18 +290,20 @@ function Tiles({ gifs, take }: Pick<SearchProps, 'take'> & { gifs: readonly GifF
       <div className="gifs__columns" data-taking={taking !== null || undefined}>
       {columns.map((column, index) => (
         <div key={index} className="gifs__column">
-          {column.map(({ id, width, height, title }) => (
+          {column.map((gif) => (
             <button
-              key={id}
+              key={gif.id}
               type="button"
               className="gifs__tile"
-              aria-label={title}
-              aria-busy={taking === id}
-              style={{ aspectRatio: `${width} / ${Math.min(height, width * tall_max)}` }}
-              onClick={() => void press(id)}
+              aria-label={gif.title}
+              aria-busy={taking === gif.id}
+              style={{
+                aspectRatio: `${gif.width} / ${Math.min(gif.height, gif.width * tall_max)}`,
+              }}
+              onClick={() => void press(gif)}
             >
-              <GifMoving url={file_path(id, 'tile')} still={file_path(id, 'still')} />
-              {taking === id && <Spinner />}
+              <GifMoving url={file_path(gif.id, 'tile')} still={file_path(gif.id, 'still')} />
+              {taking === gif.id && <Spinner />}
             </button>
           ))}
         </div>

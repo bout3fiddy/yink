@@ -86,6 +86,14 @@ function hash_finish(state: HashState): string {
   return hash
 }
 
+// A name for a long text, for what both a page and the server hold whole.
+export function text_hash(text: string): string {
+  assert(text.length > 0, 'only something is named')
+  const hash = hash_finish(hash_update({ high: 0xdeadbeef, low: 0x41c6ce57 }, text))
+  assert(document_hash_pattern.test(hash), 'hash is lowercase hex')
+  return hash
+}
+
 function hex_32(value: number): string {
   const hex = (value >>> 0).toString(16).padStart(8, '0')
   assert(hex.length === 8, 'thirty-two bits are eight hex characters')

@@ -8,10 +8,22 @@ import { giphy_key, giphy_key_keep } from '../cli/giphy_key'
 import { key_plain } from '../cli/install_voice'
 import { assert, AssertionError } from '../shared/assert'
 import { gif_bytes_max, gif_signed } from '../shared/gif'
+import { document_hash_pattern } from '../shared/constants'
 import {
-  gif_id_pattern, gif_query_chars_max, gifs_found_max, gifs_path, type GifFound,
+  gif_frame_edge_max,
+  gif_frames_base64_max,
+  gif_frames_seen_max,
+  gif_id_pattern,
+  gif_query_chars_max,
+  gif_words_clean,
+  gifs_found_max,
+  gifs_path,
+  type GifFound,
+  type GifFrom,
 } from '../shared/gifs'
 import type { Time } from '../shared/time'
+import { crop_decode } from './crop_images'
+import { gif_words } from './gif_words'
 import {
   body_discard, body_read, body_revoked, body_timeout, body_wait, json_error,
 } from './http_body'
@@ -19,7 +31,9 @@ import { json_no_store } from './http_sessions'
 
 const path_key = '/api/gifs/key'
 const path_file = '/api/gifs/file'
-export const gifs_paths = [gifs_path, path_key, path_file]
+const path_words = '/api/gifs/words'
+export const gifs_paths = [gifs_path, path_key, path_file, path_words]
+const paths_posted = [path_key, path_words]
 
 const request_bytes_max = 4 * 1024
 const answer_bytes_max = 2 * 1024 * 1024
@@ -51,12 +65,13 @@ export async function gifs_route(request: Request, url: URL, asker: Asker): Prom
   assert(gifs_paths.includes(url.pathname), 'only its own paths come here')
   const posted = request.method === 'POST'
 
-  if (posted !== (url.pathname === path_key) || (!posted && request.method !== 'GET')) {
+  if (posted !== paths_posted.includes(url.pathname) || (!posted && request.method !== 'GET')) {
     await body_discard(request)
-    return json_error(405, 'method_not_allowed', 'Use POST to keep a key, and GET for the rest.')
+    return json_error(405, 'method_not_allowed', 'POST a key or a GIF for words. GET the rest.')
   }
 
   try {
+    if (url.pathname === path_words) return await words_ask(request)
     if (posted) return await key_keep(request, asker)
     if (url.pathname === path_file) return await file(request, url, asker.time)
     return await search(request, url, asker.time)
@@ -138,6 +153,38 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
   return json_no_store({ status: 'success', code: 'key_kept' })
 }
 
+// `{"name", "frames", "from"}`: a GIF a page holds for a message, by the name of the picture that
+// goes in its place, a few of its frames, and how it was found. It is answered at once: the
+// words are for the agent the message goes to, and the page never waits for them.
+async function words_ask(request: Request): Promise<Response> {
+  assert(request.method === 'POST', 'frames are sent')
+  const body = await body_read(request, gif_frames_base64_max + request_bytes_max)
+
+  if (!body.ok) return body.response
+
+  const { name, frames, from } = (body.value ?? {}) as Record<string, unknown>
+  const invalid = () => json_error(400, 'invalid_gif', 'Send a few frames of one GIF.')
+
+  if (typeof name !== 'string' || !document_hash_pattern.test(name)) return invalid()
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > gif_frames_seen_max) {
+    return invalid()
+  }
+
+  const pictures = frames.map((frame) =>
+    crop_decode(frame, String((frame as { session?: unknown } | null)?.session)))
+
+  const small = pictures.every((picture) =>
+    picture !== null && Math.max(picture.ref.width, picture.ref.height) <= gif_frame_edge_max)
+
+  if (!small) return invalid()
+
+  gif_words.ask(
+    name, (from ?? {}) as Partial<GifFrom>,
+    pictures.map((picture) => Buffer.from(picture!.png, 'base64')),
+  )
+  return json_no_store({ status: 'success', code: 'gif_taken' })
+}
+
 const whole = (value: unknown): number => {
   const size = Number(value)
   return Number.isSafeInteger(size) && size > 0 && size <= 10_000 ? size : 0
@@ -153,7 +200,7 @@ export function gifs_found(value: unknown): GifFound[] {
   const found: GifFound[] = []
 
   for (const one of data.slice(0, gifs_found_max)) {
-    const { id, title, images } = (one ?? {}) as Record<string, unknown>
+    const { id, title, alt_text, images } = (one ?? {}) as Record<string, unknown>
     const { width, height } = ((images as Record<string, unknown> | undefined)?.fixed_width ??
       {}) as Record<string, unknown>
     const shape = { width: whole(width), height: whole(height) }
@@ -163,7 +210,8 @@ export function gifs_found(value: unknown): GifFound[] {
 
     // Giphy ends a title with the word, and often with whose it is.
     const words = typeof title === 'string' ? title.replace(/\s*\bGIF\b.*$/i, '').trim() : ''
-    found.push({ id, ...shape, title: words.slice(0, 80) || 'GIF' })
+    const alt = gif_words_clean(alt_text, 'alt')
+    found.push({ id, ...shape, title: words.slice(0, 80) || 'GIF', ...(alt && { alt }) })
   }
 
   assert(found.length <= gifs_found_max, 'what is found is bounded')

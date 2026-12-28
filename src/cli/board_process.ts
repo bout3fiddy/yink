@@ -23,11 +23,11 @@ export const cli_entry = built ? module_file : path.join(repo_root, 'src', 'cli'
 
 // A helper is part of this installation. Never search the caller's directory or PATH.
 // A source checkout and an unsupported machine both work without a native build.
-type Helper = 'rtc' | 'png'
+type Helper = 'rtc' | 'png' | 'gif'
 export const native_target = process.platform + '-' + process.arch
 
 export function native_program(name: Helper, root = repo_root): string | undefined {
-  assert(name === 'rtc' || name === 'png', 'a known helper')
+  assert(['rtc', 'png', 'gif'].includes(name), 'a known helper')
   assert(path.isAbsolute(root), 'an installation has an absolute address')
   try {
     let file = fs.realpathSync(root)

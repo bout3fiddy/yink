@@ -21,6 +21,7 @@ import {
 } from '../shared/chat_crop'
 import { page_generation, page_write, reply_unused } from './page_generation'
 import { signal_within } from './signal_within'
+import { gifs_asked } from './gif_held'
 import { board_poll, held_fetch } from './held_fetch'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
@@ -646,6 +647,7 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
   const { yes_lines: _, ...wire } = send
+  await gifs_asked(pictures_of(send))
   const sent =
     capability.pages === true
       ? wire

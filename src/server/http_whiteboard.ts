@@ -59,13 +59,16 @@ import {
   question_valid,
   type BoardEvent,
 } from '../shared/whiteboard'
+import { picture_name } from '../shared/gifs'
 import { ask_waits_on_asker, type AgentPlace } from './ask_waits'
 import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
+import { gif_words } from './gif_words'
 import {
-  body_admit, body_discard, body_grant, body_read, json_error, lookup_error,
+  body_admit, body_discard, body_grant, body_read, body_revoked, body_wait, json_error,
+  lookup_error,
 } from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
 import { agent_header_claimed } from './http_todos'
@@ -108,6 +111,7 @@ const ack_body_bytes_max = 64 * 1024
 // the pad said. The board's own bookkeeping and the status line stay with the board.
 export function event_public(event: BoardEvent) {
   const { id, kind, request_id, sketch_hash, created_at_ms, state, text, include_sketch } = event
+  const gifs = gif_words.told(event)
   const shown = {
     id,
     kind,
@@ -132,6 +136,7 @@ export function event_public(event: BoardEvent) {
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
     ...(event.crops && { crops: event.crops }),
+    ...(gifs && { gifs }),
     ...(event.voice && { voice: event.voice }),
     ...(event.video && { video: event.video }),
     ...(event.selection && { selection: event.selection }),
@@ -880,6 +885,34 @@ function crop_fields_valid(
 }
 
 async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
+  const { request, registry, session } = visit
+  const read = await crop_read(visit, current)
+  if (read instanceof Response) return read
+
+  // A GIF sent at once is still being looked at: its words are waited for, a little while, with
+  // the next message free to arrive meanwhile.
+  await body_wait(request, gif_words.taken(read.pictures, registry.clock()))
+  const denied = body_revoked(request)
+  if (denied !== null) return denied
+
+  if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+
+  const lookup = registry.board(session)
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  return event_submit(read.named, lookup.board, registry, read.agent_sent, read.decoded)
+}
+
+type CropRead = {
+  readonly named: Record<string, unknown>
+  readonly agent_sent: boolean
+  readonly decoded: Carried
+  readonly pictures: readonly { readonly name: string; readonly sha256: string }[]
+}
+
+async function crop_read(
+  visit: ScopedRequest, current: () => boolean,
+): Promise<CropRead | Response> {
   const { request, registry, session, action, key } = visit
   if (submission !== 'free') {
     await body_discard(request)
@@ -939,7 +972,11 @@ async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
       ...(selection !== undefined && { selection }),
     }
     const agent_sent = body_grant(request)?.kind === 'agent' || agent_header_claimed(request, key)
-    return event_submit(named, lookup.board, registry, agent_sent, decoded)
+    const refs = shown?.ref === undefined ? [] : [shown.ref, ...(shown.crops ?? [])]
+    const pngs = shown?.png === undefined ? [] : [shown.png, ...(shown.more ?? [])]
+    assert(refs.length === pngs.length, 'every picture has its pixels')
+    const pictures = refs.map(({ sha256 }, at) => ({ name: picture_name(pngs[at]!), sha256 }))
+    return { named, agent_sent, decoded, pictures }
   } finally {
     submission = 'free'
   }

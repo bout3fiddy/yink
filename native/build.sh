@@ -28,4 +28,17 @@ for crate in rtc png; do
   install -m 755 "native/$crate/target/release/yink-$crate" "$dir/.yink-$crate-$$"
   mv "$dir/.yink-$crate-$$" "$dir/yink-$crate"
 done
+# What a GIF shows, in words. Only a Mac whose tools know its own model can build it, and Yink
+# does without it elsewhere.
+rm -f "$dir/yink-gif"
+if [ "$(uname -s)" = Darwin ] && command -v swiftc >/dev/null 2>&1; then
+  if swiftc -O -parse-as-library -target "$(uname -m)-apple-macos27.0" native/gif/main.swift \
+    -o "$dir/.yink-gif-$$" 2>/dev/null; then
+    chmod 755 "$dir/.yink-gif-$$"
+    mv "$dir/.yink-gif-$$" "$dir/yink-gif"
+  else
+    rm -f "$dir/.yink-gif-$$"
+    echo 'No helper for GIFs: it needs the tools of macOS 27.'
+  fi
+fi
 test "$("$dir/yink-rtc" --check)" = yink-rtc-1
