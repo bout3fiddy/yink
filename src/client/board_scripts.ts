@@ -266,6 +266,8 @@ export class BoardScripts {
   private readonly running = new Map<string, Running>()
   private readonly key: string
   private allowed: string[]
+  // Storage refused the last word from here: until it takes one, this device's own stands.
+  private unsaved = false
 
   constructor(
     session: string,
@@ -276,26 +278,42 @@ export class BoardScripts {
   ) {
     assert(session.length > 0, 'scripts belong to a board')
     this.key = `tldraw-sync.scripts.${session}`
-    this.allowed = this.stored()
+    this.allowed = this.stored() ?? []
   }
 
-  private stored(): string[] {
+  private stored(): string[] | null {
     try {
-      const held = JSON.parse(this.storage()?.getItem(this.key) ?? '[]') as unknown
+      const store = this.storage()
+
+      if (store === null) return null
+
+      const held = JSON.parse(store.getItem(this.key) ?? '[]') as unknown
       const valid = Array.isArray(held) && held.every((hash) => typeof hash === 'string')
       return valid ? (held as string[]).slice(-allowed_max) : []
     } catch {
-      return []
+      return null
     }
   }
 
+  // What this device has allowed as it stands now: another tab on this board may have written
+  // there since, and what storage refused keeps this device's own word until it is taken.
+  private consent(): string[] {
+    const fresh = this.stored()
+
+    if (fresh !== null && !this.unsaved) this.allowed = fresh
+
+    return this.allowed
+  }
+
   private allow(hash: string, allowed: boolean): void {
-    const rest = this.allowed.filter((held) => held !== hash)
+    const rest = this.consent().filter((held) => held !== hash)
     this.allowed = (allowed ? [...rest, hash] : rest).slice(-allowed_max)
 
     try {
       this.storage()?.setItem(this.key, JSON.stringify(this.allowed))
+      this.unsaved = false
     } catch {
+      this.unsaved = true
       // A device that cannot store asks again after a reload.
     }
   }
@@ -427,10 +445,11 @@ export class BoardScripts {
 
   // Stops what has gone or changed, and starts what this device was told to run.
   private reconcile(editor: Editor): void {
+    const allowed = this.consent()
     const found = this.found(editor)
 
     for (const [id, run] of this.running) {
-      if (found.get(id)?.hash !== run.hash || !this.allowed.includes(run.hash)) this.halt(id)
+      if (found.get(id)?.hash !== run.hash || !allowed.includes(run.hash)) this.halt(id)
     }
 
     const states = new Map<string, ScriptState>()
@@ -439,7 +458,7 @@ export class BoardScripts {
         states.set(id, 'running')
         continue
       }
-      const state = activation(this.states.get().get(id), script.hash, this.allowed)
+      const state = activation(this.states.get().get(id), script.hash, allowed)
       if (state === 'start') this.run(editor, id, script)
       states.set(id, state === 'start' ? 'running' : state)
     }

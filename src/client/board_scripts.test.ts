@@ -250,3 +250,73 @@ test('a script edit leaves a shape carrying a living sketch alone', async () => 
     reason: script_edit_refused.shapes,
   })
 })
+
+test('a script stopped in one tab is neither allowed nor started again in another', async () => {
+  const names = ['window', 'document', 'MutationObserver',
+    'requestAnimationFrame', 'cancelAnimationFrame'] as const
+  const prior = names.map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  const gone = () => {}
+  const timers = { setTimeout: () => 0, clearTimeout: gone }
+  const page = { ...timers, addEventListener: gone, removeEventListener: gone }
+  const frame = () => ({
+    isConnected: false, style: {}, contentWindow: null, setAttribute: () => {},
+    remove() { this.isConnected = false },
+  })
+  const body = { append: (made: { isConnected: boolean }) => { made.isConnected = true } }
+  const observer = class { observe() {} disconnect() {} }
+  const made = { createElement: frame, body }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: made })
+  Object.defineProperty(globalThis, 'MutationObserver', { configurable: true, value: observer })
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 1 })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: gone })
+  try {
+    const { BoardScripts } = await import('./board_scripts')
+    const { script_key, script_read } = await import('../shared/board_script')
+    const values = new Map<string, string>()
+    const local = {
+      getItem: (name: string) => values.get(name) ?? null,
+      setItem: (name: string, value: string) => void values.set(name, value),
+    }
+    const keep = { choose: () => false, visibility: () => 'inherit' as const }
+    const carry = (id: string, source: string) => ({
+      id, type: 'geo', x: 0, y: 0, rotation: 0, props: {},
+      meta: { [script_key]: { source } },
+    })
+    const first = carry('shape:first', 'board.end()')
+    const second = carry('shape:second', 'board.hush()')
+    const both = [first, second]
+    const desk = {
+      getCurrentPageShapes: () => both,
+      getShape: (id: string) => both.find((one) => one.id === id),
+      getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+      getShapeUtil: () => ({ getText: () => '' }),
+      isShapeHidden: () => false,
+      getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+      getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+      store: { listen: () => () => {} },
+    } as never
+    const key = 'tldraw-sync.scripts.board'
+    const one = new BoardScripts('board', 'draw', keep, () => local)
+    one.start(desk, first.id)
+    const other = new BoardScripts('board', 'draw', keep, () => local)
+    other.start(desk, first.id)
+    one.stop(desk, first.id)
+    const seeing = other.attach(desk, () => () => {}, () => () => {})
+    expect(other.states.get().get(first.id)).toBe('idle')
+    seeing()
+    other.start(desk, second.id)
+    const allowed = JSON.parse(values.get(key) ?? '[]') as string[]
+    expect(activation(undefined, script_read(first.meta)!.hash, allowed)).toBe('idle')
+    other.start(desk, first.id)
+    expect(other.states.get().get(first.id)).toBe('running')
+    expect(JSON.parse(values.get(key) ?? '[]') as string[])
+      .toContain(script_read(first.meta)!.hash)
+  } finally {
+    for (const [name, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
