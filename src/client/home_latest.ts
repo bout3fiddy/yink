@@ -32,6 +32,8 @@ const day_ms = 24 * hour_ms
 // Home and a project's page come back showing what they showed, and fill in no later than they
 // left. At first it is the one this device kept, or null when it has none.
 let latest_kept: HomeNews | null | undefined
+let latest_failed = false
+let latest_tries = 0
 const latest_listeners = new Set<() => void>()
 
 function latest_now(): HomeNews | null {
@@ -42,7 +44,24 @@ function latest_now(): HomeNews | null {
 
 function latest_publish(next: HomeNews): void {
   latest_kept = next
+  latest_failed = false
   for (const listener of latest_listeners) listener()
+}
+
+function latest_failed_set(failed: boolean): void {
+  if (latest_failed === failed) return
+  latest_failed = failed
+  for (const listener of latest_listeners) listener()
+}
+
+function latest_retry(): void {
+  latest_tries += 1
+  for (const listener of latest_listeners) listener()
+}
+
+export function use_latest_read(): { readonly failed: boolean; readonly retry: () => void } {
+  const failed = useSyncExternalStore(latest_subscribe, () => latest_failed)
+  return { failed, retry: latest_retry }
 }
 
 function latest_subscribe(listener: () => void): () => void {
@@ -54,6 +73,7 @@ function latest_subscribe(listener: () => void): () => void {
 
 function latest_forget(): void {
   latest_kept = null
+  latest_failed = false
   for (const listener of latest_listeners) listener()
 }
 
@@ -61,10 +81,11 @@ kept_listen(latest_forget)
 
 export function use_latest(): HomeNews | null {
   const latest = useSyncExternalStore(latest_subscribe, latest_now)
+  const tries = useSyncExternalStore(latest_subscribe, () => latest_tries)
   use_visit(() => list_poll({
-    read: latest_read, parse: latest_parse, show: latest_publish,
+    read: latest_read, parse: latest_parse, show: latest_publish, failed: latest_failed_set,
     keep: (text) => kept_write('latest', text),
-  }), [])
+  }), [tries])
   return latest
 }
 
@@ -72,13 +93,14 @@ export function use_latest(): HomeNews | null {
 // the drawer closing so leaving a board never leaves `/api/latest` open.
 export function use_latest_while(active: boolean): HomeNews | null {
   const latest = useSyncExternalStore(latest_subscribe, latest_now)
+  const tries = useSyncExternalStore(latest_subscribe, () => latest_tries)
   use_visible_visit(() => {
     if (!active) return
     return list_poll({
-      read: latest_read, parse: latest_parse, show: latest_publish,
+      read: latest_read, parse: latest_parse, show: latest_publish, failed: latest_failed_set,
       keep: (text) => kept_write('latest', text),
     })
-  }, [active])
+  }, [active, tries])
   return latest
 }
 

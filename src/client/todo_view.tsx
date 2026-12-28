@@ -410,14 +410,22 @@ type ViewProps = {
 
 // The Mac out of reach, said where the list would be, with Retry: the to-dos' and the
 // workflows' alike.
-export function LaneOffline({ said, onRetry }: { said: string; onRetry: () => void }) {
+export function LaneOffline({
+  title = 'Could not reach your Mac',
+  said,
+  onRetry,
+}: {
+  title?: string
+  said: string
+  onRetry: () => void
+}) {
   return (
     <section className="todo__lane todo__offline" aria-label="Offline">
       <h2>
         <span className="todo__offline-icon" aria-hidden="true">
           {icon_offline}
         </span>
-        Could not reach your Mac
+        {title}
       </h2>
       <p>{said}</p>
       <div>

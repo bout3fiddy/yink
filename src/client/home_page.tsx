@@ -17,7 +17,7 @@ import {
   asks_yes,
   use_ticks,
 } from './home_asks'
-import { agents_shown, use_latest } from './home_latest'
+import { agents_shown, use_latest, use_latest_read } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
 import type { Place } from './home_place'
@@ -31,7 +31,7 @@ import { use_follow_reads_tick } from './follow_client'
 import { UpdateWaiting } from './update_data'
 import { Button } from './button'
 import { telemetry_home_shown } from './telemetry'
-import { TodoView } from './todo_view'
+import { LaneOffline, TodoView } from './todo_view'
 import { PageTabs, TabView, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
 
 type Props = {
@@ -52,10 +52,20 @@ export function HomeOverview(props: {
   onCheck: (ask: Ask, checked: boolean) => void
 }) {
   const { latest, list, asks } = props
+  const { failed, retry } = use_latest_read()
   const revision = use_page_visits_revision()
   const visits = useMemo(() => home_page_visits_read(list), [list, revision])
 
-  if (latest === null) return null
+  if (latest === null) {
+    if (!failed) return null
+    return (
+      <LaneOffline
+        title="Could not read Home"
+        said="Home could not read what your Mac sent. Try again in a moment."
+        onRetry={retry}
+      />
+    )
+  }
 
   return (
     <HomeLines
