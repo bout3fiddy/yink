@@ -799,3 +799,73 @@ test('a backward clock correction leaves the host listening', async () => {
     await host.exited
   }
 }, 60_000)
+
+test('a woken leaving host told to end still leaves the board', async () => {
+  const { Database } = await import('bun:sqlite')
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Leaving')).session.id as string
+  const at = (n: string) => path.join(board.dir, n), seen = at('seen'), go = at('go')
+  const q = '00000000-0001-7aaa-8000-0000000000b1', ans = 'The kept answer was delivered.'
+  const sid = '12121212-1212-4212-8212-121212121212'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'; import { createInterface } from 'node:readline'",
+    `const p=(o)=>console.log(JSON.stringify({...o,session_id:'${sid}'}))`,
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m=JSON.parse(line); if(m.type!=="user") continue',
+    'const t=m.message.content.map(x=>x.text??"").join(" ")',
+    'p({type:"user",isReplay:true,uuid:m.uuid})',
+    'if(t.includes("Choose")){p({type:"result",subtype:"success",result:"Wren"});continue}',
+    `fs.writeFileSync(${JSON.stringify(seen)}, 'seen')`,
+    `while(!fs.existsSync(${JSON.stringify(go)})) await Bun.sleep(10)`,
+    `p({type:"result",subtype:"success",result:${JSON.stringify(ans)}}) }`,
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const agents = at('agents')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let lock: InstanceType<typeof Database> | null = null, woken = 0
+  try {
+    let binding = ''
+    expect(await until(() => {
+      const names = fs.existsSync(agents)
+        ? fs.readdirSync(agents).filter((n) => n.endsWith('.binding')) : []
+      if (names.length === 1) binding = path.join(agents, names[0]!)
+      return binding !== ''
+    }, 25_000)).toBe(true)
+    await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(
+        { kind: 'sketch_notify', text: 'Do it.', include_sketch: false, request_id: q }) })
+    expect(await until(() => fs.existsSync(seen), 15_000)).toBe(true)
+    lock = new Database(at(`sessions/${session}/board.sqlite`))
+    for (let i = 0; i < 300; i++) try { lock.exec('BEGIN IMMEDIATE'); break } catch {
+      await Bun.sleep(10) }
+    fs.writeFileSync(go, 'go')
+    expect(await until(() => work_store(work_kept_file(binding)).read()
+      .some((x) => x.answer?.message === ans), 15_000)).toBe(true)
+    host.kill('SIGHUP')
+    const first = `${session}-${host.pid}.log`
+    const logs = () => fs.readdirSync(agents).filter((n) => n.endsWith('.log') && n !== first)
+    expect(await until(() => logs().some((n) =>
+      fs.readFileSync(path.join(agents, n), 'utf8').includes('refused 503')), 20_000)).toBe(true)
+    woken = Number(logs()[0]!.slice(session.length + 1, -'.log'.length))
+    process.kill(woken, 'SIGTERM')
+    expect(await until(() => { try { process.kill(woken, 0); return false } catch { return true } },
+      15_000)).toBe(true)
+    lock.exec('ROLLBACK'); lock.close(); lock = null
+    const item = async () => (await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json())
+      .items?.find((x: { request_id?: string }) => x.request_id === q)
+    expect(await until(async () => (await item())?.reply === ans, 25_000)).toBe(true)
+    expect(await until(() => !fs.existsSync(binding) &&
+      !fs.existsSync(work_kept_file(binding)), 10_000)).toBe(true)
+  } finally {
+    try { lock?.exec('ROLLBACK'); lock?.close() } catch {}; host.kill('SIGKILL')
+    if (woken !== 0) try { process.kill(woken, 'SIGKILL') } catch {}
+  }
+}, 120_000)

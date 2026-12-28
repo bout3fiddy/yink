@@ -1032,7 +1032,7 @@ class AgentHost {
     }
 
     this.core.cut()
-    this.asleep_end(id, `${signal}: asleep`)
+    this.asleep_end(id, `${signal}: asleep`, 'connected', this.place.adopt?.leaving === true)
   }
 
   private async name_chosen(
