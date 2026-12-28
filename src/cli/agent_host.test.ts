@@ -1329,3 +1329,72 @@ test('a woken leaving host that sleeps when the daemon goes keeps its leaving re
     first.kill('SIGKILL')
   }
 }, 120_000)
+
+test('a forward clock correction leaves an active agent host running', async () => {
+  const names = [
+    'TLDRAW_SYNC_WARM_AGENTS', 'TLDRAW_SYNC_KEPT_AGENTS', 'TLDRAW_SYNC_IDLE_HIBERNATE_MS',
+    'TLDRAW_SYNC_IDLE_RETIRE_MS', 'TLDRAW_SYNC_IDLE_TICK_MS',
+  ]
+  const saved = names.map((name) => process.env[name])
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '600000'
+  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '600000'
+  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '50'
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Clock')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const offset = at('offset')
+  const sid = '13131313-1313-4313-8313-131313131313'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    `const p = (o) => console.log(JSON.stringify({ ...o, session_id: '${sid}' }))`,
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line)',
+    "  if (m.type !== 'user') continue",
+    '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+    '  const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    '  const result = t.includes("Choose") ? "Wren" : "Idle."',
+    '  p({ type: "result", subtype: "success", result })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  fs.writeFileSync(offset, '0')
+  fs.writeFileSync(at('clock.mjs'), [
+    "import fs from 'node:fs'",
+    'const real = Date.now.bind(Date)',
+    `Date.now = () => real() + Number(fs.readFileSync(${JSON.stringify(offset)}, 'utf8'))`,
+  ].join('\n'))
+  const host = Bun.spawn(
+    [process.execPath, '--preload', at('clock.mjs'), path.join(import.meta.dir, 'main.ts'),
+     'agent-host', '--session', session, '--agent', 'Claude'],
+    { cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  try {
+    const agents = at('agents')
+    expect(await until(async () => {
+      const names = fs.existsSync(agents) ? fs.readdirSync(agents) : []
+      const members = await board.run('whiteboard-members', '--session', session)
+      return names.some((name) => name.endsWith('.binding')) && members.listening?.length === 1
+    }, 15_000)).toBe(true)
+    const binding = path.join(agents, fs.readdirSync(agents).find((n) => n.endsWith('.binding'))!)
+    await Bun.sleep(300)
+    fs.writeFileSync(offset, String(2 * 60 * 60 * 1000))
+    await Bun.sleep(1_000)
+    expect(fs.existsSync(binding)).toBe(true)
+    expect(fs.readdirSync(agents).some((name) => name.endsWith('.sleep'))).toBe(false)
+    expect(host.exitCode).toBeNull()
+  } finally {
+    host.kill('SIGKILL')
+    await host.exited
+    for (const [index, name] of names.entries()) {
+      if (saved[index] === undefined) delete process.env[name]
+      else process.env[name] = saved[index]
+    }
+  }
+}, 60_000)

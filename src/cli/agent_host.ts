@@ -9,6 +9,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
+import { uptime } from 'node:os'
 import path from 'node:path'
 import { path_workflows, workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import { parseArgs } from 'node:util'
@@ -157,6 +158,8 @@ const naming_wait_ms = 45_000
 const ack_tries = 3
 
 const engine_close_ms = 2_000
+
+const uptime_ms = () => Math.floor(uptime() * 1000)
 
 export { lines } from '../server/agent_lines'
 
@@ -698,6 +701,7 @@ class AgentHost {
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
   private readonly heartbeat_ms = 60_000
   private last_activity_ms = Date.now()
+  private last_activity_elapsed_ms = uptime_ms()
   private last_step_ms = performance.now()
   private drawer_used_ms = 0
   private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
@@ -775,6 +779,7 @@ class AgentHost {
       return 1
     }
     this.last_activity_ms = Date.now()
+    this.last_activity_elapsed_ms = uptime_ms()
     if (this.draws()) this.port_open()
     await this.brief_write()
     this.listen()
@@ -1004,6 +1009,7 @@ class AgentHost {
     const now = Date.now()
     this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
+    this.last_activity_elapsed_ms = uptime_ms()
     void Promise.all(this.acks.values()).then(() => this.brief_write())
   }
 
@@ -1317,6 +1323,7 @@ class AgentHost {
     const mono = performance.now()
     this.quiet_since_ms = mono
     this.last_activity_ms = now
+    this.last_activity_elapsed_ms = uptime_ms()
     this.drawer_used_ms = mono
     const since_ms = drawing?.since_ms ?? mono
     this.log(`drawer: ${action.kind} ${action.id} in ${mono - since_ms} ms`)
@@ -1473,6 +1480,7 @@ class AgentHost {
     const now = Date.now()
     this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
+    this.last_activity_elapsed_ms = uptime_ms()
     this.own_cuts = 0
     this.note?.stop()
 
@@ -1779,6 +1787,7 @@ class AgentHost {
 
     this.last_activity_ms = now_ms
     this.quiet_since_ms = performance.now()
+    this.last_activity_elapsed_ms = uptime_ms()
     void this.helpers_tell()
     return true
   }
@@ -2195,13 +2204,12 @@ class AgentHost {
       return
     }
 
-    const now = Date.now()
     const mono = performance.now()
     if (this.drawer !== null && mono - this.drawer_used_ms >= this.idle_policy.helper_idle_ms) {
       this.drawer_shed()
     }
 
-    const idle_ms = Math.max(0, now - this.last_activity_ms)
+    const idle_ms = Math.max(0, uptime_ms() - this.last_activity_elapsed_ms)
     const may_sleep = this.claude !== null && idle_ms >= this.idle_policy.hibernate_idle_ms
     const may_retire = idle_ms >= this.idle_policy.retire_idle_ms
     if ((!may_sleep && !may_retire) || this.local_busy()) return
@@ -2213,13 +2221,14 @@ class AgentHost {
       if (this.ending || this.local_busy()) return
 
       const after_ms = Date.now()
+      const after_elapsed_ms = uptime_ms()
       const current_id = this.claude?.resume_id() ?? null
       if (current_id !== null && 'engine' in this.thinker) this.thinker.resume = current_id
 
       const decision = idle_decide(
         {
           now_ms: after_ms,
-          idle_ms: Math.max(0, after_ms - this.last_activity_ms),
+          idle_ms: Math.max(0, after_elapsed_ms - this.last_activity_elapsed_ms),
           local_busy: this.local_busy(),
           live_jobs: this.thinker_has_jobs(performance.now()),
           has_thinker: this.claude !== null,
