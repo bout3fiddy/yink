@@ -4,7 +4,7 @@
 // them on. The people's chat is a chat of the list (`people_chat.tsx`). The approved Paper
 // design "Redesign, gently rounded (12 Dec)".
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   invite_ttl_ms,
   type GuestDraftView,
@@ -16,6 +16,7 @@ import { assert } from '../shared/assert'
 import { Button } from './button'
 import type { PeopleRoom } from './chat_rooms'
 import { ConfirmDelete, use_dialog } from './confirm_delete'
+import { RailOpenContext, type RailOpener } from './home_place'
 import { Grow, motion_ms } from './motion'
 import type { InviteInfo } from './multiplayer_data'
 import { PeopleComposer, PeopleThread, names_said, type PeopleLine } from './people_chat'
@@ -85,9 +86,11 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
   const came = useRef<HTMLElement | null>(
     document.activeElement instanceof HTMLElement ? document.activeElement : null,
   )
+  const opener = useContext(RailOpenContext)
   const close = () => {
     people_words_back(came.current)
     onClose()
+    words_back(came.current, opener)
   }
   const { dialog, leave } = use_dialog(close, true)
 
@@ -144,6 +147,16 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
       </div>
     </dialog>
   )
+}
+
+function words_back(came: HTMLElement | null, opener: RailOpener | null): void {
+  if (came !== null && came !== document.body && came.isConnected) return
+
+  window.requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return
+
+    opener?.toggle.current?.focus()
+  })
 }
 
 function people_words_back(came: HTMLElement | null): void {

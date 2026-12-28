@@ -99,7 +99,7 @@ export function BoardActions(props: Props) {
           onExtra={(item) => {
             onOpen(false)
             onExtra()
-            item.run()
+            extra_run(menu, link, item)
           }}
         />
       </Fold>
@@ -113,6 +113,18 @@ export function BoardActions(props: Props) {
       {Sheet !== undefined && <Sheet session={session} onClose={settle} />}
     </>
   )
+}
+
+function extra_run(
+  menu: RefObject<HTMLDivElement>,
+  link: RefObject<HTMLAnchorElement>,
+  item: BoardMenuItem,
+): void {
+  item.run()
+  const focused = document.activeElement
+
+  if (focused === null || focused === document.body || menu.current?.contains(focused))
+    link.current?.focus({ preventScroll: true })
 }
 
 // What the board asks before a board is deleted.
