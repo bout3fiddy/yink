@@ -1777,3 +1777,39 @@ test('a sleeper is retired by elapsed time and never by a wall clock step', () =
     if (floors[2] === undefined) delete process.env.TLDRAW_SYNC_IDLE_RETIRE_MS
   }
 })
+
+test('a retired sleeper whose record cannot be removed does not crash the board', () => {
+  const floors = [process.env.TLDRAW_SYNC_WARM_AGENTS, process.env.TLDRAW_SYNC_KEPT_AGENTS]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+
+  try {
+    const { registry, session, join, asleep, later } = board()
+    const quill = join('Quill')
+    const quill_binding = binding_for(session)
+    sleep_write(quill_binding, record(session, quill, 0))
+    asleep.open()
+
+    // The tracked record's path becomes a folder: no removal sweep can take it.
+    const file = sleep_file(quill_binding)
+    fs.rmSync(file)
+    fs.mkdirSync(file)
+    fs.writeFileSync(path.join(file, 'x'), 'x')
+
+    later(retire_idle_ms_default)
+    expect(() => asleep.retire()).not.toThrow()
+    expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
+    expect(fs.existsSync(quill_binding)).toBe(false)
+    expect(fs.existsSync(file)).toBe(true)
+
+    // A later sweep leaves what it cannot remove and keeps the board healthy.
+    later(1)
+    expect(() => asleep.retire()).not.toThrow()
+  } finally {
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+  }
+})

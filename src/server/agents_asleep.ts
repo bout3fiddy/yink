@@ -522,10 +522,13 @@ export class AgentsAsleep {
       if (decision !== 'retire') return false
     }
 
-    // Its record and binding go with the member (removed, above).
+    // Its record and binding go with the member (removed, above). A record whose removal fails
+    // is left where it lies for a later sweep: the member itself has gone either way.
     const revision = this.registry.membership_revision(this.key, session)
     const result = this.registry.change_members(this.key, session, null, member, revision)
-    assert(typeof result === 'string' || !record_exists(file), 'one retired leaves no record')
+    if (typeof result !== 'string' && record_exists(file)) {
+      console.error(`The removal of a sleep record failed: ${file}`)
+    }
     return typeof result !== 'string'
   }
 
