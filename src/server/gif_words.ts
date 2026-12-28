@@ -155,6 +155,7 @@ export class GifWords {
     assert(this.sent.size <= kept_max, 'only the newest are kept')
     if (coming.length === 0) return
 
+    assert(coming.length <= pictures.length, 'a picture is waited for once')
     const waiting = this.wait(Promise.all(coming), time)
     for (const { sha256 } of pictures) this.waited.set(sha256, waiting)
     await waiting

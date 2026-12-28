@@ -938,6 +938,7 @@ async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
 
 async function crop_body(visit: ScopedRequest): Promise<unknown> {
   const { request, action } = visit
+  assert(action === 'event/voice' || action === 'event/crop', 'only these carry a large body')
   if (submission !== 'free') {
     await body_discard(request)
     return json_error(429, 'crop_busy', 'Another crop is arriving. Try again.')

@@ -115,6 +115,7 @@ async function sheet_drawn(
 ) {
   const { cells, width, height } =
     gif_sheet(gif.width, gif.height, moments.length, cell_edge_max, shrink)
+  assert(cells.length === moments.length, 'every moment has its place')
   const sheet = { width, height, rgba: new Uint8Array(4 * width * height).fill(255) }
   gif_heads(gif.ms).forEach((line, at) => letters_write(sheet, line, gap_px, at * label_px + 4))
 
