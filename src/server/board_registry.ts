@@ -20,6 +20,7 @@ import {
   member_chat,
   member_id_valid,
   member_label_valid,
+  member_saved,
   member_valid,
   type BoardMember,
 } from '../shared/board_member'
@@ -29,8 +30,8 @@ import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
   board_id_pattern,
-  board_name_blank,
   board_name_clean,
+  board_name_saved,
   board_namers,
   board_unnamed,
   type BoardNamer,
@@ -181,6 +182,20 @@ const allocation_initial = (): Allocation => ({ serial: 0, legacy: [] })
 
 // A board nobody has used for this long is closed (`boards_close_idle`).
 export const board_idle_close_ms = 10 * 60_000
+
+function rosters_saved(input: unknown): unknown {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input
+  const saved: Record<string, unknown> = {}
+  for (const [id, value] of Object.entries(input)) {
+    const roster = value as { members?: unknown } | null
+    if (!Array.isArray(roster?.members)) { saved[id] = value; continue }
+    const members: unknown[] = []
+    for (const member of roster.members) members.push(member_saved(member) ?? member)
+    saved[id] = { ...roster, members }
+  }
+  assert(Object.keys(saved).length === Object.keys(input).length, 'cleaning keeps every roster')
+  return saved
+}
 
 function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | null) {
   if (deleted === null || !records.has(deleted)) return records
@@ -1964,7 +1979,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   if (!managed && json!.rosters !== undefined) throw new StorageError('Unexpected membership data.')
 
-  const rosters = managed ? rosters_read(json!.rosters, ids, owners) : undefined
+  const rosters = managed ? rosters_read(rosters_saved(json!.rosters), ids, owners) : undefined
   const filing = filed ? filing_read(json!, sessions, kept, nested) : {}
   return { sessions, owners, pending, allocation, generation, terms, rosters, ...filing }
 }
@@ -2030,12 +2045,8 @@ function project_read(
   const kept = old ? json.kept : null
   const placed = nested && 'parent' in json
   const keys = (old ? 5 : 4) + (placed ? 1 : 0)
-  const name_kept =
-    typeof name === 'string' && board_name_clean(name, board_name_length_max) === name
-      ? name
-      : board_name_blank(name, board_name_length_max)
-        ? board_unnamed
-        : null
+  const cleaned = board_name_saved(name, board_name_length_max)
+  const name_kept = cleaned === '' ? board_unnamed : cleaned
   const valid =
     typeof id === 'string' &&
     project_id_pattern.test(id) &&
@@ -2213,13 +2224,12 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
 function session_read(value: unknown): BoardSession {
   const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
   const { id, name, named_by, created_at_ms } = json
-  const blank = board_name_blank(name, board_name_length_max)
-  const name_kept = blank ? null : (name as string | null)
+  const cleaned = board_name_saved(name, board_name_length_max)
+  const name_kept = cleaned === null || cleaned === '' ? null : cleaned
   const name_valid =
     name === null
       ? named_by === null
-      : (board_name_clean(name, board_name_length_max) === name || blank) &&
-        board_namers.some((namer) => namer === named_by)
+      : cleaned !== null && board_namers.some((namer) => namer === named_by)
   const valid =
     typeof id === 'string' &&
     board_id_pattern.test(id) &&

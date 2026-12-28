@@ -34,6 +34,8 @@ const invisible_name_pattern =
 // Lone surrogates are half a sign: no file writes them as they are, so a name given now must
 // hold none, while a name already stored keeps what it held.
 const half_sign_name_pattern = /\p{Cs}/u
+const refused_name_pattern = /[\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
+const unplain_name_strip = new RegExp(refused_name_pattern.source, 'gu')
 
 export const text_shows_words = (text: string): boolean =>
   text.replace(invisible_name_pattern, '').length > 0
@@ -61,6 +63,16 @@ export function board_name_clean(value: unknown, length_max: number): string | n
 
   assert(name.length > 0 && name.length <= length_max, 'a clean name is bounded')
   return name
+}
+
+export function board_name_saved(value: unknown, length_max: number): string | null {
+  assert(length_max > 0, 'a name limit is positive')
+  if (typeof value !== 'string') return null
+  const saved = value.replace(unplain_name_strip, '')
+  assert(!refused_name_pattern.test(saved), 'no refused sign survives cleaning')
+  const clean = board_name_clean(saved, length_max)
+  if (saved === value && clean !== value) return board_name_blank(value, length_max) ? '' : null
+  return clean ?? (board_name_blank(saved, length_max) ? '' : null)
 }
 
 export function board_name_blank(value: unknown, length_max: number): boolean {

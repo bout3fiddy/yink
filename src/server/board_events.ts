@@ -1,5 +1,5 @@
 import { addressed_to } from '../shared/addressed'
-import { person_name_clean } from '../shared/multiplayer'
+import { person_name_clean, person_name_length_max } from '../shared/multiplayer'
 import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert, AssertionError } from '../shared/assert'
@@ -61,8 +61,10 @@ import {
   type CropImages,
 } from './crop_images'
 
-import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
-import { board_id_pattern } from '../shared/board_session'
+import {
+  initial_member, member_saved, member_valid, type BoardMember,
+} from '../shared/board_member'
+import { board_id_pattern, board_name_saved } from '../shared/board_session'
 import { takes_named } from '../shared/take'
 
 // Before explicit claims, a polled event could only have reached the initial binding.
@@ -1605,8 +1607,9 @@ function messages_read(value: unknown, future: unknown): MessageLog {
 
   let previous = 0
   const keys = new Set<string>()
+  const saved = messages.map((message) => message_stored_clean(message) as StoredMessage)
 
-  for (const message of messages) {
+  for (const message of saved) {
     const key = message?.key
 
     if (
@@ -1624,8 +1627,8 @@ function messages_read(value: unknown, future: unknown): MessageLog {
     keys.add(`${message.author?.id ?? 'initial'}:${key}`)
   }
 
-  assert(keys.size === messages.length, 'each saved send has one replay key')
-  return { messages, retired_through_ms: watermark, retired_keys: future }
+  assert(keys.size === saved.length, 'each saved send has one replay key')
+  return { messages: saved, retired_through_ms: watermark, retired_keys: future }
 }
 
 function counts_empty(): Counts {
@@ -1715,9 +1718,34 @@ function event_stored_clean(value: unknown): unknown {
     }
   }
 
+  const save_member = <T>(value: T): T => (member_saved(value) ?? value) as T
+  if (cleaned.claim !== undefined) cleaned.claim = save_member(cleaned.claim)
+  if (cleaned.held_for !== undefined) cleaned.held_for = save_member(cleaned.held_for)
+  if (typeof cleaned.guest_name === 'string') {
+    const guest = board_name_saved(cleaned.guest_name, person_name_length_max)
+    assert(guest === null || guest.length <= person_name_length_max, 'a saved guest is bounded')
+    if (guest !== null) cleaned.guest_name = guest
+  }
+  if (cleaned.asked && typeof cleaned.asked === 'object') {
+    const asked = cleaned.asked
+    cleaned.asked = { ...asked, by: save_member(asked.by), to: save_member(asked.to) }
+  }
+  if (cleaned.approval?.target) {
+    cleaned.approval = { ...cleaned.approval, target: save_member(cleaned.approval.target) }
+  }
+
   assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')
   assert(cleaned.request_id === event.request_id, 'cleaning keeps the replay key')
   return cleaned
+}
+
+function message_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const message = value as StoredMessage
+  if (message.author === undefined) return value
+  const author = member_saved(message.author)
+  assert(author === null || author.id === message.author.id, 'cleaning keeps the author id')
+  return author === null ? value : { ...message, author }
 }
 
 function events_read(items: unknown, legacy: boolean): BoardEvent[] {

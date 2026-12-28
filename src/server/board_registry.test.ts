@@ -786,3 +786,66 @@ test('a board with agents refuses takeover as managed, not busy', async () => {
   expect(registry.attach(key, id, 'next', {})).toBe('managed')
   registry.close()
 })
+
+test('names saved by an older release open without signs new names refuse', () => {
+  const { env, registry } = fixture()
+  const key = 'a'.repeat(64)
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error(linked.kind)
+  const id = linked.session.id
+  const added = registry.change_members(key, id, 'Birch')
+  if (typeof added === 'string' || added.member === null) throw Error('member')
+  const project = registry.project_create('Roadmap')
+  if (project.kind !== 'project') throw Error(project.kind)
+  const project_id = project.project.id
+  const journal = room(registry, id).events
+  const queued = journal.queue('sketch_notify', 'a'.repeat(16), 1, '1'.repeat(36))
+  if (typeof queued === 'string') throw Error(queued)
+  expect(journal.stream_next(new Set(), added.member)?.claim?.label).toBe('Birch')
+  const said = journal.say('00000000-0000-7000-8000-000000000001', 'hi', 2, added.member)
+  if (typeof said === 'string') throw Error(said)
+  registry.close()
+  const edit = (
+    disk: typeof env.disk,
+    file: 'sessions.registry' | 'events.state',
+    kind: 'registry' | 'events',
+    change: (json: any) => void,
+  ) => {
+    const decoded = envelope_decode(disk.read(file)!, kind)
+    if (!decoded.ok) throw Error(decoded.reason)
+    const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+    change(json)
+    const payload = new TextEncoder().encode(JSON.stringify(json))
+    disk.write_atomic(file, envelope_encode({ ...decoded.envelope, payload }))
+  }
+  edit(env.disk, 'sessions.registry', 'registry', (json) => {
+    const session = json.sessions.find((one: { id: string }) => one.id === id)
+    session.name = 'Ledger \u200f'
+    session.named_by = 'person'
+    json.projects.find((one: { id: string }) => one.id === project_id).name = 'Road\u200fmap'
+    json.rosters[id].members[0].label = 'Bir\u200fch'
+  })
+  edit(env.disks.get(id)!, 'events.state', 'events', (json) => {
+    json.events.find((one: { id: string }) => one.id === '1'.repeat(36)).claim.label = 'Bir\u200fch'
+    json.agent_chat.messages[0].author.label = 'Bir\u200fch'
+  })
+  let reopened: BoardRegistry | null = null
+  let failure: unknown = null
+  try {
+    reopened = BoardRegistry.open(env)
+  } catch (error) {
+    failure = error
+  }
+  expect(failure).toBe(null)
+  if (reopened === null) return
+  expect(reopened.find(id)?.name).toBe('Ledger')
+  expect(reopened.projects().find((one) => one.id === project_id)?.name).toBe('Roadmap')
+  expect(reopened.members(id).map((one) => one.label)).toEqual(['Agent', 'Birch'])
+  const board = reopened.board(id)
+  expect(board.kind).toBe('board')
+  if (board.kind !== 'board') return
+  const chat = board.board.events.chat()
+  expect(chat.events.find((one) => one.id === '1'.repeat(36))?.claim?.label).toBe('Birch')
+  expect(chat.messages[0]?.author?.label).toBe('Birch')
+  reopened.close()
+})

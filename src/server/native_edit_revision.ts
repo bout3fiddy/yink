@@ -20,7 +20,7 @@
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
 import { record_schema_problem } from './canvas_records'
-import { member_valid, type BoardMember } from '../shared/board_member'
+import { member_saved, type BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
@@ -1415,7 +1415,8 @@ function entry_read(value: unknown): RevisionEntry | string {
     return `entry ${sequence} is reverted earlier`
   }
 
-  if (json.author !== undefined && (reverts !== null || !member_valid(json.author))) {
+  const author = json.author === undefined ? undefined : member_saved(json.author)
+  if (json.author !== undefined && (reverts !== null || author === null || author === undefined)) {
     return 'invalid revision author'
   }
 
@@ -1430,7 +1431,7 @@ function entry_read(value: unknown): RevisionEntry | string {
   const entry: RevisionEntry = {
     sequence,
     ...request,
-    ...(json.author && { author: json.author }),
+    ...(author && { author }),
     reverts: reverts ?? null,
     reverted_by: reverted_by ?? null,
     write_clock,

@@ -10,6 +10,7 @@ import {
   asks_kept_max,
   type AskKept,
 } from '../shared/board_asks'
+import { board_name_saved } from '../shared/board_session'
 import type { BoardEvent } from '../shared/whiteboard'
 import {
   asks_kept_bytes_max,
@@ -43,16 +44,29 @@ export function asks_kept_read(disk: Disk): readonly AskKept[] {
 
   const asks = (saved as { asks?: unknown } | null)?.asks
 
-  if (!Array.isArray(asks) || asks.length > asks_kept_max || !asks.every(ask_kept_valid)) {
+  if (!Array.isArray(asks) || asks.length > asks_kept_max) {
     throw new StorageError('Asks file holds an ask that is not one.')
   }
 
-  if (new Set(asks.map((ask) => ask.id)).size !== asks.length) {
+  const kept = asks.map(ask_kept_saved)
+
+  if (!kept.every(ask_kept_valid)) throw new StorageError('Asks file holds an ask that is not one.')
+
+  if (new Set(kept.map((ask) => ask.id)).size !== kept.length) {
     throw new StorageError('Asks file holds an ask twice.')
   }
 
-  assert(asks.length <= asks_kept_max, 'what is read is bounded')
-  return asks
+  assert(kept.length <= asks_kept_max, 'what is read is bounded')
+  return kept
+}
+
+function ask_kept_saved(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const kept = value as Partial<AskKept>
+  if (typeof kept.who !== 'string') return value
+  const who = board_name_saved(kept.who, 64)
+  assert(who === null || who.length <= kept.who.length, 'cleaning only removes refused signs')
+  return who === null ? value : { ...kept, who }
 }
 
 // The asks kept with one more the board has let go of, in place of any it kept of it before:

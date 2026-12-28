@@ -1,5 +1,5 @@
 import { assert } from './assert'
-import { board_name_clean, board_name_given } from './board_session'
+import { board_name_clean, board_name_given, board_name_saved } from './board_session'
 
 // An agent that carries on a chat another agent began names that chat, by the id of the agent
 // that began it. An agent that began its own chat names none: its chat is its own id, so an agent
@@ -13,6 +13,21 @@ export const member_label_valid = (label: unknown): label is string =>
   typeof label === 'string' && board_name_clean(label, 64) === label
 export const member_label_given = (label: unknown): label is string =>
   typeof label === 'string' && board_name_given(label, 64) === label
+export const member_saved = (value: unknown): BoardMember | null => {
+  const member = value as Partial<BoardMember> | null
+  if (!member || typeof member !== 'object' || Array.isArray(member)) return null
+  const carries = member.chat !== undefined
+  if (!member_id_valid(member.id) || Object.keys(member).length !== 2 + Number(carries) ||
+    (carries && typeof member.chat !== 'string')) return null
+  const label = board_name_saved(member.label, 64) ?? ''
+  const chat = carries ? board_name_saved(member.chat as string, 64) : undefined
+  if (chat === null) return null
+  const own = chat === undefined || chat === label || chat === member.id
+  const read: BoardMember = own ? { id: member.id, label } : { id: member.id, label, chat: chat! }
+  assert(read.id === member.id, 'cleaning keeps the member id')
+  assert(read.label === label, 'cleaning keeps the member label')
+  return member_valid(read) ? read : null
+}
 export const member_valid = (value: unknown): value is BoardMember => {
   const member = value as Partial<BoardMember> | null
   const carries = member?.chat !== undefined
