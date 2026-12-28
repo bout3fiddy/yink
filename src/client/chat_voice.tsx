@@ -269,6 +269,7 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const trouble = use_trouble(session, composer.at)
   const stays = use_stays(scope, session, composer.at)
   const recording = () => recording_of(owner)
+  const send_in = use_sends(composer.at, composer.send)
   const save = () => {
     dead_set(false)
     return recording_save(owner, trouble.set)
@@ -290,19 +291,8 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
     recording_discard(owner)
     dead_set(false)
   }
-  // Ends it and keeps it with its chat, then does `then`, as a send does.
-  const finish = (then: () => void) => {
-    const current = owner.get()
-
-    if (current.phase === 'saving') return void current.kept.then((saved) => saved.kept && then())
-
-    if (recording()) return void save().then((saved) => saved.kept && then())
-
-    // Sent before the microphone had opened: the rest goes, with nothing recorded.
-    if (current.phase === 'starting') owner.set({ phase: 'idle' })
-
-    then()
-  }
+  const finish = (then: (chat: string | undefined) => void) =>
+    recording_finish(owner, save, composer.at, then)
 
   use_leaving(session, composer.at, owner, leave, listed === true, scope, trouble.move)
   use_watched(capture.phase === 'recording', scope, () => {
@@ -325,8 +315,39 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const keep = () => recording_kept(owner, save)
   // Whether sound alone is being taken now, or its microphone is opening.
   const sounds = () => sound_taken(owner.get())
-  const acts = { recording, sounds, start, release, pause, resume, discard, finish, keep, stays }
+  const acts = {
+    recording, sounds, start, release, pause, resume, discard, finish, keep, stays, send_in,
+  }
   return { ...mends, ...acts, capture, said, trouble_set: trouble.set }
+}
+
+function use_sends(chat: string | undefined, send: () => void) {
+  const sends = useRef(new Map<string | undefined, () => void>())
+  sends.current.delete(chat)
+  sends.current.set(chat, send)
+  if (sends.current.size > 64) sends.current.delete(sends.current.keys().next().value)
+  return (at: string | undefined) => sends.current.get(at) ?? send
+}
+
+// Ends it and keeps it with its chat, then does `then`, as a send does.
+function recording_finish(
+  owner: Owner,
+  save: () => Promise<Saved>,
+  chat: string | undefined,
+  then: (chat: string | undefined) => void,
+) {
+  const current = owner.get()
+
+  if (current.phase === 'saving') {
+    return void current.kept.then((saved) => saved.kept && then(saved.chat))
+  }
+
+  if (recording_of(owner)) return void save().then((saved) => saved.kept && then(saved.chat))
+
+  // Sent before the microphone had opened: the rest goes, with nothing recorded.
+  if (current.phase === 'starting') owner.set({ phase: 'idle' })
+
+  then(chat)
 }
 
 function use_stays(scope: ChatScope | null, session: string, chat: string | undefined) {
@@ -509,12 +530,15 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     ...holds,
     // Whether the recorder still has this chat's sound that is not with the chat yet.
     capturing: capture.phase !== 'idle' && (capture.phase !== 'saving' || here),
-    send: () => recorder.finish(composer.send),
+    send: () => recorder.finish((chat) => recorder.send_in(chat)()),
     recording: capture.phase === 'recording',
-    ...recording_on(recorder, composer.send),
+    ...recording_on(recorder),
 
     // Ends the recording and keeps it with the message, then sends it as `send` would.
-    kept_then: (send: () => void) => recorder.finish(send),
+    kept_then: (send: () => void) => {
+      const asked = composer.at
+      recorder.finish((chat) => (chat === asked ? send() : recorder.send_in(chat)()))
+    },
     primed: primes && scope !== null ? scope.primed : {},
     blocked,
     // A recording may be made while the last message is on its way, and goes once that has.
@@ -535,14 +559,14 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
 
 // The send that happens by itself (`auto_send.ts`): the recording goes, or is let go, and another
 // begins.
-function recording_on(recorder: ReturnType<typeof use_recorder>, send: () => void) {
+function recording_on(recorder: ReturnType<typeof use_recorder>) {
   const again = () => {
     if (recorder.stays()) void recorder.start(voice_spent(undefined))
   }
   return {
     send_on: () =>
-      recorder.finish(() => {
-        send()
+      recorder.finish((chat) => {
+        recorder.send_in(chat)()
         again()
       }),
     restart: () => {

@@ -730,3 +730,55 @@ test('a saving recording the board split moves to a new chat stays in that chat'
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a recording sent before a board split sends in the chat that received it', async () => {
+  const { doc, saved } = browser_install()
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const session = 'fadecafefadecafe'
+  const chat = 'm-1fd877e005778aba-1'
+  const deferred = Promise.withResolvers<VoiceDraft>()
+  const held: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: () => deferred.promise, cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  const sent: (string | undefined)[] = []
+  let voice: Voice | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() { sent.push(at) }, voice_set() {}, without() {} },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: undefined })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.recording).toBe(true)
+    await act(async () => { voice!.send(); await Bun.sleep(0) })
+    await act(async () => { root.render(createElement(Page, { at: chat })); await Bun.sleep(0) })
+    await act(async () => {
+      deferred.resolve({
+        session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+      })
+      await Bun.sleep(20)
+    })
+    expect(sent).toEqual([chat])
+  } finally {
+    await act(async () => { root.unmount() })
+    for (const at of [undefined, chat]) slot_release(slot_get(session, at))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

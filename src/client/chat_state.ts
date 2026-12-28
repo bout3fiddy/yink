@@ -871,8 +871,9 @@ function use_composer(props: ComposerProps) {
   const choosable = () => editable() && props.linked
   const film = use_film(session, on, choosable, carried.video_set, film_landed)
   const flight = { props, slot, thumbs_kept, film }
-  const send = () => void composer_send(flight)
-  const send_led = (lead: string) => composer_send_led(flight, lead)
+  const send = () => void composer_send({ ...flight, slot: slot_get(session, slot.chat) })
+  const send_led = (lead: string) =>
+    composer_send_led({ ...flight, slot: slot_get(session, slot.chat) }, lead)
   const retry = () => void composer_retry(flight)
   const discard = () => composer_discard(flight)
 
