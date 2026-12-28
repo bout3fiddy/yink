@@ -1038,3 +1038,74 @@ test('a drawing too large to name or picture leaves the queue for later strokes'
     auto.dispose()
   }
 })
+
+test('a take keeps to the chat it was recorded in, not one shown meanwhile', async () => {
+  let phase = 'idle'
+  let heard: Heard | null = null
+  const held: { id: string }[] = []
+  const take = {
+    phase: { get: () => phase },
+    mode: { get: () => 'sketch' as const },
+    held: { get: () => held },
+    sends_itself: false,
+    start: () => { phase = 'running' },
+    stop: () => {
+      if (phase === 'idle') return
+      phase = 'idle'
+      held.push({ id: crypto.randomUUID() })
+    },
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) held.splice(held.findIndex((one) => one.id === id), 1)
+    },
+  }
+  const editor = { store: { listen: () => () => {} } }
+  let judge: (() => void) | undefined
+  let now = 0
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const moss: string[] = []
+  const pip: string[] = []
+  const at = (chat_id: string, lane: string | null, into: string[]) => ({
+    free: true, agents: [], lane, voice: null, chat_id,
+    aside: async (text: string) => { into.push(text); return { kind: 'sent' as const } },
+  })
+  const tick = async (ms = 4000) => { now += ms; judge!(); await microtasks_drain() }
+  try {
+    auto.chat = at('chat-moss', 'Moss', moss)
+    phase = 'running'
+    heard = { quiet: 0, speaking: true, done: null, words: 'said' }
+    await tick()
+
+    auto.chat = at('chat-pip', 'Pip', pip)
+    heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+    await tick()
+    expect(pip).toEqual([])
+
+    take.stop()
+    const stopped = held[0]!.id
+    await tick()
+    expect(pip).toEqual([])
+
+    auto.chat = at('chat-moss', 'Moss', moss)
+    await tick()
+    expect(moss).toEqual([takes_text([stopped])])
+    expect(pip).toEqual([])
+
+    phase = 'running'
+    heard = { quiet: 0, speaking: true, done: null, words: 'more' }
+    auto.chat = at('chat-room', null, moss)
+    await tick()
+    auto.chat = at('chat-room', 'Moss', moss)
+    heard = { quiet: 3, speaking: false, done: 0.9, words: 'more' }
+    await tick()
+    expect(moss).toHaveLength(2)
+    expect(moss[1]).toMatch(/^Talked while sketching: take /)
+    expect(pip).toEqual([])
+  } finally {
+    auto.dispose()
+  }
+})

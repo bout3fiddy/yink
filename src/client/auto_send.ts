@@ -21,7 +21,7 @@ import type { AsideOutcome } from './chat_state'
 import { capture_crop } from './crop_capture'
 import { stroke_pick } from './stroke_pick'
 import { outlines_of } from './talk_shapes'
-import type { TalkHeld, TalkTake } from './talk_take'
+import type { TalkHeld, TalkPhase, TalkTake } from './talk_take'
 
 const tick_ms = 100
 
@@ -76,6 +76,11 @@ export type ChatLine = {
   readonly chat_id?: string | null
   readonly voice_key?: string
 }
+
+const chat_of = (chat: ChatLine): string | null => chat.chat_id ?? null
+
+const chat_same = (bound: string | null, chat: ChatLine | null): boolean =>
+  chat !== null && (chat.chat_id ?? null) === bound
 
 // The chat's recorder while it records.
 export type ChatMicrophone = {
@@ -137,6 +142,8 @@ export class AutoSend {
   // themselves, in turn.
   private held_ids: ReadonlySet<string> = new Set<string>()
   private readonly stopped: string[] = []
+  private readonly take_chats = new Map<string, string | null>()
+  private running: string | null | undefined
   private voice_ms = 0
   private talking_ms = 0
   // The recording a message went from while asking for another, and when.
@@ -247,11 +254,22 @@ export class AutoSend {
     queue_words_set(heard?.words === '…' ? '' : (heard?.words ?? ''))
   }
 
+  private nothing_said(said: boolean, microphone: ChatMicrophone | null, now: number): boolean {
+    if (said || this.ink.size > 0) return false
+    // A recording of nothing is begun again, so the words to come do not trail a long quiet.
+    const quiet = now - this.spoke_ms > recording_quiet_max_ms
+    if (microphone !== null && quiet) {
+      this.spoke_ms = now
+      microphone.restart()
+    }
+    return true
+  }
+
   private async judge(): Promise<void> {
     const { board, microphone, chat } = this
     const phase = board?.take.phase.get() ?? 'idle'
     if (board) {
-      this.stop_seen(board.take)
+      this.stop_seen(board.take, phase, chat)
       this.one_recording(board.take, microphone, chat)
     }
     const talking = phase === 'running' || microphone !== null
@@ -273,20 +291,13 @@ export class AutoSend {
 
     if (!chat.free) return
     if (board && this.owed !== null) return this.owed_go(chat, board.editor, this.owed)
-    if (board && this.stopped.length > 0) return this.stopped_go(chat, board.take)
+    if (board !== null && (await this.stopped_go(chat, board.take))) return
+    if (board !== null && phase === 'running' && !this.take_here(chat)) return
 
     const said = heard !== null && heard.words !== ''
     if (said) this.spoke_ms = now
 
-    if (!said && this.ink.size === 0) {
-      // A recording of nothing is begun again, so the words to come do not trail a long quiet.
-      const quiet = now - this.spoke_ms > recording_quiet_max_ms
-      if (microphone !== null && quiet) {
-        this.spoke_ms = now
-        microphone.restart()
-      }
-      return
-    }
+    if (this.nothing_said(said, microphone, now)) return
 
     if (said && (heard.speaking || heard.quiet < voice_rest(heard))) return
 
@@ -462,12 +473,41 @@ export class AutoSend {
 
   // A take held since the last look, and not by us, the person stopped. Every look counts: the
   // lasso stops one and starts another at once (#134), and one may run between two looks (#140).
-  private stop_seen(take: TalkTake): void {
+  private stop_seen(take: TalkTake, phase: TalkPhase, chat: ChatLine | null): void {
+    if (chat !== null) this.chat_moved(chat)
     const before = this.held_ids
     const held = take.held?.get().map(({ id }) => id) ?? []
     const fresh = held.filter((id) => !before.has(id) && !this.stopped.includes(id))
+    const own =
+      this.running !== undefined ? this.running : chat === null ? undefined : chat_of(chat)
+    if (own !== undefined) for (const id of fresh) this.take_chats.set(id, own)
+    if (fresh.length > 0) this.running = undefined
     this.stopped.push(...fresh)
     this.held_ids = new Set(held)
+    const live = new Set(held)
+    for (const id of this.take_chats.keys()) if (!live.has(id)) this.take_chats.delete(id)
+    if (phase === 'idle') this.running = undefined
+    else if (this.running === undefined && chat !== null) this.running = chat_of(chat)
+  }
+
+  private chat_moved(chat: ChatLine): void {
+    const id = chat_of(chat)
+    const moved = (bound: string | null) => (bound === null) !== (id === null)
+    if (this.running !== undefined && moved(this.running)) this.running = id
+    for (const [take, bound] of this.take_chats) {
+      if (moved(bound)) this.take_chats.set(take, id)
+    }
+  }
+
+  private take_here(chat: ChatLine): boolean {
+    return this.running !== undefined && chat_same(this.running, chat)
+  }
+
+  private stopped_waiting(chat: ChatLine): string | undefined {
+    return this.stopped.find((id) => {
+      const to = this.take_chats.get(id)
+      return to !== undefined && chat_same(to, chat)
+    })
   }
 
   // Ends the listening the person began: what the take holds stays to go by itself.
@@ -490,6 +530,9 @@ export class AutoSend {
     take.stop()
     this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
+    const own = chat_of(chat)
+    if (held !== undefined && !this.take_chats.has(held.id)) this.take_chats.set(held.id, own)
+    this.running = own
     if (on) take.start(editor, mode)
 
     if (held !== undefined && !(await this.held_go(chat, take, held))) {
@@ -503,7 +546,9 @@ export class AutoSend {
     const ready = await held.board_ready
     if (sig.aborted || !this.active) return false
     if (ready === false || !take.held.get().some((one) => one.id === held.id)) return true
-    if (this.chat !== chat || page_hidden()) return false
+    const to = this.take_chats.get(held.id)
+    if (to === undefined || page_hidden()) return false
+    if (!chat_same(to, this.chat)) return false
 
     const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
     const outcome = await chat.aside(text, undefined, () => undefined)
@@ -512,27 +557,39 @@ export class AutoSend {
   }
 
   // A take the person stopped goes once, with what was drawn while it ran, unless sent already.
-  private async stopped_go(chat: ChatLine, take: TalkTake): Promise<void> {
-    const id = this.stopped[0]
-    assert(id !== undefined, 'a take was stopped')
+  private async stopped_go(chat: ChatLine, take: TalkTake): Promise<boolean> {
+    const id = this.stopped_waiting(chat)
+    if (id === undefined) return false
     const held = take.held.get().find((one) => one.id === id)
-    if (held === undefined) {
-      this.stopped.shift()
-      return
-    }
+    if (held !== undefined) return this.stopped_held(chat, take, held, id)
+    this.stopped_gone(id)
+    return true
+  }
 
+  private async stopped_held(
+    chat: ChatLine,
+    take: TalkTake,
+    held: TalkHeld,
+    id: string,
+  ): Promise<boolean> {
     const sig = this.host.signal()
     const sent = [...this.ink.keys()]
     this.sending = true
     try {
-      if (!(await this.held_go(chat, take, held))) return
-      this.stopped.shift()
-      if (sig.aborted || !this.active) return
+      if (!(await this.held_go(chat, take, held))) return true
+      this.stopped_gone(id)
+      if (sig.aborted || !this.active) return true
       this.forget(sent)
       this.sent_ms = this.host.elapsed_ms()
     } finally {
       this.sending = false
     }
+    return true
+  }
+
+  private stopped_gone(id: string): void {
+    const at = this.stopped.indexOf(id)
+    if (at >= 0) this.stopped.splice(at, 1)
   }
 
   // Only drawn: the strokes, what they are about, and a picture of them.

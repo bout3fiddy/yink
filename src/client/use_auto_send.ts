@@ -7,7 +7,9 @@ import type { Editor } from 'tldraw'
 import { time_real } from '../shared/time'
 import type { CropDraft } from '../shared/chat_crop'
 import type { AutoSend } from './auto_send'
+import { chat_rooms, lane_chat, reads_none, room_open } from './chat_lanes'
 import { chat_scope, type ChatScope } from './chat_scope'
+import { thread_entries } from './chat_thread'
 import type { ChatProps } from './chat_pane'
 import { use_features } from './features_data'
 import type { TalkTake } from './talk_take'
@@ -56,11 +58,25 @@ export function use_auto_board(scope: ChatScope | null, editor: Editor | null, t
   return use_auto_send(scope, useMemo(() => editor && { editor, take }, [editor, take]))
 }
 
-type Chat = Pick<ChatProps, 'chat' | 'composer' | 'lane' | 'linked' | 'online'>
+type Chat = Pick<ChatProps, 'chat' | 'composer' | 'lane' | 'linked' | 'online' | 'joined'>
 
 // What it is told of its chat: nothing goes where no agent is, nor while a message is on its way.
 export function use_auto_chat(auto: AutoSend | null, props: Chat): void {
-  const { chat, composer, lane, linked, online } = props
+  const { chat, composer, lane, linked, online, joined } = props
+  const room = useMemo(
+    () =>
+      composer.at === undefined
+        ? room_open(
+            chat_rooms(
+              thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked),
+              joined,
+              reads_none,
+            ),
+            lane,
+          )
+        : null,
+    [composer.at, lane, chat, joined],
+  )
   useEffect(() => {
     if (auto === null) return
 
@@ -79,7 +95,7 @@ export function use_auto_chat(auto: AutoSend | null, props: Chat): void {
       lane: lane ?? null,
       aside: composer.aside,
       voice,
-      chat_id: composer.at ?? null,
+      chat_id: composer.at ?? (room === null ? null : lane_chat(joined, room.lane)),
       ...(waiting ? { voice_key: waiting.audio } : {}),
     }
   })
