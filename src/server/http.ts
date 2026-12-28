@@ -924,7 +924,10 @@ function board_route(
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
-  const owner = () => local ||
+  // A claim of agent identity is owner only where this board's binding admits it.
+  const claimed = agent_header_claimed(request, options.machine_key)
+  const owner = () =>
+    (local && (!claimed || bound_agent(request, registry) !== null)) ||
     (body_grant(request)?.kind === 'device' && !admission_revoked(request))
   if (pathname === path_drawing_png) return drawing_route(request, url, registry, id, owner)
   if (pathname === path_page_shots) {

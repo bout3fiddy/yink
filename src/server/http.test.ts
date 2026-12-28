@@ -629,3 +629,67 @@ test('a drawing connection whose frame is dropped is ended so the page reopens',
   expect(dropped.sent).toEqual(['{"type":"ping"}'])
   expect(dropped.closes).toEqual([1013])
 })
+
+test('an agent bound to one board may not write a picture on another board', async () => {
+  const key = '07'.repeat(32)
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  try {
+    const agent_made = own.create('Agent board')
+    const drawn_made = own.create('Drawn board')
+    if (agent_made.kind !== 'created' || drawn_made.kind !== 'created') {
+      throw new Error('boards not created')
+    }
+    const agent_board = agent_made.session.id
+    const target = drawn_made.session.id
+    const added = own.change_members(key, agent_board, 'Birch')
+    if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+    const agent = added.member.id
+    const credential = own.credential(key, agent_board, agent)
+    await test_pen_draw(serving.port as number, 'shape:one', () => {
+      const drawn = own.board(target)
+      return drawn.kind === 'board' && drawn.board.shapes().length > 0
+    }, target)
+    const lookup = own.board(target)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const hashes = lookup.board.page_shots.hashes()
+    const page = [...hashes.keys()][0]!
+    const headers = {
+      'content-type': 'image/png',
+      authorization: `Bearer ${credential}`,
+      'x-board-owner': agent,
+    }
+    const at = `http://127.0.0.1:${serving.port}`
+    const shot = `${at}/api/page-shots?session=${target}&page=${page}&hash=${hashes.get(page)!}`
+    const sent = await fetch(shot, {
+      method: 'PUT',
+      headers,
+      body: png_blank() as Uint8Array<ArrayBuffer>,
+    })
+    expect(sent.status).toBe(403)
+    expect((await fetch(shot)).status).toBe(404)
+
+    const image = `${at}/api/drawing.png?session=${target}` +
+      `&document_hash=${lookup.board.document_state().hash}`
+    const stored = await fetch(image, {
+      method: 'PUT',
+      headers,
+      body: png_blank() as Uint8Array<ArrayBuffer>,
+    })
+    expect(stored.status).toBe(403)
+
+    // A page of the person's own machine keeps writing the same board.
+    const local = await fetch(image, { method: 'PUT', body: png as Uint8Array<ArrayBuffer> })
+    expect(local.status).toBe(204)
+  } finally {
+    serving.stop(true)
+    own.destroy()
+  }
+})
