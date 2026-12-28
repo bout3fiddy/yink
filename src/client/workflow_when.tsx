@@ -117,13 +117,7 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   // said in its note, once, and Done waits until it is right.
   const save = use_write(`${workflow.id}:${JSON.stringify(asked)}`)
   const write = () => schedule_write(workflow.schedule, asked, Date.now())
-  const saving = use_saved_on_leave(
-    workflow.id,
-    sheet.open,
-    asked,
-    workflow.schedule?.until ?? null,
-    write,
-  )
+  const saving = use_saved_on_leave(workflow, sheet.open, asked, write)
   const finish = () => {
     const now = write()
 
@@ -168,10 +162,123 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   )
 }
 
-type Attempt = { key: string; order: number; watch: boolean; status: 'pending' | 'ok' | 'failed' }
-type Current = { key: string; write: ScheduleWrite; full: ScheduleWrite }
+type Attempt = {
+  key: string; order: number; watch: boolean; status: 'pending' | 'ok' | 'failed'
+  write: ScheduleWrite; unknown: boolean; base: string; expect: string
+}
+type Current = {
+  key: string; write: ScheduleWrite; full: ScheduleWrite; kept: Workflow['schedule']
+}
 
 const sendable = (write: ScheduleWrite) => write.kind === 'set' || write.kind === 'switch'
+const live_of = (attempts: readonly Attempt[]) =>
+  attempts.filter((attempt) => attempt.status !== 'failed')
+
+type Settings = {
+  days: readonly number[]; minute: number; also?: readonly number[]; from: string | null
+  until: string | null; done?: unknown; on: boolean
+}
+
+const settings_key = (s: Settings) =>
+  JSON.stringify([s.days, s.minute, s.also, s.from, s.until, !!s.done, s.on])
+const non_on = (w: ScheduleWrite) => (w.kind === 'set' ? settings_key({ ...w, on: false }) : null)
+const schedule_settings = (s: Workflow['schedule']) => (s === null ? 'null' : settings_key(s))
+const write_on = (w: ScheduleWrite) => (w.kind === 'set' || w.kind === 'switch' ? w.on : null)
+
+function written_settings(write: ScheduleWrite, base: Workflow['schedule']): string {
+  if (write.kind === 'set') return settings_key(write)
+  if (write.kind === 'switch' && base !== null) return settings_key({ ...base, on: write.on })
+  return schedule_settings(base)
+}
+
+function doubt_of(attempts: readonly Attempt[]): Attempt[] {
+  let from = 0
+  for (const a of attempts) if (a.status === 'ok' && a.write.kind === 'set') from = a.order
+  return attempts.filter((a) => a.unknown && a.status === 'failed' && a.order > from)
+}
+
+function wide_of(attempts: readonly Attempt[], current: Current): boolean {
+  const mine = non_on(current.full)
+  if (mine === null) return false
+  return doubt_of(attempts).some((a) => a.write.kind === 'set' && non_on(a.write) !== mine)
+}
+
+function on_unknown(attempts: readonly Attempt[], current: Current): boolean {
+  if (current.full.kind !== 'set') return false
+  let target: boolean | null = null
+  for (const a of attempts) {
+    if (a.status === 'ok') target = null
+    else if (a.unknown && a.status === 'failed') target = write_on(a.write)
+  }
+  return target !== null && target !== current.full.on
+}
+
+function save_choice(
+  current: Current, attempts: readonly Attempt[], blocked: boolean,
+): ScheduleWrite | null {
+  if (blocked) return null
+  const last = live_of(attempts).at(-1)
+  if (wide_of(attempts, current) && current.full.kind !== 'missing') {
+    if (last?.key === current.key && last.write.kind === 'set') return null
+    return current.full
+  }
+  if (last?.key === current.key) return null
+  if (last !== undefined) {
+    if (current.full.kind !== 'missing') return current.full
+    return sendable(current.write) ? current.write : null
+  }
+  if (sendable(current.write)) return current.write
+  if (!on_unknown(attempts, current) || current.full.kind !== 'set') return null
+  return { kind: 'switch', on: current.full.on }
+}
+
+function track_choice(
+  key: string, write: ScheduleWrite, current: Current, attempts: readonly Attempt[],
+): ScheduleWrite | null {
+  const live = live_of(attempts)
+  const last = live.at(-1)
+  const wide = wide_of(attempts, current)
+  const whole = live.some((a) => a.key !== key) || wide ? current.full : write
+  const chosen = whole.kind === 'missing' ? write : whole
+  if (last?.key === key) {
+    return wide && last.write.kind !== 'set' && current.full.kind !== 'missing'
+      ? current.full
+      : null
+  }
+  return chosen.kind === 'missing' ? null : chosen
+}
+
+type Flags = { gone: boolean; retried: boolean; stale: string | null }
+type Seen = { workflow: Workflow; schedule: Workflow['schedule']; settings: string }
+
+const seen_start = (workflow: Workflow): Seen => ({
+  workflow, schedule: workflow.schedule, settings: schedule_settings(workflow.schedule),
+})
+
+function seen_refresh(seen: { current: Seen }, attempts: Attempt[], workflow: Workflow): boolean {
+  const old = seen.current
+  if (old.workflow === workflow && old.schedule === workflow.schedule) return false
+  const fresh = schedule_settings(workflow.schedule)
+  const doubt = attempts.some((a) => a.unknown && a.status === 'failed')
+  const known = attempts.some((a) => a.base === fresh || a.expect === fresh)
+  seen.current = seen_start(workflow)
+  for (const attempt of attempts) if (attempt.unknown) attempt.unknown = false
+  return fresh !== old.settings && doubt && !known
+}
+
+function leave_run(
+  flags: { current: Flags },
+  attempts: Attempt[],
+  current: Current,
+  save: (current: Current, watch: boolean) => void,
+): void {
+  if (flags.current.gone) return
+  flags.current = { ...flags.current, gone: true, retried: false }
+  for (const a of attempts) {
+    if (a.key === current.key && a.status === 'pending') a.watch = true
+  }
+  save(current, true)
+}
 
 // Sends numbered for the whole file, and the newest send each workflow has begun: what a
 // retired panel left behind yields its retry to a save begun after its own attempt.
@@ -196,59 +303,57 @@ function in_turn<T>(id: string, send: () => Promise<T>): Promise<T> {
 // What was set is saved as the panel goes, however it goes: put away, another tab, another
 // sheet. Not again once Done or Back saved it, and not where it is incomplete or wrong.
 function use_saved_on_leave(
-  id: string,
+  workflow: Workflow,
   open: boolean,
   asked: Asked['asked'],
-  kept_until: string | null,
   write: () => ScheduleWrite,
 ) {
-  const latest = useRef(current_of(asked, kept_until, write))
+  const id = workflow.id
+  const latest = useRef(current_of(asked, workflow.schedule, write))
   const attempts = useRef<Attempt[]>([])
-  const flags = useRef({ gone: false, retried: false })
-  latest.current = current_of(asked, kept_until, write)
+  const flags = useRef({ gone: false, retried: false, stale: null as string | null })
+  const seen = useRef(seen_start(workflow))
+  latest.current = current_of(asked, workflow.schedule, write)
 
-  const live = () => attempts.current.filter((attempt) => attempt.status !== 'failed')
+  if (seen_refresh(seen, attempts.current, workflow)) flags.current.stale = latest.current.key
+
   function start(key: string, write: ScheduleWrite, watch: boolean) {
     const send = sent(id, write)
     if (send === null) return null
-    const attempt: Attempt = { key, order: ++sends, watch, status: 'pending' }
+    const kept = latest.current.kept
+    const attempt: Attempt = {
+      key, order: ++sends, watch, status: 'pending', write, unknown: false,
+      base: schedule_settings(kept), expect: written_settings(write, kept),
+    }
     begun.set(id, attempt.order)
     attempts.current.push(attempt)
     const request = in_turn(id, send)
     void request.then((done) => {
       attempt.status = done.ok ? 'ok' : 'failed'
       if (done.ok) return
+      attempt.unknown = done.code === null
       if (!flags.current.gone || !attempt.watch || flags.current.retried) return
       if ((begun.get(id) ?? 0) > attempt.order) return
       const current = latest.current
-      if (current.key !== attempt.key || live().at(-1)?.key === current.key) return
+      const same = live_of(attempts.current).at(-1)?.key === current.key
+      if (current.key !== attempt.key || same) return
       flags.current.retried = true
       save(current, true)
     })
     return request
   }
   function save(current: Current, watch: boolean) {
-    const last = live().at(-1)
-    if (last?.key === current.key) return
-    if (last === undefined) {
-      if (sendable(current.write)) start(current.key, current.write, watch)
-      return
-    }
-    if (current.full.kind !== 'missing') start(current.key, current.full, watch)
-    else if (sendable(current.write)) start(current.key, current.write, watch)
+    const newest = attempts.current.at(-1)?.order ?? 0
+    const newer = newest > 0 && (begun.get(id) ?? 0) > newest
+    const blocked =
+      flags.current.stale === current.key || (newer && doubt_of(attempts.current).length > 0)
+    const choice = save_choice(current, attempts.current, blocked)
+    if (choice !== null) start(current.key, choice, watch)
   }
-  const leave = () => {
-    if (flags.current.gone) return
-    flags.current = { gone: true, retried: false }
-    const current = latest.current
-    for (const attempt of attempts.current) {
-      if (attempt.key === current.key && attempt.status === 'pending') attempt.watch = true
-    }
-    save(current, true)
-  }
+  const leave = () => leave_run(flags, attempts.current, latest.current, save)
   useEffect(() => {
     if (open) {
-      flags.current = { gone: false, retried: false }
+      flags.current = { ...flags.current, gone: false, retried: false }
       return
     }
     leave()
@@ -256,10 +361,10 @@ function use_saved_on_leave(
   useEffect(() => () => leave(), [])
   return {
     track: (key: string, write: ScheduleWrite) => () => {
-      if (live().at(-1)?.key === key) return Promise.resolve({ ok: true })
-      const different = live().some((attempt) => attempt.key !== key)
-      const whole = different ? latest.current.full : write
-      const chosen = whole.kind === 'missing' ? write : whole
+      const chosen = track_choice(key, write, latest.current, attempts.current)
+      if (chosen === null) return Promise.resolve({ ok: true })
+      flags.current.stale = null
+
       return start(key, chosen, false) ?? Promise.resolve({ ok: true })
     },
   }
@@ -282,11 +387,16 @@ function full_of(asked: Asked['asked'], kept: string | null, now: number): Sched
   }
 }
 
-function current_of(asked: Asked['asked'], kept: string | null, write: () => ScheduleWrite) {
+function current_of(
+  asked: Asked['asked'],
+  kept: Workflow['schedule'],
+  write: () => ScheduleWrite,
+) {
   return {
     key: JSON.stringify(asked),
     write: write(),
-    full: full_of(asked, kept, Date.now()),
+    full: full_of(asked, kept?.until ?? null, Date.now()),
+    kept,
   }
 }
 

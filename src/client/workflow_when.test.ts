@@ -338,3 +338,64 @@ test('the agent’s done line stands under its own word, not as the screen’s h
     env.restore()
   }
 })
+
+test('a lost switch answer is put right when the sheet is put away', async () => {
+  const env = browser_install()
+  stub(env)
+  const wf = {
+    ...workflow,
+    id: '000000000000000e',
+    schedule: {
+      days: [1, 2, 3, 4, 5],
+      minute: 540,
+      due_ms: Date.now() + 60_000,
+      on: false,
+      from: null,
+      until: null,
+    },
+  } as Workflow
+  let on = false
+  let first = true
+  const posts: unknown[] = []
+  const fetch0 = globalThis.fetch
+  const resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    const body = JSON.parse(String(init.body)) as { scheduled?: boolean }
+    posts.push(body)
+    if (first) {
+      first = false
+      if (body.scheduled !== undefined) on = body.scheduled
+      throw new TypeError('offline')
+    }
+    if (body.scheduled !== undefined) on = body.scheduled
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const sheet = (open: boolean) =>
+    createElement(WhenChoices, {
+      workflow: wf,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(sheet(true)))
+    await press(root, 'On a schedule')
+    await press(root, 'Done')
+    await press(root, 'On a schedule')
+    await act(async () => root.render(sheet(false)))
+    expect(on).toBe(false)
+    expect(posts).toHaveLength(2)
+    expect(posts[1]).toEqual({ action: 'change', id: wf.id, scheduled: false })
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})
