@@ -460,3 +460,68 @@ test('a desktop pagehide keeps the recording in its chat', async () => {
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+import type { Context } from 'react'
+import { TalkBoard, type TalkBoardValue } from './talk_board'
+
+test('a live recording keeps its chat scope as its board opens and closes', async () => {
+  const { doc, saved } = browser_install()
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const composer_mod = await import('./chat_composer')
+  expect(composer_mod).toHaveProperty('use_composer_scope')
+  const board_mod: unknown = await import('./talk_board')
+  expect(board_mod).toHaveProperty('ChatScopeHost')
+  const Host = (board_mod as { ChatScopeHost: Context<ChatScope | null | undefined> }).ChatScopeHost
+  const use_scope = composer_mod.use_composer_scope
+  const session = 'abcdabcdabcdabcd'
+  const chat = 'm-1fd877e005778aba-1'
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 0, dead: () => false, waking: () => false,
+    heard: () => false, pause() {}, resume() {}, finish: () => new Promise(() => {}), cancel() {},
+  }
+  const scope_of = () =>
+    ({ primed: {}, after: () => () => {}, every: () => () => {}, record: async () => held }) as
+      unknown as ChatScope
+  const host = scope_of()
+  const board = scope_of()
+  let voice: Voice | null = null
+  let seen: ChatScope | null = null
+  function Page({ band }: { band: TalkBoardValue | null }) {
+    const props = {
+      composer: { at: chat, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}) },
+      composer_props: { session, linked: true, online: true },
+    }
+    seen = use_scope(session).scope
+    voice = use_voice(props as unknown as ChatProps, seen)
+    return band === null ? null : createElement(TalkBoard.Provider, { value: band }, null)
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  const render = (band: TalkBoardValue | null) =>
+    act(async () => {
+      root.render(
+        createElement(Host.Provider, { value: host }, createElement(Page, { band })),
+      )
+    })
+  const talk_board: TalkBoardValue = {
+    session, editor: null, take: null, chat_open: false, auto: null, scope: board,
+  }
+  try {
+    await render(null)
+    expect(seen === host).toBe(true)
+    await act(async () => { voice!.press() })
+    expect(voice!.phase).toBe('recording')
+    await render(talk_board)
+    expect(seen === host).toBe(true)
+    expect(voice!.phase).toBe('recording')
+    await render(null)
+    expect(seen === host).toBe(true)
+    expect(voice!.phase).toBe('recording')
+    expect(slot_get(session, chat).view.draft.voice).toBeUndefined()
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

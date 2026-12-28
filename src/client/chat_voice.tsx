@@ -277,7 +277,7 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
     then()
   }
 
-  use_leaving(session, composer.at, owner, leave, listed === true)
+  use_leaving(session, composer.at, owner, leave, listed === true, scope)
   use_watched(capture.phase === 'recording', scope, () => {
     dead_set(recording()?.dead() ?? false)
     waking_set(recording()?.waking() ?? false)
@@ -310,6 +310,7 @@ function use_leaving(
   owner: Owner,
   leave: () => void,
   listed: boolean,
+  scope: ChatScope | null,
 ) {
   const latest = useRef(leave)
   latest.current = leave
@@ -348,7 +349,7 @@ function use_leaving(
   useLayoutEffect(() => {
     const leaving = latest.current
     return () => leaving()
-  }, [session])
+  }, [session, scope])
 }
 
 // Whether a pause may end what the recorder makes: its pieces are WebM, which can be joined.

@@ -59,7 +59,7 @@ import { view_keep_install } from './view_keep'
 import { canvas_middle_install } from './canvas_middle'
 import { after_paint } from './after_paint'
 import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
-import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
+import { ChatScopeHost, TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TakeWatch, TakeWatched } from './talk_watch'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
@@ -177,24 +177,25 @@ export function DrawChatHost(props: DrawChatHostProps) {
     : undefined
   return (
     <TalkBoard.Provider value={ready_canvas?.talk_board ?? null}>
-      <DrawChat
-        key={`chat:${chat_session}`}
-        chat={chat}
-        board_session={board_session}
-        board_ready={board_ready}
-        canvas={ready_canvas}
-        shown_editor={active?.editor ?? null}
-        title={chat_title}
-        other_board={other_board}
-        sessions={sessions}
-        onSelectChat={select}
-        onGoPlace={on_go_place}
-        setOpen={set_open}
-        slot={slot}
-        turned_in={turned_in}
-      />
-      <ChatDrawer role="draw" open={chat_open} onClose={() => set_open(false)} slot={slot_set} />
-    </TalkBoard.Provider>
+      <ChatScopeHost.Provider value={chat_scope}>
+        <DrawChat
+          key={`chat:${chat_session}`}
+          chat={chat}
+          board_session={board_session}
+          board_ready={board_ready}
+          canvas={ready_canvas}
+          shown_editor={active?.editor ?? null}
+          title={chat_title}
+          other_board={other_board}
+          sessions={sessions}
+          onSelectChat={select}
+          onGoPlace={on_go_place}
+          setOpen={set_open}
+          slot={slot}
+          turned_in={turned_in}
+        />
+        <ChatDrawer role="draw" open={chat_open} onClose={() => set_open(false)} slot={slot_set} />
+      </ChatScopeHost.Provider></TalkBoard.Provider>
   )
 }
 

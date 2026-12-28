@@ -23,7 +23,7 @@ import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { use_voice, VoiceButton, VoicePill, VoiceTake, type Voice } from './chat_voice'
-import { TalkBoard } from './talk_board'
+import { ChatScopeHost, TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
 import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
@@ -74,10 +74,13 @@ function use_sent_by_itself(voice: Voice, props: ChatProps, own_scope: ChatScope
   })
 }
 
-function use_composer_scope(session: string) {
+export function use_composer_scope(session: string) {
+  const host = useContext(ChatScopeHost)
   const board_scope = useContext(TalkBoard)?.scope
-  const own = use_chat_scope(board_scope === undefined ? session : null)
-  return { scope: board_scope === undefined ? own : board_scope, own }
+  const owned = use_chat_scope(host === undefined && board_scope === undefined ? session : null)
+  const own = host !== undefined ? host : owned
+  const scope = host !== undefined ? host : board_scope !== undefined ? board_scope : owned
+  return { scope, own }
 }
 
 // The field, and what stands on it. What comes and goes beside it folds open and shut, and the

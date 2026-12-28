@@ -30,6 +30,7 @@ export type TalkBoardValue = {
   readonly scope?: ChatScope | null
 }
 export const TalkBoard = createContext<TalkBoardValue | null>(null)
+export const ChatScopeHost = createContext<ChatScope | null | undefined>(undefined)
 
 // Three bars that move with the voice, or three dots while nothing is heard.
 export function VoiceBars({ level, quiet }: { level: number; quiet: boolean }) {
