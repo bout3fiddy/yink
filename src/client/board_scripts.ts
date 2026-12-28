@@ -272,6 +272,11 @@ export function hides_take(editor: Editor, hidden: Set<string>, ids: readonly st
   for (const id of ids) if (editor.getShape(id as TLShapeId) !== undefined) hidden.add(id)
 }
 
+const on_page = (editor: Editor, id: string): boolean => {
+  const shape = editor.getShape(id as TLShapeId)
+  return shape !== undefined && in_front(editor, shape)
+}
+
 export class BoardScripts {
   // What running scripts hide and label on this screen, and the state of each script shape.
   readonly hidden = atom<ReadonlySet<string>>('script hidden', new Set())
@@ -472,6 +477,8 @@ export class BoardScripts {
       if (found.get(id)?.hash !== run.hash || !allowed.includes(run.hash)) this.halt(id)
     }
 
+    this.prune(editor)
+
     const states = new Map<string, ScriptState>()
     for (const [id, script] of found) {
       if (this.running.has(id)) {
@@ -486,6 +493,21 @@ export class BoardScripts {
     if (!same(states, this.states.get())) this.states.set(states)
 
     this.publish()
+  }
+
+  private prune(editor: Editor): void {
+    if (this.running.size === 0) return
+
+    const here = new Set<string>(editor.getCurrentPageShapes().map((shape) => shape.id))
+
+    for (const run of this.running.values()) {
+      for (const id of [...run.hidden]) if (!here.has(id)) run.hidden.delete(id)
+      for (const id of [...run.labels.keys()]) if (!here.has(id)) run.labels.delete(id)
+      for (const id of [...run.poses.keys()]) if (!here.has(id)) run.poses.delete(id)
+      if ([...run.grabs].some((id) => !here.has(id))) {
+        run.grabs = new Set([...run.grabs].filter((id) => here.has(id)))
+      }
+    }
   }
 
   start(editor: Editor, id: string, pressed = true): void {
@@ -632,7 +654,9 @@ export class BoardScripts {
       return this.reconcile(editor)
     }
 
-    if (request.kind === 'pose') return this.posed(run, request.poses)
+    if (request.kind === 'pose') {
+      return this.posed(run, request.poses.filter((pose) => on_page(editor, pose.id)))
+    }
 
     if (request.kind === 'failed') {
       this.halt(id)
@@ -640,15 +664,18 @@ export class BoardScripts {
       this.states.set(new Map([...this.states.get(), [id, failed]]))
     } else if (request.kind === 'hide') {
       // Its own shape too: the stop that is the person's then stands in that shape's place.
-      hides_take(editor, run.hidden, request.ids)
+      hides_take(editor, run.hidden, request.ids.filter((held) => on_page(editor, held)))
     } else if (request.kind === 'show') {
       for (const shown of request.ids) run.hidden.delete(shown)
     } else if (request.kind === 'grab') {
-      run.grabs = new Set(request.ids)
+      run.grabs = new Set(request.ids.filter((held) => on_page(editor, held)))
     } else if (request.kind === 'label') {
-      labels_take(run.labels, request.id, request.text)
+      if (request.text === null || on_page(editor, request.id)) {
+        labels_take(run.labels, request.id, request.text)
+      }
     } else if (request.kind === 'look') {
-      const { ids, line } = request
+      const ids = request.ids.filter((held) => on_page(editor, held))
+      const { line } = request
 
       if (ids.length > 0) place_go(editor, line === undefined ? { ids } : { ids, line }, 'walk')
     } else if (request.kind === 'choose') {

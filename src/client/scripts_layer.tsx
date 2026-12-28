@@ -25,6 +25,7 @@ import { markers_place, type Point } from './markers_place'
 import { contacts_listen } from './contacts'
 import { contact_free, drags_listen } from './script_drags'
 import { icon_run, icon_stop } from './icons'
+import { in_front } from './page_in_front'
 
 const marker_px = 32
 const gap_px = 6
@@ -165,7 +166,9 @@ export function layer_read(editor: Editor, store: BoardScripts): Layer {
   })
   const markers = [...under, ...unseen, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
-    const foot = standing.has(id) ? null : foot_of(editor, store, id)
+    const shape = editor.getShape(id as TLShapeId)
+    const here = shape !== undefined && in_front(editor, shape)
+    const foot = standing.has(id) || !here ? null : foot_of(editor, store, id)
     const inside = foot !== null && foot.x < pane.w && foot.y < pane.h && foot.y > -40
     const beside = ids.includes(id) ? marker_px + gap_px : 0
     return inside ? [{ id, text, at: { x: foot.x + beside, y: foot.y + gap_px } }] : []

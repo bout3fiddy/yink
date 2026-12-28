@@ -437,3 +437,73 @@ test('a script edit that adds more shapes than a page holds changes nothing', ()
   expect(shapes.get('shape:one')?.x).toBe(50)
   expect(shapes.size).toBe(2)
 })
+
+test('a script reaches only shapes on the page in view', async () => {
+  type Listener = (event: Record<string, unknown>) => void
+  const listeners = new Set<Listener>()
+  const frame = { isConnected: false, style: {}, contentWindow: {}, setAttribute() {}, remove() {} }
+  const made = { body: { append: (one: { isConnected: boolean }) => { one.isConnected = true } },
+    createElement: () => frame }
+  const page = { addEventListener: (name: string, run: Listener) =>
+    name === 'message' && listeners.add(run), removeEventListener: (name: string, run: Listener) =>
+    name === 'message' && listeners.delete(run) }
+  const put = { window: page, document: made, cancelAnimationFrame: () => {},
+    requestAnimationFrame: (run: () => void) => { run(); return 1 } }
+  const prior = Object.keys(put).map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  for (const [name, value] of Object.entries(put))
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  const { script_key } = await import('../shared/board_script')
+  const { BoardScripts } = await import('./board_scripts')
+  const { layer_read } = await import('./scripts_layer')
+  const at = (id: string, parentId: string, source?: string) => ({
+    id, type: 'geo', parentId, x: 0, y: 0, rotation: 0, opacity: 1, props: {},
+    meta: source === undefined ? {} : { [script_key]: { source } },
+  })
+  const carrier = at('shape:script', 'page:here', 'board.end()')
+  const here = at('shape:here', 'page:here')
+  const away = at('shape:away', 'page:away')
+  const all = [carrier, here, away]
+  const boxes: Record<string, { minX: number; minY: number; maxY: number }> = {
+    'shape:here': { minX: 0, minY: 0, maxY: 10 },
+    'shape:away': { minX: 10, minY: 5, maxY: 45 },
+  }
+  const turned: string[] = []
+  const editor = {
+    getCurrentPageId: () => 'page:here', getCurrentPageShapes: () => [carrier, here],
+    getAncestorPageId: (one: { parentId: string }) => one.parentId,
+    getShape: (id: string) => all.find((one) => one.id === id),
+    getShapePageBounds: (id: string) => boxes[id],
+    getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }), isShapeHidden: () => false,
+    getShapeUtil: () => ({ getText: () => '' }), getZoomLevel: () => 1,
+    getViewportScreenBounds: () => ({ w: 800, h: 600 }),
+    getCurrentToolId: () => 'select', getInstanceState: () => ({ isPenMode: false }),
+    pageToViewport: ({ x, y }: { x: number; y: number }) => ({ x: x + 5, y: y + 5 }),
+    setCurrentPage: (id: string) => { turned.push(id) },
+  }
+  const keep = { choose: () => false, visibility: () => 'inherit' as const }
+  const scripts = new BoardScripts('board', 'draw', keep, () => null)
+  try {
+    scripts.start(editor as never, carrier.id)
+    const send = (data: Record<string, unknown>) => {
+      for (const run of [...listeners]) run({ type: 'message', source: frame.contentWindow, data })
+    }
+    send({ kind: 'label', id: away.id, text: 'Away' })
+    expect(layer_read(editor as never, scripts).labels).toEqual([])
+    send({ kind: 'hide', ids: [away.id] })
+    send({ kind: 'grab', ids: [away.id] })
+    send({ kind: 'pose', poses: [{ id: away.id, opacity: 0 }] })
+    send({ kind: 'look', ids: [away.id] })
+    expect(scripts.hidden.get().has(away.id)).toBe(false)
+    expect(scripts.grabs().has(away.id)).toBe(false)
+    expect(scripts.poses.opacity(editor as never, away.id)).toBe(1)
+    expect(turned).toEqual([])
+    send({ kind: 'label', id: here.id, text: 'Here' })
+    expect(layer_read(editor as never, scripts).labels.map((one) => one.id)).toEqual([here.id])
+  } finally {
+    for (const [name, held] of prior) {
+      held ? Object.defineProperty(globalThis, name, held)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
