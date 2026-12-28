@@ -115,7 +115,7 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   const { asked, set } = use_asked(workflow)
   // A refusal goes once what it was said of changes. What is wrong with the schedule as set is
   // said in its note, once, and Done waits until it is right.
-  const save = use_write(JSON.stringify(asked))
+  const save = use_write(`${workflow.id}:${JSON.stringify(asked)}`)
   const write = () => schedule_write(workflow.schedule, asked, Date.now())
   const saving = use_saved_on_leave(
     workflow.id,

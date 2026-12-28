@@ -163,7 +163,7 @@ function FallbackSection(props: FallbackProps) {
 
 export function ModelChoice({ workflow, sheet }: Props) {
   const { models, thinkers } = use_workflow_thinkers(workflow.board)
-  const save = use_write()
+  const save = use_write(workflow.id)
   const names = offered(thinkers)
   const kept = thinking_of(workflow, thinkers)
   const chosen = (thinking: WorkflowThinking) =>

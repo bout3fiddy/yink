@@ -128,7 +128,7 @@ export function WorkflowSheet(props: Props) {
 
   if (mode.kind === 'detail') {
     const lead = <SheetBy words={where} onClose={onClose} />
-    return <Detail {...props} one={one} sheet={{ ...sheet, lead }} onMode={turn} />
+    return <Detail key={one.id} {...props} one={one} sheet={{ ...sheet, lead }} onMode={turn} />
   }
 
   return (
@@ -164,7 +164,7 @@ function Detail({ one, workflow, state, sheet, agents, onMode }: DetailProps) {
   const stands = standing(runs, now_ms)
   const failed =
     stands.kind === 'failed' ? (runs.find((run) => run.outcome !== null) ?? null) : null
-  const save = use_write()
+  const save = use_write(one.id)
   const [asking, asking_set] = useState(false)
   const chat = (why: ChatWhy) => onMode({ kind: 'chat', why })
   const foot = (
