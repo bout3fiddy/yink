@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tldraw'
+import { assert } from '../shared/assert'
 import { guest_owns_shape } from '../shared/canvas_rules'
 import {
   guest_shape_meta,
@@ -25,10 +26,12 @@ import {
   use_board_multiplayer,
 } from './multiplayer_data'
 import { PersonDisc } from './multiplayer_owner'
-import { ChatButton, ChatDrawer } from './chat_drawer'
+import { ChatButton, ChatDrawer, chat_drawer_id } from './chat_drawer'
 import { use_features } from './features_data'
 import { Notice } from './notice'
 import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
+import { finger_board_install } from './finger_board'
+import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { PeopleComposer, PeopleThread, type PeopleLine } from './people_chat'
 import { SketchLayer } from './sketch_layer'
@@ -382,19 +385,11 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
   useLayoutEffect(() => {
     if (mp.state.revoked) onEnd()
   }, [mp.state.revoked, onEnd])
+  use_guest_chat_edge(editor, chat_open)
 
   if (mp.state.revoked) return null
   if (board.status === 'loading') return <Notice text="Opening the shared board" />
   if (board.status === 'error') return <Notice text="Could not connect to the shared board." />
-
-  const guest_shape_ids = () =>
-    editor
-      ? editor
-          .getCurrentPageShapes()
-          .filter((s) => guest_owns_shape(s, guest))
-          .slice(-16)
-          .map((s) => s.id)
-      : []
 
   // The app's own frame, as an owner's board stands in it, so the chat's drawer and its edge
   // work as they do there; a guest has no list of boards beside it.
@@ -434,7 +429,7 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
             messages={mp.state.messages}
             drafts={mp.state.drafts}
             onPost={mp.post_people}
-            onDraft={(text) => mp.submit_draft(text, guest_shape_ids(), null)}
+            onDraft={(text) => mp.submit_draft(text, guest_shape_ids(editor, guest), null)}
             onCancel={(id) => void mp.cancel_draft(id)}
           />
         </ChatDrawer>
@@ -483,7 +478,36 @@ function guest_pen(editor: Editor, guest: { readonly id: string; readonly name: 
   editor.setStyleForNextShapes(DefaultSizeStyle, 's')
   editor.setStyleForNextShapes(DefaultColorStyle, 'blue')
   editor.getInitialMetaForShape = () => guest_shape_meta(guest)
-  return pencil_watch_install(editor, null)
+  const stops = [
+    pencil_watch_install(editor, null),
+    pencil_contact_install(editor),
+    finger_board_install(editor),
+  ]
+  return () => {
+    for (const stop of stops.reverse()) stop()
+  }
+}
+
+function use_guest_chat_edge(editor: Editor | null, chat_open: boolean) {
+  useLayoutEffect(() => {
+    if (!editor || !chat_open) return
+
+    const room = editor.getContainer().closest<HTMLElement>('.board')
+    assert(room !== null, 'the editing surface belongs to a board')
+    const drawer = room.querySelector<HTMLElement>(`#${chat_drawer_id}`)
+    assert(drawer !== null, 'the open drawer belongs to the guest board')
+    return pencil_chat_boundary(editor, drawer, room)
+  }, [editor, chat_open])
+}
+
+function guest_shape_ids(editor: Editor | null, guest: GuestBoardProps['guest']): string[] {
+  return editor
+    ? editor
+        .getCurrentPageShapes()
+        .filter((s) => guest_owns_shape(s, guest))
+        .slice(-16)
+        .map((s) => s.id)
+    : []
 }
 
 type ChatProps = {

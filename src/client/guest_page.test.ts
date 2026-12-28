@@ -435,3 +435,70 @@ async function guest_board_page() {
   }
   return { win, restore }
 }
+
+test('a new Pencil tip after a lost lift starts its own stroke on a guest board', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestBoardPage } = await import('./guest_page')
+  const { tleditors } = await import('tldraw')
+  const page = await guest_board_page()
+  const own = {
+    PointerEvent: page.win.PointerEvent, Event: page.win.Event,
+    HTMLVideoElement: page.win.HTMLVideoElement,
+  }
+  const prior: Record<string, PropertyDescriptor | undefined> = {}
+  for (const key of Object.keys(own)) prior[key] = Object.getOwnPropertyDescriptor(globalThis, key)
+  Object.assign(globalThis, own)
+  const container = page.win.document.createElement('div')
+  page.win.document.body.appendChild(container)
+  const root = createRoot(container as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(GuestBoardPage, {
+      guest: { id: '0123456789abcdef', board: 'abcdef0123456789', name: 'Sam' },
+      board_name: 'Plans', owner_name: 'Ada',
+    })))
+    for (let n = 0; n < 120 && !tleditors.getMounted()[0]; n += 1)
+      await act(async () => new Promise<void>((done) => setTimeout(done, 5)))
+    const editor = tleditors.getMounted()[0]
+    expect(editor).toBeDefined()
+    const canvas = container.querySelector('.tl-canvas')
+    expect(canvas).not.toBeNull()
+    const pen = (id: number, type: string, x: number, y: number, buttons: number) =>
+      canvas!.dispatchEvent(new page.win.PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: id, pointerType: 'pen',
+        isPrimary: true, button: type === 'pointerup' ? -1 : 0, buttons, clientX: x, clientY: y,
+      }))
+    await act(async () => {
+      pen(7, 'pointerdown', 220, 240, 1)
+      await new Promise<void>((done) => setTimeout(done, 20))
+    })
+    expect(editor!.isIn('draw.drawing')).toBe(true)
+    const body = page.win.document.body
+    await act(async () => {
+      body.dispatchEvent(new page.win.PointerEvent('pointermove', {
+        bubbles: true, pointerId: 7, pointerType: 'pen', isPrimary: true,
+        button: 0, buttons: 1, clientX: 250, clientY: 260,
+      }))
+      await new Promise<void>((done) => setTimeout(done, 40))
+    })
+    expect(editor!.getCurrentPageShapes().filter((s) => s.type === 'draw').length).toBe(1)
+    await act(async () => {
+      pen(8, 'pointerdown', 520, 560, 1)
+      await new Promise<void>((done) => setTimeout(done, 20))
+      body.dispatchEvent(new page.win.PointerEvent('pointermove', {
+        bubbles: true, pointerId: 8, pointerType: 'pen', isPrimary: true,
+        button: 0, buttons: 1, clientX: 540, clientY: 580,
+      }))
+      await new Promise<void>((done) => setTimeout(done, 40))
+    })
+    const strokes = editor!.getCurrentPageShapes().filter((s) => s.type === 'draw')
+    expect(strokes.length).toBe(2)
+    expect((strokes[0]!.props as { isComplete: boolean }).isComplete).toBe(true)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [key, desc] of Object.entries(prior)) desc
+      ? Object.defineProperty(globalThis, key, desc)
+      : Reflect.deleteProperty(globalThis, key)
+    page.restore()
+  }
+})
