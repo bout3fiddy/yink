@@ -525,3 +525,73 @@ test('a live recording keeps its chat scope as its board opens and closes', asyn
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('auto-send starts no recording for the chat left while the message saved', async () => {
+  const { doc, saved } = browser_install()
+  const { chat_scope } = await import('./chat_scope')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: storage, sessionStorage: storage })
+  const session = 'aaaaaaaaaaaaaaaa'
+  const moss = 'm-1fd877e005778aba-1'
+  const pip = 'm-1fd877e005778aba-2'
+  const stop = Promise.withResolvers<void>()
+  const bytes = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0])
+  const tracks = () => [Object.assign(new EventTarget(), {
+    readyState: 'live', muted: false, stop() { this.readyState = 'ended' },
+  })]
+  class Recorder {
+    static isTypeSupported() { return true }
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    start() { this.state = 'recording' }
+    stop() {
+      this.state = 'inactive'
+      queueMicrotask(async () => {
+        await stop.promise
+        this.ondataavailable?.({ data: new Blob([bytes]) })
+        this.onstop?.()
+      })
+    }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    value: Recorder, configurable: true, writable: true,
+  })
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: tracks, getAudioTracks: tracks }) } })
+  const scope = chat_scope(session)
+  let voice: Voice | null = null
+  function Page({ at }: { at: string }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false, send() {} },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: moss })) })
+    await act(async () => { voice!.press(); await Bun.sleep(20) })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => { voice!.send_on() })
+    await act(async () => { root.render(createElement(Page, { at: pip })) })
+    await act(async () => { stop.resolve(); await Bun.sleep(50) })
+    expect(slot_get(session, moss).view.draft.voice).toBeDefined()
+    expect(slot_get(session, pip).view.draft.voice).toBeUndefined()
+    expect(voice!.phase).toBe('idle')
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    scope.close()
+    slot_release(slot_get(session, moss))
+    slot_release(slot_get(session, pip))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

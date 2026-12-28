@@ -243,6 +243,7 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const [dead, dead_set] = useState(false)
   const [waking, waking_set] = useState(false)
   const { session } = composer_props
+  const stays = use_stays(scope, session, composer.at)
   const recording = () => recording_of(owner)
   const save = () => {
     dead_set(false)
@@ -298,8 +299,26 @@ function use_recorder({ composer, composer_props, listed }: ChatProps, scope: Ch
   const keep = () => recording_kept(owner, save)
   // Whether sound alone is being taken now, or its microphone is opening.
   const sounds = () => sound_taken(owner.get())
-  const acts = { recording, sounds, start, release, pause, resume, discard, finish, keep }
+  const acts = { recording, sounds, start, release, pause, resume, discard, finish, keep, stays }
   return { ...mends, ...acts, capture, said, trouble_set }
+}
+
+function use_stays(scope: ChatScope | null, session: string, chat: string | undefined) {
+  const live = useRef({ scope, session, chat, alive: true })
+  live.current.scope = scope
+  live.current.session = session
+  live.current.chat = chat
+  useLayoutEffect(() => {
+    live.current.alive = true
+    return () => {
+      live.current.alive = false
+    }
+  }, [])
+  return () =>
+    live.current.alive &&
+    live.current.scope === scope &&
+    live.current.session === session &&
+    live.current.chat === chat
 }
 
 // Turned to another chat, the composer closed, or, on a touch screen, the app put away: the
@@ -489,7 +508,9 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
 // The send that happens by itself (`auto_send.ts`): the recording goes, or is let go, and another
 // begins.
 function recording_on(recorder: ReturnType<typeof use_recorder>, send: () => void) {
-  const again = () => void recorder.start(voice_spent(undefined))
+  const again = () => {
+    if (recorder.stays()) void recorder.start(voice_spent(undefined))
+  }
   return {
     send_on: () =>
       recorder.finish(() => {
