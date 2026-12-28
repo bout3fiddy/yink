@@ -43,3 +43,11 @@ test('a Unicode agent name is matched whole, never as a shorter name', () => {
   expect(address_set('@İstanbul why?', unicode, 'İ')).toBe('@İ why?')
   expect(addressed_to('@İx please', ['I'])).toBeNull()
 })
+
+test('choosing a name keeps the message addressed to it when another shares its prefix', () => {
+  const shared = ['Birch', 'Birch 2', 'Birch 2 3']
+  expect(addressed_to(address_set('2 things', shared, 'Birch'), shared)).toBe('Birch')
+  expect(addressed_to(address_set('3 things', shared, 'Birch 2'), shared)).toBe('Birch 2')
+  expect(addressed_to(address_set('fix it', shared, 'Birch'), shared)).toBe('Birch')
+  expect(address_set('fix it', shared, null)).toBe('fix it')
+})

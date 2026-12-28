@@ -49,6 +49,15 @@ export function address_matches(text: string, names: readonly string[]): readonl
   return matches
 }
 
+export function address_join(name: string, words: string, names: readonly string[]): string {
+  assert(names.includes(name), 'only an agent of this board is named')
+  const one = `@${name} ${words}`
+  if (addressed_to(one, names) === name) return one
+  const two = `@${name}  ${words}`
+  assert(addressed_to(two, names) === name, 'an address names the agent it was made for')
+  return two
+}
+
 // The message, addressed to this agent in place of whoever it named, or to no one.
 export function address_set(text: string, names: readonly string[], name: string | null): string {
   assert(name === null || names.includes(name), 'only an agent of this board is named')
@@ -59,5 +68,5 @@ export function address_set(text: string, names: readonly string[], name: string
   const said = held !== null ? rest.slice(cut) : typing ? '' : text
   const words = said.trimStart()
   assert(words.length <= text.length, 'addressing adds no words')
-  return name === null ? words : `@${name} ${words}`
+  return name === null ? words : address_join(name, words, names)
 }

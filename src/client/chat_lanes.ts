@@ -10,7 +10,7 @@
 // that names no agent, is shown in each.
 
 import { assert } from '../shared/assert'
-import { address_set, addressed_to } from '../shared/addressed'
+import { address_join, address_set, addressed_to } from '../shared/addressed'
 import {
   lane_chat,
   lane_named,
@@ -314,7 +314,7 @@ export function news_tally(news: BoardNews, reads: Reads): Tally {
 export function lane_addressed(text: string, agents: readonly string[], lane: string | null) {
   if (lane === null || !agents.includes(lane) || addressed_to(text, agents) !== null) return text
 
-  return `@${lane} ${text}`
+  return address_join(lane, text, agents)
 }
 
 // The words as they are read in a lane: without the name of the chat's agent that sent them there.

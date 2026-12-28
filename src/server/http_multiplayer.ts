@@ -4,7 +4,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
-import { addressed_to } from '../shared/addressed'
+import { address_join, addressed_to } from '../shared/addressed'
 import { request_text_valid } from '../shared/whiteboard'
 import {
   board_draw_path,
@@ -554,6 +554,20 @@ type AcceptedDraftMeta = {
   readonly shapes: readonly AcceptedShape[]
 }
 
+function draft_composed(
+  draft: AcceptedDraftMeta,
+  approved_text: string,
+  labels: readonly string[],
+) {
+  const wanted = draft.agent
+  if (wanted === null) return { composed: approved_text, agent: null }
+  const agent =
+    labels.find((label) => label.toLowerCase() === wanted.toLowerCase()) ?? null
+  const composed =
+    agent === null ? `@${wanted} ${approved_text}` : address_join(agent, approved_text, labels)
+  return { composed, agent }
+}
+
 function queue_accepted_draft(
   board: Board,
   registry: BoardRegistry,
@@ -563,17 +577,16 @@ function queue_accepted_draft(
   digest: string,
 ): Response {
   assert(approved_text.length > 0, 'accepted prompt has text')
-  const prefix = draft.agent ? `@${draft.agent} ` : ''
-  const composed = `${prefix}${approved_text}`
+  const members = registry.members(board.session)
+  const labels = members.map((member) => member.label)
+  const { composed, agent } = draft_composed(draft, approved_text, labels)
   if (!request_text_valid(composed)) {
     return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
   }
-  const members = registry.members(board.session)
   let target: (typeof members)[number] | undefined
   if (draft.agent !== null) {
-    const labels = members.map((member) => member.label)
     const named = addressed_to(composed, labels)
-    if (named === null || named.toLowerCase() !== draft.agent.toLowerCase()) {
+    if (agent === null || named === null || named.toLowerCase() !== draft.agent.toLowerCase()) {
       return json_error(
         409, 'agent_gone', 'This draft can no longer be sent to the agent it names.',
       )

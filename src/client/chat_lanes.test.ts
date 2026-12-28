@@ -736,3 +736,14 @@ test('a chat keeps the name of an agent that took a request and left without ans
   const rooms = chat_rooms(entries, here, reads_none)
   expect(rooms.find((room) => room.lane === ada.id)?.names).toEqual(['Ada'])
 })
+
+test('words in a lane stay addressed to that lane when another agent shares its prefix', () => {
+  const names = ['Birch', 'Birch 2']
+  const sent = lane_addressed('2 things to draw', names, 'Birch')
+  expect(lane_words(sent, names, ['Birch'])).toBe('2 things to draw')
+  expect(lane_words(sent, names, ['Birch 2'])).toBe(sent)
+  expect(lane_addressed('2 things to draw', ['Birch', 'Cedar'], 'Birch')).toBe(
+    '@Birch 2 things to draw',
+  )
+  expect(lane_addressed('@Birch 2 things', names, 'Birch')).toBe('@Birch 2 things')
+})
