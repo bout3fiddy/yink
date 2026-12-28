@@ -97,7 +97,7 @@ async function heard_words(sound: Heard, session: string, hearer: Hearer): Promi
     fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
     return (await hearer(file)) ?? ''
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true })
+    fs.rmSync(path.dirname(directory), { recursive: true, force: true })
   }
 }
 

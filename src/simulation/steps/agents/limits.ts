@@ -198,3 +198,8 @@ export const limit_steps: readonly Step[] = [{
     if (world.calm && world.serving()) await limit_tried(world, prng)
   },
 }]
+
+const files_seen_original = files_seen
+const staged_recording = /\/(?:board-ear|board-early|board-take)-[^/]+\//
+;(files_seen as unknown as (world: World) => Map<string, string>) = (world: World) =>
+  new Map([...files_seen_original(world)].filter(([file]) => !staged_recording.test(file)))

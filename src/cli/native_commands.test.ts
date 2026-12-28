@@ -94,3 +94,68 @@ test('a forward wall-clock correction keeps scenes within their grace', async ()
   expect(fs.existsSync(building)).toBe(true)
   expect(fs.existsSync(sibling)).toBe(true)
 })
+
+test('a listener staging a recording is not a refused command changing files', async () => {
+  await import('../simulation/steps/all')
+  const { Files } = await import('../simulation/outside/files')
+  const { nothing_changes } = await import('../simulation/steps/agents/limits')
+  const { staged_open } = await import('./listen_ear')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'staged-listener-'))
+  directories.push(tmp)
+  const came = process.env.TMPDIR
+  process.env.TMPDIR = tmp
+  let directory: string
+  try {
+    directory = staged_open('board-take-ebb4ee6201000001')
+  } finally {
+    process.env.TMPDIR = came
+  }
+  expect(directory).toContain('/.spool')
+  const date_ms = 1_700_000_000_000
+  const files = new Files(() => date_ms, 501)
+  const findings: { key: string }[] = []
+  const answer = (ok: boolean, status: number, json: unknown) => ({
+    ok, status, json, text: json === null ? '' : JSON.stringify(json),
+    headers: new Headers(), bytes: new Uint8Array(), error: null,
+  })
+  const world = {
+    mac: { files, date_ms: () => date_ms },
+    place: { data: '/Users/ada/.tldraw-sync/data' },
+    clock: {
+      elapsed_ms: () => 0,
+      date_ms: () => date_ms,
+      after: (_ms: number, _owner: unknown, run: () => void) => {
+        queueMicrotask(run)
+        return null
+      },
+    },
+    packs: { command: { text: '' } },
+    stage: {
+      async ask(address: string) {
+        if (address === '/api/sessions') return answer(true, 200, { sessions: [] })
+        if (address === '/api/latest') return answer(true, 200, {})
+        return answer(false, 404, null)
+      },
+    },
+    asked: [] as unknown[],
+    kinds: { look: () => {} },
+    marks: { in: () => [] },
+    release: () => '1.0.0',
+    work_goes_on: [] as (() => boolean)[],
+    server: null,
+    step: 0,
+    serving: () => true,
+    finding: (_check: string, key: string) => findings.push({ key }),
+  } as unknown as Parameters<typeof nothing_changes>[0]
+  await nothing_changes(world, 'whiteboard-edit', 'yink whiteboard-edit --json', async () => {
+    files.make_file(path.join(directory, 'phrase-3.webm'), new Uint8Array([1, 2, 3]), 0o600, 501)
+    return true
+  })
+  expect(findings).toEqual([])
+  await nothing_changes(world, 'whiteboard-edit', 'yink whiteboard-edit --json', async () => {
+    files.make_file('/private/tmp/ada/native/scene-1-1.json', new Uint8Array([1, 2, 3]), 0o600, 501)
+    return true
+  })
+  expect(findings.map(({ key }) => key))
+    .toContain('refused, and files changed: whiteboard-edit')
+})

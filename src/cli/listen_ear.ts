@@ -122,7 +122,10 @@ export function staged_sweep(): void {
 // tell sound still being heard from what a killed listener left behind.
 export function staged_open(prefix: string): string {
   staged_sweep()
-  return fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-${process.pid}-`))
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-${process.pid}-`))
+  const staged = path.join(directory, '.spool')
+  fs.mkdirSync(staged, { mode: 0o700 })
+  return staged
 }
 
 type EarOwner = AbortSignal | Grant
@@ -392,7 +395,7 @@ export function ear_open(
       if (!kept) return `${JSON.stringify({ ...request, state: 'received' })}\n`
       return `${JSON.stringify({ ...request, state: 'received', transcript })}\n`
     } finally {
-      fs.rmSync(directory, { recursive: true, force: true })
+      fs.rmSync(path.dirname(directory), { recursive: true, force: true })
     }
   }
 }
@@ -444,7 +447,7 @@ export async function voice_early_hear(
       fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
       await hearer(file)
     } finally {
-      fs.rmSync(directory, { recursive: true, force: true })
+      fs.rmSync(path.dirname(directory), { recursive: true, force: true })
     }
 
     heard = { draft: sound.draft, pieces: sound.pieces }
