@@ -313,3 +313,41 @@ test('a reconnecting legacy direct Mac still has board traffic refused', async (
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
   }
 })
+
+test('a superseded load that found nothing does not hide a verified build', async () => {
+  const x = await build()
+  const others = await Promise.all([1, 2, 3, 4, 5, 6].map(build))
+  const store = new Map<string, ArrayBuffer>()
+  const env = env_with(store)
+  for (const o of others) store.set(`app:${o.id}`, o.pack.slice().buffer)
+
+  let release_first: (value: Response) => void = () => {}
+  let release_second: (value: Response) => void = () => {}
+  const first_pending = new Promise<Response>((resolve) => (release_first = resolve))
+  const second_pending = new Promise<Response>((resolve) => (release_second = resolve))
+  let calls = 0
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith(`app-${x.id}.pack`)) {
+      calls += 1
+      return calls === 1 ? first_pending : second_pending
+    }
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+
+  const base = 200_000_000
+  const first = app_pack(env, x.id, base)
+  await Promise.resolve()
+  for (const o of others.slice(0, 3)) {
+    expect(await app_pack(env, o.id, base)).not.toBeNull()
+  }
+  const second = app_pack(env, x.id, base + 10)
+  await Promise.resolve()
+  release_first(new Response(x.pack as Uint8Array<ArrayBuffer>))
+  expect(await first).not.toBeNull()
+  release_second(new Response('', { status: 404 }))
+  expect(await second).toBeNull()
+  for (const o of others.slice(3)) {
+    expect(await app_pack(env, o.id, base + 20)).not.toBeNull()
+  }
+  expect(await app_pack(env, x.id, base + 1000)).not.toBeNull()
+})

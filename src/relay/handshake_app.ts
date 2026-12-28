@@ -60,6 +60,7 @@ type Held =
 const held = new Map<string, Held>()
 const missing = new Map<string, number>()
 const counts = { loading: 0, fetched: 0, window_ms: 0 }
+const in_flight = new Set<{ id: string; superseded: boolean }>()
 
 export class Busy extends Error {}
 
@@ -77,18 +78,31 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   if (counts.loading >= loads_max) return Promise.reject(new Busy('busy'))
 
   counts.loading += 1
+  const load = { id, superseded: false }
+  in_flight.add(load)
   const loaded = pack_load(env, id, now_ms).finally(() => (counts.loading -= 1))
-  const entry = loaded.then((pack) => {
-    if (pack === null) {
-      if (held.get(id) === loading) held.delete(id)
-      missing.delete(id)
-      missing.set(id, now_ms + missing_ms)
-      while (missing.size > missing_max) missing.delete(missing.keys().next().value!)
-    } else if (held.get(id) === loading) {
-      held.set(id, { phase: 'cached', pack })
-    }
-    return pack
-  })
+  const entry = loaded.then(
+    (pack) => {
+      in_flight.delete(load)
+      if (pack === null) {
+        if (held.get(id) === loading) held.delete(id)
+        if (!load.superseded) {
+          missing.delete(id)
+          missing.set(id, now_ms + missing_ms)
+          while (missing.size > missing_max) missing.delete(missing.keys().next().value!)
+        }
+      } else {
+        missing.delete(id)
+        for (const other of in_flight) if (other.id === id) other.superseded = true
+        if (held.get(id) === loading) held.set(id, { phase: 'cached', pack })
+      }
+      return pack
+    },
+    (error) => {
+      in_flight.delete(load)
+      throw error
+    },
+  )
   const loading: Held = { phase: 'loading', done: entry }
   entry.catch(() => held.get(id) === loading && held.delete(id))
   held.set(id, loading)
