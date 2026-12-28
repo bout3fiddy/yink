@@ -481,3 +481,41 @@ test('a delayed POST from a skipped recovery epoch cannot roll back a newer GET'
     restore()
   }
 })
+
+test('a read mark whose write failed is replayed when the connection returns', async () => {
+  const hub = new FollowHub()
+  let server = follow_empty()
+  let offline = false
+  const gets: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const restore = install(async (_url, init) => {
+    if (init?.method !== 'POST') {
+      const next = Promise.withResolvers<Response>()
+      gets.push(next)
+      return next.promise
+    }
+    const patch = JSON.parse(String(init.body))
+    if (offline) throw new TypeError('offline')
+    server = follow_apply(server, patch).state
+    return Response.json({ state: server })
+  })
+  try {
+    hub.enable(true)
+    gets.shift()!.resolve(Response.json(server))
+    await microtasks_drain()
+    hub.push_read({ board: 'default', all: 5, lanes: { Chat: 2 } })
+    await microtasks_drain()
+    expect(server.reads.default?.all).toBe(5)
+    offline = true
+    hub.push_read({ board: 'default', all: 7 })
+    await microtasks_drain()
+    expect(server.reads.default?.all).toBe(5)
+    offline = false
+    await new Promise((done) => setTimeout(done, 80))
+    gets.shift()!.resolve(Response.json({ version: server.version, unchanged: true }))
+    await microtasks_drain()
+    expect(server.reads.default?.all).toBe(7)
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})

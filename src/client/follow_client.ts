@@ -10,6 +10,7 @@ import {
   follow_drafts_max,
   follow_read_batch,
   follow_state_valid,
+  read_lanes_merge,
   follow_writer_pattern,
   path_follow,
   type FollowDraftPatch,
@@ -109,6 +110,22 @@ type Watch = {
     | { phase: 'reading' | 'restarting'; owner: AbortController }
 }
 
+type PostResult = 'sent' | 'rejected' | 'lost'
+
+function read_patch_merge(prior: FollowReadPatch, next: FollowReadPatch): FollowReadPatch {
+  const all = Math.max(prior.all ?? 0, next.all ?? 0)
+  const lanes = read_lanes_merge(all, prior.lanes ?? {}, next.lanes ?? {})
+  for (const patch of [prior, next]) {
+    if (
+      patch.chat && patch.seq !== undefined &&
+      patch.seq > Math.max(all, lanes[patch.chat] ?? 0)
+    ) {
+      lanes[patch.chat] = patch.seq
+    }
+  }
+  return { kind: 'read', board: next.board, all, lanes, writer: next.writer }
+}
+
 function delivery(next: { seq: number; writer: string | null }, seen: number, writer: string) {
   if (next.seq <= seen) return 'stale'
   return next.writer === writer ? 'echo' : 'remote'
@@ -135,6 +152,7 @@ export class FollowHub {
   private writing: { patch: FollowPatch; watch: Watch } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
+  private readonly failed_reads = new Map<string, FollowReadPatch>()
 
   private get writer(): string {
     const named = writer_create()
@@ -267,10 +285,18 @@ export class FollowHub {
     for (const draft of this.drafts.values()) window.clearTimeout(draft.timer)
     this.drafts.clear()
     this.failed_drafts.clear()
+    this.failed_reads.clear()
     this.queue.length = 0
   }
 
   private enqueue(patch: FollowPatch): void {
+    if (patch.kind === 'read') {
+      const failed = this.failed_reads.get(patch.board)
+      if (failed !== undefined) {
+        this.failed_reads.delete(patch.board)
+        patch = read_patch_merge(failed, patch)
+      }
+    }
     // Coalesce back-to-back drafts for the same slot so rapid typing stays bounded.
     if (patch.kind === 'draft') {
       const key = follow_draft_key(patch.board, patch.chat)
@@ -290,33 +316,42 @@ export class FollowHub {
       const patch = this.queue.shift()!
       const watch = this.watch
       this.writing = { patch, watch }
-      let sent = false
+      let sent: PostResult = 'lost'
       try {
         sent = await this.post(patch, watch)
       } finally {
         this.writing = null
         this.place_flush()
       }
-      if (sent || patch.kind !== 'draft' || this.watch !== watch) continue
-      const key = follow_draft_key(patch.board, patch.chat)
-      const newer = this.queue.some(
-        (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
-      )
-      if (newer) continue
-      this.failed_drafts.set(key, patch)
+      if (sent === 'sent' || this.watch !== watch) continue
+      if (patch.kind === 'draft') {
+        const key = follow_draft_key(patch.board, patch.chat)
+        const newer = this.queue.some(
+          (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
+        )
+        if (newer) continue
+        this.failed_drafts.set(key, patch)
+        continue
+      }
+      if (patch.kind === 'read' && sent === 'lost') {
+        const prior = this.failed_reads.get(patch.board)
+        this.failed_reads.set(patch.board, prior ? read_patch_merge(prior, patch) : patch)
+      }
     }
   }
 
   private retry_failed(): void {
-    if (this.watch === null || this.failed_drafts.size === 0) return
-    const failed = [...this.failed_drafts.values()]
+    if (this.watch === null) return
+    if (this.failed_drafts.size === 0 && this.failed_reads.size === 0) return
+    const failed = [...this.failed_drafts.values(), ...this.failed_reads.values()]
     this.failed_drafts.clear()
+    this.failed_reads.clear()
     for (const patch of failed) this.enqueue(patch)
   }
 
   // One queue slot even for a long history. Publish only the final snapshot so an
   // intermediate acknowledgement cannot cause the same missing reads to be queued again.
-  private async post(patch: FollowPatch, watch: Watch): Promise<boolean> {
+  private async post(patch: FollowPatch, watch: Watch): Promise<PostResult> {
     try {
       if (patch.kind === 'read' && patch.lanes) {
         const entries = Object.entries(patch.lanes)
@@ -324,23 +359,23 @@ export class FollowHub {
         while (entries.length - start > follow_read_batch) {
           const lanes = Object.fromEntries(entries.slice(start, start + follow_read_batch))
           const part = await follow_write({ ...patch, lanes })
-          if (!part.ok) return false
+          if (!part.ok) return 'rejected'
           await part.arrayBuffer()
-          if (this.watch !== watch) return true
+          if (this.watch !== watch) return 'sent'
           start += follow_read_batch
         }
         if (start > 0) patch = { ...patch, lanes: Object.fromEntries(entries.slice(start)) }
       }
       const since_epoch = this.state?.epoch
       const response = await follow_write(patch)
-      if (!response.ok) return false
+      if (!response.ok) return 'rejected'
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
       if (watch === this.watch && follow_state_valid(state)) this.ingest(state, since_epoch)
-      return true
+      return 'sent'
     } catch {
-      // Transient network errors are retried for drafts on the next poll or return.
-      return false
+      // Transient network errors are retried for drafts and read marks on the next poll or return.
+      return 'lost'
     }
   }
 
