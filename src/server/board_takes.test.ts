@@ -487,3 +487,38 @@ test('a recording pushed out for room is gone when its first piece comes again',
   for (let n = 10; n <= takes_kept_max * 30; n += 1) expect(sent(restarted, n)).toBe('kept')
   expect(restarted.view(id(takes_kept_max * 30))).not.toBeNull()
 })
+
+test('an owner recording leaves a guest sound waiting to be heard', () => {
+  const { open } = board()
+  const takes = open()
+  const guest = 'a'.repeat(16)
+  const audio = sound(piece_bytes_max).toString('base64')
+  expect(takes.hear_next()).toBeNull()
+  expect(takes.piece(piece(1, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
+  expect(takes.hear_next()).toMatchObject({ take: id(2), whole: true })
+
+  // The owner records four full phrases, more sound than the board waits to hear.
+  for (let phrase = 1; phrase <= 4; phrase += 1) {
+    for (let at = 0; at < 6; at += 1) {
+      const start_ms = (phrase - 1) * 7000
+      const piece_at = piece(phrase, at, {
+        audio,
+        closed: at === 5,
+        start_ms,
+        end_ms: start_ms + (at + 1) * 1000,
+      })
+      expect(takes.piece(piece_at)).toBe('kept')
+    }
+  }
+
+  // The guest's words are still there to be kept, and the owner's oldest gives way.
+  expect(takes.view(id(2))!.phrases[0]).toMatchObject({ state: 'closed' })
+  expect(takes.heard(id(2), 1, 1, 'so said', true)).toBe('kept')
+  expect(takes.view(id(2))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so said' })
+  expect(takes.view(id(1))!.phrases.map((phrase) => phrase.state)).toEqual([
+    'unheard',
+    'closed',
+    'closed',
+    'closed',
+  ])
+})
