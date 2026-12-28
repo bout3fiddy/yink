@@ -79,7 +79,7 @@ export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
   | { kind: 'empty' }
   | { kind: 'stale'; reason: 'stage_absent' | 'stage_slow' | 'busy' }
-type Session = { role: Role; renders: boolean; socket: WebSocketMinimal }
+type Session = { role: Role; renders: boolean; socket: WebSocketMinimal; stop_idle: () => void }
 type SyncMeta = { readonly guest: GuestStamp | null; readonly holder: string }
 type Opening = {
   file: BoardFile
@@ -117,8 +117,8 @@ function proto_key_held(value: object): boolean {
   return false
 }
 
-// How long a page's connection may send nothing before the board lets it go: the sync library's
-// own limit, four of a page's pings. A journey may shorten it, to no less than one and a little.
+// How long a page's connection may send nothing before the board lets it go, four of a page's
+// pings. A journey may shorten it, to no less than one and a little.
 const page_idle_ms = 20_000
 const page_idle_ms_min = 6_000
 
@@ -135,6 +135,7 @@ export class Board {
   private commit_failed = false
   private closed = false
   private copy_due?: { timer: TimerHandle; deadline_ms: number }
+  private readonly page_idle_limit_ms: number
   private readonly clock_opened: number
   private readonly file: BoardFile
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
@@ -191,14 +192,17 @@ export class Board {
       user: authorize, document: authorize, page: authorize,
       asset: authorize, binding: authorize, shape: authorize,
     }
-    const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
+    this.page_idle_limit_ms = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
     const clock_read = snapshot.documentClock!
     const notify = {
       changed: () => this.copy_schedule(),
       failed: () => { this.commit_failed = true },
     }
     const opened = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
-      const options = { schema, storage, authorizeRecord, clientTimeout }
+      // The room counts its idle window on the wall date, which a date correction moves under
+      // a connected page. It is told no page expires and the board holds the rule itself, on
+      // the clock its timers run from.
+      const options = { schema, storage, authorizeRecord, clientTimeout: Infinity }
       opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
       const native = NativeScene.open(opening.file, opening.room, () => this.copy_now(), journal)
       return { room: opening.room, native }
@@ -491,9 +495,11 @@ export class Board {
     assert((guest !== null) === (grant.kind === 'guest'), 'only guest sockets carry guest ink')
     assert(!guest || guest.id === grant.id, 'a page has its own stamp')
     if (!grant.live) return false
-    const close = () =>
-      grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
-    const session = { role, socket, renders }
+    const session = { role, socket, renders, stop_idle: () => {} }
+    const close = () => {
+      session.stop_idle()
+      return grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
+    }
     if (!grant_place_take(this.places, grant, session_id, close, session).ok) return false
 
     this.room.handleSocketConnect({
@@ -502,6 +508,7 @@ export class Board {
       isReadonly: role === 'stage',
       meta: { guest, holder: grant.kind + ':' + grant.id },
     })
+    this.page_idle_arm(session_id)
     assert(this.sessions.size <= sessions_count_max, 'sessions are bounded')
     return true
   }
@@ -510,6 +517,37 @@ export class Board {
     const current = this.sessions.get(session_id)
     if (current === undefined) return 'absent'
     return current.data.socket === socket ? 'current' : 'replaced'
+  }
+
+  // How long one page has sent nothing, on the board's own clock: the deadline is the timer
+  // itself, armed when the connection opens and set again from every message, so no wall date
+  // is ever read to decide it.
+  private readonly page_idle_arm = (session_id: string): void => {
+    const place = this.sessions.get(session_id)
+    assert(place !== undefined, 'only a page with a place has its silence counted')
+    place.data.stop_idle()
+    const stop = grant_timer(place.grant, () => this.page_idle_close(session_id),
+      this.page_idle_limit_ms)
+    if (stop !== null) place.data.stop_idle = stop
+  }
+
+  // Let one page go: end its session in the room and close the socket it held, as its own
+  // close would, so the place is given up on the way out of the connection.
+  private readonly page_idle_close = (session_id: string): void => {
+    const place = this.sessions.get(session_id)
+    assert(place !== undefined, 'a timer only lets go of a place still held')
+    this.room.handleSocketClose(session_id)
+    place.data.socket.close()
+  }
+
+  // A place is given up with the timer waiting to let its page go, so no idle timer outlives
+  // the connection it was set for.
+  private session_release(session_id: string): void {
+    const place = this.sessions.get(session_id)
+    assert(place !== undefined, 'a page is released where it holds a place')
+    place.data.stop_idle()
+    place.release()
+    assert(!this.sessions.has(session_id), 'the place is given up')
   }
 
   session_message(session_id: string, socket: WebSocketMinimal, message: string): void {
@@ -522,6 +560,7 @@ export class Board {
 
     if (this.connection(session_id, socket) !== 'current') return
     this.commit_failed = false
+    this.page_idle_arm(session_id)
     this.guest_count_in_push = undefined
     this.records_count_in_push = undefined
     this.pages_count_in_push = undefined
@@ -536,7 +575,7 @@ export class Board {
 
     // The push runs synchronously. TLSocketRoom will reject the session with 4099
     // on the next microtask. Remove it now so the page reconnects with its pending ink.
-    this.sessions.get(session_id)!.release()
+    this.session_release(session_id)
     assert(!this.sessions.has(session_id), 'the failed writer has a place to reconnect')
     try {
       socket.close(1013, 'The board could not save the change.')
@@ -549,7 +588,7 @@ export class Board {
     assert(session_id.length > 0, 'a close identifies its connection')
 
     if (!this.closed && this.connection(session_id, socket) === 'current') {
-      this.sessions.get(session_id)!.release()
+      this.session_release(session_id)
       this.room.handleSocketClose(session_id)
     }
   }
@@ -1039,7 +1078,10 @@ export class Board {
     for (const settle of this.waiters) settle({ kind: 'stale', reason: 'busy' })
 
     this.renders.close()
-    for (const place of this.sessions.values()) place.release()
+    for (const place of this.sessions.values()) {
+      place.data.stop_idle()
+      place.release()
+    }
     this.room.close()
     this.environment.disk.board_active(false)
     assert(this.waiters.size === 0, 'no image fetch is left waiting')

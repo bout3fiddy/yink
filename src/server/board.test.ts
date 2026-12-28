@@ -218,3 +218,41 @@ test('a journaled approval settles its draft before any late dismiss or cancel',
   expect(opened.board.multiplayer.list_drafts().map((one) => one.state))
     .not.toContain('pending')
 })
+
+test('a page is let go on its own silence, not on a wall-clock step', async () => {
+  const { Prng } = await import('../simulation/prng')
+  const { globals_install } = await import('../simulation/virtual_time')
+  const time = new VirtualTime()
+  const restore = globals_install(time, new Prng(1))
+  try {
+    const env = registry_environment_simulated(time)
+    const registry = BoardRegistry.open(env)
+    registries.push(registry)
+    const made = registry.create('An idle page')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const found = registry.board(made.session.id)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    const closed: number[] = []
+    const raw = { readyState: WebSocket.OPEN as number, send: (_message: string) => {},
+      close(code?: number) {
+        if (this.readyState === WebSocket.OPEN) closed.push(code ?? 0)
+        this.readyState = WebSocket.CLOSED
+      },
+    }
+    const page = socket_minimal(raw)
+    expect(found.board.session_open('pen', 'draw', page)).toBe(true)
+    found.board.session_message('pen', page, JSON.stringify({
+      type: 'connect', connectRequestId: 'pen', lastServerClock: 0, protocolVersion: 8, schema,
+    }))
+    time.wall_step(3_600_000)
+    time.advance(6_000)
+    expect(closed).toEqual([])
+    time.wall_step(-7_200_000)
+    time.advance(14_000)
+    expect(closed).toHaveLength(1)
+    time.advance(30_000)
+    expect(closed).toHaveLength(1)
+  } finally {
+    restore()
+  }
+})
