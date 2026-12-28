@@ -488,7 +488,9 @@ async function draft_decide_route(
   }
   if (
     typeof draft_id !== 'string' ||
+    draft_id.length === 0 ||
     typeof bundle_hash !== 'string' ||
+    bundle_hash.length === 0 ||
     (action !== 'accept' && action !== 'dismiss')
   ) {
     return json_error(400, 'invalid_decision', 'Provide draft_id, bundle_hash, and action.')

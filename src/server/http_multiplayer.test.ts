@@ -258,3 +258,15 @@ test('a slow people-chat post does not overwrite a reopened board', async () => 
     again.destroy()
   }
 })
+
+test('an empty draft id in a decision is refused as invalid input', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const empty = await decide(id, { draft_id: '', bundle_hash: 'a'.repeat(16), action: 'accept' })
+  expect(empty.status).toBe(400)
+  expect(((await empty.json()) as { code?: string }).code).toBe('invalid_decision')
+  const no_hash = await decide(id, { draft_id: 'draft-1', bundle_hash: '', action: 'dismiss' })
+  expect(no_hash.status).toBe(400)
+  expect(((await no_hash.json()) as { code?: string }).code).toBe('invalid_decision')
+})
