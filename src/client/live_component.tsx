@@ -36,10 +36,12 @@ export function LiveComponent({ shape, drawn }: { shape: TLGeoShape; drawn: Reac
 }
 
 function ReadOnlySource({ shape, file }: { shape: TLGeoShape; file: Source }) {
+  const handled = useEditor().markEventAsHandled
   return (
     <HTMLContainer
       className="live-component"
       style={{ width: shape.props.w, height: shape.props.h }}
+      onPointerDown={handled} onPointerUp={handled} onTouchStart={handled} onTouchEnd={handled}
     >
       <div className="live-component__head">
         <span title={file.name}>{file.name}</span>
