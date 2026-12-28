@@ -162,3 +162,32 @@ test('a saved old agent name keeps every follow draft and read mark', () => {
   expect(again.reads.default?.all).toBe(2)
   expect((again.reads.default?.lanes as Record<string, number>)['constructor']).toBe(6)
 })
+
+test('a legacy pre-epoch state keeps its served epoch across a restart after an edit', () => {
+  const disk = new SimulatedDisk()
+  let seq = 0
+  const make_epoch = () => (++seq).toString(16).padStart(16, '0')
+  const legacy = {
+    ...follow_empty(),
+    version: 5,
+    place: { ...follow_empty().place, board: 'default', seq: 2, writer: 'tab_old_0001' },
+    reads: { default: { all: 1, lanes: {} } },
+    drafts: { default: { text: 'kept', seq: 3, writer: 'tab_old_0001' } },
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(legacy))
+  disk.write_atomic('follow.state', envelope_encode({ kind: 'follow', label: '-', payload }))
+  const first = new FollowStore(disk, make_epoch)
+  const before = first.served().epoch
+  expect(typeof before).toBe('string')
+  const edit = first.apply({
+    kind: 'place', board: 'default', page: 'page:one', writer: 'tab_new_0001',
+  })
+  expect(edit.changed).toBe(true)
+  expect(edit.state.epoch).toBeUndefined()
+  const reopened = new FollowStore(disk, make_epoch)
+  expect(reopened.served().epoch).toBe(before)
+  expect(reopened.read().epoch).toBeUndefined()
+  expect(reopened.read().drafts.default?.text).toBe('kept')
+  expect(new FollowStore(disk, make_epoch).served().epoch).toBe(before)
+  expect(seq).toBe(1)
+})
