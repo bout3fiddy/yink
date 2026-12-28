@@ -372,11 +372,11 @@ function plan_fits(plan: RevisionPlan): string | null {
   const puts = plan.entry.changes.flatMap((change) => change.after ?? [])
   assert(puts.length <= plan.entry.changes.length, 'a change puts at most one record')
 
-  for (const record of puts) {
-    if (!['shape', 'binding'].includes(record.typeName)) continue
-
-    const problem = record_schema_problem(record as unknown as TLRecord)
-
+  for (const change of plan.entry.changes) {
+    const record = change.after
+    if (record === null || !['shape', 'binding', 'page'].includes(record.typeName)) continue
+    const before = change.before === null ? undefined : change.before as unknown as TLRecord
+    const problem = record_schema_problem(record as unknown as TLRecord, before)
     if (problem !== null) return problem
   }
 

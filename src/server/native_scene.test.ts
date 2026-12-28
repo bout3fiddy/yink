@@ -1393,3 +1393,22 @@ test('an agent scene omits every binding that touches unapproved guest ink', asy
   expect(visible.some((record) => record.id === to_guest.id)).toBe(false)
   expect(visible.some((record) => record.id === owner_binding.id)).toBe(true)
 })
+
+test('a dry run refuses a page record the room schema refuses when written', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const run = edit_run(native)
+  const page = { id: 'page:new-bad', typeName: 'page', name: 'Bad', index: 'a2', bogus: 1 }
+  const edit = (dry_run: boolean, request_id: string) => ({
+    request_id, base_sequence: read.base_sequence, adds: [page], updates: [], deletes: [], dry_run,
+  })
+
+  for (const dry of [true, false]) {
+    const refused = await run(edit(dry, dry ? 'bad-page-tried' : 'bad-page-written'))
+    expect(refused).toMatchObject({ status: 400, code: 'invalid_records' })
+    expect(refused.reason).toContain('bogus')
+  }
+
+  expect(board_of(native).shapes()).toEqual([])
+  expect((await scene(native)).base_sequence).toBe(read.base_sequence)
+})
