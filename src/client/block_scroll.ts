@@ -161,6 +161,10 @@ class BlockScroll {
     on('pointerup', (event) => this.lift(event, true))
     on('pointercancel', (event) => this.lift(event, false))
     container.addEventListener('wheel', this.wheeled, { ...options, passive: false })
+    const reset = () => this.rest()
+    if (window.parent === window) window.addEventListener('blur', reset, { signal: events.signal })
+    window.addEventListener('pagehide', reset, options)
+    document.addEventListener('visibilitychange', reset, options)
     return () => {
       events.abort()
       this.rest()
@@ -174,11 +178,11 @@ class BlockScroll {
   }
 
   private down = (event: PointerEvent) => {
-    if (event.target instanceof HTMLVideoElement) return
-
     // Any new contact stops a window that is still gliding, and ends a drag: a second finger
     // makes it the canvas's pinch, and a Pencil makes the first finger a resting hand.
     this.rest()
+
+    if (event.target instanceof HTMLVideoElement) return
 
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
 
