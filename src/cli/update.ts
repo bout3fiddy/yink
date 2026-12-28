@@ -369,6 +369,41 @@ function legacy_context_link(home: string, directory: string, latest: string): v
   fs.symlinkSync(context, link, 'dir')
 }
 
+function kept_release_whole(folder: string, version: string): boolean {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as {
+      readonly name?: unknown
+      readonly version?: unknown
+    }
+    if (saved.name !== 'yink' && saved.name !== 'tldraw-sync') return false
+    if (saved.version !== version) return false
+    const command = saved.name === 'yink' ? 'yink.mjs' : 'tldraw-sync.mjs'
+    const files = [path.join(folder, 'lib', command), path.join(folder, 'dist', 'index.html')]
+    for (const file of files) {
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      if (stat === undefined || !stat.isFile() || stat.size === 0) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function kept_release_discard(home: string, version: string): void {
+  const releases = path.join(home, 'releases')
+  const prefix = `${version}.`
+  const suffix_chars = 6
+  const entries = fs.existsSync(releases) ? fs.readdirSync(releases) : []
+  for (const entry of entries) {
+    if (!entry.startsWith(prefix) || entry.length !== prefix.length + suffix_chars) continue
+    const folder = path.join(releases, entry)
+    const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
+    if (stat === undefined || !stat.isDirectory()) continue
+    if (kept_release_whole(folder, version)) continue
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
 async function update_apply(
   quiet: boolean,
   home: string,
@@ -398,6 +433,7 @@ async function update_apply(
       ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
       : settings_prepare(home, directory)
     legacy_context_link(home, directory, latest)
+    if (named !== undefined) kept_release_discard(home, named)
     ran = await install_run(quiet, home, settings_file, named)
   } catch (error) {
     try {
