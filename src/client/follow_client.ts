@@ -150,6 +150,11 @@ export class FollowHub {
     return this.state
   }
 
+  draft_clear_safe(board: string, chat: string | null | undefined, sent: string): boolean {
+    const entry = this.state?.drafts[follow_draft_key(board, chat)]
+    return entry === undefined || entry.writer === this.writer || entry.text === sent
+  }
+
   // An editor can mount between a click and its acknowledgement. It must
   // follow the same order as the listeners already on screen.
   latest_place(): FollowPlace | null {

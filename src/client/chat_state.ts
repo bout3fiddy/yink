@@ -907,10 +907,17 @@ function use_composer(props: ComposerProps) {
 // Keep a local field and make sure the other devices can catch up: only words this device
 // changed go out, so settling a waiting request never republishes stale ones over newer
 // words typed on another device.
-function slot_keep_synced(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
+function slot_keep_synced(
+  slot: Slot,
+  draft: Draft,
+  also: Partial<SlotView> = {},
+  cleared: string | null = null,
+): void {
   const before = slot.view.draft.text
   slot_keep(slot, draft, also, false)
-  if (draft.text !== before) follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
+  if (draft.text === before) return
+  if (cleared !== null && !follow_hub.draft_clear_safe(slot.session, slot.chat, cleared)) return
+  follow_hub.push_draft(slot.session, slot.chat ?? null, draft.text)
 }
 
 function composer_change(slot: Slot, text: string): void {
@@ -1495,7 +1502,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
     const { voice, strip } = current
     const next = { voice, strip, ...chat }
     const cleared = { text, selection, include_sketch: false, pending: null, ...next }
-    slot_keep_synced(slot, cleared, { sent, doubt: '' })
+    slot_keep_synced(slot, cleared, { sent, doubt: '' }, sent_from_field ? current.text : null)
     props.chat.refresh()
     return
   }
@@ -1519,7 +1526,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   const held = { crop: undefined, crops: undefined, video: undefined }
   const text = sent_from_field ? '' : current.text
   const left = { ...current, ...held, text, selection, preview: undefined }
-  slot_keep_synced(slot, left, { doubt: outcome.message })
+  slot_keep_synced(slot, left, { doubt: outcome.message }, sent_from_field ? current.text : null)
 }
 
 // A request made beside the field, sent again from the chat. The field keeps its own words and
