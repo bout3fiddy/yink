@@ -172,3 +172,25 @@ test("a question under a quote or a table is read as the agent's own words", () 
     'Done.\n\nComments on shapes:\n1. [shape:a] Done. Shall I deploy it?',
   ]) expect(answer_yes(text)).toBeNull()
 })
+
+import { yes_shown } from './answer_yes'
+
+test('a question shows its code and words as the chat reads them', () => {
+  for (const [asked, shown] of [
+    ['Shall I delete `**/.env`?', 'Shall I delete **/.env?'],
+    ['Shall I delete `**/.env?', 'Shall I delete `**/.env?'],
+    ['Shall I delete **/.env?', 'Shall I delete **/.env?'],
+    ['Shall I **delete** this?', 'Shall I delete this?'],
+    ['Shall I run `` `**` ``?', 'Shall I run `**`?'],
+  ] as const) expect(yes_shown(asked)).toBe(shown)
+
+  expect(answer_yes('It ran. Shall I delete `**/.env`?')?.asks).toEqual([
+    { text: 'Shall I delete `**/.env`?' },
+  ])
+  expect(answer_yes('It ran. Shall I delete **/.env?')?.asks).toEqual([
+    { text: 'Shall I delete **/.env?' },
+  ])
+  expect(answer_yes('It ran. **Shall I delete `**/.env`?**')?.asks).toEqual([
+    { text: 'Shall I delete `**/.env`?' },
+  ])
+})

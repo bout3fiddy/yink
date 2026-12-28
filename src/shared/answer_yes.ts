@@ -159,11 +159,9 @@ function code_marked(lines: readonly string[]): string[] {
   return marked
 }
 
-const single_whole_pattern = /^\*((?!\s)[^*_`\[\]\r\n]*[^*_`\[\]\s\r\n])\*(?![\s\S])/u
-
 // A question as it reads: the marks an agent dresses its words with are not shown.
 export const yes_shown = (text: string) => {
-  const shown = text.replace(single_whole_pattern, '$1').replace(/\*\*|`/gu, '')
+  const shown = marks_plain(text, false, false)
   assert(shown.length <= text.length, 'showing a question only takes marks away')
   return shown
 }
@@ -266,17 +264,148 @@ function answer_spoken(text: string): YesAnswer | null {
   return { lead, asks, spoken: true }
 }
 
-const listed_single_whole_pattern =
-  /^((?:(?:[-*+•]|\d{1,3}[.)])[ \t]+)?)\*((?!\s)[^*_`\[\]\r\n]*[^*_`\[\]\s\r\n])\*(?![\s\S])/u
+const backticks_pattern = /`+/y
+const link_words_pattern = /\[([^\[\]\n]{0,512})\]\([^\[\]\r\n]*?\)/y
+const span_length_max = 1024
+const word_char = /[\p{L}\p{N}_]/u
+const space_char = /\s/u
+
+type Read = { readonly end: number; readonly words: string }
+
+// A span's own words between equal runs of backticks, never read as marks again.
+const code_span_at = (text: string, index: number): Read | null => {
+  backticks_pattern.lastIndex = index
+  const run = backticks_pattern.exec(text)?.[0] ?? ''
+  assert(run.length >= 1, 'a code span opens with a backtick')
+  const limit = Math.min(text.length, index + run.length + span_length_max)
+  let at = text.indexOf(run, index + run.length)
+
+  while (at !== -1 && at < limit) {
+    const longer = text[at + run.length] === '`' || text[at - 1] === '`'
+
+    if (longer) {
+      at = text.indexOf(run, at + run.length + 1)
+      continue
+    }
+
+    assert(at > index, 'a code span closes after it opens')
+    let words = text.slice(index + run.length, at)
+
+    if (words.startsWith(' ') && words.endsWith(' ') && words.length > 1) words = words.slice(1, -1)
+
+    if (words.trim() === '') return null
+    return { end: at + run.length, words }
+  }
+
+  return null
+}
+
+// The words a link shows: `[words](address)`, a place inside a file named in its address.
+const link_words_at = (text: string, index: number): Read | null => {
+  link_words_pattern.lastIndex = index
+  const match = link_words_pattern.exec(text)
+  return match === null ? null : { end: index + match[0].length, words: match[1] ?? '' }
+}
+
+// `***both***`, `**strong**` or `*words*`, paired as Markdown pairs them: a run of stars
+// around nothing to close on stays words.
+const emphasis_at = (text: string, index: number): Read | null => {
+  const before = text[index - 1]
+  if (before === '*' || (before !== undefined && word_char.test(before))) return null
+
+  let mark = text[index] === '*' ? '*' : ''
+  if (text.startsWith('***', index)) mark = text[index + 3] === '*' ? '' : '***'
+  else if (text.startsWith('**', index)) mark = '**'
+  if (mark === '') return null
+
+  const inner_start = index + mark.length
+  const first = text[inner_start]
+  if (first === undefined || space_char.test(first) || first === '*') return null
+
+  const limit = Math.min(text.length, inner_start + span_length_max)
+  let at = inner_start
+
+  while (at < limit) {
+    if (text[at] === '`') { at = code_span_at(text, at)?.end ?? at + 1; continue }
+
+    const link = text[at] === '[' ? link_words_at(text, at) : null
+
+    if (link !== null) {
+      at = link.end
+      continue
+    }
+
+    if (at > inner_start && emphasis_closes(text, at, mark)) {
+      return { end: at + mark.length, words: text.slice(inner_start, at) }
+    }
+
+    at += 1
+  }
+
+  return null
+}
+
+const emphasis_closes = (text: string, at: number, mark: string): boolean => {
+  if (!text.startsWith(mark, at)) return false
+
+  const after = text[at + mark.length]
+  if (after === '*' || word_char.test(after ?? ' ')) return false
+
+  const prev = text[at - 1] ?? ' '
+  if (!space_char.test(prev) && prev !== '*') return true
+
+  if (mark === '**' && prev === '*') {
+    const before = text[at - 2] ?? ' '
+    return before !== '*' && !space_char.test(before)
+  }
+
+  if (mark === '*' && prev === '*' && text[at - 2] === '*') {
+    const before = text[at - 3] ?? ' '
+    return before !== '*' && !space_char.test(before)
+  }
+
+  return false
+}
+
+// A line's words without the marks the chat only reads: emphasis loses its stars, a link its
+// address, each code span its characters whole or as content, and lone marks stay as they are.
+function marks_plain(text: string, whole: boolean, label: boolean): string {
+  let out = ''
+  let start = 0
+  let at = 0
+
+  while (at < text.length) {
+    const char = text[at]
+    const read =
+      char === '`'
+        ? code_span_at(text, at)
+        : char === '['
+          ? link_words_at(text, at)
+          : char === '*'
+            ? emphasis_at(text, at)
+            : null
+
+    if (read === null) at += 1
+    else {
+      out += text.slice(start, at)
+
+      if (char === '*') out += marks_plain(read.words, whole, label)
+      else if (char === '[' && label) out += marks_plain(read.words, whole, false)
+      else if (char === '[') out += text.slice(at, read.end)
+      else out += whole ? text.slice(at, read.end) : read.words
+
+      at = read.end
+      start = at
+    }
+  }
+
+  assert(out.length <= text.length, 'marks only take characters away')
+  return out + text.slice(start)
+}
 
 // A sentence's words without the marks that only dress them.
 const words_bare = (text: string) => {
-  const bare = text
-    .trim()
-    .replace(listed_single_whole_pattern, '$1$2')
-    .replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1')
-    .replace(/\*\*|__/gu, '')
-    .trim()
+  const bare = marks_plain(text.trim(), true, true).trim()
   assert(bare.length <= text.length, 'baring words only takes marks away')
   return bare
 }
