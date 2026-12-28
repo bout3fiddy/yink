@@ -444,3 +444,33 @@ test('a fresh request from a stale tab is saved as itself', async () => {
     waiting,
   )
 })
+
+test('an aside request from another tab keeps its mark as words are saved', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const aside_tab = await load('aside-sender')
+  const stale_tab = await load('aside-stale')
+  const aside_slot = aside_tab.slot_get(session, moss.id)
+  const stale_slot = stale_tab.slot_get(session, moss.id)
+  const beside = send_prepare('reply beside the field')
+
+  aside_tab.slot_keep(aside_slot, {
+    ...draft_empty,
+    text: 'field draft',
+    pending: beside,
+    aside: true,
+  })
+  stale_tab.slot_keep(stale_slot, { ...stale_slot.view.draft, text: 'later words' })
+
+  expect(stored(moss.id)?.pending).toEqual(beside)
+  expect(stored(moss.id)?.aside).toBe(true)
+  expect(stored(moss.id)?.text).toBe('later words')
+
+  const fresh = send_prepare('Sent from the stale tab')
+  stale_tab.slot_store(stale_slot, { ...draft_empty, pending: fresh, chat: moss.id })
+  stale_tab.slot_set(stale_slot, { draft: { ...draft_empty, pending: fresh, chat: moss.id } })
+  stale_tab.slot_keep(stale_slot, { ...draft_empty, chat: moss.id }, {}, false)
+  stale_tab.slot_keep(stale_slot, { ...draft_empty, chat: moss.id }, {}, false)
+  expect(stored(moss.id)?.pending).toEqual(beside)
+  expect(stored(moss.id)?.aside).toBe(true)
+})

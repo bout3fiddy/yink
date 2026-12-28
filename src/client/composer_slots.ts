@@ -140,20 +140,29 @@ const settled_key = (session: string, chat: string) => `tldraw-sync.settled.${se
 const displaced_max = 32
 const displaced_key = (session: string, chat: string) => `tldraw-sync.displaced.${session}.${chat}`
 
-function displaced_list(session: string, chat: string): Send[] {
+type Displaced = { send: Send; aside?: true }
+
+function displaced_entry(value: unknown): Displaced | null {
+  if (value === null || typeof value !== 'object') return null
+  const item = value as Partial<Displaced> & Partial<Send>
+  if (send_valid(item as Partial<Send>)) return { send: item as Send }
+  if (item.send === undefined || !send_valid(item.send)) return null
+  return { send: item.send, ...(item.aside === true && { aside: true as const }) }
+}
+
+function displaced_list(session: string, chat: string): Displaced[] {
   try {
     const raw = stores.local.getItem(displaced_key(session, chat))
     if (raw === null) return []
 
     const list: unknown = JSON.parse(raw)
-    return Array.isArray(list)
-      ? list.filter(
-          (send): send is Send =>
-            send !== null &&
-            typeof send === 'object' &&
-            send_valid(send as Partial<Send>),
-        )
-      : []
+    if (!Array.isArray(list)) return []
+    const entries: Displaced[] = []
+    for (const item of list) {
+      const entry = displaced_entry(item)
+      if (entry !== null) entries.push(entry)
+    }
+    return entries
   } catch {
     return []
   }
@@ -162,7 +171,7 @@ function displaced_list(session: string, chat: string): Send[] {
 function displaced_save(
   session: string,
   chat: string,
-  list: readonly Send[],
+  list: readonly Displaced[],
   strict: boolean,
 ): void {
   const key = displaced_key(session, chat)
@@ -174,18 +183,21 @@ function displaced_save(
   }
 }
 
-function draft_waiting(session: string, chat: string | undefined): Send | null {
+function draft_waiting(
+  session: string,
+  chat: string | undefined,
+): { pending: Send; aside: true | undefined } | null {
   const key = chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
 
   try {
     const raw = stores.local.getItem(key)
     if (raw === null) return null
 
-    const { pending } = JSON.parse(raw) as Partial<Draft>
+    const { pending, aside } = JSON.parse(raw) as Partial<Draft>
     if (pending === null || pending === undefined) return null
     if (event_kind_retired(pending.kind)) return null
 
-    return send_valid(pending) ? pending : null
+    return send_valid(pending) ? { pending, aside: aside === true ? true : undefined } : null
   } catch {
     return null
   }
@@ -215,7 +227,9 @@ function settled_keep(session: string, chat: string, id: string): void {
 export function slot_store(slot: Slot, draft: Draft): void {
   const chat = slot.chat ?? ''
   const pending = draft.pending
-  const waiting = draft_waiting(slot.session, slot.chat)
+  const waiting_draft = draft_waiting(slot.session, slot.chat)
+  const waiting = waiting_draft?.pending ?? null
+  const waiting_aside = waiting_draft?.aside
   const settled = settled_ids(slot.session, chat)
   const stale = pending !== null && settled.includes(pending.request_id)
   const fresh =
@@ -237,26 +251,35 @@ export function slot_store(slot: Slot, draft: Draft): void {
 
   if (fresh && pending !== null && waiting !== null) {
     displaced = displaced.filter(
-      (send) => send.request_id !== pending.request_id && send.request_id !== waiting.request_id,
+      (entry) =>
+        entry.send.request_id !== pending.request_id &&
+        entry.send.request_id !== waiting.request_id,
     )
     if (displaced.length >= displaced_max) throw Error('too many waiting requests')
-    displaced.push(waiting)
+    displaced.push({ send: waiting, ...(waiting_aside === true && { aside: true as const }) })
     displaced_save(slot.session, chat, displaced, true)
   }
 
-  let kept = stale || keeping ? { ...draft, pending: settling ? null : waiting } : draft
+  let kept =
+    stale || keeping
+      ? {
+          ...draft,
+          pending: settling ? null : waiting,
+          aside: settling ? undefined : waiting_aside,
+        }
+      : draft
 
   if (own !== null) {
     settled_keep(slot.session, chat, own)
-    displaced = displaced.filter((send) => send.request_id !== own)
+    displaced = displaced.filter((entry) => entry.send.request_id !== own)
   }
 
   if (settling && waiting !== null) {
-    displaced = displaced.filter((send) => send.request_id !== waiting.request_id)
+    displaced = displaced.filter((entry) => entry.send.request_id !== waiting.request_id)
     let restored = displaced.pop()
-    while (restored !== undefined && settled.includes(restored.request_id))
+    while (restored !== undefined && settled.includes(restored.send.request_id))
       restored = displaced.pop()
-    kept = { ...kept, pending: restored ?? null }
+    kept = { ...kept, pending: restored?.send ?? null, aside: restored?.aside }
   }
 
   if (slot.chat === undefined) draft_save(slot.session, stores, kept)
