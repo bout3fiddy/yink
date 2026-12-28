@@ -164,7 +164,7 @@ export function sleepers_sweep(
   session?: string,
   member?: string,
   on_invalid?: (file: string) => void,
-): void {
+): boolean {
   assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
   assert(session === undefined || /^[0-9a-f]{16}$/.test(session), 'a filtered board has a valid id')
   assert(member === undefined || member_id_valid(member), 'a filtered member has a valid id')
@@ -176,10 +176,8 @@ export function sleepers_sweep(
 
   try {
     names = fs.readdirSync(directory)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-
-    throw error
+  } catch {
+    return false
   }
 
   for (const name of names) {
@@ -201,6 +199,7 @@ export function sleepers_sweep(
 
     if (visit(file, read.record) === false) break
   }
+  return true
 }
 
 // Every record the agent service will keep, or a board's (or one member's), by its file. A folder
@@ -241,10 +240,8 @@ export function bindings_sweep(
 
   try {
     names = blob_files.readdir_sync(directory)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-
-    throw error
+  } catch {
+    return
   }
 
   for (const name of names) {
@@ -272,16 +269,25 @@ export function binding_drop(binding: string) {
     'a dropped binding is named whole',
   )
   const work = work_kept_file(binding)
-  file_remove(`${work}.tmp`)
-  file_remove(work)
-  file_remove(port_file(binding))
-  file_remove(binding)
+  for (const file of [`${work}.tmp`, work, port_file(binding), binding]) {
+    try {
+      file_remove(file)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      console.error(`The removal of an agent file failed: ${String(error)}`)
+    }
+  }
 }
 
 // A record and its binding go together, when the agent is ended or retired asleep.
 export function sleep_drop(file: string) {
   const binding = binding_file_of(file)
-  file_remove(file)
+  try {
+    file_remove(file)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    console.error(`The removal of a sleep record failed: ${String(error)}`)
+  }
   binding_drop(binding)
 }
 

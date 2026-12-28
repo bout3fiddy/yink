@@ -7,7 +7,7 @@ import path from 'node:path'
 import { addressed_to } from '../shared/addressed'
 import { idle_decide } from '../shared/agent_idle'
 import type { Time, TimerHandle } from '../shared/time'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
@@ -27,7 +27,7 @@ import {
 } from './agent_sleep'
 import type { BoardRegistry } from './board_registry'
 import { idle_verdict } from './http_idle'
-import { file_remove } from './storage'
+import { blob_files, file_remove } from './storage'
 
 // A host takes some seconds to start and take its record; one not there by then is woken again.
 export const wake_wait_ms = 60_000
@@ -111,7 +111,12 @@ export class AgentsAsleep {
     const delay = idle_tick_from_env()
     const tick = () => {
       this.timer = this.time.timeout_set(tick, delay, true)
-      this.retire()
+      try {
+        this.retire()
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        console.error(`The sweep of sleeping agents failed: ${String(error)}`)
+      }
     }
     this.timer = this.time.timeout_set(tick, delay, true)
 
@@ -119,7 +124,12 @@ export class AgentsAsleep {
     const records_ms = Math.min(delay, records_sweep_ms)
     const sweep = () => {
       this.records_timer = this.time.timeout_set(sweep, records_ms, true)
-      this.records_sweep()
+      try {
+        this.records_sweep()
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        console.error(`The sweep of sleeping agents failed: ${String(error)}`)
+      }
     }
     this.records_timer = this.time.timeout_set(sweep, records_ms, true)
 
@@ -236,10 +246,10 @@ export class AgentsAsleep {
     assert(asleep === undefined || asleep.record.member === member, 'a record is its member’s')
 
     if (asleep !== undefined && this.member(session, member, asleep.record.owner) === null) {
-      sleep_drop(asleep.file)
       this.asleep.delete(id)
       this.retry_prune(session)
       this.registry.asleep_set(session, member, false)
+      sleep_drop(asleep.file)
     }
     if (this.registry.find(session) === null) this.journal_retry.delete(session)
 
@@ -557,7 +567,7 @@ export class AgentsAsleep {
     const elapsed = this.time.elapsed_ms()
 
     // Drop any sleep record whose member left before or after its removal scan.
-    sleepers_sweep(
+    const readable = sleepers_sweep(
       this.directory,
       (file, record) => {
         if (this.member(record.session, record.member, record.owner) === null) sleep_drop(file)
@@ -566,6 +576,7 @@ export class AgentsAsleep {
       undefined,
       file_remove,
     )
+    if (!readable) return
     this.sweep_bindings()
 
     // Retry boards whose last journal read failed before idle retirement so a recovered durable
@@ -617,7 +628,13 @@ export class AgentsAsleep {
 
 function record_exists(file: string): boolean {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a sleep record is checked by full path')
-  return fs.existsSync(file)
+  try {
+    fs.statSync(file)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true
+    return blob_files.lstat_sync(path.dirname(file)) === null
+  }
 }
 
 function named_to(

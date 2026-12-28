@@ -1628,3 +1628,51 @@ test('the board sweeps orphaned host files and keeps live members ones', async (
   expect(fs.existsSync(port_file(fern_binding))).toBe(true)
   registry.close()
 })
+
+
+test('asleep sweeps survive a non-directory agents folder and keep the sleeper', () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  let now_ms = 1_000
+  const clock = { ...time_real, now_ms: () => now_ms, elapsed_ms: () => now_ms }
+
+  try {
+    const created = registry.create('Damaged')
+    if (created.kind !== 'created') throw Error('expected a board')
+    const session = created.session.id
+    const joined = registry.change_members(key, session, 'Quill')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected Quill')
+    const quill = joined.member.id
+    const agents = path.join(directory, 'agents')
+    fs.mkdirSync(agents)
+    const binding = path.join(agents, `${session}-${crypto.randomUUID()}.binding`)
+    fs.writeFileSync(binding, '{}', { mode: 0o600 })
+    sleep_write(binding, record(session, quill, now_ms))
+    const asleep = new AgentsAsleep(agents, registry, key, () => {}, clock)
+    asleep.open()
+    const moved = path.join(directory, 'moved')
+    fs.renameSync(agents, moved)
+    fs.writeFileSync(agents, 'not a folder')
+
+    try {
+      expect(() => asleep.retire()).not.toThrow()
+      now_ms += wake_wait_ms + 1
+      expect(() => asleep.retire()).not.toThrow()
+      now_ms += wake_wait_ms + 1
+      expect(() => asleep.retire()).not.toThrow()
+      expect(registry.sleeping(session, quill)).toBe(true)
+      const revision = registry.membership_revision(key, session)
+      expect(() => registry.change_members(key, session, null, quill, revision)).not.toThrow()
+      expect(() => registry.requests_ready(session)).not.toThrow()
+      expect(registry.sleeping(session, quill)).toBe(false)
+    } finally {
+      fs.rmSync(agents, { force: true })
+      fs.renameSync(moved, agents)
+    }
+    expect(() => asleep.retire()).not.toThrow()
+    expect(fs.existsSync(sleep_file(binding))).toBe(false)
+    expect(fs.existsSync(binding)).toBe(false)
+  } finally {
+    registry.close()
+  }
+})
