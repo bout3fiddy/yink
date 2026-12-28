@@ -903,3 +903,69 @@ test('a fallback name is free on the board in any case', async () => {
   expect(next.toLowerCase()).not.toBe(name.toLowerCase())
   expect(all.map((label) => label.toLowerCase())).not.toContain(next.toLowerCase())
 })
+
+test('a stop older than the turn saves the work in hand from the interrupt', () => {
+  const { core, written, acks } = host()
+  const [current] = written(core.request({ id: id(1), state: 'queued', text: 'Now' }))
+  core.claude(replay(current.uuid))
+  const [next] = written(core.request({ id: id(2), state: 'queued', text: 'Next' }))
+  const [stopped] = written(core.request({ id: id(3), state: 'queued', text: 'Stop' }))
+  expect(core.stop(id(3))).toEqual([])
+  expect(acks(core.claude(result('Now.')))).toContainEqual(
+    expect.objectContaining({ id: id(1), state: 'updated' }),
+  )
+  expect(acks(core.claude(replay(next.uuid)))).toContainEqual(
+    expect.objectContaining({ id: id(2), state: 'working' }),
+  )
+
+  const late = core.claude(replay(stopped.uuid))
+  expect(written(late)[0].request.subtype).toBe('interrupt')
+  const ended = core.claude(result('', 'error_during_execution'))
+  expect(acks(ended)).not.toContainEqual(
+    expect.objectContaining({ id: id(2), state: 'failed' }),
+  )
+  expect(core.in_hand()).toContain(id(2))
+  const [again] = written(ended)
+  expect(again.message.content[0].text).toContain('Next')
+  expect(again.message.content[0].text).toContain(paused_note)
+  core.claude(replay(again.uuid))
+  expect(acks(core.claude(result('Next.')))).toEqual([
+    {
+      kind: 'ack', id: id(2), state: 'updated', message: 'Next.',
+      turn: { id: id(2), part: 'answer' },
+    },
+  ])
+  expect(core.holding()).toEqual([])
+  expect(core.busy()).toBe(false)
+
+  // The board delivers the stop late: after the turn it was made in has ended, the
+  // stopped message is still echoed into the next turn, and the work in hand is saved.
+  const [later] = written(core.request({ id: id(4), state: 'queued', text: 'Later' }))
+  core.claude(replay(later.uuid))
+  const [fifth] = written(core.request({ id: id(5), state: 'queued', text: 'Five' }))
+  const [halted] = written(core.request({ id: id(6), state: 'queued', text: 'Six' }))
+  expect(acks(core.claude(result('Success.')))).toContainEqual(
+    expect.objectContaining({ id: id(4), state: 'updated' }),
+  )
+  expect(core.stop(id(6))).toEqual([])
+  expect(acks(core.claude(replay(fifth.uuid)))).toContainEqual(
+    expect.objectContaining({ id: id(5), state: 'working' }),
+  )
+  expect(written(core.claude(replay(halted.uuid)))[0].request.subtype).toBe('interrupt')
+  const kept = core.claude(result('', 'error_during_execution'))
+  expect(acks(kept)).not.toContainEqual(
+    expect.objectContaining({ id: id(5), state: 'failed' }),
+  )
+  const [again_late] = written(kept)
+  expect(again_late.message.content[0].text).toContain('Five')
+  expect(again_late.message.content[0].text).toContain(paused_note)
+  core.claude(replay(again_late.uuid))
+  expect(acks(core.claude(result('Five.')))).toEqual([
+    {
+      kind: 'ack', id: id(5), state: 'updated', message: 'Five.',
+      turn: { id: id(5), part: 'answer' },
+    },
+  ])
+  expect(core.holding()).toEqual([])
+  expect(core.busy()).toBe(false)
+})

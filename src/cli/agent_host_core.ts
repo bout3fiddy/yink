@@ -255,6 +255,8 @@ export class HostCore {
   // Whether helpers of the agent's are at work: an interrupt would end them, their work lost.
   private helping = false
   private readonly stopped = new Set<string>()
+  private readonly saved_work = new Set<string>()
+  private stopped_at_turn_start: ReadonlySet<string> = new Set()
   // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
   private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
@@ -705,6 +707,8 @@ export class HostCore {
     this.rebounds.clear()
     this.after_stop.clear()
     this.stopped.clear()
+    this.saved_work.clear()
+    this.stopped_at_turn_start = new Set()
     this.said.clear()
     this.spoken.clear()
     this.asks.clear()
@@ -760,11 +764,18 @@ export class HostCore {
     this.sent.delete(uuid)
     if (this.turn.phase === 'idle') {
       this.turn = { phase: 'running', requests: [] }
+      this.stopped_at_turn_start = new Set(this.stopped)
       this.after_stop.delete(id)
     }
     this.turn.requests.push(request)
 
     if (this.stopped.has(id)) {
+      if (this.stopped_at_turn_start.has(id) && this.turn.phase !== 'interrupting') {
+        for (const one of this.turn.requests) {
+          if (!this.stopped.has(one.id)) this.saved_work.add(one.id)
+        }
+      }
+
       if (this.turn.phase === 'interrupting') return []
 
       this.turn.phase = 'interrupting'
@@ -886,15 +897,21 @@ export class HostCore {
     const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
     const waiting = pausing ? this.turn.requests.filter(({ id }) => !this.stopped.has(id)) : []
     const first = turn.find(one => !this.owned.has(one))
+    const turn_requests = this.turn.requests
     this.turn = { phase: 'idle', requests: [] }
     this.steps.clear()
     if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id) && !after_ids.has(id))
+    const saved = interrupted && message.subtype !== 'success'
+      ? open.filter((id) => this.saved_work.has(id))
+      : []
+    const saved_requests = turn_requests.filter(({ id }) => saved.includes(id))
 
     for (const id of turn) {
       this.said.delete(id)
       this.spoken.delete(id)
       this.after_stop.delete(id)
+      this.saved_work.delete(id)
       if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
 
@@ -902,14 +919,24 @@ export class HostCore {
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
-    const answered = this.answered(open, interrupted, message, words, first)
+    const answered = this.answered(
+      open.filter((id) => !saved.includes(id)), interrupted, message, words, first,
+    )
     this.keep(turn, [
       ...answered.flatMap(answer =>
         this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
       ),
       ...after.filter(({ id }) => !this.owned.has(id)).map(({ id }) => ({ id })),
+      ...saved.filter((id) => !this.owned.has(id))
+        .map((id) => ({ id, cut: this.cuts.get(id) ?? 0 })),
     ])
     this.held.unshift(...after)
+    if (after.length > 0) {
+      const handed = this.released()
+      this.held.unshift(...saved_requests)
+      return [...answered, ...handed]
+    }
+    this.held.unshift(...saved_requests)
     return [...answered, ...this.released()]
   }
 
