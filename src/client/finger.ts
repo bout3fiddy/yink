@@ -66,11 +66,12 @@ export function contact_for_drawings(editor: Editor, type: string): boolean {
 
 // The first Pencil to touch the page makes it the pen, now and on every later visit, as tldraw
 // does for a Pencil it hears itself. The first finger to draw is told once how the board goes.
-export function pencil_watch_install(editor: Editor, notice_show: (text: string) => void) {
+export function pencil_watch_install(editor: Editor, notice_show: ((text: string) => void) | null) {
   const down = (event: PointerEvent) => {
     if (!touch_screen()) return
 
     if (event.pointerType === 'pen') return pencil_met(editor)
+    if (notice_show === null) return
 
     if (event.pointerType !== 'touch' || !finger_holds_tool(editor) || kept(told_key)) return
 

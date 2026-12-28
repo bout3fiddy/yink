@@ -28,6 +28,7 @@ import { PersonDisc } from './multiplayer_owner'
 import { ChatButton, ChatDrawer } from './chat_drawer'
 import { use_features } from './features_data'
 import { Notice } from './notice'
+import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
 import { pencil_tools } from './pencil_selection'
 import { PeopleComposer, PeopleThread, type PeopleLine } from './people_chat'
 import { SketchLayer } from './sketch_layer'
@@ -404,8 +405,8 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
           store={board.store}
           initial_tool="draw"
           onMount={(ed) => {
-            guest_pen(ed, guest)
             set_editor(ed)
+            return guest_pen(ed, guest)
           }}
           visibility={scripts.visibility}
           tools={pencil_tools}
@@ -478,10 +479,11 @@ function use_unread(messages: readonly PeopleMessage[], guest_id: string, open: 
 // A guest's pen: small, blue on the grid, and every shape it draws carries the guest's name.
 function guest_pen(editor: Editor, guest: { readonly id: string; readonly name: string }) {
   editor.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
-  editor.updateInstanceState({ isGridMode: true })
+  editor.updateInstanceState({ isGridMode: true, isPenMode: touch_screen() && pencil_seen() })
   editor.setStyleForNextShapes(DefaultSizeStyle, 's')
   editor.setStyleForNextShapes(DefaultColorStyle, 'blue')
   editor.getInitialMetaForShape = () => guest_shape_meta(guest)
+  return pencil_watch_install(editor, null)
 }
 
 type ChatProps = {

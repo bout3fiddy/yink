@@ -355,3 +355,83 @@ test('a guest sees a live component’s shared source without running it', async
     page.restore()
   }
 })
+test('a guest board restores the Pencil the device has met', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { GuestBoardPage } = await import('./guest_page')
+  const { finger_holds_tool } = await import('./finger')
+  const { tleditors } = await import('tldraw')
+  const page = await guest_board_page()
+  page.win.localStorage.setItem('tldraw-sync.pencil', 'yes')
+  const root = createRoot(page.win.document.createElement('div') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(GuestBoardPage, {
+      guest: { id: '0123456789abcdef', board: 'abcdef0123456789', name: 'Sam' },
+      board_name: 'Plans', owner_name: 'Ada',
+    })))
+    for (let n = 0; n < 80 && !tleditors.getMounted()[0]; n += 1)
+      await act(async () => new Promise<void>((done) => setTimeout(done, 5)))
+    const editor = tleditors.getMounted()[0]
+    expect(editor).toBeDefined()
+    expect(editor!.getInstanceState().isPenMode && !finger_holds_tool(editor!)).toBe(true)
+    page.win.localStorage.removeItem('tldraw-sync.pencil')
+    const pen = new page.win.PointerEvent('pointerdown', { bubbles: true, pointerType: 'pen' })
+    await act(async () => { page.win.dispatchEvent(pen) })
+    expect(page.win.localStorage.getItem('tldraw-sync.pencil')).toBe('yes')
+  } finally {
+    await act(async () => root.unmount())
+    page.restore()
+  }
+})
+async function guest_board_page() {
+  const t = await import('tldraw'), { TLSocketRoom } = await import('@tldraw/sync-core')
+  const page = await refused_page('0123456789abcdef0123456789abcdef'), win = page.win
+  const values = new Map<string, string>()
+  Object.assign(win.localStorage, {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => void values.set(k, v),
+    removeItem: (k: string) => void values.delete(k),
+  })
+  Object.defineProperty(win.navigator, 'maxTouchPoints', { configurable: true, value: 1 })
+  const room = new TLSocketRoom({ schema: t.createTLSchema() })
+  class Socket extends EventTarget {
+    readyState = 0
+    onopen?: (event: Event) => void; onmessage?: (event: MessageEvent) => void
+    constructor(readonly url: string) {
+      super()
+      setTimeout(() => {
+        this.readyState = 1
+        room.handleSocketConnect({ sessionId: 'test', socket: { readyState: 1, close() {},
+          send: (data: string) => setTimeout(() => this.onmessage?.({ data } as MessageEvent), 0),
+        } as never })
+        this.onopen?.({} as Event)
+      }, 0)
+    }
+    send(data: string) { room.handleSocketMessage('test', data) } close() {}
+  }
+  const extra = {
+    navigator: win.navigator, location: win.location, localStorage: win.localStorage,
+    sessionStorage: win.sessionStorage, WebSocket: Socket,
+    getComputedStyle: (el: never) => new Proxy(win.getComputedStyle.call(win, el), {
+      get: (target, prop: string) => prop.startsWith('padding') ? '0px' :
+        typeof Reflect.get(target, prop) === 'function' ? Reflect.get(target, prop).bind(target) :
+        Reflect.get(target, prop),
+    }),
+    HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, SVGElement: win.SVGElement,
+    HTMLIFrameElement: win.HTMLIFrameElement, matchMedia: win.matchMedia.bind(win),
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    MutationObserver: win.MutationObserver,
+    FontFace: class { status = 'loaded'; load() { return Promise.resolve(this) } },
+  }
+  const prior = { navigator: globalThis.navigator, WebSocket: globalThis.WebSocket }
+  Object.assign(globalThis, extra)
+  Object.defineProperty(win.document, 'fonts', { configurable: true, value: {
+    [Symbol.iterator]: function* () {}, add() {}, load: async () => [], check: () => true } })
+  const restore = () => {
+    for (const key of Object.keys(extra)) Reflect.deleteProperty(globalThis, key)
+    Object.assign(globalThis, prior)
+    page.restore()
+    room.close()
+  }
+  return { win, restore }
+}
