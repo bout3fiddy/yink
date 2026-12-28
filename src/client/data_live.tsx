@@ -5,7 +5,7 @@ import './data_live.css'
 import { useEffect, useMemo, useState } from 'react'
 import { useEditor } from 'tldraw'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
-import { use_feed_query, type DataFeedStore } from './data_feed'
+import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'
 import { clock_text, code_pieces, dedented } from './data_live_text'
 import { keep_click, num, row_act, row_acts, str } from './data_widget_parts'
 
@@ -88,6 +88,7 @@ function Lane({ store, rows }: { store: DataFeedStore; rows: readonly SqlRow[] }
 
 export function TrackWidget({ store, meta }: { store: DataFeedStore; meta: DataWidgetMeta }) {
   const result = use_feed_query(store, meta.feed, meta.sql, meta.params)
+  if (result && !result.ok) return <FeedProblem result={result} />
   const rows = result?.ok ? result.rows : []
   const lanes = new Map<string, SqlRow[]>()
   for (const row of rows) {
@@ -148,6 +149,7 @@ export function CodeWidget({ store, meta }: { store: DataFeedStore; meta: DataWi
       ),
     [rows],
   )
+  if (result && !result.ok) return <FeedProblem result={result} />
   return (
     <div className="dv-code">
       {rows.map((row, index) => (

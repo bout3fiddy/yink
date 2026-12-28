@@ -6,7 +6,7 @@ import './data_widgets.css'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
 import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
-import { use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
+import { FeedProblem, use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
 import { DialsWidget } from './data_dials'
 import { LeafWidget } from './data_leaf'
 import { CodeWidget, TrackWidget } from './data_live'
@@ -151,6 +151,7 @@ function ControlWords(props: { store: DataFeedStore; feed: string; control: Cont
           {item.label}
         </button>
       ))}
+      {!control.options && <FeedProblem result={dyn} />}
     </div>
   )
 }
@@ -189,6 +190,7 @@ function HeaderWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           </div>
         )}
       </div>
+      <FeedProblem result={res} />
     </div>
   )
 }
@@ -199,6 +201,13 @@ function CalloutWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
   const click = keep_click(editor)
   const res = use_feed_query(store, meta.feed, meta.sql, meta.params)
   const row = res?.ok ? res.rows[0] : undefined
+  if (res && !res.ok) {
+    return (
+      <div className="dw-open">
+        <FeedProblem result={res} />
+      </div>
+    )
+  }
   if (!row || !str(row.text)) return null
 
   const tone = str(row.tone)
@@ -244,6 +253,9 @@ function MetricsWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
 
   return (
     <div className="dw-open">
+      {res && !res.ok ? (
+        <FeedProblem result={res} />
+      ) : (
       <div className="dw-metrics">
         {rows.map((row, idx) => {
           const go_view = str(row.go_view)
@@ -266,6 +278,7 @@ function MetricsWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           )
         })}
       </div>
+      )}
     </div>
   )
 }
@@ -277,6 +290,9 @@ function MetersWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
 
   return (
     <div className="dw-open">
+      {res && !res.ok ? (
+        <FeedProblem result={res} />
+      ) : (
       <div className="dw-meters">
         {rows.map((row, idx) => {
           const pct = Math.max(0, Math.min(100, num(row.ratio) * 100))
@@ -300,6 +316,7 @@ function MetersWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           )
         })}
       </div>
+      )}
     </div>
   )
 }
@@ -318,6 +335,9 @@ function ListWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
 
   return (
     <div className="dw-open">
+      {res && !res.ok ? (
+        <FeedProblem result={res} />
+      ) : (
       <div className="dw-list" {...click}>
         {rows.map((row, idx) => {
           const compact = num(row.compact) === 1
@@ -363,6 +383,7 @@ function ListWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           )
         })}
       </div>
+      )}
     </div>
   )
 }
@@ -371,6 +392,13 @@ function DetailWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
   const { store, meta } = props
   const res = use_feed_query(store, meta.feed, meta.sql, meta.params)
   const row = res?.ok ? res.rows[0] : undefined
+  if (res && !res.ok) {
+    return (
+      <div className="dw-open">
+        <FeedProblem result={res} />
+      </div>
+    )
+  }
   if (!row) return null
 
   const kicker = str(row.kicker)
@@ -438,6 +466,9 @@ function BarsWidget(props: { store: DataFeedStore; meta: DataWidgetMeta; shape_w
 
   return (
     <div className="dw-open">
+      {res && !res.ok ? (
+        <FeedProblem result={res} />
+      ) : (
       <svg
         className="dw-chart"
         viewBox={`0 0 ${width} 120`}
@@ -483,6 +514,7 @@ function BarsWidget(props: { store: DataFeedStore; meta: DataWidgetMeta; shape_w
           )
         })}
       </svg>
+      )}
     </div>
   )
 }
@@ -496,6 +528,9 @@ function TableWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
 
   return (
     <div className="dw-open" style={{ gap: 22 }}>
+      {res && !res.ok ? (
+        <FeedProblem result={res} />
+      ) : (
       <div className="dw-table">
         {rows.map((row, idx) => {
           const ratio = Math.max(0, Math.min(1, num(row.ratio)))
@@ -518,6 +553,9 @@ function TableWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
           )
         })}
       </div>
+      )}
+
+      <FeedProblem result={foot_res} />
 
       {foot && (
         <div className="dw-table__foot">
@@ -561,6 +599,7 @@ export function DataBoundShape(props: {
   )
 
   if (!store) return props.drawn
+  const failed = Boolean(res && !res.ok)
   const row = res?.ok ? res.rows[0] : undefined
   const label = str(row?.label) || props.meta.select_value || ''
   const sub = str(row?.sub)
@@ -589,7 +628,11 @@ export function DataBoundShape(props: {
         data-now={num(row?.now) === 1}
       >
         <span className="dw-stone__name">{label}</span>
-        {sub && <span className="dw-stone__sub">{sub}</span>}
+        {failed ? (
+          <FeedProblem result={res} />
+        ) : (
+          sub && <span className="dw-stone__sub">{sub}</span>
+        )}
       </div>
     </HTMLContainer>
   )

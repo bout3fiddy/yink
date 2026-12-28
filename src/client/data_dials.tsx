@@ -3,7 +3,7 @@
 
 import './data_dials.css'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
-import { use_feed_query, type DataFeedStore } from './data_feed'
+import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'
 import { dial_arcs } from './data_dials_arc'
 import { num, str } from './data_widget_parts'
 
@@ -32,6 +32,7 @@ function Dial({ row }: { row: SqlRow }) {
 
 export function DialsWidget({ store, meta }: { store: DataFeedStore; meta: DataWidgetMeta }) {
   const result = use_feed_query(store, meta.feed, meta.sql, meta.params)
+  if (result && !result.ok) return <FeedProblem result={result} />
   const rows = result?.ok ? result.rows : []
   if (rows.length === 0) return null
   return (

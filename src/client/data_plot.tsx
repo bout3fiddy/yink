@@ -5,7 +5,7 @@ import './data_plot.css'
 import { useMemo, useState, type CSSProperties } from 'react'
 import { useEditor } from 'tldraw'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
-import { use_feed_query, type DataFeedStore } from './data_feed'
+import { FeedProblem, feed_problem, use_feed_query, type DataFeedStore } from './data_feed'
 import { cell_text } from './data_plot_layout'
 import { forms_plain, tone_of, type Drawn, type Frame, type Readout } from './data_plot_marks'
 import { spans_draw } from './data_plot_spans'
@@ -182,13 +182,16 @@ export function PlotWidget(props: {
   const looks = looks_of(rows, meta.form)
   const sub_h = subtitle || looks.length > 0 ? 22 : 0
   const head_h = title || sub_h > 0 ? (title ? 28 : 0) + sub_h + 14 : 0
-  const problem = !result
-    ? ''
-    : !result.ok
-      ? `This plot could not be read: ${result.error}`
+  const failure = feed_problem(result)
+  const words_failure = feed_problem(words)
+  const problem = failure
+    ? failure
+    : !result
+      ? ''
       : rows.length === 0
         ? 'Nothing here in this time yet.'
         : ''
+  const words_h = words_failure ? 22 : 0
   return (
     <figure className="dp">
       {head_h > 0 && (
@@ -200,12 +203,13 @@ export function PlotWidget(props: {
           form={meta.form ?? 'line'}
         />
       )}
+      {words_failure && <FeedProblem result={words} />}
       <Plot
         store={store}
         meta={meta}
         rows={rows}
         w={w}
-        h={Math.max(60, props.h - head_h)}
+        h={Math.max(60, props.h - head_h - words_h)}
         problem={problem}
       />
     </figure>

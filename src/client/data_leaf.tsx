@@ -5,7 +5,7 @@
 import './data_leaf.css'
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
-import { use_feed_query, type DataFeedStore } from './data_feed'
+import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'
 import { leaf_place, type Hole, type LeafPlaces, type Spot } from './data_leaf_layout'
 import { cell_text } from './data_plot_layout'
 import { num } from './data_widget_parts'
@@ -203,6 +203,7 @@ export function LeafWidget(props: {
 }) {
   const { store, meta, w, h } = props
   const result = use_feed_query(store, meta.feed, meta.sql, meta.params)
+  if (result && !result.ok) return <FeedProblem result={result} />
   const rows = result?.ok ? result.rows : []
   return (
     <div role="img" aria-label={spoken(rows)}>

@@ -481,6 +481,28 @@ export function use_data_feed(): DataFeedStore | null {
   return useContext(DataFeedContext)
 }
 
+export function feed_problem(result: FeedQueryResult | null | undefined): string {
+  if (!result || result.ok) return ''
+  const end = /[.!?]$/.test(result.error) ? '' : '.'
+  return `This could not be read: ${result.error}${end} Check the feed.`
+}
+
+export function FeedProblem(props: { result: FeedQueryResult | null | undefined }) {
+  const said = feed_problem(props.result)
+  return said ? (
+    <p
+      style={{
+        margin: 0,
+        color: 'var(--rose)',
+        font: 'var(--text-small)',
+        overflowWrap: 'anywhere',
+      }}
+    >
+      {said}
+    </p>
+  ) : null
+}
+
 // React hook for any widget/bound shape to subscribe to one read-only SQLite query.
 export function use_feed_query(
   store: DataFeedStore | null,
