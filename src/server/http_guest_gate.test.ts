@@ -143,3 +143,22 @@ test('a duplicated guest cookie still counts as a guest credential', () => {
   expect(present(`${scoped}=${token}; ${scoped}=${shadow}`)).toBe(true)
   expect(present('unrelated=1')).toBe(false)
 })
+
+import { guest_header } from '../shared/multiplayer'
+
+test('the guest header is not a credential that crosses the handshake server', () => {
+  const guests = guests_reset(new Guests(new VirtualTime()))
+  const { id, token } = guest_token(guests, board_default_id)
+  const page = `http://board/api/multiplayer/me?session=${board_default_id}`
+  const shown = new Request(page, { headers: { [guest_header]: token } })
+
+  expect(guest_from_request(shown, false, board_default_id)?.id).toBe(id)
+  expect(guest_credential_present(shown, false)).toBe(true)
+
+  expect(guest_from_request(shown, true, board_default_id)).toBeNull()
+  expect(guest_credential_present(shown, true)).toBe(false)
+
+  const line = guest_cookie_header(token, board_default_id, true).split(';')[0]!
+  const cookied = new Request(page, { headers: { cookie: line } })
+  expect(guest_from_request(cookied, true, board_default_id)?.id).toBe(id)
+})

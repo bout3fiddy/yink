@@ -152,7 +152,7 @@ export function guest_from_request(
     ...names.filter((name) => !preferred.includes(name)),
   ]
   const candidates = [
-    request.headers.get(guest_header),
+    relay ? null : request.headers.get(guest_header),
     ...ordered.map((name) => guest_cookie_read(cookies, name)),
   ]
 
@@ -165,13 +165,15 @@ export function guest_from_request(
   return null
 }
 
-// Whether the request carries any guest cookie or guest header (even if revoked/expired), so a
-// kicked guest on localhost never silently escalates into the computer's own owner session.
+// Whether the request carries a guest cookie or, on this board's own listener, the guest header
+// (even if revoked/expired), so a kicked guest on localhost never silently escalates into the
+// computer's own owner session. The header never crosses the handshake server, so there it names
+// nobody and the stranger falls to the gate as anyone else.
 export function guest_credential_present(request: Request, relay: boolean): boolean {
   assert(typeof relay === 'boolean', 'relay flag is boolean')
   const cookies = request.headers.get('cookie')
   const present =
-    request.headers.has(guest_header) ||
+    (!relay && request.headers.has(guest_header)) ||
     guest_cookie_names(cookies, relay).length > 0
   assert(typeof present === 'boolean', 'credential presence is boolean')
   return present
