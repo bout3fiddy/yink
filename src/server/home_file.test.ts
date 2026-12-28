@@ -1402,3 +1402,39 @@ test('a home file that cannot roll back says to restart on every later use', asy
     reopened.close()
   }
 })
+
+test('a cut-short ways_open.json keeps the owed ports the home file holds', async () => {
+  const { HomeFile } = await load_home_file()
+  const seeded = HomeFile.open(data_dir)
+  seeded.port_owe(sample_way(50_000), 1_000)
+  const owed = seeded.ports_list()
+  seeded.close()
+  expect(owed).toHaveLength(1)
+
+  const file = path.join(data_dir, ways_file)
+  const whole = fs.readFileSync(file)
+  expect(whole.byteLength).toBeGreaterThan(4)
+  fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+  const cut = HomeFile.open(data_dir)
+  try {
+    expect(cut.ports_list()).toEqual(owed)
+  } finally {
+    cut.close()
+  }
+
+  fs.writeFileSync(file, '{"owed": 0}')
+  const foreign = HomeFile.open(data_dir)
+  try {
+    expect(foreign.ports_list()).toEqual(owed)
+  } finally {
+    foreign.close()
+  }
+
+  fs.writeFileSync(file, '[]')
+  const released = HomeFile.open(data_dir)
+  try {
+    expect(released.ports_list()).toEqual([])
+  } finally {
+    released.close()
+  }
+})

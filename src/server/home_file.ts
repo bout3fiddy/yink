@@ -52,6 +52,14 @@ export const stamp_of = (bytes: Uint8Array | null) =>
   bytes === null ? null : createHash('sha256').update(bytes).digest('hex')
 const date_valid = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+const ways_cut_short = (bytes: Uint8Array | null): boolean => {
+  if (bytes === null) return false
+  try {
+    return !Array.isArray(JSON.parse(text(bytes)))
+  } catch {
+    return true
+  }
+}
 
 export function profile_decode(bytes: Uint8Array | null): string | null {
   if (!bytes || bytes.length > profile_bytes_max) return null
@@ -243,6 +251,7 @@ export class HomeFile {
       const bytes = mirror_read(directory, name)
       const stamp = stamp_of(bytes)
       if (stamp === stamps.get(name)) continue
+      if (name === 'ways_open.json' && stamps.has(name) && ways_cut_short(bytes)) continue
 
       let data: Data
       if (name === 'devices.registry') {
