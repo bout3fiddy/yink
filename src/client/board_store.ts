@@ -357,14 +357,15 @@ function put_pending(store: TLStore, pending: Pending): void {
     return
   }
 }
-function save_pending(saved: Saved, pending: Pending | null): void {
-  strokes_write(saved.name, pending)
+function save_pending(saved: Saved, pending: Pending | null, owner: string): void {
+  strokes_write(saved.name, pending, undefined, owner)
 }
 function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved) {
   socket?.watch((id) => store.has(id as TLRecord['id']))
   strokes_clear(saved.name, saved.text)
   if (saved.pending !== null && !saved.primed) put_pending(store, saved.pending)
-  return strokes_hold(saved.key, (run) => store.listen(run), (p) => save_pending(saved, p))
+  return strokes_hold(saved.key, (run) => store.listen(run),
+    (p, owner) => save_pending(saved, p, owner))
 }
 
 // A connection that is made again when an attempt hangs, for as long as it is kept.

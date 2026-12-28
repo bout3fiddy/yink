@@ -76,6 +76,62 @@ function pushes_read(value: unknown): PendingPush[] {
     plain(p) && push_clock(p.clock) && network_diff(p.diff)
       ? [{ clock: p.clock, diff: p.diff }] : [])
 }
+const owners_max = 16
+const owner_ok = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 40 && /^[a-zA-Z0-9_-]*$/.test(v)
+let owner_count = 0
+function owner_new(): string {
+  owner_count = (owner_count + 1) % 1_000_000
+  const at = Date.now().toString(36)
+  const some = Math.floor(Math.random() * 0x100000000).toString(36)
+  return `${at}-${owner_count.toString(36)}-${some}`
+}
+function pending_fields(v: unknown): Pending {
+  const o = plain(v) ? v : {}
+  const store = push_store(o.store) ? o.store : undefined
+  const pushes = pushes_read(o.pushes)
+  return {
+    added: records(o.added), updated: pairs(o.updated), removed: records(o.removed),
+    ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
+  }
+}
+function pending_none(p: Pending): boolean {
+  return p.added.length === 0 && p.updated.length === 0 && p.removed.length === 0 &&
+    p.store === undefined && (p.pushes?.length ?? 0) === 0
+}
+type Stored = { rows: Map<string, Pending>; top: string }
+function stored_parse(text: string): Stored | null {
+  const value = kept_json(text)
+  if (!plain(value)) return null
+  const top = owner_ok(value.owner) ? value.owner : ''
+  const rows = new Map<string, Pending>()
+  const first = pending_fields(value)
+  if (!pending_none(first)) rows.set(top, first)
+  if (!plain(value.owners)) return { rows, top }
+  for (const [id, one] of Object.entries(value.owners)) {
+    if (!owner_ok(id) || id === top || !plain(one)) continue
+    const p = pending_fields(one)
+    if (pending_none(p)) continue
+    if (rows.size < owners_max) rows.set(id, p)
+    else {
+      const key = rows.keys().next().value as string
+      rows.set(key, pending_union([rows.get(key)!, p]))
+    }
+  }
+  return { rows, top }
+}
+function stored_text(rows: Map<string, Pending>, top: string): string {
+  const key = rows.has(top) ? top : rows.keys().next().value as string
+  const first = rows.get(key)!
+  const others: Record<string, Pending> = Object.create(null) as Record<string, Pending>
+  let count = 0
+  for (const [id, row] of rows) if (id !== key) { others[id] = row; count += 1 }
+  return JSON.stringify({
+    ...first,
+    ...(key === '' ? {} : { owner: key }),
+    ...(count === 0 ? {} : { owners: others }),
+  })
+}
 const flush = (client: Client | null): Client | null => {
   client?.store?._flushHistory?.()
   return client
@@ -116,15 +172,22 @@ function held_pending(session: string): Pending | null {
 }
 export function strokes_hold(
   session: string, listen?: (run: () => void) => () => void,
-  save?: (pending: Pending | null) => void,
+  save?: (pending: Pending | null, owner: string) => void,
 ): () => void {
+  const owner = owner_new()
   const pinned = current(), client = () => pinned ?? current()
   const holder: Holder = { released: false }
+  let held = false
   const release = page_holds(() => unsent(flush(client())))
-  const look = () => watch(session, holder, client())
+  const look = () => {
+    watch(session, holder, client())
+    const now = kept.get(session)?.has(holder) ?? false
+    if (held && !now) save?.(held_pending(session), owner)
+    held = now
+  }
   const unlisten = listen?.(look) ?? (() => undefined)
   const unsocket = client()?.socket?.onReceiveMessage?.(look) ?? (() => undefined)
-  const away = () => { flush(client()); look(); save?.(held_pending(session)) }
+  const away = () => { flush(client()); look(); save?.(held_pending(session), owner) }
   const hears = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
   if (hears) window.addEventListener('pagehide', away)
   return () => {
@@ -176,23 +239,41 @@ export function strokes_clear(name: string, text: string | null, store?: () => S
 // same board: a tab that closes writes its pending work, and the same call carries over what a
 // neighbour kept, so two tabs on one board keep their strokes alike.
 export function strokes_write(
-  name: string, pending: Pending | null, store?: () => Store,
+  name: string, pending: Pending | null, store?: () => Store, owner?: string,
 ): void {
-  const stale = kept_read(name, (text) => pending_from_json(kept_json(text)), store)
-  const rows = [...(pending === null ? [] : [pending]), ...(stale === null ? [] : [stale])]
-  if (rows.length === 0) return void kept_write(name, '', store)
-  const text = JSON.stringify(rows.length === 1 ? rows[0]! : pending_union(rows))
-  kept_write(name, text, store)
+  if (owner === undefined || owner === '') {
+    if (pending === null) return void kept_write(name, '', store)
+    const stale = kept_read(name, (text) => pending_from_json(kept_json(text)), store)
+    const rows = [pending, ...(stale === null ? [] : [stale])]
+    kept_write(name, JSON.stringify(rows.length === 1 ? rows[0]! : pending_union(rows)), store)
+    return
+  }
+  const stored = kept_read(name, stored_parse, store)
+  const rows = stored?.rows ?? new Map<string, Pending>()
+  const row = pending !== null && !pending_none(pending) ? pending : null
+  if (row === null) rows.delete(owner)
+  else rows.set(owner, row)
+  if (rows.size === 0) return void kept_write(name, '', store)
+  let top = owner
+  if (row === null) {
+    top = stored !== null && rows.has(stored.top)
+      ? stored.top : rows.keys().next().value as string
+  }
+  kept_write(name, stored_text(rows, top), store)
 }
 export function strokes_dropped(session: string): void { kept.delete(session) }
 export function pending_from_json(value: unknown): Pending | null {
   if (value === null || typeof value !== 'object') return null
-  const v = value as Partial<Pending>, store = push_store(v.store) ? v.store : undefined
-  const pushes = pushes_read(v.pushes)
-  return {
-    added: records(v.added), updated: pairs(v.updated), removed: records(v.removed),
-    ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
+  const first = pending_fields(value)
+  if (!plain(value) || !plain(value.owners)) return first
+  const rows: Pending[] = pending_none(first) ? [] : [first]
+  for (const [id, one] of Object.entries(value.owners)) {
+    if (!owner_ok(id) || !plain(one)) continue
+    const p = pending_fields(one)
+    if (!pending_none(p)) rows.push(p)
   }
+  if (rows.length === 0) return first
+  return rows.length === 1 ? rows[0]! : pending_union(rows)
 }
 
 export function strokes_restore(pending: Pending): boolean | null {

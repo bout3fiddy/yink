@@ -78,3 +78,28 @@ test('a pending stroke survives another tab taking it before sync', async () => 
       else Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a kept row without an owner survives another tab saving', async () => {
+  const page_hold = await import('./page_hold')
+  const values = new Map<string, string>()
+  const local = {
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  const session = 'legacy'
+  const name = `strokes.${session}`
+  const old = { id: 'shape:old', typeName: 'shape' }
+  const own = { id: 'shape:own', typeName: 'shape' }
+  local.setItem(kept_prefix + name, JSON.stringify({ added: [old], updated: [], removed: [] }))
+  page_hold.strokes_write(
+    name, { added: [own], updated: [], removed: [] }, () => local, 'ownerB',
+  )
+  const ids = (pending: import('./page_hold').Pending | null) =>
+    (pending?.added ?? []).map((row) => row.id).sort()
+  const text = local.getItem(kept_prefix + name)
+  expect(ids(page_hold.pending_from_json(JSON.parse(text!)))).toEqual([old.id, own.id])
+  expect(ids(page_hold.strokes_take(session, () => local))).toEqual([old.id, own.id])
+})

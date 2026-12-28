@@ -379,3 +379,64 @@ test('a connection with unanswered pings is made again', async () => {
   expect(restarts).toBe(1)
   stop()
 })
+
+test('a settled edit is no longer kept for the next visit', async () => {
+  const page_hold = await import('./page_hold')
+  const kept = await import('./kept')
+  const values = new Map<string, string>()
+  const local = {
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => { values.set(name, value) },
+    removeItem: (name: string) => { values.delete(name) },
+  }
+  const session = 'board:settled'
+  const name = `strokes.${session}`
+  const record = { id: 'shape:settled', typeName: 'shape', x: 42 }
+  const listeners: (() => void)[] = []
+  const client = {
+    speculativeChanges: { added: { [record.id]: record }, updated: {}, removed: {} },
+    pendingPushRequests: [] as unknown[],
+    unsentChanges: {},
+    pushStoreId: 's'.repeat(21),
+    isConnectedToRoom: false,
+    socket: {
+      onReceiveMessage: (run: () => void) => {
+        listeners.push(run)
+        return () => {}
+      },
+    },
+  }
+  const win = new EventTarget()
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'tlsync')
+  const prior_window = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'tlsync', { configurable: true, writable: true, value: client })
+  Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: win })
+  const save = (pending: import('./page_hold').Pending | null, owner: string) =>
+    page_hold.strokes_write(name, pending, () => local, owner)
+  let leave: (() => void) | null = null
+  try {
+    leave = page_hold.strokes_hold(session, undefined, save)
+    win.dispatchEvent(new Event('pagehide'))
+    const stored = () => kept.kept_read(
+      name, (text) => page_hold.pending_from_json(kept.kept_json(text)), () => local,
+    )
+    expect(stored()?.added.map((one) => one.id)).toEqual([record.id])
+    client.speculativeChanges = { added: {}, updated: {}, removed: {} }
+    for (const run of listeners) run()
+    expect(stored()).toBeNull()
+    win.dispatchEvent(new Event('pagehide'))
+    expect(stored()).toBeNull()
+    leave()
+    leave = null
+    expect(page_hold.strokes_take(session, () => local)).toBeNull()
+  } finally {
+    if (leave !== null) leave()
+    page_hold.strokes_dropped(session)
+    if (prior) Object.defineProperty(globalThis, 'tlsync', prior)
+    else Reflect.deleteProperty(globalThis, 'tlsync')
+    if (prior_window) Object.defineProperty(globalThis, 'window', prior_window)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
