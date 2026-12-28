@@ -195,3 +195,42 @@ test('a recording and a take keep their own heard words', async () => {
     registry.destroy()
   }
 })
+
+test('saved names the journal cannot clean are repaired, never read as damage', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_encode } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const member = (id: string, label: string) => ({ id, label })
+  const event = (extra: Record<string, unknown>) => ({
+    id: '00000000-0000-0000-0000-000000000001',
+    kind: 'sketch_notify',
+    sketch_hash: 'a'.repeat(16),
+    created_at_ms: 1,
+    state: 'received',
+    ...extra,
+  })
+  const opened = (events: readonly unknown[]) => {
+    const payload = new TextEncoder().encode(JSON.stringify({
+      events, retired_through_ms: -1,
+    }))
+    const disk = new SimulatedDisk()
+    disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+    expect(() => BoardEvents.open(disk)).not.toThrow()
+    return BoardEvents.open(disk)
+  }
+
+  const guest = opened([event({ guest_name: 'Sam ' })])
+  expect(guest.outstanding()[0]!.guest_name).toBe('Sam')
+  const hidden = opened([event({ guest_name: '   ' })])
+  expect(hidden.outstanding()[0]!.guest_name).toBe('Guest')
+  const half = opened([event({ guest_name: 'S\udc00am' })])
+  expect(half.outstanding()[0]!.guest_name).toBe('Sam')
+  const labels = opened([
+    event({ claim: member('m-0000000000000001-1', 'Alex ') }),
+  ])
+  expect(labels.outstanding()[0]!.claim).toEqual({ id: 'm-0000000000000001-1', label: 'Alex' })
+  const lost = opened([
+    event({ guest_name: 'Sam ', claim: member('not-a-member', 'Alex') }),
+  ])
+  expect(lost.outstanding()[0]!.claim).toBeUndefined()
+})

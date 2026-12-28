@@ -62,9 +62,9 @@ import {
 } from './crop_images'
 
 import {
-  initial_member, member_saved, member_valid, type BoardMember,
+  initial_member, member_id_valid, member_saved, member_valid, type BoardMember,
 } from '../shared/board_member'
-import { board_id_pattern, board_name_saved } from '../shared/board_session'
+import { board_id_pattern, board_name_clean, board_name_saved } from '../shared/board_session'
 import { takes_named } from '../shared/take'
 
 // Before explicit claims, a polled event could only have reached the initial binding.
@@ -1722,24 +1722,83 @@ function event_stored_clean(value: unknown): unknown {
     }
   }
 
-  const save_member = <T>(value: T): T => (member_saved(value) ?? value) as T
-  if (cleaned.claim !== undefined) cleaned.claim = save_member(cleaned.claim)
-  if (cleaned.held_for !== undefined) cleaned.held_for = save_member(cleaned.held_for)
-  if (typeof cleaned.guest_name === 'string') {
-    const guest = board_name_saved(cleaned.guest_name, person_name_length_max)
-    assert(guest === null || guest.length <= person_name_length_max, 'a saved guest is bounded')
-    if (guest !== null) cleaned.guest_name = guest
-  }
-  if (cleaned.asked && typeof cleaned.asked === 'object') {
-    const asked = cleaned.asked
-    cleaned.asked = { ...asked, by: save_member(asked.by), to: save_member(asked.to) }
-  }
-  if (cleaned.approval?.target) {
-    cleaned.approval = { ...cleaned.approval, target: save_member(cleaned.approval.target) }
-  }
-
   assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')
   assert(cleaned.request_id === event.request_id, 'cleaning keeps the replay key')
+  return event_names_clean(cleaned)
+}
+
+const saved_name = (value: unknown, length_max: number): string | null => {
+  const saved = board_name_saved(value, length_max)
+  if (saved !== null) return saved
+  const clean = board_name_clean(value, length_max)
+  assert(clean === null || clean.length <= length_max, 'a repaired name is bounded')
+  return clean
+}
+
+function member_kept(value: unknown): BoardMember | null {
+  const saved = member_saved(value)
+  if (saved) return saved
+  const member = value as Partial<BoardMember> | null
+  if (!member || typeof member !== 'object' || Array.isArray(member)) return null
+  if (!member_id_valid(member.id)) return null
+  const label = saved_name(member.label, 64)
+  const kept = label !== null && label.length > 0 ? label : 'Agent'
+  const chat = saved_name(member.chat, 64)
+  const read: BoardMember =
+    chat !== null && chat.length > 0 && chat !== kept && chat !== member.id
+      ? { id: member.id, label: kept, chat }
+      : { id: member.id, label: kept }
+  assert(read.id === member.id, 'cleaning keeps the member id')
+  assert(member_valid(read), 'a repaired member is whole')
+  return read
+}
+
+function event_names_clean(event: BoardEvent): BoardEvent {
+  const cleaned = { ...event }
+
+  if (cleaned.claim !== undefined) {
+    const claim = member_kept(cleaned.claim)
+    if (claim) cleaned.claim = claim
+    else delete cleaned.claim
+  }
+
+  if (cleaned.held_for !== undefined) {
+    const held = member_kept(cleaned.held_for)
+    if (held) cleaned.held_for = held
+    else delete cleaned.held_for
+  }
+
+  if (cleaned.guest_name !== undefined) {
+    const raw = typeof cleaned.guest_name === 'string'
+      ? cleaned.guest_name.replace(/\p{Cs}/gu, '')
+      : ''
+    const guest = saved_name(raw, person_name_length_max)
+    assert(guest === null || guest.length <= person_name_length_max, 'a saved guest is bounded')
+    cleaned.guest_name = guest !== null && guest.length > 0 ? guest : 'Guest'
+    assert(
+      person_name_clean(cleaned.guest_name) === cleaned.guest_name,
+      'a repaired guest is whole',
+    )
+  }
+
+  if (cleaned.asked && typeof cleaned.asked === 'object') {
+    const asked = cleaned.asked
+    const by = member_kept(asked.by)
+    const to = member_kept(asked.to)
+    if (by && to) cleaned.asked = { ...asked, by, to }
+    else delete cleaned.asked
+  }
+
+  if (cleaned.approval?.target) {
+    const target = member_kept(cleaned.approval.target)
+    if (target) cleaned.approval = { ...cleaned.approval, target }
+    else {
+      const { target: _, ...approval } = cleaned.approval
+      cleaned.approval = approval
+    }
+  }
+
+  assert(cleaned.id === event.id, 'name cleaning keeps the request')
   return cleaned
 }
 
@@ -1747,9 +1806,11 @@ function message_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const message = value as StoredMessage
   if (message.author === undefined) return value
-  const author = member_saved(message.author)
+  const author = member_kept(message.author)
   assert(author === null || author.id === message.author.id, 'cleaning keeps the author id')
-  return author === null ? value : { ...message, author }
+  if (author) return { ...message, author }
+  const { author: _, ...rest } = message
+  return rest
 }
 
 function events_read(items: unknown, legacy: boolean): BoardEvent[] {
