@@ -1,0 +1,42 @@
+import { expect, test } from 'bun:test'
+import { png_make, red } from '../../tests/picture_file'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
+import { BoardRegistry, board_idle_close_ms } from './board_registry'
+
+const hour_ms = 60 * 60 * 1000
+const picture = (shade: number) =>
+  png_make(3, 2, () => [shade % 256, Math.floor(shade / 256), red[2]])
+
+test('an unshown picture keeps its day across idle close and wall step', () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    const made = registry.create('A long-running board')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const session = made.session.id
+    time.advance(25 * hour_ms)
+    const opened = registry.board(session)
+    if (opened.kind !== 'board') throw new Error(opened.kind)
+    const kept = opened.board.picture_put(picture(1), null)
+    if (typeof kept === 'string') throw new Error(kept)
+    time.advance(board_idle_close_ms)
+    expect(registry.boards_close_idle()).toEqual([])
+    expect(registry.board_open(session)).toBeNull()
+    time.wall_step(24 * hour_ms + 1)
+    const reopened = registry.board(session)
+    if (reopened.kind !== 'board') throw new Error(reopened.kind)
+    expect(reopened.board.picture_info(kept.hash)).not.toBeNull()
+    expect(reopened.board.picture_kept(kept.hash)).toBe(true)
+    time.advance(24 * hour_ms)
+    expect(registry.boards_close_idle()).toEqual([])
+    expect(registry.board_open(session)).toBeNull()
+    time.wall_step(-24 * hour_ms - 1)
+    const later = registry.board(session)
+    if (later.kind !== 'board') throw new Error(later.kind)
+    expect(later.board.picture_info(kept.hash)).toBeNull()
+  } finally {
+    registry.destroy()
+  }
+})

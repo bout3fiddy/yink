@@ -47,6 +47,35 @@ export type Disk = {
   video_remove(name: string): void
 }
 
+export type PictureAge = { readonly modified_ms: number; readonly started: number }
+
+const picture_ages_by_directory = new Map<string, Map<string, PictureAge>>()
+const picture_ages_by_disk = new WeakMap<Disk, Map<string, PictureAge>>()
+
+export function picture_ages_of(disk: Disk): Map<string, PictureAge> {
+  const directory = disk.board_directory?.()
+  assert(directory === undefined || directory.length > 0, 'a board directory is named')
+  const held = directory === undefined
+    ? picture_ages_by_disk.get(disk)
+    : picture_ages_by_directory.get(directory)
+
+  if (held !== undefined) return held
+
+  const ages = new Map<string, PictureAge>()
+
+  if (directory === undefined) picture_ages_by_disk.set(disk, ages)
+  else picture_ages_by_directory.set(directory, ages)
+
+  assert(directory === undefined || picture_ages_by_directory.get(directory) === ages, 'one map')
+  return ages
+}
+
+export function picture_ages_forget(directory: string): void {
+  assert(directory.length > 0, 'a forgotten board directory is named')
+  picture_ages_by_directory.delete(directory)
+  assert(!picture_ages_by_directory.has(directory), 'a forgotten board holds no picture ages')
+}
+
 // A kept video is named by its hash; one still arriving, or left by a crash while it did, by
 // a random name ending `.part`.
 export type VideoFile = { name: string; bytes: number; modified_ms: number }

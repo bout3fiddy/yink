@@ -13,7 +13,7 @@ import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
 import {
   blob_files, directory_sync, file_head, file_sha256_sync, file_stage_bytes_async,
   file_stage_bytes_sync, file_stage_copy_sync, file_upload_open_async, pictures_directory,
-  StorageError, video_name_valid, video_part_pattern, videos_directory,
+  picture_ages_forget, StorageError, video_name_valid, video_part_pattern, videos_directory,
   type Disk, type StagedUpload, type VideoFile, type VideoUpload,
 } from './storage'
 
@@ -1033,6 +1033,10 @@ function video_drop(ctx: UploadContext, name: string): void {
 export function blob_board_remove(blob_root: string, session: string): void {
   assert(path.isAbsolute(blob_root), 'blob store has an absolute root')
   assert(board_id_pattern.test(session), 'board cleanup names one session')
+  const directory = session === board_default_id
+    ? blob_root
+    : path.join(blob_root, 'sessions', session)
+  picture_ages_forget(directory)
   const db_file = path.join(blob_root, blob_index_file)
   if (!blob_files.lstat_sync(db_file)) return
   const db = blob_index_open(db_file, false)
