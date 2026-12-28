@@ -343,12 +343,14 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   const homes = draft_homes(draft, joined, opening)
   if (homes.message !== null) {
     const home = slot_get(session, homes.message)
-    const joined = message_joined(home.view.draft, draft)
+    const base = slot_stored_draft(home)
+    const joined =
+      base !== null && pending_same(base, home.view.draft) ? message_joined(base, draft) : null
     const left = draft.pending === null ? draft_empty : {
       ...draft_empty, chat: draft.chat, pending: draft.pending, aside: draft.aside,
     }
 
-    if (joined && move_part(board, left, home, joined)) {
+    if (joined !== null && base !== null && move_part(board, left, home, joined, base)) {
       film_carried(session, homes.message)
       moved = true
     }
@@ -357,10 +359,11 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
 
   if (homes.request !== null) {
     const home = slot_get(session, homes.request)
-    if (home.view.draft.pending === null) {
-      const next = { ...home.view.draft, pending: draft.pending, aside: draft.aside }
+    const base = slot_stored_draft(home)
+    if (base !== null && base.pending === null && home.view.draft.pending === null) {
+      const next = { ...base, pending: draft.pending, aside: draft.aside }
       const left = { ...board.view.draft, pending: null, aside: undefined }
-      if (move_part(board, draft_written(left) ? left : draft_empty, home, next)) moved = true
+      if (move_part(board, draft_written(left) ? left : draft_empty, home, next, base)) moved = true
     }
     slot_release(home)
   }
@@ -370,19 +373,43 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   if (emptied) follow_hub.push_draft(session, null, '')
 }
 
+// The chat's draft as the device holds it, or null when it cannot be read: a stale view
+// in memory never replaces what another tab saved there.
+function slot_stored_draft(slot: Slot): Draft | null {
+  const chat = slot.chat
+  if (chat === undefined) return null
+
+  try {
+    return draft_chat_load(slot.session, stores, chat)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    return null
+  }
+}
+
+function pending_same(one: Draft, two: Draft): boolean {
+  return one.pending?.request_id === two.pending?.request_id
+}
+
 // Copy first. A quota failure must never lighten the source draft to make room
 // for its copy. On a failed cleanup put the destination back before publishing.
-function move_part(board: Slot, left: Draft, home: Slot, next: Draft): boolean {
+function move_part(
+  board: Slot,
+  left: Draft,
+  home: Slot,
+  next: Draft,
+  restore: Draft,
+): boolean {
   assert(board.chat === undefined && home.chat !== undefined, 'a board draft moves to a chat')
   if (home.view.busy || !home.view.readable || !home.view.stored) return false
   const kept = { ...next, chat: home.chat }
-  if (move_saved(board, left, home, kept) !== 'moved') return false
+  if (move_saved(board, left, home, kept, restore) !== 'moved') return false
   slot_set(board, { draft: left, stored: true })
   slot_set(home, { draft: kept, stored: true })
   return true
 }
 
-function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft) {
+function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft, restore: Draft) {
   try {
     const local = stores.local
     const strict = {
@@ -398,7 +425,7 @@ function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft) {
       draft_save(board.session, strict, left)
       return 'moved'
     } catch (error) {
-      draft_chat_save(home.session, strict, home.view.draft)
+      draft_chat_save(home.session, strict, restore)
       if (error instanceof AssertionError) throw error
       return 'rolled_back'
     }

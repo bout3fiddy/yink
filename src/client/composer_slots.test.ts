@@ -402,3 +402,20 @@ test('a second instance keeps a waiting request and a settled one stays gone', a
   const draft = after.slot_get(session, pip.id).view.draft
   expect(draft).toMatchObject({ text: 'late words', pending: null })
 })
+
+test('a board migration keeps a chat request another tab has on its way', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const splitter = await load('migration-splitter')
+  const sender = await load('migration-sender')
+  splitter.slot_get(session, moss.id)
+  const slot = sender.slot_get(session, moss.id)
+  const pending = send_prepare('already on its way')
+  sender.slot_store(slot, { ...draft_empty, pending, chat: moss.id })
+  local.set(draft_key(session), JSON.stringify({
+    ...draft_empty, text: 'older board words', chat: moss.id,
+  }))
+  splitter.board_draft_split(session, joined, moss.id)
+  expect(stored(moss.id)?.pending).toEqual(pending)
+  expect(stored()?.text).toBe('older board words')
+})
