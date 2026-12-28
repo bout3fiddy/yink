@@ -43,7 +43,6 @@ const file = 'takes.state'
 export const takes_file_bytes_max = 8 * 1024 * 1024
 
 const takes_dropped_max = 256
-const takes_dropped_ms = 10 * 60_000
 
 type Kept = Omit<Phrase, 'interim'> & {
   // The container the recorder wrote, told by the first piece's first bytes.
@@ -228,8 +227,8 @@ function kept_valid(value: unknown): value is Kept {
 }
 
 // What was saved, checked whole. A file that cannot be trusted stops the takes, not the board.
-function takes_read(bytes: Uint8Array | null): TakeKept[] {
-  if (bytes === null) return []
+function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: string[] } {
+  if (bytes === null) return { takes: [], dropped: [] }
 
   if (bytes.length > takes_file_bytes_max) throw new StorageError('Oversized takes file.')
 
@@ -259,8 +258,18 @@ function takes_read(bytes: Uint8Array | null): TakeKept[] {
 
   if (!sound) throw new StorageError('Takes file holds a take that is not one.')
 
+  const dropped: unknown = (saved as { dropped?: unknown } | null)?.dropped ?? []
+  const known =
+    Array.isArray(dropped) &&
+    dropped.length <= takes_dropped_max &&
+    dropped.every((id: unknown) => typeof id === 'string' && take_id_pattern.test(id))
+
+  if (!known) throw new StorageError('Takes file lists takes let go that are not one.')
+
+  const names = dropped as string[]
   assert(new Set(takes.map((take: TakeKept) => take.id)).size === takes.length, 'each take once')
-  return takes as TakeKept[]
+  assert(new Set(names).size === names.length, 'each take let go once')
+  return { takes: takes as TakeKept[], dropped: names }
 }
 
 // A partial answer arriving after the whole was offered must preserve that
@@ -285,7 +294,7 @@ export class BoardTakes {
   // Not durable: when each take's page last sent a piece. After a restart no take is being
   // recorded until its page sends again.
   private readonly pieced_ms = new Map<string, number>()
-  private readonly dropped = new Map<string, number>()
+  private dropped = new Set<string>()
   private rev: number
 
   constructor(
@@ -298,7 +307,12 @@ export class BoardTakes {
   }
 
   private load(): readonly TakeKept[] {
-    this.takes ??= takes_read(this.disk.read(file))
+    if (this.takes === null) {
+      const saved = takes_read(this.disk.read(file))
+      this.takes = saved.takes
+      for (const id of saved.dropped) this.dropped.add(id)
+    }
+
     assert(this.takes.length <= takes_kept_max, 'a board keeps a few takes')
     assert(this.takes.every((take) => take_id_pattern.test(take.id)), 'a take has its id')
     return this.takes
@@ -311,12 +325,14 @@ export class BoardTakes {
     retire?: string,
   ): void {
     assert(next.length <= takes_kept_max, 'a board keeps a few takes')
-    const payload = new TextEncoder().encode(JSON.stringify({ takes: next }))
+    const dropped = retire === undefined ? this.dropped : this.dropped_next(retire)
+    const saved = dropped.size === 0 ? { takes: next } : { takes: next, dropped: [...dropped] }
+    const payload = new TextEncoder().encode(JSON.stringify(saved))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
     this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
     this.takes = next
+    this.dropped = dropped
     if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
-    if (retire !== undefined) this.retire(retire)
     const waiting = new Set(
       next.flatMap((take) =>
         take.phrases.flatMap((p) => (p.audio.length > 0 ? [key(take.id, p.n)] : [])),
@@ -341,35 +357,16 @@ export class BoardTakes {
     return since_ms <= hearer_fresh_ms
   }
 
-  private expire_dropped(now: number): void {
-    assert(Number.isSafeInteger(now) && now >= 0, 'elapsed time is a whole count')
-    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
-    for (const [id, at] of this.dropped) {
-      if (now - at > takes_dropped_ms) this.dropped.delete(id)
-    }
-  }
-
-  private retired(id: string): boolean {
-    assert(take_id_pattern.test(id), 'a retired take has its id')
-    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
-    const now = this.time.elapsed_ms()
-    this.expire_dropped(now)
-    return this.dropped.has(id)
-  }
-
-  private retire(id: string): void {
-    assert(take_id_pattern.test(id), 'a retired take has its id')
-    const now = this.time.elapsed_ms()
-    this.expire_dropped(now)
-    assert(this.dropped.size <= takes_dropped_max, 'retired takes are bounded')
-    if (this.dropped.delete(id) || this.dropped.size < takes_dropped_max) {
-      this.dropped.set(id, now)
-    } else {
-      const oldest = this.dropped.keys().next().value
-      assert(typeof oldest === 'string', 'a full list has a first id to release')
-      this.dropped.delete(oldest)
-      this.dropped.set(id, now)
-    }
+  private dropped_next(id: string): Set<string> {
+    assert(take_id_pattern.test(id), 'a take let go has its id')
+    assert(this.dropped.size <= takes_dropped_max, 'the takes let go are bounded')
+    const next = new Set(this.dropped)
+    next.delete(id)
+    const oldest = next.values().next()
+    if (next.size === takes_dropped_max && !oldest.done) next.delete(oldest.value)
+    next.add(id)
+    assert(next.size <= takes_dropped_max, 'the takes let go hold their bound')
+    return next
   }
 
   piece(value: unknown, guest_id: string | null = null): PieceOutcome {
@@ -383,7 +380,7 @@ export class BoardTakes {
     const at = takes.findIndex((take) => take.id === value.take)
     const begun = value.phrase === 1 && value.piece === 0
 
-    if (at < 0 && (this.retired(value.take) || !begun)) return 'gone'
+    if (at < 0 && (this.dropped.has(value.take) || !begun)) return 'gone'
 
     const fresh = {
       id: value.take,
@@ -415,7 +412,12 @@ export class BoardTakes {
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
     const trimmed = backlog_trimmed(next, guest_id)
     if (trimmed === null) return 'full'
-    this.commit(trimmed, { id: value.take, elapsed_ms: this.time.elapsed_ms() })
+    const pushed_out = full ? takes[evict]!.id : undefined
+    this.commit(
+      trimmed,
+      { id: value.take, elapsed_ms: this.time.elapsed_ms() },
+      pushed_out,
+    )
     return 'kept'
   }
 
@@ -464,8 +466,7 @@ export class BoardTakes {
     const rest = takes.filter((take) => take.id !== id)
     assert(rest.length >= takes.length - 1, 'one take is let go')
 
-    if (rest.length < takes.length) this.commit(rest, undefined, id)
-    else this.retire(id)
+    this.commit(rest, undefined, id)
 
     return 'kept'
   }

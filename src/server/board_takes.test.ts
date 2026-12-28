@@ -457,3 +457,33 @@ test('a guest recording sound cannot settle a phrase another sender waits to hea
     text: 'so the request comes in',
   })
 })
+
+test('a recording pushed out for room is gone when its first piece comes again', () => {
+  const { open } = board()
+  const takes = open()
+  const well = Array.from({ length: takes_kept_max }, (_, n) => id(n + 2))
+  const sent = (where: BoardTakes, n: number) =>
+    where.piece(piece(1, 0, { take: id(n), audio: '', closed: true }))
+  const shown = (where: BoardTakes) =>
+    JSON.stringify(
+      well.map((take) => {
+        const view = where.view(take)
+        return view === null ? null : { ...view, rev: 0 }
+      }),
+    )
+
+  for (let n = 1; n <= takes_kept_max + 1; n += 1) expect(sent(takes, n)).toBe('kept')
+
+  expect(takes.view(id(1))).toBeNull()
+  const before = shown(takes)
+  expect(sent(takes, 1)).toBe('gone')
+  expect(sent(takes, 1)).toBe('gone')
+  expect(shown(takes)).toBe(before)
+
+  const restarted = open()
+  expect(sent(restarted, 1)).toBe('gone')
+  expect(shown(restarted)).toBe(before)
+
+  for (let n = 10; n <= takes_kept_max * 30; n += 1) expect(sent(restarted, n)).toBe('kept')
+  expect(restarted.view(id(takes_kept_max * 30))).not.toBeNull()
+})
