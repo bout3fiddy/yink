@@ -137,6 +137,42 @@ export function slot_set(slot: Slot, change: Partial<SlotView>): void {
 
 const settled_max = 32
 const settled_key = (session: string, chat: string) => `tldraw-sync.settled.${session}.${chat}`
+const displaced_max = 32
+const displaced_key = (session: string, chat: string) => `tldraw-sync.displaced.${session}.${chat}`
+
+function displaced_list(session: string, chat: string): Send[] {
+  try {
+    const raw = stores.local.getItem(displaced_key(session, chat))
+    if (raw === null) return []
+
+    const list: unknown = JSON.parse(raw)
+    return Array.isArray(list)
+      ? list.filter(
+          (send): send is Send =>
+            send !== null &&
+            typeof send === 'object' &&
+            send_valid(send as Partial<Send>),
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+function displaced_save(
+  session: string,
+  chat: string,
+  list: readonly Send[],
+  strict: boolean,
+): void {
+  const key = displaced_key(session, chat)
+  try {
+    if (list.length === 0) stores.local.removeItem(key)
+    else stores.local.setItem(key, JSON.stringify(list))
+  } catch (error) {
+    if (strict) throw error
+  }
+}
 
 function draft_waiting(session: string, chat: string | undefined): Send | null {
   const key = chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
@@ -180,19 +216,54 @@ export function slot_store(slot: Slot, draft: Draft): void {
   const chat = slot.chat ?? ''
   const pending = draft.pending
   const waiting = draft_waiting(slot.session, slot.chat)
-  const stale = pending !== null && settled_ids(slot.session, chat).includes(pending.request_id)
-  const keeping = waiting !== null && waiting.request_id !== pending?.request_id
+  const settled = settled_ids(slot.session, chat)
+  const stale = pending !== null && settled.includes(pending.request_id)
+  const fresh =
+    pending !== null &&
+    !stale &&
+    waiting !== null &&
+    waiting.request_id !== pending.request_id &&
+    !settled.includes(waiting.request_id)
+  const keeping =
+    waiting !== null && waiting.request_id !== pending?.request_id && (pending === null || stale)
+  const clearing = pending === null ? (slot.view.draft.pending?.request_id ?? null) : null
+  const own = clearing !== null && clearing !== waiting?.request_id ? clearing : null
   const settling =
     keeping &&
     !stale &&
     pending === null &&
     slot.view.draft.pending?.request_id === waiting?.request_id
-  const kept = stale || keeping ? { ...draft, pending: settling ? null : waiting } : draft
+  let displaced = displaced_list(slot.session, chat)
+
+  if (fresh && pending !== null && waiting !== null) {
+    displaced = displaced.filter(
+      (send) => send.request_id !== pending.request_id && send.request_id !== waiting.request_id,
+    )
+    if (displaced.length >= displaced_max) throw Error('too many waiting requests')
+    displaced.push(waiting)
+    displaced_save(slot.session, chat, displaced, true)
+  }
+
+  let kept = stale || keeping ? { ...draft, pending: settling ? null : waiting } : draft
+
+  if (own !== null) {
+    settled_keep(slot.session, chat, own)
+    displaced = displaced.filter((send) => send.request_id !== own)
+  }
+
+  if (settling && waiting !== null) {
+    displaced = displaced.filter((send) => send.request_id !== waiting.request_id)
+    let restored = displaced.pop()
+    while (restored !== undefined && settled.includes(restored.request_id))
+      restored = displaced.pop()
+    kept = { ...kept, pending: restored ?? null }
+  }
 
   if (slot.chat === undefined) draft_save(slot.session, stores, kept)
   else draft_chat_save(slot.session, stores, { ...kept, chat: slot.chat })
 
   if (settling && waiting !== null) settled_keep(slot.session, chat, waiting.request_id)
+  if (own !== null || settling) displaced_save(slot.session, chat, displaced, false)
 }
 
 // Lenient: a change is kept for this visit even when the device cannot save it. What else it

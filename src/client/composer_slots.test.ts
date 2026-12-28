@@ -419,3 +419,28 @@ test('a board migration keeps a chat request another tab has on its way', async 
   expect(stored(moss.id)?.pending).toEqual(pending)
   expect(stored()?.text).toBe('older board words')
 })
+
+test('a fresh request from a stale tab is saved as itself', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const sender = await load('fresh-sender')
+  const other = await load('fresh-other')
+  const sender_slot = sender.slot_get(session, moss.id)
+  const other_slot = other.slot_get(session, moss.id)
+
+  const waiting = send_prepare('Sent by the other tab')
+  sender.slot_store(sender_slot, { ...draft_empty, pending: waiting, chat: moss.id })
+  sender.slot_set(sender_slot, { draft: { ...draft_empty, pending: waiting, chat: moss.id } })
+
+  const fresh = send_prepare('Sent from this tab')
+  other.slot_store(other_slot, { ...draft_empty, pending: fresh, chat: moss.id })
+  other.slot_set(other_slot, { draft: { ...draft_empty, pending: fresh, chat: moss.id } })
+  expect((await load('fresh-reloaded')).slot_get(session, moss.id).view.draft.pending).toEqual(
+    fresh,
+  )
+
+  other.slot_keep(other_slot, { ...draft_empty, chat: moss.id }, {}, false)
+  expect((await load('fresh-settled')).slot_get(session, moss.id).view.draft.pending).toEqual(
+    waiting,
+  )
+})
