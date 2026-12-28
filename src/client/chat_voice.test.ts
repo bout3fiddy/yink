@@ -409,3 +409,54 @@ console.log(JSON.stringify({ recording, closing, kept, released })); process.exi
     recording: true, closing: true, kept: true, released: false,
   })
 }, 30_000)
+
+test('a desktop pagehide keeps the recording in its chat', async () => {
+  const { doc, saved } = browser_install()
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size },
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const session = 'cccccccccccccccc'
+  const chat = 'm-1fd877e005778aba-2'
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, pause() {}, resume() {},
+    finish: async () => ({
+      session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3\x00\x00\x00\x00'),
+    }),
+    cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page() {
+    const props = { composer: { at: chat, voice: undefined, pending: null, readable: true,
+      busy: false, strip: undefined, send() {}, voice_set() {}, without() {} },
+      composer_props: { session, linked: true, online: true } }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page)) })
+    await act(async () => { voice!.press() })
+    expect(voice!.phase).toBe('recording')
+    await act(async () => {
+      ;(doc as unknown as { visibilityState: string }).visibilityState = 'hidden'
+      window.dispatchEvent(new Event('pagehide'))
+      await Bun.sleep(20)
+    })
+    expect(slot_get(session, chat).view.draft.voice).toBeDefined()
+  } finally {
+    await act(async () => { root.unmount() })
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

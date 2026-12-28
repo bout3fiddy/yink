@@ -336,11 +336,12 @@ function use_leaving(
     const away = () => {
       if (document.visibilityState === 'hidden' && touch_screen()) latest.current()
     }
+    const closing = () => latest.current()
     document.addEventListener('visibilitychange', away)
-    window.addEventListener('pagehide', away)
+    window.addEventListener('pagehide', closing)
     return () => {
       document.removeEventListener('visibilitychange', away)
-      window.removeEventListener('pagehide', away)
+      window.removeEventListener('pagehide', closing)
     }
   }, [])
   // Run before passive effect cleanups close the scope so a live recording enters `closing`.
