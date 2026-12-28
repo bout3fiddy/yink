@@ -256,7 +256,6 @@ export class HostCore {
   private helping = false
   private readonly stopped = new Set<string>()
   private readonly saved_work = new Set<string>()
-  private stopped_at_turn_start: ReadonlySet<string> = new Set()
   // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
   private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
@@ -708,7 +707,6 @@ export class HostCore {
     this.after_stop.clear()
     this.stopped.clear()
     this.saved_work.clear()
-    this.stopped_at_turn_start = new Set()
     this.said.clear()
     this.spoken.clear()
     this.asks.clear()
@@ -764,19 +762,16 @@ export class HostCore {
     this.sent.delete(uuid)
     if (this.turn.phase === 'idle') {
       this.turn = { phase: 'running', requests: [] }
-      this.stopped_at_turn_start = new Set(this.stopped)
       this.after_stop.delete(id)
     }
     this.turn.requests.push(request)
 
     if (this.stopped.has(id)) {
-      if (this.stopped_at_turn_start.has(id) && this.turn.phase !== 'interrupting') {
-        for (const one of this.turn.requests) {
-          if (!this.stopped.has(one.id)) this.saved_work.add(one.id)
-        }
-      }
-
       if (this.turn.phase === 'interrupting') return []
+
+      for (const one of this.turn.requests) {
+        if (!this.stopped.has(one.id)) this.saved_work.add(one.id)
+      }
 
       this.turn.phase = 'interrupting'
       return [interrupt(this.uuid())]
