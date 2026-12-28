@@ -48,3 +48,79 @@ test('a canvas that loses height at its foot keeps its middle', () => {
   expect((middle + y2) * z).toBeCloseTo(378 / 2)
   expect(camera_y_kept(5, 400, 400, 1)).toBe(5)
 })
+
+async function pull_sheet() {
+  const win = new Window({ url: 'http://localhost/' })
+  const values: Record<string, unknown> = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, Event: win.Event,
+    IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: win.getComputedStyle,
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const rect = (y: number): DOMRect =>
+    ({ top: y, height: 432, toJSON() { return {} } }) as DOMRect
+  const board = win.document.createElement('div')
+  board.className = 'board'
+  const drawer = win.document.createElement('div')
+  drawer.className = 'drawer'
+  const host = win.document.createElement('div')
+  board.appendChild(drawer)
+  drawer.appendChild(host)
+  win.document.body.appendChild(board)
+  Object.assign(board, { getBoundingClientRect: () => rect(0) })
+  Object.assign(drawer, {
+    getBoundingClientRect: () => rect(drawer.style.top === '' ? 368 : Number(drawer.style.top)),
+    setPointerCapture() {},
+  })
+  const root = createRoot(host as unknown as Element)
+  await act(async () => {
+    root.render(
+      createElement(SheetEdge, { rest: 'half', rest_set() {}, controls: 'c', close() {} }),
+    )
+  })
+  const send = (type: string, id: number, y: number, at: number) => {
+    const event = new win.Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperties(event, {
+      pointerId: { value: id }, pointerType: { value: 'touch' }, isPrimary: { value: true },
+      button: { value: 0 }, clientX: { value: 100 }, clientY: { value: y },
+      timeStamp: { value: at },
+    })
+    drawer.dispatchEvent(event as never)
+  }
+  return { win, drawer, send, close: () => act(async () => {
+    await root.unmount()
+    for (const [key, prior] of saved.reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }) }
+}
+
+test('a body pull is released when the window loses focus', async () => {
+  const sheet = await pull_sheet()
+  try {
+    await sheet.send('pointerdown', 1, 400, 0)
+    await sheet.send('pointermove', 1, 350, 50)
+    expect(sheet.drawer.getAttribute('data-pulling')).toBe('true')
+    await act(async () => { sheet.win.dispatchEvent(new sheet.win.Event('blur')) })
+    expect(sheet.drawer.getAttribute('data-pulling')).toBeNull()
+    expect(sheet.drawer.style.top).toBe('')
+    await sheet.send('pointerdown', 2, 400, 1000)
+    await sheet.send('pointermove', 2, 300, 1050)
+    expect(sheet.drawer.style.top).toBe('268px')
+  } finally {
+    await sheet.close()
+  }
+})
+
+import { Window } from 'happy-dom'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { SheetEdge } from './chat_sheet'

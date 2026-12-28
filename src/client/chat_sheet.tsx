@@ -7,7 +7,14 @@
 // also rises after a finger drawn up anywhere on it, as a sheet on the phone itself does: the
 // messages scroll once it is up, and a finger drawn down scrolls them at once.
 
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react'
 import { assert } from '../shared/assert'
 import { pull_away, pull_fast_px_per_ms, pull_move, pull_start, type Pull } from './pull'
 
@@ -138,7 +145,11 @@ function key_after(key: string, rest: SheetRest): SheetRest | 'away' | null {
 }
 
 // A finger on the grip: the sheet follows it, and goes to a rest or away when it lifts.
-function use_grip_drag(rest: SheetRest, go: Go) {
+function use_grip_drag(
+  rest: SheetRest,
+  go: Go,
+  grip_ref: RefObject<HTMLDivElement | null>,
+) {
   const drag = useRef<Drag | null>(null)
 
   const track = (event: PointerEvent<HTMLDivElement>, end: boolean) => {
@@ -162,8 +173,16 @@ function use_grip_drag(rest: SheetRest, go: Go) {
     go(drag_end(drawer, start, event.clientY, event.timeStamp))
   }
 
+  // A finger whose lift never arrives is still gone: its press ends and the sheet settles.
+  function reset(grip: HTMLDivElement | null) {
+    if (drag.current === null || grip === null) return
+    drag.current = null
+    settle(drawer_of(grip))
+  }
+
   return {
     dragging: () => drag.current !== null,
+    reset: () => reset(grip_ref.current),
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
         if (!event.isPrimary || event.button !== 0 || drag.current) return
@@ -214,7 +233,12 @@ type BodyPress = { id: number; x: number; y: number; at_ms: number; drag: Drag |
 
 // What the body's finger reads as the sheet is used: where it rests, whether the grip has a
 // finger already, and what to do with the sheet once it is let go.
-type Sheet = { rest: () => SheetRest; grip_held: () => boolean; go: () => Go }
+type Sheet = {
+  rest: () => SheetRest
+  grip_held: () => boolean
+  grip_reset: () => void
+  go: () => Go
+}
 
 // A finger on the body of a sheet resting halfway, anywhere but where `body_owns` says: drawn
 // up first, the sheet follows it from then as it follows the grip, and the browser is kept from
@@ -264,6 +288,13 @@ class BodyFinger {
 
   cancel(event: globalThis.PointerEvent) {
     if (this.press?.id !== event.pointerId) return
+
+    this.end()
+  }
+
+  // A capture the browser takes back ends only the finger it held, not another on the sheet.
+  lost(event: globalThis.PointerEvent) {
+    if (event.buttons !== 0 || this.press?.id !== event.pointerId) return
 
     this.end()
   }
@@ -324,6 +355,7 @@ function body_listen(drawer: HTMLElement, sheet: Sheet): () => void {
     ['pointermove', (event: globalThis.PointerEvent) => finger.move(event)],
     ['pointerup', (event: globalThis.PointerEvent) => finger.up(event)],
     ['pointercancel', (event: globalThis.PointerEvent) => finger.cancel(event)],
+    ['lostpointercapture', (event: globalThis.PointerEvent) => finger.lost(event)],
     ['touchmove', (event: TouchEvent) => finger.touch_move(event), { passive: false }],
     ['click', (event: Event) => finger.click(event), { capture: true }],
   ]
@@ -332,28 +364,45 @@ function body_listen(drawer: HTMLElement, sheet: Sheet): () => void {
     drawer.addEventListener(type, listener as EventListener, options)
   }
 
+  // A page losing focus, hidden or left takes a finger's lift with it, and a capture the browser
+  // takes back: no finger is held then, and the sheet settles wherever its rest puts it.
+  const reset = () => {
+    finger.end()
+    sheet.grip_reset()
+  }
+  const lost: [EventTarget, string][] = [
+    [window, 'pagehide'],
+    [document, 'visibilitychange'],
+  ]
+  if (window.parent === window) lost.push([window, 'blur'])
+
+  for (const [target, type] of lost) target.addEventListener(type, reset)
+
   return () => {
     finger.end()
 
     for (const [type, listener, options] of heard) {
       drawer.removeEventListener(type, listener as EventListener, options)
     }
+
+    for (const [target, type] of lost) target.removeEventListener(type, reset)
   }
 }
 
 export function SheetEdge({ rest, rest_set, controls, close }: Props) {
   const grip = useRef<HTMLDivElement>(null)
   const go: Go = (after) => (after === 'away' ? close() : rest_set(after))
-  const { dragging, handlers } = use_grip_drag(rest, go)
+  const { dragging, reset, handlers } = use_grip_drag(rest, go, grip)
 
   // What the body's listener reads as the sheet is used, the listener itself staying put.
-  const now = useRef({ rest, dragging, go })
-  now.current = { rest, dragging, go }
+  const now = useRef({ rest, dragging, reset, go })
+  now.current = { rest, dragging, reset, go }
   useEffect(() => {
     assert(grip.current !== null, 'the grip is on screen')
     return body_listen(drawer_of(grip.current), {
       rest: () => now.current.rest,
       grip_held: () => now.current.dragging(),
+      grip_reset: () => now.current.reset(),
       go: () => now.current.go,
     })
   }, [])
