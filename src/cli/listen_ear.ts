@@ -70,6 +70,9 @@ const staged_prefixes = ['board-ear-', 'board-early-', 'board-take-']
 const staged_pid = /-([1-9]\d{0,7})-[A-Za-z0-9]{6}$/
 // Folders named before that say nothing of who staged them; sound is heard within the hour.
 const staged_young_ms = 60 * 60_000
+const staged_wall_base_ms = Date.now() - performance.now()
+const staged_wall_ms = () =>
+  Math.min(Date.now(), Math.floor(staged_wall_base_ms + performance.now()))
 
 // Whether a recording in the folder is still being heard: by the process its name holds, or,
 // of a folder named before it held one, for as long as a recording could still take to be heard.
@@ -79,7 +82,7 @@ function staged_held(directory: string, name: string): boolean {
 
   const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
   // Taken away already, or left by a listener from before the name held its process's number.
-  return stat !== undefined && Date.now() - stat.mtimeMs < staged_young_ms
+  return stat !== undefined && staged_wall_ms() - stat.mtimeMs < staged_young_ms
 }
 
 // Another user of this computer owns their folders as much as this one owns these: a real

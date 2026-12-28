@@ -29,7 +29,7 @@ export async function listen_retry(
   wait = sleep,
   random = Math.random,
   daemon_gone_ms = daemon_gone_ms_default,
-  now_ms = Date.now,
+  now_ms = () => performance.now(),
 ) {
   assert(daemon_gone_ms > 0, 'daemon grace window is positive')
   let backoff_ms = backoff_ms_initial

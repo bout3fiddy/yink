@@ -330,9 +330,9 @@ const take_hearing = (take: BundleTake) =>
 
 // The take once its words are heard, or as it stands after `heard_wait_ms`.
 async function fetch_take_heard(port: number, binding: Binding, id: string) {
-  const until = Date.now() + heard_wait_ms
+  const until = performance.now() + heard_wait_ms
   let take = await fetch_take(port, binding, id)
-  while (take !== null && take_hearing(take) && Date.now() < until) {
+  while (take !== null && take_hearing(take) && performance.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, heard_look_ms))
     take = (await fetch_take(port, binding, id)) ?? take
   }
