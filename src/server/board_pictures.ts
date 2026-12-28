@@ -17,6 +17,7 @@ import {
   type Picture,
 } from '../shared/board_picture'
 import { StorageError, type Disk } from './storage'
+import { time_real, type Time } from '../shared/time'
 
 const png_signature = 0x89504e470d0a1a0an
 const picture_unused_ms_max = 24 * 60 * 60 * 1000
@@ -110,14 +111,15 @@ function dates_of(disk: Disk): Map<string, number> {
 export class BoardPictures {
   private constructor(
     private readonly disk: Disk,
+    private readonly time: Time,
     private readonly known: Map<string, Picture>,
-    private readonly modified: Map<string, number>,
+    private readonly deadlines: Map<string, number>,
   ) {}
 
   // Every saved picture is read and checked against its name before the board opens.
-  static open(disk: Disk): BoardPictures {
+  static open(disk: Disk, time: Time = time_real): BoardPictures {
     const known = new Map<string, Picture>()
-    const modified = new Map<string, number>()
+    const deadlines = new Map<string, number>()
 
     for (const hash of disk.picture_hashes().sort()) {
       assert(picture_hash_pattern.test(hash), 'a disk lists pictures by their names')
@@ -128,7 +130,14 @@ export class BoardPictures {
 
       known.set(hash, { hash, ...size, bytes: bytes.byteLength })
       const dated = disk.picture_modified_ms?.(hash) ?? 0
-      modified.set(hash, dated > 0 ? dated : dates_of(disk).get(hash) ?? 0)
+      const at = dated > 0 ? dated : dates_of(disk).get(hash) ?? 0
+      if (at > 0) {
+        const left_ms = picture_unused_ms_max - Math.max(0, time.now_ms() - at)
+        const given_ms = left_ms > 0
+          ? left_ms
+          : Math.max(0, picture_unused_ms_max - time.elapsed_ms())
+        deadlines.set(hash, time.elapsed_ms() + given_ms)
+      }
     }
 
     if (known.size > pictures_count_max || bytes_of(known) > pictures_bytes_max) {
@@ -137,7 +146,7 @@ export class BoardPictures {
 
     assert(known.size <= pictures_count_max, 'pictures are bounded in number')
     assert(bytes_of(known) <= pictures_bytes_max, 'pictures are bounded in size')
-    return new BoardPictures(disk, known, modified)
+    return new BoardPictures(disk, time, known, deadlines)
   }
 
   // A repeated picture can be taken even at capacity.
@@ -165,7 +174,9 @@ export class BoardPictures {
     this.disk.picture_write(hash, bytes, modified_ms)
     dates_of(this.disk).set(hash, modified_ms)
     this.known.set(hash, picture)
-    this.modified.set(hash, modified_ms)
+    if (modified_ms > 0) {
+      this.deadlines.set(hash, this.time.elapsed_ms() + picture_unused_ms_max)
+    }
     assert(this.known.size <= pictures_count_max, 'pictures are bounded in number')
     assert(bytes_of(this.known) <= pictures_bytes_max, 'pictures are bounded in size')
     return picture
@@ -202,7 +213,7 @@ export class BoardPictures {
       this.disk.picture_remove(hash)
       dates_of(this.disk).delete(hash)
       this.known.delete(hash)
-      this.modified.delete(hash)
+      this.deadlines.delete(hash)
     }
 
     assert(this.known.size <= before, 'keeping never adds a picture')
@@ -210,14 +221,14 @@ export class BoardPictures {
     return before - this.known.size
   }
 
-  unexpired(now_ms: number): Set<string> {
-    assert(Number.isSafeInteger(now_ms), 'a picture age is measured at a time')
+  unexpired(): Set<string> {
     const recent = new Set<string>()
+    const now_elapsed_ms = this.time.elapsed_ms()
 
     for (const hash of this.known.keys()) {
-      const at = this.modified.get(hash) ?? 0
-      assert(Number.isFinite(at), 'a kept picture has a date')
-      if (at > 0 && (now_ms < at || now_ms - at < picture_unused_ms_max)) recent.add(hash)
+      const deadline = this.deadlines.get(hash) ?? 0
+      assert(Number.isFinite(deadline), 'a kept picture has a deadline')
+      if (deadline > 0 && now_elapsed_ms < deadline) recent.add(hash)
     }
 
     assert(recent.size <= this.known.size, 'recent pictures are known')

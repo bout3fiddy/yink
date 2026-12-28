@@ -277,11 +277,10 @@ export class Board {
       // A picture stays while a shape shows it, or a retained revision could put one back.
       // The rest go as the board opens: first their records, saved, and only then their files.
       // So does a video's record, while a shape shows the video; its file goes with the sweep.
-      const pictures = BoardPictures.open(environment.disk)
+      const pictures = BoardPictures.open(environment.disk, environment.time)
       const states = saved.documents.map((document) => document.state)
       const named = pictures_named([...states, ...journal_records(journal)])
-      const now_ms = environment.time.now_ms()
-      const stayed = new Set([...named, ...pictures.unexpired(now_ms)])
+      const stayed = new Set([...named, ...pictures.unexpired()])
       const shown = videos_shown_named([...states, ...journal_records(journal)])
       const videos = new BoardVideos(environment.disk, environment.time, () => shown)
       const kept = {
@@ -417,7 +416,7 @@ export class Board {
     assert(!this.closed, 'only an open board lets pictures go')
     const documents = this.document_records()
     const records = [...documents, ...this.native.records_retained()]
-    const recent = this.pictures.unexpired(this.environment.time.now_ms())
+    const recent = this.pictures.unexpired()
     const named = new Set([...pictures_named(records), ...recent])
     const shown = videos_shown_named(records)
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }

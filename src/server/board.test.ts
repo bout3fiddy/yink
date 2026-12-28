@@ -256,3 +256,29 @@ test('a page is let go on its own silence, not on a wall-clock step', async () =
     restore()
   }
 })
+test('an unshown picture keeps its day across a wall clock step', () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A wall step')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const session = made.session.id
+  const board = () => {
+    const found = registry.board(session)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    return found.board
+  }
+  const fresh = board().picture_put(picture(4), null)
+  if (typeof fresh === 'string') throw new Error(fresh)
+  time.wall_step(24 * 60 * 60 * 1000 + 1)
+  registry.close()
+  registry = BoardRegistry.open(env)
+  registries.push(registry)
+  expect(board().picture_kept(fresh.hash)).toBe(true)
+  time.advance(24 * 60 * 60 * 1000 + 1)
+  registry.close()
+  registry = BoardRegistry.open(env)
+  registries.push(registry)
+  expect(board().picture_kept(fresh.hash)).toBe(false)
+})
