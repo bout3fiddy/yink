@@ -93,3 +93,42 @@ test('a board or project cannot be given a name holding half a sign', async () =
     registry.destroy()
   }
 })
+
+test('a saved board name loses half a sign when the registry reads it', async () => {
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { envelope_decode, envelope_encode } = await import('../server/storage')
+  const { board_label, board_unnamed } = await import('./board_session')
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  const made = registry.create('Ledger')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const only = registry.create('Plan')
+  if (only.kind !== 'created') throw new Error(only.kind)
+  const id = made.session.id
+  const only_id = only.session.id
+  registry.close()
+
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw new Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  const edit = (one: string, name: string) => {
+    json.sessions.find((session: { id: string }) => session.id === one).name = name
+  }
+  edit(id, 'Ledger\ud800')
+  edit(only_id, '\ud800')
+  const payload = new TextEncoder().encode(JSON.stringify(json))
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
+
+  const reopened = BoardRegistry.open(env)
+  try {
+    expect(reopened.find(id)?.name).toBe('Ledger')
+    expect(board_label(reopened.find(id)!)).toBe('Ledger')
+    expect(reopened.find(only_id)?.name).toBeNull()
+    expect(board_label(reopened.find(only_id)!)).toBe(board_unnamed)
+    expect(reopened.list().some((one) => /\p{Cs}/u.test(one.name ?? ''))).toBe(false)
+  } finally {
+    reopened.destroy()
+  }
+})

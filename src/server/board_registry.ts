@@ -2045,7 +2045,11 @@ function project_read(
   const kept = old ? json.kept : null
   const placed = nested && 'parent' in json
   const keys = (old ? 5 : 4) + (placed ? 1 : 0)
-  const cleaned = board_name_saved(name, board_name_length_max)
+  const saved = board_name_saved(name, board_name_length_max)
+  const cleaned =
+    saved === null
+      ? null
+      : (board_name_clean(saved.replace(/\p{Cs}/gu, ''), board_name_length_max) ?? '')
   const name_kept = cleaned === '' ? board_unnamed : cleaned
   const valid =
     typeof id === 'string' &&
@@ -2224,7 +2228,11 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
 function session_read(value: unknown): BoardSession {
   const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
   const { id, name, named_by, created_at_ms } = json
-  const cleaned = board_name_saved(name, board_name_length_max)
+  const saved = board_name_saved(name, board_name_length_max)
+  const cleaned =
+    saved === null
+      ? null
+      : (board_name_clean(saved.replace(/\p{Cs}/gu, ''), board_name_length_max) ?? '')
   const name_kept = cleaned === null || cleaned === '' ? null : cleaned
   const name_valid =
     name === null

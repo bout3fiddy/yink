@@ -123,5 +123,6 @@ export const board_unnamed = 'Scratch pad'
 // How a board is labelled when nobody has named it yet.
 export function board_label(session: BoardSession): string {
   assert(board_id_pattern.test(session.id), 'a board id is well formed')
-  return session.name ?? board_unnamed
+  const name = session.name === null ? '' : session.name.replace(/\p{Cs}/gu, '')
+  return name.length > 0 ? name : board_unnamed
 }
