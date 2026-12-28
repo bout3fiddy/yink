@@ -297,3 +297,68 @@ test('a video that arrives takes the place of shapes, and waits while the field 
   expect(draft_filmed({ ...draft_empty, pending }, video)).toBeNull()
   expect(draft_filmed({ ...draft_empty, pending, aside: true }, video)).toMatchObject({ video })
 })
+
+// With the device full, a save gives up pictures parked with nothing waiting. A picture kept
+// beside a request another chat has already made is not parked: that chat keeps it whole.
+test('a full device gives up a parked picture, never one beside a waiting request', () => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ' +
+    'AAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='
+  const other = draft_key('1111111111111111')
+  const chat = 'm-0123456789abcdef-2'
+  const here = 'm-0123456789abcdef-1'
+  const parked = {
+    text: 'Parked words',
+    include_sketch: false,
+    crop: { png: 'p'.repeat(1800) },
+    pending: null,
+  }
+  const waiting = {
+    ...draft_empty,
+    chat,
+    text: 'Written while it waits',
+    crop: { session, png, width: 1, height: 1 },
+    pending: send_prepare('On its way, beside this picture'),
+    aside: true as const,
+  }
+  const draft = { ...draft_empty, chat: here, text: 'w'.repeat(1500) }
+  const size = (key: string, value: unknown) => key.length + JSON.stringify(value).length
+
+  // One save stays over the room by less than a parked picture frees, so the third save
+  // must give up a picture to fit, and the one beside a waiting request is not one of them.
+  const quota =
+    size(other, parked) +
+    size(`${draft_key(session)}.to.${chat}`, waiting) +
+    size(`${draft_key(session)}.to.${here}`, draft) -
+    600
+  const small = storage_small(quota)
+  const limited: DraftStores = { local: small, tab: stores.tab }
+  small.setItem(other, JSON.stringify(parked))
+  draft_chat_save(session, limited, waiting)
+  draft_chat_save(session, limited, draft)
+
+  expect(draft_chat_load(session, limited, chat)).toEqual(waiting)
+  expect(draft_chat_load(session, limited, here)).toEqual(draft)
+  expect(JSON.parse(small.getItem(other)!)).toEqual({
+    text: 'Parked words',
+    include_sketch: false,
+    pending: null,
+  })
+})
+
+// A picture whose bytes this device will not open still belongs to the draft that holds it,
+// with its words and its request: the draft is read back as it was saved, not shut for it.
+test('a picture this device will not open is still read back with its draft', () => {
+  const chat = 'm-0123456789abcdef-2'
+  const draft = {
+    ...draft_empty,
+    chat,
+    text: 'And its words',
+    crop: { session, png: 'AA', width: 1, height: 1 },
+    pending: send_prepare('With its request'),
+    aside: true as const,
+  }
+  draft_chat_save(session, stores, draft)
+  expect(() => draft_chat_load(session, stores, chat)).not.toThrow()
+  expect(draft_chat_load(session, stores, chat)).toEqual(draft)
+})

@@ -12,7 +12,7 @@ import { member_label_valid, member_valid } from '../shared/board_member'
 import { thinkers_checked, type Effort, type Thinkers } from '../shared/agent_models'
 import {
   crop_base64_max,
-  crop_draft_valid,
+  crop_dimensions_valid,
   crop_ref_valid,
   pictures_base64_max,
   pictures_count_max,
@@ -39,7 +39,7 @@ import {
   chat_item_valid,
   type ChatResponse,
 } from '../shared/board_chat'
-import { board_query } from '../shared/board_session'
+import { board_id_pattern, board_query } from '../shared/board_session'
 import { chat_wait_ms, document_hash_pattern, path_status } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
 import {
@@ -180,10 +180,34 @@ export function pictures_added(held: readonly CropDraft[], next: CropDraft): Cro
   return [...held, next]
 }
 
+// A picture a device holds is read for what it must be: its board, its edges, and the room it
+// takes beside the rest of a message. Its bytes are opened where they are opened, not here:
+// when the person picks one, where the view draws one, and by the board before it stores one.
+// A draft is never dropped over a picture this device will not decode, or its words and the
+// request waiting beside that picture would go with it.
+function picture_held_valid(value: unknown, session: string): value is CropDraft {
+  const c = value as CropDraft | null
+
+  if (
+    !c ||
+    typeof c !== 'object' ||
+    Object.keys(c).length !== 4 ||
+    typeof c.session !== 'string' ||
+    c.session !== session ||
+    !board_id_pattern.test(session) ||
+    !crop_dimensions_valid(c.width, c.height) ||
+    typeof c.png !== 'string' ||
+    c.png.length > crop_base64_max
+  )
+    return false
+
+  return true
+}
+
 function pictures_valid(pictures: readonly unknown[], session: unknown): boolean {
   return (
     pictures.length <= pictures_count_max &&
-    pictures.every((picture) => crop_draft_valid(picture, session as string)) &&
+    pictures.every((picture) => picture_held_valid(picture, session as string)) &&
     pictures_length(pictures as CropDraft[]) <= pictures_base64_max
   )
 }
@@ -224,8 +248,11 @@ function draft_stored(stores: DraftStores, key: string, json: string): void {
   try {
     stores.local.setItem(key, json)
   } catch (error) {
-    if (!stores.local.key || !drafts_lighten(stores.local as Storage, key)) throw error
+    if (!stores.local.key) throw error
 
+    // Reclaiming what other drafts can give up takes one bounded attempt, and the write is
+    // tried once more after it: a device that refused a write once may have room again.
+    drafts_lighten(stores.local as Storage, key)
     stores.local.setItem(key, json)
   }
 }
@@ -323,9 +350,9 @@ export function drafts_lighten(
     try {
       const draft = JSON.parse(storage.getItem(key) ?? 'null') as Partial<Draft> | null
 
-      const heavy = draft !== null && typeof draft === 'object' && draft.crop
-
-      if (!heavy) continue
+      // A request already made is never touched, nor the picture written beside it.
+      if (draft === null || typeof draft !== 'object' || draft.pending != null) continue
+      if (!draft.crop) continue
 
       const light = { ...draft, crop: undefined, crops: undefined }
       storage.setItem(key, JSON.stringify(light))
@@ -476,8 +503,7 @@ export function send_valid(value: Partial<Send>): value is Send {
     (value.viewing_page === undefined ||
       (value.viewing_board !== undefined && request_page_valid(value.viewing_page))) &&
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
-    (value.crop === undefined ||
-      (!sketch && crop_draft_valid(value.crop, value.crop?.session))) &&
+    (value.crop === undefined || (!sketch && picture_held_valid(value.crop, value.crop.session))) &&
     (value.crops === undefined ||
       (!value.selection &&
         value.crop !== undefined &&
