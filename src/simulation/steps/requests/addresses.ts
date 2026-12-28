@@ -4,6 +4,7 @@
 import { assert } from '../../../shared/assert'
 
 const settings = 'requests/settings.ts'
+const gifs = 'requests/gifs.ts'
 const signals = 'requests/signals.ts'
 const files = 'requests/files.ts'
 const talk = 'requests/talk.ts'
@@ -38,6 +39,9 @@ export const addresses_asked: Readonly<Record<string, string>> = {
   '/api/features': signals,
   '/api/feeds/': 'requests/feeds.ts',
   '/api/follow': signals,
+  '/api/gifs': gifs,
+  '/api/gifs/file': gifs,
+  '/api/gifs/key': gifs,
   '/api/held': 'screens/life.ts',
   '/api/latest': read,
   '/api/page-shots': files,

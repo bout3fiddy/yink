@@ -4,6 +4,8 @@
 export const of_the_program = [
   // The newest release is asked for anew, and how an update ended is said for a while only.
   /^\/api\/update (from|latest|state|words)$/,
+  // What Giphy finds is Giphy's to say, and is asked for anew when it was not asked lately.
+  /^\/api\/gifs found\b/,
   // A workflow that is due runs by itself meanwhile. steps/requests looks at what is kept of it.
   /^\/api\/workflows (version|cursor|runs\b.*|workflows \S+ schedule due_ms)$/,
   // One without an agent is given the default as the workflows open (`thinking_fill` in

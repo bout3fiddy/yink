@@ -12,6 +12,7 @@ import { every_field_steps } from './every_field'
 import { feed_steps, feeds_check } from './feeds'
 import { film_steps, films_check } from './films'
 import { file_steps, pictures_check } from './files'
+import { gif_steps, giphy_install } from './gifs'
 import { given_up_steps } from './given_up'
 import { heard_check } from './heard'
 import { heavy_steps } from './heavy'
@@ -54,6 +55,7 @@ export const requests_kit: Kit = {
     makers_begin(world)
     things_begin(world)
     pages_opened(world)
+    giphy_install(world)
   },
   steps: [
     ...todo_steps, ...workflow_steps, ...settings_steps, ...signal_steps, ...file_steps,
@@ -62,7 +64,7 @@ export const requests_kit: Kit = {
     ...other_way_steps, ...many_steps, ...again_steps(() => calm_steps),
     ...room_steps, ...heavy_steps, ...claim_steps, ...given_up_steps,
     ...names_server_steps, ...limit_steps, ...every_field_steps, ...shape_field_steps,
-    ...between_steps, ...cut_short_steps,
+    ...between_steps, ...cut_short_steps, ...gif_steps,
   ],
   checks: [
     async (world, prng) => {

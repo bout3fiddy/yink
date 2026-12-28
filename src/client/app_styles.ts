@@ -6,6 +6,7 @@
 
 import './place_go.css'
 import './chat_media.css'
+import './gif_search.css'
 import './canvas_video.css'
 import './scripts_layer.css'
 import './chat_message.css'

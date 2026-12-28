@@ -219,6 +219,61 @@ button.media__tile:active {
   background: var(--dark);
 }
 
+/* A GIF opened: it plays, and the moments its agent was given lie under it in one row, which
+   scrolls where they do not fit. */
+.viewer__gif {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  justify-content: center;
+}
+
+.viewer__gif > img {
+  flex: 0 1 auto;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.viewer__frames {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scrollbar-width: none;
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer__frames::-webkit-scrollbar {
+  display: none;
+}
+
+.viewer__frames li {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  justify-items: center;
+  color: color-mix(in srgb, var(--white) 70%, transparent);
+}
+
+.viewer__frames li > img {
+  width: auto;
+  max-width: none;
+  height: 56px;
+  border-radius: var(--corner-s);
+}
+
 /* Over a picture the cross is cream, on a stone of its own that a dark picture or a light one
    leaves in sight. */
 .viewer__close {

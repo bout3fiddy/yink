@@ -11,7 +11,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { feature_switch } from '../cli/features_kept'
+import { giphy_key_keep } from '../cli/giphy_key'
 import { board_default_id } from '../shared/board_session'
+import { gif_made } from '../shared/gif_fixture'
 import { guest_header, guest_ttl_ms } from '../shared/multiplayer'
 import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
@@ -37,7 +39,7 @@ const machine_key = '07'.repeat(32)
 const take = '11111111-2222-3333-4444-555555555555'
 const checks_max = 24
 const entry_page = new TextEncoder().encode('<!doctype html><html><title>B</title></html>')
-const kept_env = ['XDG_CONFIG_HOME'] as const
+const kept_env = ['XDG_CONFIG_HOME', 'YINK_GIPHY_PORT'] as const
 const env_before = kept_env.map((name) => [name, process.env[name]] as const)
 
 type World = Awaited<ReturnType<typeof world>>
@@ -52,6 +54,16 @@ type Kind = {
   // What another person does right after the device is forgotten, which wakes a held read.
   readonly wake?: (at: World) => unknown
 }
+
+// Giphy, on this computer: it takes any key, finds nothing, and has one GIF.
+const giphy = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
+  fetch: (request) => new URL(request.url).pathname.startsWith('/media/')
+    ? new Response(new Uint8Array(gif_made(2, 2, [{ ms: 100, fill: 1 }])))
+    : Response.json({ data: [] }),
+})
+const giphy_key = 'giphy0123456789abcdef'
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -238,6 +250,8 @@ async function world() {
   settings_serve(home, () => later().then(later).then(() => true))
   const guests = guests_reset(new Guests())
   feature_switch(home, 'multiplayer', true)
+  feature_switch(home, 'gifs', true)
+  process.env.YINK_GIPHY_PORT = String(giphy.port)
   const devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
   const store = HomeFile.open(path.join(root, 'data'), { home })
@@ -353,6 +367,14 @@ const kinds: Record<string, Kind> = {
   'keeping voice messages': {
     path: '/api/settings/voice-keep', body: () => ({ keep: false }),
   },
+  'a key for GIFs': { path: '/api/gifs/key', body: () => ({ key: giphy_key }) },
+  'GIFs looked for': {
+    path: '/api/gifs',
+    before: () => giphy_key_keep(giphy_key),
+    // Words asked before are answered without Giphy.
+    query: () => `q=${Bun.randomUUIDv7()}`,
+  },
+  'a GIF taken': { path: '/api/gifs/file', query: () => 'id=cat1' },
   'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },
   'words to a board': {
     path: '/api/board/prompt', query: session, body: () => ({ text: 'Be brief.' }),
@@ -444,7 +466,10 @@ afterEach(() => {
     else process.env[name] = value
   }
 })
-afterAll(() => fs.rmSync(directory, { recursive: true }))
+afterAll(() => {
+  giphy.stop(true)
+  fs.rmSync(directory, { recursive: true })
+})
 
 for (const [name, kind] of Object.entries(kinds)) {
   test(`access ends midway: ${name}`, async () => {

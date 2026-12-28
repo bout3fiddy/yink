@@ -609,3 +609,13 @@ function scroller_of(node: HTMLElement): HTMLElement | null {
 
   return null
 }
+
+// A GIF playing, or its first frame for someone who asks that nothing move.
+export function GifMoving({ url, still }: { url: string; still: string }) {
+  return (
+    <picture className="gif-moving">
+      <source media="(prefers-reduced-motion: reduce)" srcSet={still} />
+      <img src={url} alt="" draggable={false} />
+    </picture>
+  )
+}

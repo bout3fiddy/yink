@@ -51,6 +51,18 @@ export const features = {
     commands: [],
     places: [],
   },
+  // A GIF in a message (client/gif_held.ts): it plays in the chat, and its agent is given its
+  // frames in order as one picture. Find a GIF searches Giphy through this computer, with the
+  // person's own key (server/http_gifs.ts). Off, a GIF is a still picture, as it always was.
+  gifs: {
+    on: true,
+    asked: '2026-12-28',
+    decide_by: '2027-01-28',
+    needs: null,
+    routes: ['/api/gifs'],
+    commands: [],
+    places: [],
+  },
   // Update, on a page older than its computer's Yink that the person is using
   // (client/newer_page.tsx). Off, such a page changes only when it is come back to or reopened.
   page_update: {

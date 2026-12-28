@@ -507,6 +507,12 @@
       "draws": ["Gauge"]
     },
     {
+      "name": "GifSearch",
+      "paper": "Ca7V",
+      "file": "gif_search.tsx",
+      "draws": ["GifSearch"]
+    },
+    {
       "name": "GuestAsk",
       "paper": "Cb22",
       "file": "multiplayer_owner.tsx",

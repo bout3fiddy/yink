@@ -789,6 +789,11 @@ mutate Pending RefuseOwner Owned
 mutate Pending ResumeWithoutClock Clocked
 mutate Pending RefuseLegacy Clocked
 
+check Gifs Gifs pass
+mutate Gifs StaleShows Forward
+mutate Gifs LateHolds Asked
+mutate Gifs TwoTaken Once
+
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
 mutate Room SweepBeforeWait ShownKept

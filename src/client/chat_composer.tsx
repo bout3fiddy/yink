@@ -25,6 +25,7 @@ import { ChatAttachment, use_attachment, type Attachment } from './chat_attachme
 import { use_voice, VoiceButton, VoicePill, VoiceTake, type Voice } from './chat_voice'
 import { ChatScopeHost, TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
+import { gif_held, gif_length } from './gif_held'
 import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
 import { Waiting } from './chat_mine'
@@ -39,7 +40,7 @@ import { use_auto_chat, use_auto_send, use_chat_scope } from './use_auto_send'
 import type { ChatScope } from './chat_scope'
 import { use_scroll_ends } from './scroll_ends'
 import { Button } from './button'
-import { Fold, Grow, Presence } from './motion'
+import { GifMoving, Fold, Grow, Presence } from './motion'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -345,16 +346,19 @@ type PictureRowProps = Pick<ChatProps, 'composer'> & {
 }
 
 function PictureRow({ composer, crop, index, count }: PictureRowProps) {
-  const size = `${crop.width} × ${crop.height}`
-  const label = count > 1 ? `Picture ${index + 1} of ${count}, ${size}` : `Picture, ${size}`
+  const gif = gif_held(crop)
+  const size = gif ? gif_length(gif.seconds) : `${crop.width} × ${crop.height}`
+  const what = gif ? 'GIF' : 'Picture'
+  const label = count > 1 ? `${what} ${index + 1} of ${count}, ${size}` : `${what}, ${size}`
+  const png = `data:image/png;base64,${(gif?.still ?? crop).png}`
   return (
     <div className="chat__take chat__take--picture" role="group" aria-label={label}>
-      <img src={`data:image/png;base64,${crop.png}`} alt="" />
+      {gif ? <GifMoving url={gif.url} still={png} /> : <img src={png} alt="" />}
       <span className="chat__take-label">{label}</span>
       <Button
         kind="close"
         className="chat__take-remove"
-        aria-label="Remove picture"
+        aria-label={gif ? 'Remove GIF' : 'Remove picture'}
         disabled={composer.busy}
         onClick={() => composer.without(() => composer.picture_remove(index))}
       />

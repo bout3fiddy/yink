@@ -57,10 +57,11 @@ const date_off_ms_max = 60_000
 // one that was asked did not make it in time.
 // The programs that hear whether a sentence is over are not there in a run, which it says. How a
 // device's meetings went is kept only when the device itself says it, on its own line. Nobody can
-// say which release is the newest while the internet does not answer.
+// say which release is the newest while the internet does not answer, or what Giphy would.
 const errors_meant = [
   [503, 'POST /api/direct'], [503, 'GET /api/drawing.png'], [503, 'POST /api/autosend'],
   [503, 'POST /api/telemetry'], [503, 'POST /api/whiteboard/render'], [503, 'POST /api/update'],
+  [502, 'GET /api/gifs'], [502, 'GET /api/gifs/file'], [502, 'POST /api/gifs/key'],
 ] as const
 // What people wrote is refused with these, in words meant for them.
 const for_people = /"code":"(invalid_name|key_in_clear|text_not_plain|unknown_model)"/

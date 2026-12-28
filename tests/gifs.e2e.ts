@@ -1,0 +1,163 @@
+// A GIF in a message: chosen on the iPad it plays above the words and in the thread, and the
+// agent is given its frames in order as one picture. Found on Giphy, it goes the same way.
+// It is on by default. Switched off, a GIF is a still picture and nothing offers to find one.
+
+import { expect, test, type Page } from './journey'
+import fs from 'node:fs'
+import path from 'node:path'
+import { png_decode } from '../src/server/png_scale'
+import { gif_made } from '../src/shared/gif_fixture'
+import { board_pad, chat_open, field, mine, selection_button, send_button } from './whiteboard_board'
+
+// No trace: a private host binding never belongs in a browser recording.
+test.use({ trace: 'off' })
+
+const [red, green, blue] = [1, 2, 3]
+const moving = Buffer.from(
+  gif_made(120, 80, [red, green, blue].map((fill) => ({ ms: 400, fill }))),
+)
+
+async function choose(page: Page) {
+  const chooser = page.waitForEvent('filechooser')
+  await selection_button(page).click()
+  await page.getByRole('menuitem', { name: /Add a picture/ }).click()
+  await (await chooser).setFiles({ name: 'wave.gif', mimeType: 'image/gif', buffer: moving })
+}
+
+// The colours met across the middle of the picture the agent was given.
+function colours_across(png: Uint8Array) {
+  const image = png_decode(png)
+  if (!image) throw Error('Expected a PNG')
+  const met: string[] = []
+  const y = Math.round(image.height * 0.7)
+
+  for (let x = 0; x < image.width; x++) {
+    const at = 4 * (y * image.width + x)
+    const [r, g, b] = [image.rgba[at]!, image.rgba[at + 1]!, image.rgba[at + 2]!]
+    const name = r > 230 && g < 30 ? 'red' : g > 230 && r < 30 ? 'green' : b > 230 && r < 30 ? 'blue' : ''
+    if (name !== '' && met.at(-1) !== name) met.push(name)
+  }
+
+  return met
+}
+
+test('a GIF plays in the chat, and its agent is given the frames in order', async ({
+  browser,
+  browserName,
+}) => {
+  await board_pad(browser, async ({ ipad, bound, cli, file }) => {
+    // Off: a picture like any other, and nothing finds one.
+    expect(cli('feature-off', '--name', 'gifs')).toMatchObject({ code: 'feature_off' })
+    await ipad.reload()
+    await chat_open(ipad)
+    await selection_button(ipad).click()
+    await expect(ipad.getByRole('menuitem', { name: /Add a picture/ })).toBeVisible()
+    await expect(ipad.getByRole('menuitem', { name: /Find a GIF/ })).toHaveCount(0)
+    await selection_button(ipad).click()
+    await choose(ipad)
+    await expect(ipad.getByRole('group', { name: 'Picture, 120 × 80' })).toBeVisible()
+    await ipad.getByRole('button', { name: 'Remove picture' }).click()
+
+    expect(cli('feature-on', '--name', 'gifs')).toMatchObject({ code: 'feature_on' })
+    await ipad.reload()
+    await chat_open(ipad)
+    await field(ipad).fill('Move it like this')
+    await choose(ipad)
+    const row = ipad.getByRole('group', { name: 'GIF, 1.2 s' })
+    await expect(row.locator('img')).toHaveAttribute('src', /^blob:/)
+    await ipad.screenshot({ path: test.info().outputPath('held.png') })
+    await send_button(ipad).click()
+
+    const sent = mine(ipad, 'Move it like this')
+    const tile = sent.getByRole('button', { name: 'Open GIF' })
+    await expect(tile).toBeVisible()
+    // The board's own message takes the place of the one shown at once.
+    await expect(sent).toHaveAttribute('data-local', 'false')
+    await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+
+    // It is still there, and still a GIF, after a reload. A private WebKit session, as
+    // Playwright's is, keeps no file in IndexedDB: there it is opened before one.
+    if (browserName !== 'webkit') {
+      await ipad.reload()
+      await chat_open(ipad)
+      await expect(sent).toHaveAttribute('data-local', 'false')
+    }
+    await tile.click()
+    const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
+    await expect(viewer.getByRole('listitem')).toHaveText(['0.0', '0.4', '0.8'])
+    await expect(viewer.getByRole('img', { name: 'GIF, 1.2 s' })).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('opened.png') })
+    await ipad.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
+
+    await expect.poll(() => bound('poll').events.length).toBe(1)
+    const [event] = bound('poll').events
+    const out = path.join(path.dirname(file), 'gif.png')
+    expect(bound('crop', '--event', event.id, '--out', out)).toMatchObject({ status: 'success' })
+    fs.copyFileSync(out, test.info().outputPath('agent.png'))
+    expect(colours_across(fs.readFileSync(out))).toEqual(['red', 'green', 'blue'])
+  })
+})
+
+test('a GIF is found by its words and put in the message with one press', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad }) => {
+    const asked: string[] = []
+    let keyed = false
+    await ipad.route(/\/api\/gifs(?:[/?]|$)/, async (route) => {
+      const url = new URL(route.request().url())
+
+      if (url.pathname.endsWith('/key')) {
+        keyed = true
+        return route.fulfill({ json: { status: 'success', code: 'key_kept' } })
+      }
+      if (url.pathname.endsWith('/file')) {
+        return route.fulfill({ contentType: 'image/gif', body: moving })
+      }
+      if (!keyed) return route.fulfill({ status: 409, json: { code: 'no_key', message: 'No key.' } })
+
+      const words = url.searchParams.get('q') ?? ''
+      asked.push(words)
+      const heights = words === 'nothing' ? [] : [120, 200, 160, 120, 200]
+      const found = heights.map((height, index) => ({
+        id: `gif${index}`, width: 200, height, title: `${words || 'liked'} ${index}`,
+      }))
+      return route.fulfill({ json: { found } })
+    })
+    await ipad.reload()
+    await chat_open(ipad)
+    await selection_button(ipad).click()
+    await ipad.waitForTimeout(400)
+    await ipad.screenshot({ path: test.info().outputPath('menu.png') })
+    await ipad.getByRole('menuitem', { name: /Find a GIF/ }).click()
+    const sheet = ipad.getByRole('group', { name: 'Find a GIF' })
+
+    // The first time only, it asks for the key.
+    await sheet.getByLabel('Giphy key').fill('good0123456789abcdef')
+    await ipad.waitForTimeout(400)
+    await ipad.screenshot({ path: test.info().outputPath('key.png') })
+    await sheet.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet.getByRole('button', { name: 'liked 0' })).toBeVisible()
+
+    // Words are asked for once they rest, not at each letter.
+    const search = sheet.getByRole('searchbox', { name: 'Search GIFs' })
+    await search.pressSequentially('nothing', { delay: 30 })
+    await expect(sheet.getByText('Nothing found')).toBeVisible()
+    await search.fill('wave')
+    await expect(sheet.getByRole('button', { name: 'wave 4' })).toBeVisible()
+    expect(asked).toEqual(['', 'nothing', 'wave'])
+    await ipad.waitForTimeout(400)
+    await ipad.screenshot({ path: test.info().outputPath('found.png') })
+
+    await sheet.getByRole('button', { name: 'wave 1' }).click()
+    await expect(sheet).toHaveCount(0)
+    await expect(ipad.getByRole('group', { name: 'GIF, 1.2 s' })).toHaveCount(1)
+
+    // Put away, it leaves the message as it was.
+    await selection_button(ipad).click()
+    await ipad.getByRole('button', { name: 'Find a GIF' }).click()
+    await expect(sheet).toBeVisible()
+    await ipad.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    await expect(ipad.getByRole('group', { name: 'GIF, 1.2 s' })).toHaveCount(1)
+  })
+})

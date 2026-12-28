@@ -134,6 +134,7 @@ import { agent_header_claimed, bound_agent, todos_route } from './http_todos'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
 import { path_todos } from '../shared/todos'
+import { gifs_paths, gifs_route } from './http_gifs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
 import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
@@ -728,6 +729,23 @@ function settings_asker(
   return { writer: mac || paired, unheard: local || request_secure(url, relay), who }
 }
 
+// What is the person's own, on no board: their settings, and the GIFs they look for.
+function person_route(
+  request: Request,
+  url: URL,
+  server: Server<SocketData>,
+  options: ServerOptions,
+) {
+  const asker = settings_asker(request, url, server, options)
+  if (settings_paths.includes(url.pathname)) {
+    return settings_route(request, url, { ...options, ...asker })
+  }
+
+  assert(gifs_paths.includes(url.pathname), 'only settings and GIFs come here')
+  const { registry, on_fatal } = options
+  return gifs_route(request, url, { ...asker, time: registry.clock(), on_fatal })
+}
+
 // A board's own routes, and the few that name none.
 function api_route(
   request: Request,
@@ -769,9 +787,8 @@ function api_route(
     return route_multiplayer(request, url, server, options)
   }
 
-  if (settings_paths.includes(url.pathname)) {
-    const asker = settings_asker(request, url, server, options)
-    return settings_route(request, url, { ...options, ...asker })
+  if (settings_paths.includes(url.pathname) || gifs_paths.includes(url.pathname)) {
+    return person_route(request, url, server, options)
   }
 
   if (url.pathname === update_path) {

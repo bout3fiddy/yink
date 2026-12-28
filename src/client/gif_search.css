@@ -1,0 +1,184 @@
+/* Find a GIF (gif_search.tsx): the field stays while what was found scrolls under it. The sheet
+   keeps one height, so nothing jumps as answers come. On a screen keyboard, it stands on it. */
+.bottom-sheet[data-sheet='gif-search'] {
+  bottom: var(--keyboard-inset, 0px);
+  max-height: calc(100% - var(--edge) - var(--keyboard-inset, 0px));
+}
+
+/* Its heading asks for the key; over the field, which says it, it is only a name. */
+.bottom-sheet[data-sheet='gif-search']:not(:has(.gifs--key)) .bottom-sheet__title {
+  display: none;
+}
+
+.gifs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: min(480px, 56dvh);
+}
+
+.gifs--key {
+  min-height: 0;
+}
+
+.gifs__field {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: var(--lead);
+}
+
+.gifs__field svg {
+  flex: none;
+}
+
+.gifs__field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-yours);
+}
+
+/* The field is cleared as any is, by its keys: the browser's own cross is not one of ours. */
+.gifs__field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.gifs__field input::placeholder {
+  color: var(--lead);
+}
+
+:where(:root:not([data-pressed])) .gifs__field:focus-within {
+  outline: var(--stroke-firm) solid var(--green);
+  outline-offset: -2px;
+}
+
+.gifs__columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+}
+
+.gifs__column {
+  display: grid;
+  gap: 8px;
+}
+
+.gifs__tile {
+  display: block;
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  color: var(--white);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+
+.gifs__tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gifs__tile {
+    transition:
+      transform var(--quick) var(--ease),
+      opacity var(--quick) var(--ease);
+  }
+}
+
+.gifs__tile:active {
+  transform: scale(0.98);
+}
+
+/* One is on its way: the others step back, and it says so. */
+.gifs__columns[data-taking] .gifs__tile:not([aria-busy='true']) {
+  opacity: 0.4;
+}
+
+.gifs__tile > .spinner {
+  position: absolute;
+  top: calc(50% - 22px);
+  left: calc(50% - 22px);
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dark) 55%, transparent);
+}
+
+:where(:root:not([data-pressed])) .gifs__tile:focus-visible {
+  outline: var(--stroke-firm) solid var(--green);
+  outline-offset: 2px;
+}
+
+.gifs__none {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  margin: 0;
+  color: var(--lead);
+}
+
+.gifs__missed {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+}
+
+.gifs__key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gifs__key .gifs__field {
+  flex: 1;
+}
+
+.gifs__refusal {
+  margin: 0;
+  color: var(--rose);
+}
+
+.gifs__get {
+  align-self: center;
+  padding: 12px;
+  color: var(--green);
+  font: var(--text-label);
+}
+
+/* Giphy's mark, as it is given. */
+.gifs__giphy {
+  display: block;
+  width: 100px;
+  height: 21px;
+  margin: 0 auto;
+  border-radius: var(--corner-xs);
+}

@@ -25,13 +25,14 @@ const sheets = readdirSync(dir)
 
 // What a script draws or sends away carries its own colours, as a stylesheet cannot reach it:
 // an agent's own colour, picked by its name; the cast, drawn on the landing page; the picture
-// of a video the board exports; a picture cropped for an agent; and a code a camera reads,
-// black on pure white.
+// of a video the board exports; a picture cropped for an agent, or of a GIF's frames; and a code
+// a camera reads, black on pure white.
 const scripts_coloured = new Set([
   'agent_color.ts',
   'cast_art.ts',
   'canvas_video.tsx',
   'crop_render.ts',
+  'gif_held.ts',
   'qr_code.tsx',
 ])
 

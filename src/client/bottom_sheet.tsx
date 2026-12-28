@@ -29,7 +29,8 @@ const rest_ms = 50
 type Props = {
   open: boolean
 
-  // The sheet's heading, which names it, and the line under it; above it, whose it is.
+  // The sheet's heading, which names it, and the line under it, if it needs one; above it,
+  // whose it is.
   title: string
   line: ReactNode
   lead?: ReactNode
@@ -88,7 +89,7 @@ export function BottomSheet(props: Props) {
           <span className="bottom-sheet__grabber" aria-hidden="true" />
           {lead}
           <p className="bottom-sheet__title">{title}</p>
-          <p className="bottom-sheet__line">{line}</p>
+          {line !== null && <p className="bottom-sheet__line">{line}</p>}
         </div>
         <div
           className="bottom-sheet__body"

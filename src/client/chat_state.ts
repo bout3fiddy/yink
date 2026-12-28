@@ -64,6 +64,7 @@ import { takes_named } from '../shared/take'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
+import { gif_held } from './gif_held'
 import { media_forget, media_keep } from './media_kept'
 import { voice_joined, voice_strip } from './voice_kept'
 import { use_film, type Film, type FilmLanded } from './chat_film'
@@ -1175,7 +1176,9 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   slot_set(slot, { draft: sending, stored: true })
   const frame = request.video && flight.film.frame_of(request.video.sha256)
-  void flight.thumbs_kept.keep(request.request_id, pictures_of(request), frame)
+  // A GIF is remembered by its first frame, not by the picture of all of them its agent is given.
+  const looks = pictures_of(request).map((one) => gif_held(one)?.still ?? one)
+  void flight.thumbs_kept.keep(request.request_id, looks, frame)
   const film = request.video ? flight.film.film_of(request.video.sha256) : null
   void media_keep(session, request.request_id, pictures_of(request), film)
   return composer_fly(flight, request, { kind: 'field', text: current.text })

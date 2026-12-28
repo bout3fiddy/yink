@@ -11,8 +11,10 @@ import { png_header } from '../shared/chat_crop'
 import { film_length } from './chat_film'
 import type { Mine } from './chat_thread'
 import { use_dialog } from './confirm_delete'
+import { gif_length } from './gif_held'
+import { GifMoving } from './motion'
 import { icon_film } from './icons'
-import { use_media, type Shown } from './media_kept'
+import { use_media, type Shown, type ShownGif } from './media_kept'
 import { film_key, type Thumbs } from './picture_thumbs'
 import './chat_media.css'
 import { Button } from './button'
@@ -26,7 +28,7 @@ const tile_edge_min_px = 96
 // Shown together, at most four; the last says how many more there are.
 const tiles_shown_max = 4
 
-type Seen = { url: string; width: number; height: number }
+type Seen = { url: string; width: number; height: number; gif?: ShownGif }
 
 export function MediaSent({ mine, thumbs, session }: MediaProps) {
   assert(mine.cropped === true || mine.filmed === true, 'a message took pictures or a video')
@@ -66,7 +68,8 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
   const [open, open_set] = useState<number | null>(null)
   const small = mine.request_id === null ? undefined : thumbs[mine.request_id]
   const whole = kept !== null && kept !== 'gone' && kept.pictures.length === count
-  const words = count > 1 ? `${count} pictures` : 'Picture'
+  const moving = whole && count === 1 && kept.pictures[0]!.gif !== undefined
+  const words = count > 1 ? `${count} pictures` : moving ? 'GIF' : 'Picture'
   const seen: (Seen | null)[] = Array.from({ length: count }, (_, index) =>
     whole ? kept.pictures[index]! : small?.length === count ? small_seen(small[index]) : null,
   )
@@ -78,14 +81,15 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
   const box = count === 1 ? fitted(seen[0]!, width_max) : { width: width_max, height: undefined }
   const shown = seen.slice(0, tiles_shown_max) as Seen[]
   const more = count - shown.length
-  const name = (index: number) => (count > 1 ? `picture ${index + 1} of ${count}` : 'picture')
+  const name = (index: number) =>
+    count > 1 ? `picture ${index + 1} of ${count}` : moving ? 'GIF' : 'picture'
   return (
     <div className="media" role="group" aria-label={words} data-count={Math.min(count, 4)}>
       <div className="media__tiles" style={{ width: box.width, height: box.height }}>
         {shown.map((one, index) => (
           <Tile
             key={index}
-            url={one.url}
+            seen={one}
             name={name(index)}
             open={whole ? () => open_set(index) : null}
             more={index === shown.length - 1 && more > 0 ? more : 0}
@@ -102,16 +106,21 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
 }
 
 type TileProps = {
-  url: string
+  seen: Seen
   name: string
   open: (() => void) | null
   more: number
 }
 
-function Tile({ url, name, open, more }: TileProps) {
+function Tile({ seen, name, open, more }: TileProps) {
   const inner = (
     <>
-      <img src={url} alt="" draggable={false} />
+      {seen.gif ? (
+        <GifMoving url={seen.gif.url} still={seen.url} />
+      ) : (
+        <img src={seen.url} alt="" draggable={false} />
+      )}
+      {seen.gif && more === 0 && <span className="media__length">GIF</span>}
       {more > 0 && <span className="media__more">+{more}</span>}
     </>
   )
@@ -255,9 +264,30 @@ function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }
     <div className="viewer__strip" ref={strip}>
       {pictures.map((one, index) => (
         <div key={index} className="viewer__page">
-          <img src={one.url} width={one.width} height={one.height} alt="" />
+          {one.gif ? (
+            <GifPlayed gif={one.gif} width={one.width} height={one.height} />
+          ) : (
+            <img src={one.url} width={one.width} height={one.height} alt="" />
+          )}
         </div>
       ))}
+    </div>
+  )
+}
+
+// The GIF playing, and under it the moments of it its agent was given, in order.
+function GifPlayed({ gif, width, height }: { gif: ShownGif; width: number; height: number }) {
+  return (
+    <div className="viewer__gif">
+      <img src={gif.url} width={width} height={height} alt={`GIF, ${gif_length(gif.seconds)}`} />
+      <ol className="viewer__frames" aria-label="What its agent sees">
+        {gif.frames.map(({ url, at_ms }) => (
+          <li key={at_ms}>
+            <img src={url} alt="" />
+            {(at_ms / 1000).toFixed(1)}
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }
