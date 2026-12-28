@@ -65,6 +65,7 @@ import {
   initial_member, member_id_valid, member_saved, member_valid, type BoardMember,
 } from '../shared/board_member'
 import { board_id_pattern, board_name_clean, board_name_saved } from '../shared/board_session'
+import { page_name_clean } from '../shared/page_name'
 import { takes_named } from '../shared/take'
 
 // Before explicit claims, a polled event could only have reached the initial binding.
@@ -1672,11 +1673,84 @@ function counts_read(items: unknown): Counts {
   return counts
 }
 
+const saved_marks_clean = (value: string): string => {
+  const clean = request_text_clean(value).replace(/\p{Cs}/gu, '')
+  assert(!/\p{Cs}/u.test(clean), 'a saved word loses half a sign')
+  return clean
+}
+
+function event_fields_saved(cleaned: BoardEvent, event: BoardEvent): void {
+  if (event.viewing_board !== undefined && typeof event.viewing_board_name === 'string') {
+    const name = saved_name(event.viewing_board_name, 120)
+    if (name !== event.viewing_board_name) {
+      if (name === null || name === '') delete cleaned.viewing_board_name
+      else cleaned.viewing_board_name = name
+    }
+  }
+
+  for (const [parent, key] of [
+    [event.page, 'page_name'],
+    [event.viewing_page, 'viewing_page_name'],
+  ] as const) {
+    const value = event[key]
+    if (parent === undefined || typeof value !== 'string') continue
+    const name = page_name_clean(saved_marks_clean(value))
+    if (name === value) continue
+    if (name === null) delete cleaned[key]
+    else cleaned[key] = name
+  }
+
+  assert(
+    cleaned.viewing_board_name === undefined ||
+      cleaned.viewing_board_name === event.viewing_board_name ||
+      board_name_clean(cleaned.viewing_board_name, 120) === cleaned.viewing_board_name,
+    'a saved viewing name is clean',
+  )
+  assert(
+    cleaned.page_name === undefined ||
+      cleaned.page_name === event.page_name ||
+      page_name_clean(cleaned.page_name) === cleaned.page_name,
+    'a saved page name is clean',
+  )
+
+  const question = event.question
+  if (!question || typeof question !== 'object' || Array.isArray(question)) return
+  const q = question as Record<string, unknown>
+  const word = (value: unknown) =>
+    typeof value === 'string'
+      ? saved_marks_clean(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
+      : value
+  const text = word(q.text)
+  const detail = word(q.detail)
+  const folder = word(q.folder)
+  const raw_choices = Array.isArray(q.choices) ? (q.choices as unknown[]) : null
+  const choices = raw_choices === null ? q.choices : raw_choices.map(word)
+  const choices_changed =
+    raw_choices !== null &&
+    (choices as unknown[]).some((choice, index) => choice !== raw_choices[index])
+  if (text === q.text && detail === q.detail && folder === q.folder && !choices_changed) return
+
+  const next = {
+    ...q,
+    text,
+    choices,
+    ...(detail === undefined ? {} : { detail }),
+    ...(folder === undefined ? {} : { folder }),
+  }
+  if (question_valid(next)) cleaned.question = next
+  else delete cleaned.question
+  assert(
+    cleaned.question === undefined || question_valid(cleaned.question),
+    'a repaired question is whole',
+  )
+}
+
 function event_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
   const event = value as BoardEvent
   const cleaned = { ...event }
+  event_fields_saved(cleaned, event)
 
   if (typeof event.text === 'string') {
     const text = request_text_clean(event.text)

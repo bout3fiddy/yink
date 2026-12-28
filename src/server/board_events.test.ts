@@ -234,3 +234,69 @@ test('saved names the journal cannot clean are repaired, never read as damage', 
   ])
   expect(lost.outstanding()[0]!.claim).toBeUndefined()
 })
+
+
+test('saved request names with hidden signs open with their words repaired', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_encode } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const base = {
+    kind: 'sketch_notify', sketch_hash: 'a'.repeat(16), created_at_ms: 1, state: 'received',
+  }
+  const viewing = {
+    ...base,
+    id: '00000000-0000-0000-0000-000000000001',
+    request_id: '00000000-0000-7000-8000-000000000001',
+    text: 'Look here',
+    page: 'page:one', page_name: 'Flow \u200f',
+    viewing_board: '0123456789abcdef', viewing_board_name: 'Ledger \u200f',
+    viewing_page: 'page:two', viewing_page_name: 'Plan \u200f',
+    question: {
+      key: '00000000-0000-7000-8000-000000000002',
+      text: 'Run \u200fthe\u0001 command?',
+      detail: 'This \u200fdoes a \udc00thing.',
+      folder: '/tmp/\u200fwork',
+      choices: ['Yes', 'No\u200f'],
+    },
+  }
+  const lost = {
+    ...base,
+    id: '00000000-0000-0000-0000-000000000003',
+    request_id: '00000000-0000-7000-8000-000000000003',
+    text: 'Another',
+    page: 'page:one', page_name: '\u200f',
+    viewing_board: '0123456789abcdef', viewing_board_name: '\u200f',
+    question: {
+      key: '00000000-0000-7000-8000-000000000004',
+      text: 'Choose',
+      choices: ['Yes', 'Yes\u200f'],
+    },
+  }
+  const payload = new TextEncoder().encode(JSON.stringify({
+    events: [viewing, lost], retired_through_ms: -1,
+  }))
+  const disk = new SimulatedDisk()
+  disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+  let reopened: ReturnType<typeof BoardEvents.open> | null = null
+  try {
+    reopened = BoardEvents.open(disk)
+  } catch {
+    reopened = null
+  }
+  expect(reopened).not.toBeNull()
+  if (reopened === null) return
+  const events = reopened.chat().events
+  expect(events.find((one) => one.id === viewing.id)).toMatchObject({
+    page_name: 'Flow', viewing_board_name: 'Ledger', viewing_page_name: 'Plan',
+    question: {
+      text: 'Run the command?',
+      detail: 'This does a thing.',
+      folder: '/tmp/work',
+      choices: ['Yes', 'No'],
+    },
+  })
+  const second = events.find((one) => one.id === lost.id)
+  expect(second?.page_name).toBeUndefined()
+  expect(second?.viewing_board_name).toBeUndefined()
+  expect(second?.question).toBeUndefined()
+})
