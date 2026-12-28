@@ -301,7 +301,8 @@ test('whiteboard-render asks the open stage and saves its picture with the boxes
 test('whiteboard-render opens the board stage when none is open, as fetch does', async () => {
   const { board, linked, render, stage_open } = await render_board()
   const opened = path.join(board.dir, 'opened')
-  const opener = '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n'
+  const opener =
+    '#!/bin/sh\ncd "$BOARD_DATA_DIR" && printf "%s" "$1" > opening && mv opening opened\n'
 
   for (const name of ['open', 'xdg-open']) fs.writeFileSync(path.join(board.dir, name), opener)
 
