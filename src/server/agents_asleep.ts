@@ -108,7 +108,7 @@ export class AgentsAsleep {
       },
       undefined,
       undefined,
-      file_remove,
+      (file) => this.remove_sleep_file(file),
     )
     this.sweep_bindings()
     this.refill()
@@ -163,7 +163,7 @@ export class AgentsAsleep {
     if (!this.asleep.has(id) && this.asleep.size >= asleep_max) {
       this.overflowed = true
       if (!record.budget_refused && record_exists(file)) {
-        sleep_write(binding_file_of(file), { ...record, budget_refused: true })
+        this.write_sleep_record(file, { ...record, budget_refused: true })
       }
       return
     }
@@ -171,7 +171,7 @@ export class AgentsAsleep {
     if (record.budget_refused) {
       const { budget_refused: _, ...admitted } = record
       record = admitted
-      if (record_exists(file)) sleep_write(binding_file_of(file), record)
+      if (record_exists(file)) this.write_sleep_record(file, record)
     }
 
     // A wall date reaches elapsed time only through a wall/elapsed pair around it: the anchor
@@ -227,7 +227,7 @@ export class AgentsAsleep {
       },
       undefined,
       undefined,
-      file_remove,
+      (file) => this.remove_sleep_file(file),
     )
     this.overflowed = left_out
     assert(this.asleep.size <= asleep_max, 'refilled sleepers fit the service budget')
@@ -569,7 +569,7 @@ export class AgentsAsleep {
       },
       undefined,
       undefined,
-      file_remove,
+      (file) => this.remove_sleep_file(file),
     )
     for (const session of late) {
       assert(board_id_pattern.test(session), 'a late record names a valid board')
@@ -587,7 +587,7 @@ export class AgentsAsleep {
       },
       undefined,
       undefined,
-      file_remove,
+      (file) => this.remove_sleep_file(file),
     )
     if (!readable) return
     this.sweep_bindings()
@@ -638,6 +638,34 @@ export class AgentsAsleep {
       }
     } finally {
       this.deferred_ready = prior
+    }
+  }
+
+  private remove_sleep_file(file: string): void {
+    assert(
+      path.isAbsolute(file) && file.endsWith('.sleep'),
+      'a removed sleep record is named whole',
+    )
+    assert(path.dirname(file) === this.directory, 'a removed sleep record is in the agents folder')
+    try {
+      file_remove(file)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      console.error(`The removal of a sleep record failed: ${String(error)}`)
+    }
+  }
+
+  private write_sleep_record(file: string, record: SleepRecord): void {
+    assert(
+      path.isAbsolute(file) && file.endsWith('.sleep'),
+      'a written sleep record is named whole',
+    )
+    assert(path.dirname(file) === this.directory, 'a written sleep record is in the agents folder')
+    try {
+      sleep_write(binding_file_of(file), record)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      console.error(`The writing of a sleep record failed: ${String(error)}`)
     }
   }
 }

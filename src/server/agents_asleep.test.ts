@@ -1813,3 +1813,62 @@ test('a retired sleeper whose record cannot be removed does not crash the board'
     if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
   }
 })
+
+test('open starts with malformed and over-budget records in an unwritable folder', () => {
+  const time = new VirtualTime()
+  const first = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const created = first.create('ReadOnly')
+    if (created.kind !== 'created') throw Error('expected a board')
+    const session = created.session.id
+    const joined = first.change_members(key, session, 'Quill')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected Quill')
+    const quill = joined.member.id
+    const binding = binding_for(session)
+    sleep_write(binding, { ...record(session, quill, 1), budget_refused: true })
+    const malformed = path.join(directory, `${session}-${crypto.randomUUID()}.sleep`)
+    fs.writeFileSync(malformed, JSON.stringify({ session: 'not-a-session' }), { mode: 0o600 })
+    fs.chmodSync(directory, 0o500)
+    const asleep = new AgentsAsleep(directory, first, key, () => {}, time)
+    expect(() => asleep.open()).not.toThrow()
+    expect(first.sleeping(session, quill)).toBe(true)
+    expect(fs.existsSync(malformed)).toBe(true)
+  } finally {
+    fs.chmodSync(directory, 0o700)
+    first.close()
+  }
+
+  for (const name of fs.readdirSync(directory)) {
+    fs.rmSync(path.join(directory, name), { force: true })
+  }
+  const second = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const members: { session: string; member: string }[] = []
+    let first_session = ''
+    for (let b = 0; b < 32; b++) {
+      const created = second.create(`Cap ${b}`)
+      if (created.kind !== 'created') throw Error('expected a board')
+      if (b === 0) first_session = created.session.id
+      for (let a = 0; a < 16; a++) {
+        const joined = second.change_members(key, created.session.id, `A${a}`)
+        if (typeof joined === 'string' || !joined.member) throw Error('expected a member')
+        members.push({ session: created.session.id, member: joined.member.id })
+        const binding = binding_for(created.session.id)
+        sleep_write(binding, record(created.session.id, joined.member.id, 1))
+      }
+    }
+    const joined = second.change_members(key, first_session, 'Extra')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected an extra member')
+    members.push({ session: first_session, member: joined.member.id })
+    sleep_write(binding_for(first_session), record(first_session, joined.member.id, 1))
+
+    fs.chmodSync(directory, 0o500)
+    const asleep = new AgentsAsleep(directory, second, key, () => {}, time)
+    expect(() => asleep.open()).not.toThrow()
+    const sleeping = members.filter(({ session, member }) => second.sleeping(session, member))
+    expect(sleeping).toHaveLength(512)
+  } finally {
+    fs.chmodSync(directory, 0o700)
+    second.close()
+  }
+})
