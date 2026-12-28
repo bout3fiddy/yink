@@ -474,3 +474,65 @@ test('an aside request from another tab keeps its mark as words are saved', asyn
   expect(stored(moss.id)?.pending).toEqual(beside)
   expect(stored(moss.id)?.aside).toBe(true)
 })
+
+test('a stale tab save during settlement cannot bring the request back', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const settler = await load('settle-race-settler')
+  const stale_tab = await load('settle-race-stale')
+  const request = send_prepare('settled while another tab types')
+  const settled_slot = settler.slot_get(session, moss.id)
+  settler.slot_keep(settled_slot, { ...draft_empty, pending: request })
+  const stale_slot = stale_tab.slot_get(session, moss.id)
+  expect(stale_slot.view.draft.pending).toEqual(request)
+
+  const set = storage.setItem
+  const key = `${draft_key(session)}.to.${moss.id}`
+  let late = true
+  storage.setItem = (name, value) => {
+    set(name, value)
+    if (late && name === key && value.includes('"pending":null')) {
+      late = false
+      stale_tab.slot_keep(stale_slot, { ...stale_slot.view.draft, text: 'late words' })
+    }
+  }
+  try {
+    settler.slot_keep(settled_slot, { ...draft_empty, text: 'settled' })
+  } finally {
+    storage.setItem = set
+  }
+
+  const after = await load('settle-race-reloaded')
+  const reopened = after.slot_get(session, moss.id)
+  expect(reopened.view.draft.pending).toBeNull()
+  expect(reopened.view.draft.text).toBe('late words')
+  after.slot_keep(reopened, { ...reopened.view.draft, text: 'more words' }, {}, false)
+  expect(stored(moss.id)?.pending).toBeNull()
+})
+
+test('a settlement whose draft cannot be saved keeps the request after reload', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const writer = await load('settle-failed-writer')
+  const request = send_prepare('words only in the request')
+  const slot = writer.slot_get(session, moss.id)
+  writer.slot_keep(slot, { ...draft_empty, pending: request }, {}, false)
+
+  const set = storage.setItem
+  const key = `${draft_key(session)}.to.${moss.id}`
+  storage.setItem = (name, value) => {
+    if (name === key && value.includes('"pending":null')) throw Error('quota')
+    set(name, value)
+  }
+  try {
+    writer.slot_keep(slot, { ...draft_empty, text: 'settled' }, {}, false)
+  } finally {
+    storage.setItem = set
+  }
+
+  expect(stored(moss.id)?.pending).toEqual(request)
+  const reloaded = await load('settle-failed-reloaded')
+  const reopened = reloaded.slot_get(session, moss.id)
+  expect(reopened.view.draft.pending).toEqual(request)
+  expect(reopened.view.draft.text).toBe('')
+})

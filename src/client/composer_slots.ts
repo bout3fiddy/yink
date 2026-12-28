@@ -195,9 +195,10 @@ function draft_waiting(
 
     const { pending, aside } = JSON.parse(raw) as Partial<Draft>
     if (pending === null || pending === undefined) return null
-    if (event_kind_retired(pending.kind)) return null
+    if (event_kind_retired(pending.kind) || !send_valid(pending)) return null
+    if (settled_ids(session, chat ?? '').includes(pending.request_id)) return null
 
-    return send_valid(pending) ? { pending, aside: aside === true ? true : undefined } : null
+    return { pending, aside: aside === true ? true : undefined }
   } catch {
     return null
   }
@@ -223,6 +224,14 @@ function settled_keep(session: string, chat: string, id: string): void {
   } catch {}
 }
 
+function draft_cleared(session: string, chat: string | undefined, draft: Draft): Draft {
+  const pending = draft.pending
+  if (pending === null || !settled_ids(session, chat ?? '').includes(pending.request_id)) {
+    return draft
+  }
+  return { ...draft, pending: null, aside: undefined }
+}
+
 // Strict: throws where the device cannot keep it.
 export function slot_store(slot: Slot, draft: Draft): void {
   const chat = slot.chat ?? ''
@@ -231,7 +240,12 @@ export function slot_store(slot: Slot, draft: Draft): void {
   const waiting = waiting_draft?.pending ?? null
   const waiting_aside = waiting_draft?.aside
   const settled = settled_ids(slot.session, chat)
-  const stale = pending !== null && settled.includes(pending.request_id)
+  const stale =
+    pending !== null &&
+    (settled.includes(pending.request_id) ||
+      (slot.view.stored &&
+        slot.view.draft.pending?.request_id === pending.request_id &&
+        waiting?.request_id !== pending.request_id))
   const fresh =
     pending !== null &&
     !stale &&
@@ -381,7 +395,7 @@ function draft_initial(session: string, chat: string | undefined) {
   try {
     const draft =
       chat === undefined ? draft_load(session, stores) : draft_chat_load(session, stores, chat)
-    return { draft, readable: true }
+    return { draft: draft_cleared(session, chat, draft), readable: true }
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -474,7 +488,7 @@ function slot_stored_draft(slot: Slot): Draft | null {
   if (chat === undefined) return null
 
   try {
-    return draft_chat_load(slot.session, stores, chat)
+    return draft_cleared(slot.session, chat, draft_chat_load(slot.session, stores, chat))
   } catch (error) {
     if (error instanceof AssertionError) throw error
     return null
