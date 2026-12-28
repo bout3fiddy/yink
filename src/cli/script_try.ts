@@ -30,6 +30,7 @@ import {
   script_request_read,
   script_scene_shapes_max,
   script_source_bytes_max,
+  shape_has_live,
   type Drag,
   type SceneShape,
   type ScriptEdit,
@@ -313,7 +314,7 @@ export class Drawing {
       const locked = this.lineage(id).some((one) => this.records.get(one)?.isLocked === true)
       const here = Drawing.page_of(this.records, id) === this.page
       return shape?.typeName === 'shape' && here && !locked && !script_read(shape.meta) &&
-        !sketch_read(shape.meta)
+        !sketch_read(shape.meta) && !shape_has_live(shape.meta)
     }
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }

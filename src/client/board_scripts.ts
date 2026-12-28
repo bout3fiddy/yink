@@ -23,6 +23,7 @@ import {
   change_moves,
   pose_back,
   points_keyed,
+  shape_has_live,
   script_edit_refused,
   script_meta,
   script_key,
@@ -163,7 +164,8 @@ const editable = (editor: Editor, shape: TLShape | undefined): shape is TLShape 
   in_front(editor, shape) &&
   !editor.isShapeOrAncestorLocked(shape) &&
   script_read(shape.meta) === null &&
-  sketch_read(shape.meta) === null
+  sketch_read(shape.meta) === null &&
+  !shape_has_live(shape.meta)
 
 // Makes the edit as one step of the person's history, whole or not at all.
 export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; reason?: string } {

@@ -93,6 +93,11 @@ export function script_read(meta: unknown): Script | null {
   return { source, hash }
 }
 
+export function shape_has_live(meta: unknown): boolean {
+  const held = meta !== null && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
+  return 'live' in held
+}
+
 export type ShapeChange = {
   readonly id: string
   readonly x?: number

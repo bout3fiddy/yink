@@ -392,3 +392,53 @@ test('a script request carries no attacker-owned array properties', () => {
   expect(pose?.kind).toBe('pose')
   if (pose?.kind === 'pose') clean(pose.poses)
 })
+
+test('a script edit leaves a live component shape alone', async () => {
+  const [{ edit_apply }, { script_edit_refused }] = await Promise.all([
+    import('../client/board_scripts'),
+    import('./board_script'),
+  ])
+  const shape = (id: string, meta: Record<string, unknown>) => ({
+    id, type: 'geo', parentId: 'page:p', isLocked: false, x: 0, y: 0, props: {}, meta,
+  })
+  const shapes = new Map([
+    ['shape:live', shape('shape:live', { live: { name: 'A.tsx', source: 'export default 1' } })],
+    ['shape:plain', shape('shape:plain', {})],
+    ['shape:group', shape('shape:group', {})],
+  ])
+  const editor = {
+    getAncestorPageId: (s: { parentId: string }) => s.parentId,
+    getCurrentPageId: () => 'page:p',
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) => {
+      const held = new Set(ids)
+      if (held.has('shape:group')) held.add('shape:live')
+      return held
+    },
+    getBindingsInvolvingShape: () => [],
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    markHistoryStoppingPoint: () => {},
+    run: (fn: () => void) => fn(),
+    updateShape: (change: { id: string; x?: number }) => {
+      const held = shapes.get(change.id)
+      if (held) Object.assign(held, change)
+    },
+    deleteShapes: (ids: string[]) => {
+      for (const id of ids) shapes.delete(id)
+    },
+    createShape: () => {},
+  }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  const none = { update: [], add: [] }
+  expect(edit_apply(editor as never, { ...none, remove: ['shape:live'] })).toEqual(refused)
+  expect(edit_apply(editor as never, {
+    update: [{ id: 'shape:live', x: 9 }],
+    remove: [],
+    add: [],
+  })).toEqual(refused)
+  expect(edit_apply(editor as never, { ...none, remove: ['shape:group'] })).toEqual(refused)
+  expect(shapes.has('shape:live')).toBe(true)
+
+  expect(edit_apply(editor as never, { ...none, remove: ['shape:plain'] })).toEqual({ ok: true })
+  expect(shapes.has('shape:plain')).toBe(false)
+})
