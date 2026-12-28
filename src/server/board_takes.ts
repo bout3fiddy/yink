@@ -62,6 +62,7 @@ type Kept = Omit<Phrase, 'interim'> & {
 type TakeKept = {
   readonly id: string
   readonly page: string
+  readonly guest_id?: string | null
   readonly length_ms: number
   readonly stopped: boolean
   readonly phrases: readonly Kept[]
@@ -96,10 +97,18 @@ const take_json_bytes = (take: TakeKept) => JSON.stringify(take.phrases.map(quie
 
 // The take with this piece in its place, or why it has none. A piece begins the next phrase
 // or goes on with the one being said; the piece just kept, sent again, is kept already.
-function piece_placed(take: TakeKept, p: Piece, bytes: Uint8Array, hearing: boolean) {
+function piece_placed(
+  take: TakeKept,
+  p: Piece,
+  bytes: Uint8Array,
+  hearing: boolean,
+  guest_id: string | null,
+) {
   assert(take.id === p.take, 'a piece is placed in its own take')
   const last = take.phrases.at(-1)
   const open = last?.state === 'open'
+
+  if ((take.guest_id ?? null) !== guest_id) return 'invalid'
 
   if (take.stopped) return 'stopped'
 
@@ -359,7 +368,7 @@ export class BoardTakes {
     }
   }
 
-  piece(value: unknown): PieceOutcome {
+  piece(value: unknown, guest_id: string | null = null): PieceOutcome {
     if (!piece_valid(value)) return 'invalid'
 
     const bytes = Buffer.from(value.audio, 'base64')
@@ -372,8 +381,15 @@ export class BoardTakes {
 
     if (at < 0 && (this.retired(value.take) || !begun)) return 'gone'
 
-    const fresh = { id: value.take, page: value.page, length_ms: 0, stopped: false, phrases: [] }
-    const placed = piece_placed(takes[at] ?? fresh, value, bytes, this.hearing())
+    const fresh = {
+      id: value.take,
+      page: value.page,
+      guest_id,
+      length_ms: 0,
+      stopped: false,
+      phrases: [],
+    }
+    const placed = piece_placed(takes[at] ?? fresh, value, bytes, this.hearing(), guest_id)
 
     if (typeof placed === 'string') return placed
 
@@ -390,7 +406,7 @@ export class BoardTakes {
   }
 
   // Ends a take where it has got to. A phrase still open is closed as it stands.
-  stop(id: string, length_ms: number): 'kept' | 'gone' | 'invalid' {
+  stop(id: string, length_ms: number, guest_id: string | null = null): 'kept' | 'gone' | 'invalid' {
     assert(typeof id === 'string', 'a take is named')
     const limit_ms = take_seconds_max * 1000
 
@@ -402,6 +418,8 @@ export class BoardTakes {
     const take = takes.find((candidate) => candidate.id === id)
 
     if (take === undefined) return 'gone'
+
+    if ((take.guest_id ?? null) !== guest_id) return 'invalid'
 
     if (take.stopped) return 'kept'
 
@@ -419,12 +437,16 @@ export class BoardTakes {
   }
 
   // Lets a take go, with its sound: the person threw the draft away.
-  drop(id: string): 'kept' | 'invalid' {
+  drop(id: string, guest_id: string | null = null): 'kept' | 'invalid' {
     assert(typeof id === 'string', 'a take is named')
 
     if (!take_id_pattern.test(id)) return 'invalid'
 
     const takes = this.load()
+    const taken = takes.find((take) => take.id === id)
+
+    if (taken !== undefined && (taken.guest_id ?? null) !== guest_id) return 'invalid'
+
     const rest = takes.filter((take) => take.id !== id)
     assert(rest.length >= takes.length - 1, 'one take is let go')
 

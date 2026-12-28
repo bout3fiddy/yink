@@ -15,6 +15,7 @@ import type { TakeRead } from './board_takes'
 import {
   admission_revoked,
   body_discard,
+  body_grant,
   body_read,
   body_revoked,
   json_error,
@@ -109,6 +110,8 @@ export async function take_page_route(
 
   if (!body.ok) return body.response
 
+  const access = body_grant(request)
+  const guest_id = access?.kind === 'guest' ? access.id : null
   let live = board
 
   if (current !== undefined) {
@@ -117,18 +120,20 @@ export async function take_page_route(
     live = lookup.board
   }
 
-  if (piece) return settled(live.takes.piece(body.value))
+  if (piece) return settled(live.takes.piece(body.value, guest_id))
 
   const { take, length_ms, discard, ...rest } = (body.value ?? {}) as Record<string, unknown>
   assert(action === 'take/stop', 'the other writing route stops a take')
 
   if (typeof take !== 'string' || Object.keys(rest).length > 0) return refused('invalid')
 
-  if (discard === true && length_ms === undefined) return settled(live.takes.drop(take))
+  if (discard === true && length_ms === undefined) {
+    return settled(live.takes.drop(take, guest_id))
+  }
 
   if (discard !== undefined) return refused('invalid')
 
-  return settled(live.takes.stop(take, length_ms as number))
+  return settled(live.takes.stop(take, length_ms as number, guest_id))
 }
 
 // Sound for the listener to hear, held until there is some. No content means nothing yet.

@@ -134,3 +134,59 @@ test('a slow take piece does not overwrite a reopened board', async () => {
     registry.destroy()
   }
 })
+
+test('a guest touches only the take its own session began', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { take_page_route } = await import('./http_takes')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const guest = grant_open({ kind: 'guest', id: 'b'.repeat(32), time })
+    const other = grant_open({ kind: 'guest', id: 'c'.repeat(32), time })
+    const sent = async (action: 'take/piece' | 'take/stop', body: object, who = guest) => {
+      const url = new URL(`http://mac.local/api/whiteboard/${action}?session=default`)
+      const text = JSON.stringify(body)
+      const request = new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+        body: text,
+      })
+      body_admit(request, who)
+      return take_page_route(action, board, url, request)
+    }
+    const own_take = '22222222-3333-4333-8444-555555555555'
+    const piece = (id: string, at: number) => ({
+      take: id,
+      page: 'page:page',
+      phrase: 1,
+      piece: at,
+      start_ms: 0,
+      end_ms: 1000,
+      ids: [],
+      closed: false,
+      audio: '',
+    })
+
+    expect(board.takes.piece(piece(take, 0))).toBe('kept')
+    expect((await sent('take/stop', { take, length_ms: 0 })).status).toBe(400)
+    expect(board.takes.view(take)?.stopped).toBe(false)
+    expect((await sent('take/stop', { take, discard: true })).status).toBe(400)
+    expect(board.takes.view(take)).not.toBeNull()
+    expect((await sent('take/piece', piece(take, 1))).status).toBe(400)
+    expect(board.takes.piece(piece(take, 1))).toBe('kept')
+
+    expect((await sent('take/piece', piece(own_take, 0))).status).toBe(200)
+    expect((await sent('take/stop', { take: own_take, length_ms: 0 }, other)).status).toBe(400)
+    expect(board.takes.view(own_take)?.stopped).toBe(false)
+    expect((await sent('take/stop', { take: own_take, length_ms: 0 })).status).toBe(200)
+    expect(board.takes.view(own_take)?.stopped).toBe(true)
+    expect((await sent('take/stop', { take: own_take, discard: true })).status).toBe(200)
+    expect(board.takes.view(own_take)).toBeNull()
+  } finally {
+    registry.destroy()
+  }
+})
