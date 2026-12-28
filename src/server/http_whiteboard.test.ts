@@ -72,3 +72,82 @@ test('a text send still arriving when the last agent leaves is refused', async (
     registry.close()
   }
 })
+
+const machine_key = '07'.repeat(32)
+
+async function agent_booth() {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { time_real } = await import('../shared/time')
+  const { server_start, static_files_load } = await import('./http')
+  const { settings_serve } = await import('./http_settings')
+  const { pairing_create } = await import('./pairing')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-event-'))
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><html></html>')
+  settings_serve(null)
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const own = registry.create('Agent board')
+  const other = registry.create('Victim board')
+  if (own.kind !== 'created' || other.kind !== 'created') throw Error('boards not created')
+  const target = registry.change_members(machine_key, other.session.id, 'Maple')
+  if (typeof target === 'string') throw Error('member not added')
+  const joined = registry.change_members(machine_key, own.session.id, 'Birch')
+  if (typeof joined === 'string' || joined.member === null) throw Error('member not added')
+  const owner = joined.member.id
+  const credential = registry.credential(machine_key, own.session.id, owner)
+  const lookup = registry.board(other.session.id)
+  if (lookup.kind !== 'board') throw Error('victim board not open')
+  const server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key,
+    static_files: static_files_load(root),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const stop = () => {
+    server.stop(true)
+    registry.destroy()
+    settings_serve(null)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+  return { port: server.port, own, other, lookup, owner, credential, stop }
+}
+
+test('a board agent credential is refused by any board but its own', async () => {
+  const booth = await agent_booth()
+  try {
+    const send = (session: string, headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${booth.port}/api/whiteboard/event/v2?session=${session}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({
+          kind: 'sketch_notify',
+          request_id,
+          text: 'Injected work',
+          include_sketch: false,
+        }),
+      })
+    const bounded = { authorization: `Bearer ${booth.credential}`, 'x-board-owner': booth.owner }
+    const bearer = { authorization: `Bearer ${booth.credential}` }
+    const injected = () =>
+      booth.lookup.board.events.chat().events.some(
+        (event) => event.request_id === request_id && event.text === 'Injected work',
+      )
+    for (const headers of [bounded, bearer]) {
+      const response = await send(booth.other.session.id, headers)
+      expect({ status: response.status, injected: injected() }).toEqual({
+        status: 403,
+        injected: false,
+      })
+    }
+    const sent = await send(booth.own.session.id, bounded)
+    expect(sent.status).toBe(200)
+  } finally {
+    booth.stop()
+  }
+})

@@ -1635,6 +1635,48 @@ export function static_files_load(directory: string): StaticFiles {
   return static_files
 }
 
+const agent_denied = () => json_error(403, 'not_authorized', 'Not authorized for this board.')
+
+function agent_bearer(request: Request, url: URL, options: ServerOptions): boolean {
+  assert(request.headers.has('authorization'), 'a bearer was named')
+  assert(url.pathname.startsWith(whiteboard_path), 'a bearer is checked on a whiteboard route')
+  const key = options.machine_key
+  const session = url.searchParams.get('session') ?? ''
+
+  if (key === undefined || !board_id_pattern.test(session)) return false
+
+  const owner = options.registry.owner(session)
+  const members = options.registry.members(session)
+  assert(
+    members.every((member) => member.id !== 'initial' || owner !== null),
+    'an initial member has a board owner',
+  )
+
+  return members.some((member) => {
+    const bound = member.id === 'initial' ? owner : member.id
+    return bound !== null && authorized(request, options.registry.credential(key, session, bound))
+  })
+}
+
+function agent_claim(
+  request: Request, url: URL, options: ServerOptions, mac: boolean, paired: string | null,
+): Response | null {
+  const whiteboard = url.pathname.startsWith(whiteboard_path)
+
+  if (request.headers.has('x-board-owner')) {
+    const admitted = agent_credential(request, url, options, true)
+    if (admitted || !whiteboard) return null
+
+    return agent_denied()
+  }
+
+  const bearer = request.headers.has('authorization')
+  if (!mac && bearer && whiteboard && !agent_bearer(request, url, options)) return agent_denied()
+
+  if (paired !== null) device_admit(request, paired, options.registry)
+  return null
+}
+
 function route_access(
   request: Request,
   url: URL,
@@ -1690,8 +1732,8 @@ function route_access(
   if (!local) return gate(request, url, options, relay, paired)
 
   if (request_writes(request) && !local_writer(request, url)) return foreign()
-  if (request.headers.has('x-board-owner')) agent_credential(request, url, options, true)
-  else if (paired !== null) device_admit(request, paired, options.registry)
+  const claim = agent_claim(request, url, options, mac, paired)
+  if (claim !== null) return refuse(claim)
   if (request_writes(request) && registry_paths.includes(url.pathname) &&
     agent_header_claimed(request, options.machine_key)) {
     return refuse(
