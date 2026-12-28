@@ -120,7 +120,7 @@ export function registry_bytes(devices: readonly KeptDevice[]): Uint8Array {
 }
 
 export class Devices {
-  private readonly codes = new Map<string, { until_elapsed_ms: number; pairs: number }>()
+  private readonly codes = new Map<string, { until_steady_ms: number; pairs: number }>()
   private listener: (() => void) | null = null
 
   private constructor(
@@ -172,25 +172,29 @@ export class Devices {
     return found
   }
 
+  private steady_now(): number {
+    return this.time.steady_ms?.() ?? this.time.elapsed_ms()
+  }
+
   // The same instant decides whether to advertise a code, spend it or free its place.
   private codes_sweep(): number {
-    const elapsed = this.time.elapsed_ms()
-    assert(time_valid(elapsed), 'codes are swept at a whole elapsed millisecond')
-    for (const [code, { until_elapsed_ms }] of this.codes) {
-      assert(until_elapsed_ms <= elapsed + device_code_ms, 'a code cannot gain lifetime')
-      if (until_elapsed_ms <= elapsed) this.codes.delete(code)
+    const steady = this.steady_now()
+    assert(time_valid(steady), 'codes are swept at a whole elapsed millisecond')
+    for (const [code, { until_steady_ms }] of this.codes) {
+      assert(until_steady_ms <= steady + device_code_ms, 'a code cannot gain lifetime')
+      if (until_steady_ms <= steady) this.codes.delete(code)
     }
-    return elapsed
+    return steady
   }
 
   // A code for one device to pair with, until it is used or its minutes run out.
   code(): string {
-    const elapsed = this.codes_sweep()
+    const steady = this.codes_sweep()
     if (this.codes.size >= codes_max) this.codes.delete(this.codes.keys().next().value!)
 
     const code = randomBytes(16).toString('hex')
     assert(!this.codes.has(code), 'a fresh code cannot restore a previous pairing budget')
-    this.codes.set(code, { until_elapsed_ms: elapsed + device_code_ms, pairs: 0 })
+    this.codes.set(code, { until_steady_ms: steady + device_code_ms, pairs: 0 })
     assert(this.codes.size <= codes_max, 'few codes wait at a time')
     this.listener?.()
     return code
@@ -209,7 +213,7 @@ export class Devices {
     const at = this.codes_sweep()
     const minted = this.codes.get(code)
     if (!minted) return null
-    assert(minted.until_elapsed_ms > at, 'only a live code can enrol a device')
+    assert(minted.until_steady_ms > at, 'only a live code can enrol a device')
     const pairs = ++minted.pairs
     assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
     if (pairs === code_pairs_max) this.codes.delete(code)
@@ -328,11 +332,11 @@ export class Devices {
   // The digests of the devices' tokens, and of the codes still good: whom the handshake server may
   // let in. Neither a token nor a code leaves this Mac; only their digests do.
   admitted(): { devices: string[]; codes: [string, number][] } {
-    const elapsed = this.codes_sweep()
+    const steady = this.codes_sweep()
     const wall = Math.floor(this.time.now_ms())
     const codes: [string, number][] = []
-    for (const [code, { until_elapsed_ms }] of this.codes) {
-      const left = until_elapsed_ms - elapsed
+    for (const [code, { until_steady_ms }] of this.codes) {
+      const left = until_steady_ms - steady
       assert(left > 0 && left <= device_code_ms, 'only a live code is advertised')
       codes.push([digest(code), wall + left])
     }

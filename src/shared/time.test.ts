@@ -53,3 +53,20 @@ test('sleep still advances elapsed after a backward wall-clock step', () => {
     os.uptime = uptime
   }
 })
+
+test('a pairing code outlives a forward wall-clock correction', async () => {
+  const { Devices, device_code_ms } = await import('../server/devices')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  try {
+    const devices = Devices.open(new SimulatedDisk(), time_real)
+    const code = devices.code()
+    wall_ms += time_real.elapsed_ms() + device_code_ms
+    expect(devices.pair(code)).not.toBeNull()
+    expect(devices.pair(devices.code())).not.toBeNull()
+  } finally {
+    Date.now = date_now
+  }
+})
