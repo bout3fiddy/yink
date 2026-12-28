@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
-import { gif_held } from './gif_held'
+import { gif_held, type GifFrame } from './gif_held'
 import { request_id_pattern } from '../shared/whiteboard'
 
 // A phone's video is up to 512 MiB (`video_bytes_max`): the newest is always kept whole.
@@ -20,7 +20,10 @@ const store_name = 'media'
 // A picture as the message sent it, with its size, so its tile is shaped before it loads.
 // Of a GIF it is the first frame, and the GIF is kept beside it, with the moments its agent saw.
 export type KeptPicture = { blob: Blob; width: number; height: number; gif?: KeptGif }
-type KeptGif = { blob: Blob; seconds: number; frames: readonly { blob: Blob; at_ms: number }[] }
+// One from Giphy is known by its id, and played from there.
+type KeptGif =
+  | { blob: Blob; seconds: number; frames: readonly GifFrame[] }
+  | { giphy: string }
 
 // A video, and a frame of it drawn large enough for its tile.
 export type KeptFilm = { blob: Blob; poster: KeptPicture | null }
@@ -131,14 +134,16 @@ function picture_blob(picture: CropDraft): KeptPicture {
     return { ...picture_blob(gif.still), gif: { blob, seconds, frames } }
   }
 
-  const { png, width, height } = picture
+  const { png, width, height, giphy } = picture
   const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0))
-  return { blob: new Blob([bytes], { type: 'image/png' }), width, height }
+  const blob = new Blob([bytes], { type: 'image/png' })
+  return { blob, width, height, ...(giphy && { gif: { giphy: giphy.id } }) }
 }
 
 function picture_bytes({ blob, gif }: KeptPicture): number {
-  const frames = gif?.frames.reduce((total, one) => total + one.blob.size, gif.blob.size) ?? 0
-  return blob.size + frames
+  if (gif === undefined || 'giphy' in gif) return blob.size
+
+  return gif.frames.reduce((total, one) => total + one.blob.size, blob.size + gif.blob.size)
 }
 
 // Keeps a sent message's pictures and video. Nothing here refuses: what cannot be kept is
@@ -225,11 +230,9 @@ async function media_read(key: string): Promise<Kept | null> {
 // A message's kept media as addresses the page can show, while it is on screen: null while it
 // is read, and `gone` where this device has none.
 export type ShownPicture = { url: string; width: number; height: number; gif?: ShownGif }
-export type ShownGif = {
-  url: string
-  seconds: number
-  frames: readonly { url: string; at_ms: number }[]
-}
+export type ShownGif =
+  | { url: string; seconds: number; frames: readonly { url: string; at_ms: number }[] }
+  | { giphy: string }
 export type Shown = {
   pictures: readonly ShownPicture[]
   film: {
@@ -279,6 +282,17 @@ export function use_media(session: string, request_id: string | null): Shown | '
   return shown
 }
 
+// A GIF at addresses the page can show, each made by `url`.
+export function gif_urls(
+  { blob, seconds, frames }: { blob: Blob; seconds: number; frames: readonly GifFrame[] },
+  url: (blob: Blob) => string,
+) {
+  assert(seconds > 0, 'a GIF lasts a while')
+  const shown = frames.map((one) => ({ url: url(one.blob), at_ms: one.at_ms }))
+  assert(shown.length === frames.length, 'every moment is shown')
+  return { url: url(blob), seconds, frames: shown }
+}
+
 function shown_of(kept: Kept, url: (blob: Blob) => string): Shown {
   const { film } = kept
   const poster = film?.poster ?? null
@@ -287,13 +301,7 @@ function shown_of(kept: Kept, url: (blob: Blob) => string): Shown {
       url: url(blob),
       width,
       height,
-      ...(gif && {
-        gif: {
-          url: url(gif.blob),
-          seconds: gif.seconds,
-          frames: gif.frames.map((one) => ({ url: url(one.blob), at_ms: one.at_ms })),
-        },
-      }),
+      ...(gif && { gif: 'giphy' in gif ? gif : gif_urls(gif, url) }),
     })),
     film:
       film === null

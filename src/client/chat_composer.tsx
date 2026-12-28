@@ -25,7 +25,7 @@ import { ChatAttachment, use_attachment, type Attachment } from './chat_attachme
 import { use_voice, VoiceButton, VoicePill, VoiceTake, type Voice } from './chat_voice'
 import { ChatScopeHost, TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
-import { gif_held, gif_length } from './gif_held'
+import { gif_shown } from './gif_held'
 import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
 import { Waiting } from './chat_mine'
@@ -318,7 +318,7 @@ function Held(props: ChatProps & { voice: Voice }) {
 // More rows than fit are scrolled, so the field stays on the screen above a keyboard, and
 // the row just added is brought into view.
 function PictureRows({ composer }: ChatProps) {
-  const pictures = composer.crop ? pictures_of(composer) : pictures_of(composer.pending ?? {})
+  const pictures = pictures_of(composer)
   const count = pictures.length
   const held = use_scroll_ends<HTMLDivElement>('y', count)
   const rows = held.ref
@@ -346,10 +346,11 @@ type PictureRowProps = Pick<ChatProps, 'composer'> & {
 }
 
 function PictureRow({ composer, crop, index, count }: PictureRowProps) {
-  const gif = gif_held(crop)
-  const size = gif ? gif_length(gif.seconds) : `${crop.width} × ${crop.height}`
+  const gif = gif_shown(crop)
+  const size = gif ? gif.size : `${crop.width} × ${crop.height}`
   const what = gif ? 'GIF' : 'Picture'
-  const label = count > 1 ? `${what} ${index + 1} of ${count}, ${size}` : `${what}, ${size}`
+  const place = count > 1 ? `${what} ${index + 1} of ${count}` : what
+  const label = size === null ? place : `${place}, ${size}`
   const png = `data:image/png;base64,${(gif?.still ?? crop).png}`
   return (
     <div className="chat__take chat__take--picture" role="group" aria-label={label}>
@@ -369,7 +370,7 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
 // The message's video, in a row of its own as a picture's is: a frame of it where this browser
 // can play it, how far it has gone to the Mac while it goes, and why it did not get there.
 function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
-  const video = composer.video ?? composer.pending?.video
+  const { video } = composer
   const shown = composer.film.arriving !== null || video !== undefined
   return <Fold open={shown}>{shown && <VideoRow composer={composer} video={video} />}</Fold>
 }

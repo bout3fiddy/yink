@@ -136,31 +136,12 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .gifs__tile {
-    transition:
-      transform var(--quick) var(--ease),
-      opacity var(--quick) var(--ease);
+    transition: transform var(--quick) var(--ease);
   }
 }
 
 .gifs__tile:active {
   transform: scale(0.98);
-}
-
-/* One is on its way: the others step back, and it says so. */
-.gifs__columns[data-taking] .gifs__tile:not([aria-busy='true']) {
-  opacity: 0.4;
-}
-
-.gifs__tile > .spinner {
-  position: absolute;
-  top: calc(50% - 22px);
-  left: calc(50% - 22px);
-  box-sizing: border-box;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--dark) 55%, transparent);
 }
 
 :where(:root:not([data-pressed])) .gifs__tile:focus-visible {

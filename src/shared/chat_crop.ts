@@ -1,5 +1,6 @@
 import { png_size } from './png'
 import { board_id_pattern } from './board_session'
+import { gif_giphy_valid, type GifGiphy } from './gif_giphy'
 
 // At one pixel per screen CSS pixel a normal iPad detail fits without a giant bitmap. The
 // bytes leave room for a whole iPad screenshot, fitted to these edges, with its text legible:
@@ -20,8 +21,15 @@ export const crop_dimensions_valid = (width: number, height: number) =>
   [width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= crop_edge_max) &&
   width * height <= crop_pixels_max
 
-export type CropDraft = { session: string; width: number; height: number; png: string }
-export type CropRef = Omit<CropDraft, 'png'> & { bytes: number; sha256: string }
+// Of a GIF from Giphy the picture is one small frame, and the GIF is known by its id.
+export type CropDraft = {
+  session: string; width: number; height: number; png: string; giphy?: GifGiphy
+}
+export type CropRef = Omit<CropDraft, 'png' | 'giphy'> & { bytes: number; sha256: string }
+
+// What a message may carry in a picture's place, once the computer has the GIF it stands for: its
+// id on Giphy, or the name of the picture sent ahead of it.
+export type CropNamed = { session: string } & ({ giphy: GifGiphy } | { held: string })
 
 // Check the decoded header before handing a persisted data URL to the browser image decoder.
 export const png_header = (base64: string) => {
@@ -50,12 +58,18 @@ export const preview_valid = (url: unknown) => {
   return size !== null && size.width_px <= 100 && size.height_px <= 100
 }
 
+// Nothing but what a picture has, and a GIF named as one is.
+export const crop_fields_known = (c: CropDraft): boolean =>
+  c.giphy === undefined
+    ? Object.keys(c).length === 4
+    : Object.keys(c).length === 5 && gif_giphy_valid(c.giphy)
+
 export const crop_draft_valid = (value: unknown, session: string): value is CropDraft => {
   const c = value as CropDraft | null
 
   if (
     !c ||
-    Object.keys(c).length !== 4 ||
+    !crop_fields_known(c) ||
     typeof c.session !== 'string' ||
     c.session !== session ||
     !board_id_pattern.test(session) ||

@@ -8,13 +8,13 @@ import { Selection } from '@phosphor-icons/react/dist/csr/Selection'
 import { Image } from '@phosphor-icons/react/dist/csr/Image'
 import { picture_draft, pictures_among, PictureError } from './picture_attach'
 import { use_features } from './features_data'
-import { gif_draft } from './gif_held'
+import { gif_draft, gif_found } from './gif_held'
 import { GifPicker } from './gif_search'
 import { video_among } from './chat_film'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
-import type { GifFrom } from '../shared/gifs'
+import type { GifGiphy } from '../shared/gif_giphy'
 import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
 import { icon_delete } from './icons'
 import { Presence } from './motion'
@@ -109,8 +109,8 @@ export function use_attachment(props: ChatProps) {
 function attached_read(composer: ChatProps['composer'], count: number) {
   const { selection } = composer
 
-  // While a message is being sent its pictures are the request's, and still shown here.
-  const pictures = composer.crop ? pictures_of(composer) : pictures_of(composer.pending ?? {})
+  // A message on its way has taken its pictures with it, and shows them in the thread.
+  const pictures = pictures_of(composer)
   const crop = pictures[0]
   const shapes = selection?.ids.length ?? count
   const picture = crop ? `data:image/png;base64,${crop.png}` : composer.preview
@@ -123,10 +123,8 @@ function attached_read(composer: ChatProps['composer'], count: number) {
 }
 
 // What a message carries for a chosen file: of a GIF that moves, all its frames in order.
-async function file_draft(
-  file: File, session: string, gifs: boolean, from?: GifFrom,
-): Promise<CropDraft> {
-  const moving = gifs && file.type === 'image/gif' ? await gif_draft(file, session, from) : null
+async function file_draft(file: File, session: string, gifs: boolean): Promise<CropDraft> {
+  const moving = gifs && file.type === 'image/gif' ? await gif_draft(file, session) : null
   return moving ?? picture_draft(file, session)
 }
 
@@ -165,7 +163,7 @@ function use_picture(
   }
   // Several may be chosen at once: as many as the message has room for are attached, in the
   // order chosen, and the menu says why the rest were not.
-  const chosen = async (picked: readonly File[], from?: GifFrom) => {
+  const chosen = async (picked: readonly File[]) => {
     if (picked.length === 0 || blocked || preparing) return
 
     if (panel.room <= 0) return panel.refuse(pictures_full)
@@ -176,7 +174,7 @@ function use_picture(
 
     try {
       for (const one of picked.slice(0, panel.room)) {
-        const draft = await file_draft(one, composer_props.session, panel.gifs, from)
+        const draft = await file_draft(one, composer_props.session, panel.gifs)
 
         if (ticket.current !== current) return
 
@@ -194,7 +192,9 @@ function use_picture(
       prepare((owner) => owner === current ? null : owner)
     }
   }
-  const pick = () => file.current?.click()
+  const free = !blocked && !preparing && panel.room > 0
+  const found = (image: HTMLImageElement, giphy: GifGiphy) =>
+    giphy_add(ticket, free ? () => gif_found(image, composer_props.session, giphy) : null, add)
 
   // A video goes to the board at once, and is held for the message as it arrives.
   const filmed = (picked: File) => {
@@ -203,7 +203,24 @@ function use_picture(
     composer.film.choose(picked)
     panel.finish()
   }
-  return { file, pick, chosen, filmed, add, preparing, blocked }
+  const pick = () => file.current?.click()
+  return { file, pick, chosen, found, filmed, add, preparing, blocked }
+}
+
+// One found on Giphy is on this page already, so nothing says that it is on its way. False when it
+// is not in the message.
+async function giphy_add(
+  ticket: React.MutableRefObject<number>,
+  draw: (() => Promise<CropDraft | null>) | null,
+  add: (picture: CropDraft) => void,
+): Promise<boolean> {
+  const current = ++ticket.current
+  const draft = draw && await draw()
+
+  if (draft === null || ticket.current !== current) return false
+
+  add(draft)
+  return true
 }
 
 // A picture held for the message is seen in its own row: on the button the clip stays a clip.
@@ -219,11 +236,10 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
 // The GIF button stands beside the clip, and its small panel over the field. It is no part of the
 // clip's own box, which holds the keyboard back: words are typed in the panel.
 function GifButton({ attachment }: { attachment: Attachment }) {
-  const { gifs, chosen, editing, blocked, preparing, full } = attachment
+  const { gifs, found: take, editing, blocked, preparing, full } = attachment
 
   if (!gifs) return null
 
-  const take = (gif: File, from: GifFrom) => void chosen([gif], from)
   return <GifPicker {...{ take, editing, focus_return }} disabled={blocked || preparing || full} />
 }
 

@@ -1,5 +1,5 @@
-// What a GIF shows, in words, for the agent it is sent to (formal/GifWords.tla). The page gives
-// this computer a few frames of each GIF it holds for a message; the model on the computer says
+// What a GIF shows, in words, for the agent it is sent to (formal/GifWords.tla). The page tells
+// this computer of each GIF it holds for a message; the model on the computer says
 // what it sees in them, and the words wait here under the name of the picture sent in the GIF's
 // place. Nothing leaves the computer, and nothing is written down: words lost to a restart leave
 // the picture, which says the same. Without the helper there are only the words it was found by.
@@ -10,9 +10,9 @@ import { native_program } from '../cli/board_process'
 import { assert } from '../shared/assert'
 import { pictures_count_max } from '../shared/chat_crop'
 import {
-  gif_frames_seen_max, gif_words_clean, gifs_told_bytes_max, gifs_told_valid, type GifFrom,
-  type GifTold,
+  gif_frames_seen_max, gif_words_clean, gifs_told_bytes_max, gifs_told_valid, type GifTold,
 } from '../shared/gifs'
+import type { GifFrom } from '../shared/gif_giphy'
 import type { Time } from '../shared/time'
 import { event_pictures, type BoardEvent } from '../shared/whiteboard'
 
@@ -27,8 +27,8 @@ const kept_max = 64
 const look_ms = 45_000
 const said_bytes_max = 16 * 1024
 
-// A message waits this long at most for words that are on their way. The page shows it as sent
-// meanwhile, and waits longer than this for its receipt.
+// A message waits this long at most for words that are on their way, before its agent is told of
+// it. The person has their receipt meanwhile.
 export const gif_words_wait_ms = 8000
 
 type Kept = {

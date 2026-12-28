@@ -473,7 +473,6 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
   const { phase, before, joins, continues, here, saving, raw } = voice_shown(
     props, capture, recorder.waking, ability,
   )
-  const attached = composer.voice ?? composer.pending?.voice
   const blocked = !composer.readable || !composer_props.linked
   // A press here starts the recorder: for a first piece, or to go on with one that waits.
   const starts =
@@ -518,7 +517,7 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     blocked,
     // A recording may be made while the last message is on its way, and goes once that has.
     unsendable: blocked || composer.busy || !!composer.pending,
-    held: attached,
+    held: composer.voice,
     sending: composer.busy,
 
     remove: () => voice_remove(composer),

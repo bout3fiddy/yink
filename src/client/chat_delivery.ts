@@ -13,15 +13,17 @@ import { thinkers_checked, type Effort, type Thinkers } from '../shared/agent_mo
 import {
   crop_base64_max,
   crop_dimensions_valid,
+  crop_fields_known,
   crop_ref_valid,
   pictures_base64_max,
   pictures_count_max,
   preview_valid,
   type CropDraft,
+  type CropNamed,
 } from '../shared/chat_crop'
 import { page_generation, page_write, reply_unused } from './page_generation'
 import { signal_within } from './signal_within'
-import { gifs_asked } from './gif_held'
+import { picture_named } from './gif_held'
 import { board_poll, held_fetch } from './held_fetch'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
@@ -192,7 +194,7 @@ function picture_held_valid(value: unknown, session: string): value is CropDraft
   if (
     !c ||
     typeof c !== 'object' ||
-    Object.keys(c).length !== 4 ||
+    !crop_fields_known(c) ||
     typeof c.session !== 'string' ||
     c.session !== session ||
     !board_id_pattern.test(session) ||
@@ -647,18 +649,27 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
   const { yes_lines: _, ...wire } = send
-  await gifs_asked(pictures_of(send))
   const sent =
     capability.pages === true
       ? wire
       : { ...wire, page: undefined, viewing_board: undefined, viewing_page: undefined }
-  const response = await page_write(`${whiteboard_path}${action}${query}`, {
-    ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
-    method: 'POST',
-    body: JSON.stringify(sent),
-    headers: { 'content-type': 'application/json' },
-  })
-  const body = await response.json()
+  const post = async (pictures: readonly (CropDraft | CropNamed)[]) => {
+    const [crop, ...rest] = pictures
+    const crops = rest.length > 0 ? rest : undefined
+    const response = await page_write(`${whiteboard_path}${action}${query}`, {
+      ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
+      method: 'POST',
+      body: JSON.stringify({ ...sent, crop, crops }),
+      headers: { 'content-type': 'application/json' },
+    })
+    return { response, body: await response.json() }
+  }
+  let { response, body } = await post(await Promise.all(pictures_of(send).map(picture_named)))
+
+  // The computer has let a GIF go since, or cannot get it: the message takes its picture along.
+  if (response.status === 409 && body.code === 'gif_gone') {
+    ({ response, body } = await post(pictures_of(send)))
+  }
 
   if (!response.ok) {
     if (response.status < 500) return { ok: false, message: String(body.message) }
@@ -675,7 +686,8 @@ function carried_timeout_ms(send: Send): number {
   return picture_timeout_ms * (1 + Math.min(more, pictures_timed_max) / 2)
 }
 
-// The board names every picture it took, in order, at the size each was sent.
+// The board names every picture it took, in order, at the size each was sent. The picture of a GIF
+// from Giphy is the computer's own.
 function pictures_confirmed(e: Partial<BoardEvent>, send: Send): boolean {
   const sent = pictures_of(send)
   const taken = e.crop ? [e.crop, ...(e.crops ?? [])] : []
@@ -685,8 +697,8 @@ function pictures_confirmed(e: Partial<BoardEvent>, send: Send): boolean {
     taken.every(
       (crop, index) =>
         crop_ref_valid(crop, sent[index]!.session) &&
-        crop.width === sent[index]!.width &&
-        crop.height === sent[index]!.height,
+        (sent[index]!.giphy !== undefined ||
+          (crop.width === sent[index]!.width && crop.height === sent[index]!.height)),
     )
   )
 }

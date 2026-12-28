@@ -65,7 +65,7 @@ import { takes_named } from '../shared/take'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
-import { gif_held } from './gif_held'
+import { gif_shown } from './gif_held'
 import { media_forget, media_keep } from './media_kept'
 import { voice_joined, voice_strip } from './voice_kept'
 import { use_film, type Film, type FilmLanded } from './chat_film'
@@ -907,7 +907,9 @@ function use_composer(props: ComposerProps) {
     say,
     returned_set,
   }
-  const shown = { ...view.draft, readable, stored, busy, refusal, locals, returned, thumbs }
+  // What was sent is in the thread at once, and the field is free of it. Refused, it is back.
+  const text = busy && view.leaving ? '' : view.draft.text
+  const shown = { ...view.draft, text, readable, stored, busy, refusal, locals, returned, thumbs }
   return { ...shown, at: on, film, ...acts, ...carried }
 }
 
@@ -1183,7 +1185,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   slot_set(slot, { draft: sending, stored: true })
   const frame = request.video && flight.film.frame_of(request.video.sha256)
   // A GIF is remembered by its first frame, not by the picture of all of them its agent is given.
-  const looks = pictures_of(request).map((one) => gif_held(one)?.still ?? one)
+  const looks = pictures_of(request).map((one) => gif_shown(one)?.still ?? one)
   void flight.thumbs_kept.keep(request.request_id, looks, frame)
   const film = request.video ? flight.film.film_of(request.video.sha256) : null
   void media_keep(session, request.request_id, pictures_of(request), film)
@@ -1455,6 +1457,7 @@ type Origin = { kind: 'field'; text: string } | { kind: 'retry' }
 // One request of a chat in flight at a time. A second tap or key while it flies does nothing.
 // Another chat's message goes on its own.
 async function composer_fly(flight: Flight, request: Send, origin: Origin) {
+  slot_set(flight.slot, { leaving: origin.kind === 'field' })
   return composer_flown(flight, request, (outcome) => {
     composer_settle(flight, request, outcome, origin)
     return outcome
@@ -1476,7 +1479,7 @@ async function composer_flown<T>(
   try {
     return settle(await request_fly(props.session, request))
   } finally {
-    slot_set(slot, { busy: false })
+    slot_set(slot, { busy: false, leaving: false })
     slot_release(slot)
   }
 }

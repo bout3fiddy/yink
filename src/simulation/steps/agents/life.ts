@@ -318,19 +318,26 @@ const agents_shown: Step = {
     const text = mark === null ? undefined : world.words(prng, mark, 1000)
     const told = request_noted(world, { board, request_id, mark,
       pictures: drafts.map(({ bytes }) => bytes) })
-    // Some of them stand for a GIF, and the page has it put in words for the agent.
+    // Some of them stand for a GIF: the page sends it ahead, and the message only names it.
+    let first: object = crop!
     if (prng.chance(0.4)) {
-      const { status, json } = await browser.ask('/api/gifs/words', { json: {
-        name: picture_name(crop!.png), frames: [crop],
-        from: { searched: 'wave', title: pick(prng, ['Wave', 'A "wave"\u202e', '']) },
+      const { ok, status, json } = await browser.ask('/api/gifs/words', { json: {
+        sheet: crop, cells: [{ x: 0, y: 0, width: crop!.width, height: crop!.height }],
       } })
       world.note(`a GIF to put in words: ${status} ${json?.code ?? ''}`)
+      if (ok) first = { session: board, held: picture_name(crop!.png) }
     }
     const well = untroubled(world)
-    const answer = await browser.ask(`${whiteboard}event/crop?session=${board}`, { json: {
-      kind: 'sketch_notify', request_id, include_sketch: false, crop,
+    const send = () => browser.ask(`${whiteboard}event/crop?session=${board}`, { json: {
+      kind: 'sketch_notify', request_id, include_sketch: false, crop: first,
       ...(crops.length > 0 && { crops }), ...(text && { text }),
     } })
+    let answer = await send()
+    // The computer was started again since, and has it no more: the picture itself goes.
+    if (answer.json?.code === 'gif_gone') {
+      first = crop!
+      answer = await send()
+    }
     told(answer)
     world.note(`${drafts.length} pictures to the agents of ${board}: ${answer.status} ${
       answer.json?.id ?? answer.json?.code ?? ''}`)

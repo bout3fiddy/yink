@@ -4,13 +4,13 @@
 import { assert } from './assert'
 import { pictures_count_max } from './chat_crop'
 import { text_hash } from './document_hash'
+import { gif_id_pattern, type GifFrom } from './gif_giphy'
 
 export const gifs_path = '/api/gifs'
 export const gifs_found_max = 30
 
 // Giphy takes no more.
 export const gif_query_chars_max = 50
-export const gif_id_pattern = /^[A-Za-z0-9]{1,40}$/
 
 export type GifFound = {
   readonly id: string
@@ -21,9 +21,6 @@ export type GifFound = {
   // What it shows, in Giphy's words for someone who cannot see it. Not every GIF has any.
   readonly alt?: string
 }
-
-// How a GIF was found: the words looked for, and what Giphy says of the one taken.
-export type GifFrom = { readonly searched: string; readonly title: string; readonly alt: string }
 
 // What an agent is told of a GIF, by its place among the pictures of the message. `printed` and
 // `seen` are read and seen by this computer, the rest is how the person found it. All of it is
@@ -42,11 +39,18 @@ export const gifs_told_bytes_max = 6 * 1024
 // At most this many moments of a GIF are looked at.
 export const gif_frames_seen_max = 4
 
-// Each large enough to read a face and the words printed on it. Four of any pixels fit: a PNG is
-// at most a little larger than the four bytes a pixel it holds.
+// Each large enough to read a face and the words printed on it. One of the person's own crosses
+// from their device, over whatever line it has, so its frames are smaller.
 export const gif_frame_edge_max = 320
-export const gif_frames_base64_max =
-  gif_frames_seen_max * Math.ceil((gif_frame_edge_max ** 2 * 4 * 1.01 + 1024) / 3) * 4
+export const gif_sent_edge_max = 240
+
+// What a page may ask to see of a GIF on Giphy: a light moving copy, its first frame, or all of it.
+export type GifLooked = 'tile' | 'still' | 'whole'
+export function gif_file(id: string, look: GifLooked): string {
+  assert(gif_id_pattern.test(id), 'a GIF is asked for by a plain id')
+  assert(look.length > 0, 'a look is named')
+  return `${gifs_path}/file?${new URLSearchParams({ id, look })}`
+}
 
 // The name of the picture sent in a GIF's place, for a page that cannot count its sha256.
 export const picture_name = (png: string) => text_hash(png)

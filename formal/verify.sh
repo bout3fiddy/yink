@@ -798,6 +798,11 @@ check GifWords GifWords pass
 mutate GifWords WaitsForever Goes
 mutate GifWords TellsNewest Own
 
+check GifSent GifSent pass
+mutate GifSent NoFallback Ends
+mutate GifSent NameUnsure Sure
+mutate GifSent TakeTwice Once
+
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
 mutate Room SweepBeforeWait ShownKept

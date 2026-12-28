@@ -1,14 +1,17 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { createTLSchema } from '@tldraw/tlschema'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import { crop_bytes_max, pictures_base64_max } from '../shared/chat_crop'
 import { document_hash } from '../shared/document_hash'
+import { picture_name } from '../shared/gifs'
 import { png_pixels_only } from '../shared/png'
 import { request_frame, request_line } from '../shared/request_stream'
 import { BoardRegistry } from './board_registry'
 import { crop_decode } from './crop_images'
+import { gif_sheets } from './gif_sheets'
+import { gif_words } from './gif_words'
 import { whiteboard_route } from './http_whiteboard'
 import { wake_frame } from './local_wake'
 import { BoardEvents } from './board_events'
@@ -96,6 +99,43 @@ function setup() {
     disk: env.disks.get(session)!,
   }
 }
+
+test('a GIF named is taken as its picture, whole or named, and once', async () => {
+  const { session, body, visit } = setup()
+  const { png, width, height } = body.crop
+  const named = { ...body, crop: { session, held: picture_name(png) } }
+  const gone = await visit('event/crop', named)
+  expect([gone.status, (await gone.json()).code]).toEqual([409, 'gif_gone'])
+
+  gif_sheets.hold({ name: picture_name(png), png, width, height, frames: [new Uint8Array(1)] })
+  const sent = await (await visit('event/crop', named)).json()
+  expect(sent.crop).toMatchObject({ session, width, height })
+  // Sent again after a restart, whole: the same message.
+  expect(await (await visit('event/crop', body)).json()).toEqual(sent)
+
+  for (const crop of [{ session }, { session, held: 7 }, { session, giphy: { id: '../x' } }]) {
+    const { status } = await visit('event/crop', { ...body, crop })
+    expect([400, 409]).toContain(status)
+  }
+})
+
+test('the person is answered before the words of a GIF, and its agent told after', async () => {
+  const { body, visit, registry } = setup()
+  const words = Promise.withResolvers<void>()
+  const taken = spyOn(gif_words, 'taken').mockReturnValue(words.promise)
+  const ready = spyOn(registry, 'requests_ready')
+  try {
+    expect((await visit('event/crop', body)).status).toBe(200)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(ready).not.toHaveBeenCalled()
+    words.resolve()
+    await words.promise
+    expect(ready).toHaveBeenCalledTimes(1)
+  } finally {
+    taken.mockRestore()
+    ready.mockRestore()
+  }
+})
 
 test('crop commit, replay, restart and cleanup share one write boundary', async () => {
   const { session, body, visit, events, disk, binding, registry } = setup()

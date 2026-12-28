@@ -62,7 +62,7 @@ const giphy = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
   fetch: (request) => new URL(request.url).pathname.startsWith('/media/')
-    ? new Response(new Uint8Array(gif_made(2, 2, [{ ms: 100, fill: 1 }])))
+    ? new Response(new Uint8Array(gif_made(2, 2, [1, 2].map((fill) => ({ ms: 100, fill })))))
     : Response.json({ data: [] }),
 })
 const giphy_key = 'giphy0123456789abcdef'
@@ -404,7 +404,15 @@ const kinds: Record<string, Kind> = {
   },
   'a GIF taken': { path: '/api/gifs/file', query: () => 'id=cat1' },
   'a GIF to put in words': {
-    path: '/api/gifs/words', body: () => ({ name: '0123456789abcdef', frames: [frame] }),
+    path: '/api/gifs/words',
+    body: () => ({ sheet: frame, cells: [{ x: 0, y: 0, width: 2, height: 2 }] }),
+  },
+  'a GIF from Giphy to put in words': {
+    path: '/api/gifs/words',
+    // One taken before is not fetched again.
+    body: () => ({ giphy: {
+      id: Bun.randomUUIDv7().replaceAll('-', ''), searched: 'cat', title: '', alt: '',
+    } }),
   },
   'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },
   'words to a board': {

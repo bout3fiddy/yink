@@ -38,6 +38,9 @@ export type SlotView = {
   // Whether the last change could be saved on this device.
   readonly stored: boolean
   readonly busy: boolean
+
+  // Its words are the field's own, still kept in the draft but already gone from the screen.
+  readonly leaving: boolean
   readonly refusal: string | null
 
   // Why this device cannot tell whether the board has the request that waits.
@@ -88,6 +91,7 @@ const slot_key = (session: string, chat: string | undefined) => `${session}\n${c
 const view_initial = {
   stored: true,
   busy: false,
+  leaving: false,
   refusal: null,
   doubt: '',
   sent: null,

@@ -11,10 +11,12 @@ import { png_header } from '../shared/chat_crop'
 import { film_length } from './chat_film'
 import type { Mine } from './chat_thread'
 import { use_dialog } from './confirm_delete'
-import { gif_length } from './gif_held'
+import { gif_whole } from './gif_held'
+import { gif_length } from '../shared/gif_sheet'
+import { gif_file } from '../shared/gifs'
 import { GifMoving } from './motion'
 import { icon_film } from './icons'
-import { use_media, type Shown, type ShownGif } from './media_kept'
+import { gif_urls, use_media, type Shown, type ShownGif } from './media_kept'
 import { film_key, type Thumbs } from './picture_thumbs'
 import './chat_media.css'
 import { Button } from './button'
@@ -105,6 +107,24 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
   )
 }
 
+// A GIF in its tile. One from Giphy plays at once from the small copy it was chosen by, and
+// from the sharp one as soon as that is here.
+function GifSeen({ gif, still }: { gif: ShownGif; still: string }) {
+  const giphy = 'giphy' in gif ? gif.giphy : null
+  const [sharp, sharp_set] = useState(false)
+  useEffect(() => {
+    if (giphy === null) return
+
+    let here = true
+    const image = new Image()
+    image.src = gif_file(giphy, 'whole')
+    image.decode().then(() => here && sharp_set(true), () => {})
+    return () => { here = false }
+  }, [giphy])
+  const url = 'giphy' in gif ? gif_file(gif.giphy, sharp ? 'whole' : 'tile') : gif.url
+  return <GifMoving url={url} still={still} />
+}
+
 type TileProps = {
   seen: Seen
   name: string
@@ -116,7 +136,7 @@ function Tile({ seen, name, open, more }: TileProps) {
   const inner = (
     <>
       {seen.gif ? (
-        <GifMoving url={seen.gif.url} still={seen.url} />
+        <GifSeen gif={seen.gif} still={seen.url} />
       ) : (
         <img src={seen.url} alt="" draggable={false} />
       )}
@@ -265,7 +285,7 @@ function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }
       {pictures.map((one, index) => (
         <div key={index} className="viewer__page">
           {one.gif ? (
-            <GifPlayed gif={one.gif} width={one.width} height={one.height} />
+            <GifPlayed gif={one.gif} still={one.url} width={one.width} height={one.height} />
           ) : (
             <img src={one.url} width={one.width} height={one.height} alt="" />
           )}
@@ -275,16 +295,55 @@ function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }
   )
 }
 
+type Playing = Exclude<ShownGif, { giphy: string }> & { width: number; height: number }
+
+// A GIF from Giphy is read whole once it is opened, for the moments its agent was given.
+function use_playing(gif: ShownGif, width: number, height: number): Playing | null {
+  const giphy = 'giphy' in gif ? gif.giphy : null
+  const [read, read_set] = useState<Playing | null>(null)
+  useEffect(() => {
+    if (giphy === null) return
+
+    const gone = new AbortController()
+    const urls: string[] = []
+    void gif_whole(giphy, gone.signal).then((whole) => {
+      if (whole === null || gone.signal.aborted) return
+
+      const shown = gif_urls(whole, (blob) => urls[urls.push(URL.createObjectURL(blob)) - 1]!)
+      read_set({ ...shown, width: whole.width, height: whole.height })
+    })
+    return () => {
+      gone.abort()
+      urls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [giphy])
+  return 'giphy' in gif ? read : { ...gif, width, height }
+}
+
+type PlayedProps = { gif: ShownGif; still: string; width: number; height: number }
+
 // The GIF playing, and under it the moments of it its agent was given, in order.
-function GifPlayed({ gif, width, height }: { gif: ShownGif; width: number; height: number }) {
+function GifPlayed({ gif, still, width, height }: PlayedProps) {
+  const playing = use_playing(gif, width, height)
+
+  if (playing === null) {
+    return (
+      <div className="viewer__gif">
+        <img src={still} width={width} height={height} alt="GIF" />
+      </div>
+    )
+  }
+
+  const { url, seconds, frames } = playing
+  const size = { width: playing.width, height: playing.height }
   return (
     <div className="viewer__gif">
-      <img src={gif.url} width={width} height={height} alt={`GIF, ${gif_length(gif.seconds)}`} />
+      <img src={url} {...size} alt={`GIF, ${gif_length(seconds)}`} />
       <ol className="viewer__frames" aria-label="What its agent sees">
-        {gif.frames.map(({ url, at_ms }) => (
-          <li key={at_ms}>
-            <img src={url} alt="" />
-            {(at_ms / 1000).toFixed(1)}
+        {frames.map((one) => (
+          <li key={one.at_ms}>
+            <img src={one.url} alt="" />
+            {(one.at_ms / 1000).toFixed(1)}
           </li>
         ))}
       </ol>

@@ -7,15 +7,15 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Gif } from '@phosphor-icons/react/dist/csr/Gif'
 import { assert } from '../shared/assert'
-import { gif_bytes_max } from '../shared/gif'
-import { gif_id_pattern, gif_query_chars_max, gifs_found_max, gifs_path } from '../shared/gifs'
-import type { GifFound, GifFrom } from '../shared/gifs'
+import { gif_id_pattern, type GifGiphy } from '../shared/gif_giphy'
+import {
+  gif_file, gif_query_chars_max, gifs_found_max, gifs_path, type GifFound,
+} from '../shared/gifs'
 import { Button, ButtonLink } from './button'
 import { giphy_mark } from './giphy_mark'
 import { GifMoving, Presence } from './motion'
 import { use_popover } from './popover'
 import { icon_search } from './icons'
-import { reply_unused } from './page_generation'
 import { write } from './settings_data'
 import { signal_within } from './signal_within'
 import { Spinner } from './spinner'
@@ -31,9 +31,6 @@ const missing = 'That one did not come. Try another.'
 
 // A tall GIF shows its middle in the panel, no taller than this for its width.
 const tall_max = 1.25
-
-const file_path = (id: string, look: 'tile' | 'still' | 'whole') =>
-  `${gifs_path}/file?${new URLSearchParams({ id, look })}`
 
 type Found =
   | { state: 'key' }
@@ -80,24 +77,6 @@ async function search(words: string, gone: AbortSignal): Promise<Found> {
   }
 }
 
-async function whole(id: string, gone: AbortSignal): Promise<File | null> {
-  try {
-    const response = await fetch(file_path(id, 'whole'), { signal: signal_within(ask_ms, gone) })
-
-    if (!response.ok) {
-      reply_unused(response)
-      return null
-    }
-
-    const blob = await response.blob()
-    return blob.size > 0 && blob.size <= gif_bytes_max
-      ? new File([blob], 'giphy.gif', { type: 'image/gif' })
-      : null
-  } catch {
-    return null
-  }
-}
-
 // Two columns, each GIF under the shorter one so far, in the order found.
 export function gif_columns(gifs: readonly GifFound[]): [GifFound[], GifFound[]] {
   const columns: [GifFound[], GifFound[]] = [[], []]
@@ -116,8 +95,8 @@ export function gif_columns(gifs: readonly GifFound[]): [GifFound[], GifFound[]]
 type PickerProps = {
   disabled: boolean
 
-  // Puts the GIF in the message.
-  take: (gif: File, from: GifFrom) => void
+  // Puts the GIF in the message, as it shows here. False when this one cannot be.
+  take: (image: HTMLImageElement, giphy: GifGiphy) => Promise<boolean>
 
   // Whether words were being written as the panel opened, and how the keyboard goes back there.
   editing: MutableRefObject<boolean>
@@ -140,9 +119,10 @@ export function GifPicker({ disabled, take, editing, focus_return }: PickerProps
     editing.current = document.activeElement?.id === 'chat-field'
     open_set(true)
   }
-  const took = (gif: File, from: GifFrom) => {
-    close()
-    take(gif, from)
+  const took: PickerProps['take'] = async (image, giphy) => {
+    const taken = await take(image, giphy)
+    if (taken) close()
+    return taken
   }
   return (
     <div ref={root} className="gif-picker">
@@ -258,36 +238,27 @@ function Nothing({ found }: { found: Found | null }) {
 type TilesProps = Pick<SearchProps, 'take'> & { searched: string; gifs: readonly GifFound[] }
 
 function Tiles({ searched, gifs, take }: TilesProps) {
-  const [taking, taking_set] = useState<string | null>(null)
-  const [missed, missed_set] = useState<string | null>(null)
-  const gone = useRef<AbortController | null>(null)
+  const [missed, missed_set] = useState(false)
+  const taking = useRef(false)
   const columns = useMemo(() => gif_columns(gifs), [gifs])
-  useEffect(() => () => gone.current?.abort(), [])
-  const press = async ({ id, title, alt = '' }: GifFound) => {
+  const press = async ({ id, title, alt = '' }: GifFound, image: HTMLImageElement | null) => {
     // One press takes one GIF: a second waits for nothing, as the panel is on its way out.
-    if (gone.current !== null) return
+    if (taking.current || image === null) return
 
-    const own = new AbortController()
-    gone.current = own
-    taking_set(id)
-    missed_set(null)
-    const gif = await whole(id, own.signal)
-
-    if (own.signal.aborted) return
-    if (gif !== null) return take(gif, { searched, title, alt })
-
-    gone.current = null
-    taking_set(null)
-    missed_set(id)
+    taking.current = true
+    missed_set(false)
+    const taken = await take(image, { id, searched, title, alt })
+    taking.current = taken
+    missed_set(!taken)
   }
   return (
     <>
-      {missed !== null && (
+      {missed && (
         <p className="gifs__missed" role="alert">
           {missing}
         </p>
       )}
-      <div className="gifs__columns" data-taking={taking !== null || undefined}>
+      <div className="gifs__columns">
       {columns.map((column, index) => (
         <div key={index} className="gifs__column">
           {column.map((gif) => (
@@ -296,14 +267,12 @@ function Tiles({ searched, gifs, take }: TilesProps) {
               type="button"
               className="gifs__tile"
               aria-label={gif.title}
-              aria-busy={taking === gif.id}
               style={{
                 aspectRatio: `${gif.width} / ${Math.min(gif.height, gif.width * tall_max)}`,
               }}
-              onClick={() => void press(gif)}
+              onClick={(event) => void press(gif, event.currentTarget.querySelector('img'))}
             >
-              <GifMoving url={file_path(gif.id, 'tile')} still={file_path(gif.id, 'still')} />
-              {taking === gif.id && <Spinner />}
+              <GifMoving url={gif_file(gif.id, 'tile')} still={gif_file(gif.id, 'still')} />
             </button>
           ))}
         </div>

@@ -1,15 +1,16 @@
 import { expect, test } from 'bun:test'
 import { crop_dimensions_valid } from '../shared/chat_crop'
-import { gif_frames_shown_max, gif_length, gif_sheet } from './gif_held'
+import { gif_length, gif_sheet, moments_seen } from '../shared/gif_sheet'
+import { pixels_plain } from './gif_held'
 import { gif_columns, gifs_read } from './gif_search'
 
 test('the frames of any GIF are laid in order, apart, within what a message carries', () => {
   const sizes = [[1, 1], [16, 16], [480, 270], [270, 480], [2000, 2000], [4000, 60], [60, 4000]]
 
   for (const [width, height] of sizes as [number, number][]) {
-    for (let count = 2; count <= gif_frames_shown_max; count++) {
+    for (let count = 2; count <= 9; count++) {
       for (const shrink of [1, 0.4, 0.05]) {
-        const { cells, ...sheet } = gif_sheet(width, height, count, shrink)
+        const { cells, ...sheet } = gif_sheet(width, height, count, 480, shrink)
         expect(crop_dimensions_valid(sheet.width, sheet.height)).toBe(true)
         expect(cells).toHaveLength(count)
 
@@ -25,6 +26,15 @@ test('the frames of any GIF are laid in order, apart, within what a message carr
       }
     }
   }
+})
+
+test('the moments looked at are spread out, the first among them', () => {
+  expect([1, 3, 4, 9].map(moments_seen)).toEqual([[0], [0, 1, 2], [0, 1, 2, 3], [0, 2, 4, 6]])
+})
+
+test('fewer shades keep black, white and full colours, and what is clear is white', () => {
+  const pixels = Uint8ClampedArray.of(0, 255, 130, 255, 9, 9, 9, 0)
+  expect([...pixels_plain(pixels)]).toEqual([0, 255, 132, 255, 255, 255, 255, 255])
 })
 
 test('a length is said shortly', () => {

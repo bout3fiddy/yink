@@ -610,12 +610,20 @@ function scroller_of(node: HTMLElement): HTMLElement | null {
   return null
 }
 
-// A GIF playing, or its first frame for someone who asks that nothing move.
+// A GIF playing, or its first frame for someone who asks that nothing move, or when it does not
+// come.
 export function GifMoving({ url, still }: { url: string; still: string }) {
   return (
     <picture className="gif-moving">
       <source media="(prefers-reduced-motion: reduce)" srcSet={still} />
-      <img src={url} alt="" draggable={false} />
+      <img
+        src={url}
+        alt=""
+        draggable={false}
+        onError={({ currentTarget: image }) => {
+          if (image.getAttribute('src') !== still) image.src = still
+        }}
+      />
     </picture>
   )
 }

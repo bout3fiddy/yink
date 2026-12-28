@@ -4,7 +4,8 @@
 // original is. Any PNG a board keeps can be read: every colour type and bit depth, interlaced
 // or not. A stream that does not decode is refused here, as a browser shows nothing for it.
 
-import { crc32, deflateSync, inflateSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { crc32, deflate, deflateSync, inflateSync } from 'node:zlib'
 import { assert } from '../shared/assert'
 import { picture_bytes_max, picture_edge_max, picture_pixels_max } from '../shared/board_picture'
 import type { Scale } from './picture_native'
@@ -505,7 +506,40 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 // An 8-bit PNG of the pixels: RGB where every pixel is opaque, RGBA otherwise. Each row takes
 // the filter that leaves it smallest, by the usual measure, so a screenshot stays small.
 export function png_encode(pixels: Pixels, colour_chunks: readonly Uint8Array[] = []): Uint8Array {
-  const { width, height, rgba } = pixels
+  const rows = rows_filtered(pixels)
+  let row = rows.next()
+
+  while (!row.done) row = rows.next()
+
+  const { channels, raw } = row.value
+  assert(raw.byteLength > 0, 'a picture has rows')
+  return png_wrap(pixels.width, pixels.height, channels, deflateSync(raw), colour_chunks)
+}
+
+// The same bytes, made between other work: `breathe` is called after every few rows.
+export async function png_encode_apart(
+  pixels: Pixels, breathe: () => Promise<void>,
+): Promise<Uint8Array> {
+  const rows = rows_filtered(pixels)
+  let row = rows.next()
+
+  while (!row.done) {
+    if (row.value % rows_apart === 0) await breathe()
+    row = rows.next()
+  }
+
+  const { channels, raw } = row.value
+  assert(raw.byteLength > 0, 'a picture has rows')
+  return png_wrap(pixels.width, pixels.height, channels, await deflated(raw), [])
+}
+
+const rows_apart = 16
+const deflated = promisify<Uint8Array, Uint8Array>(deflate)
+
+type Filtered = { readonly channels: 3 | 4; readonly raw: Uint8Array }
+
+// Each row with the filter that suits it, one at a time.
+function* rows_filtered({ width, height, rgba }: Pixels): Generator<number, Filtered> {
   assert(rgba.byteLength === width * height * 4, 'the pixels fill the picture')
   let opaque = true
 
@@ -525,9 +559,11 @@ export function png_encode(pixels: Pixels, colour_chunks: readonly Uint8Array[] 
 
     row_filtered(row, above, channels, raw.subarray(y * (stride + 1), (y + 1) * (stride + 1)))
     above = row
+    yield y
   }
 
-  return png_wrap(width, height, channels, deflateSync(raw), colour_chunks)
+  assert(raw.byteLength === (stride + 1) * height, 'every row was written')
+  return { channels, raw }
 }
 
 // Both scalers leave the container, including the unmodified color profile, to the board.
