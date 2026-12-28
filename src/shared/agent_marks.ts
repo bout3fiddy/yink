@@ -134,6 +134,16 @@ export const title_valid = (value: unknown): value is string =>
   Array.from(value).length <= title_length_max &&
   !title_unplain_pattern.test(value)
 
+const title_unplain_strip = new RegExp(title_unplain_pattern.source, 'gu')
+
+export function title_saved(value: string): string | null {
+  assert(typeof value === 'string', 'a saved title is text')
+  const plain = value.replace(title_unplain_strip, '').trim()
+  const cut = Array.from(plain).slice(0, title_length_max).join('').trimEnd()
+  assert(cut.length <= plain.length, 'repairing a title only removes signs')
+  return title_valid(cut) ? cut : null
+}
+
 const title_mark = 'Title:'
 
 // An answer as it is being written, as it will read once whole: without its title line, which

@@ -166,3 +166,29 @@ test('an agent answer title keeps out bidi override and tag marks on Home', () =
   expect(ended.title).toBeUndefined()
   expect(ask_title(ended)).toBe('Please finish the board')
 })
+
+test('a kept ask saved under old refused marks is repaired and kept on Home', () => {
+  const disk = new SimulatedDisk()
+  const ask = {
+    id: id(1),
+    title: 'Please\u200ffinish\u202e the board',
+    who: '\u200f',
+    page: 'page:abc',
+    page_name: 'Login\u200f flow',
+    at_ms: 10,
+    ended_ms: 20,
+    closed: false,
+    checked_at_ms: null,
+  }
+  const payload = new TextEncoder().encode(JSON.stringify({ asks: [ask] }))
+  disk.write_atomic('asks.state', envelope_encode({ kind: 'asks', label: '-', payload }))
+  const events = BoardEvents.open(disk)
+  const kept = events.asks_kept()
+  expect(kept).toHaveLength(1)
+  expect(kept[0]).toMatchObject({
+    title: 'Pleasefinish the board',
+    who: null,
+    page_name: 'Login flow',
+  })
+  expect(events.check(id(1), true, 30)).toMatchObject({ id: id(1), checked_at_ms: 30 })
+})

@@ -10,7 +10,9 @@ import {
   asks_kept_max,
   type AskKept,
 } from '../shared/board_asks'
+import { title_saved } from '../shared/agent_marks'
 import { board_name_saved } from '../shared/board_session'
+import { page_name_clean } from '../shared/page_name'
 import type { BoardEvent } from '../shared/whiteboard'
 import {
   asks_kept_bytes_max,
@@ -60,13 +62,23 @@ export function asks_kept_read(disk: Disk): readonly AskKept[] {
   return kept
 }
 
+const refused_marks = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
+
 function ask_kept_saved(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const kept = value as Partial<AskKept>
-  if (typeof kept.who !== 'string') return value
-  const who = board_name_saved(kept.who, 64)
-  assert(who === null || who.length <= kept.who.length, 'cleaning only removes refused signs')
-  return who === null ? value : { ...kept, who }
+  const cleaned = { ...kept }
+  if (typeof kept.who === 'string') {
+    const who = board_name_saved(kept.who, 64)
+    assert(who === null || who.length <= kept.who.length, 'cleaning only removes refused signs')
+    cleaned.who = who === null || who.length === 0 ? null : who
+  }
+  if (typeof kept.title === 'string') cleaned.title = title_saved(kept.title) ?? 'A drawing'
+  if (typeof kept.page_name === 'string') {
+    const page = page_name_clean(kept.page_name.replace(refused_marks, ''))
+    cleaned.page_name = kept.page === null ? null : page
+  }
+  return cleaned
 }
 
 // The asks kept with one more the board has let go of, in place of any it kept of it before:

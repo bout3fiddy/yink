@@ -44,7 +44,7 @@ import {
   type EventState,
 } from '../shared/whiteboard'
 import { agent_message_valid, agent_messages_max, type AgentMessage } from '../shared/board_chat'
-import { answer_titled, title_valid } from '../shared/agent_marks'
+import { answer_titled, title_saved, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
 import { journal_assemble, type JournalState } from './approval_journal'
@@ -1709,6 +1709,10 @@ function event_stored_clean(value: unknown): unknown {
   ) {
     cleaned.takes_heard = cleaned.heard
   }
+
+  const title = typeof event.title === 'string' ? title_saved(event.title) : undefined
+  if (title === null) delete cleaned.title
+  else if (title !== undefined) cleaned.title = title
 
   if (typeof event.workflow?.name === 'string') {
     const name = request_text_clean(event.workflow.name)
