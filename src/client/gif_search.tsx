@@ -10,7 +10,7 @@ import { gif_bytes_max } from '../shared/gif'
 import { gif_id_pattern, gif_query_chars_max, gifs_found_max, gifs_path } from '../shared/gifs'
 import type { GifFound } from '../shared/gifs'
 import { BottomSheet } from './bottom_sheet'
-import { Button } from './button'
+import { Button, ButtonLink } from './button'
 import { giphy_mark } from './giphy_mark'
 import { GifMoving } from './motion'
 import { icon_search } from './icons'
@@ -265,32 +265,32 @@ function KeyAsked({ kept }: { kept: () => void }) {
         void save()
       }}
     >
-      <div className="gifs__key">
-        <label className="gifs__field">
-          <input
-            type="password"
-            autoComplete="off"
-            aria-label="Giphy key"
-            placeholder="Giphy key"
-            value={key}
-            onChange={(event) => {
-              key_set(event.target.value)
-              refusal_set(null)
-            }}
-          />
-        </label>
-        <Button kind="pill" type="submit" disabled={key.trim() === '' || saving}>
-          Save
-        </Button>
-      </div>
+      <label className="gifs__field">
+        <input
+          type="password"
+          autoComplete="off"
+          aria-label="Giphy key"
+          placeholder="Giphy key"
+          value={key}
+          onChange={(event) => {
+            key_set(event.target.value)
+            refusal_set(null)
+          }}
+        />
+      </label>
       {refusal !== null && (
         <p className="gifs__refusal" role="alert">
           {refusal}
         </p>
       )}
-      <a className="gifs__get" href={key_page} target="_blank" rel="noreferrer">
-        Get a free key
-      </a>
+      <div className="sheet-foot">
+        <ButtonLink kind="quiet" href={key_page} target="_blank" rel="noreferrer">
+          Get a free key
+        </ButtonLink>
+        <Button kind="main" type="submit" disabled={key.trim() === '' || saving}>
+          Save
+        </Button>
+      </div>
     </form>
   )
 }

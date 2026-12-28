@@ -10,6 +10,11 @@
   display: none;
 }
 
+/* Nothing here is Giphy's until something is found. */
+.bottom-sheet[data-sheet='gif-search']:has(.gifs--key) .bottom-sheet__foot {
+  display: none;
+}
+
 .gifs {
   display: flex;
   flex-direction: column;
@@ -32,7 +37,8 @@
   box-sizing: border-box;
   height: 48px;
   padding: 0 16px;
-  border-radius: var(--round);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--lead);
 }
@@ -152,26 +158,9 @@
   text-align: center;
 }
 
-.gifs__key {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.gifs__key .gifs__field {
-  flex: 1;
-}
-
 .gifs__refusal {
   margin: 0;
-  color: var(--rose);
-}
-
-.gifs__get {
-  align-self: center;
-  padding: 12px;
-  color: var(--green);
-  font: var(--text-label);
+  font: var(--text-small);
 }
 
 /* Giphy's mark, as it is given. */
