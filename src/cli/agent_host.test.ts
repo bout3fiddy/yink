@@ -711,7 +711,6 @@ test('a woken agent resumes on the model it slept with', async () => {
         return words[words.indexOf('--model') + 1]
       }
       expect(model()).toBe('model-old')
-      expect(fs.readFileSync(argv, 'utf8')).toContain('--system-prompt-snapshot off')
       fs.rmSync(argv)
       fs.writeFileSync(config, config_text('model-new'))
       const request = '00000000-0001-7aaa-8000-0000000000c1'
@@ -722,6 +721,7 @@ test('a woken agent resumes on the model it slept with', async () => {
       expect(await until(() => fs.existsSync(argv) &&
         fs.readFileSync(argv, 'utf8').trim() !== '')).toBe(true)
       expect(model()).toBe('model-old')
+      expect(fs.readFileSync(argv, 'utf8').includes('--system-prompt-snapshot off')).toBe(true)
     } finally {
       host.kill('SIGKILL')
       await host.exited
