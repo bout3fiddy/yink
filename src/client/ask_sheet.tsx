@@ -6,7 +6,16 @@
 // and read again as it changes while it is open. Behind the `ask_reply` flag, the chat's own
 // composer stands at its foot, so the person answers the agent without going to the board.
 
-import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MouseEvent,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { BoardMember } from '../shared/board_member'
 import { board_home_hold } from './board_home_open'
@@ -18,10 +27,11 @@ import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { chat_pin_set } from './chat_pin'
 import { createPortal } from 'react-dom'
-import { answer_yes, yes_repeats } from '../shared/answer_yes'
+import { answer_yes, yes_repeats, type YesPicks } from '../shared/answer_yes'
 import { AnswerText, SlipText, YesRows } from './chat_message'
-import { yes_chat } from './chat_yes'
-import { DrawnReplies, type DrawnReply } from './drawn_reply'
+import { receipt_words } from './chat_mine'
+import { yes_chat, yes_only, type YesThread } from './chat_yes'
+import { DrawnReplies, type DrawnReply, type DrawnTold } from './drawn_reply'
 import { YesTold, YesWaiting } from './yes_rows'
 import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_context'
@@ -85,14 +95,18 @@ function AskPanel(props: Props) {
   const thumbs = reply && flags.yes_thumbs
   const [yes_at, yes_at_set] = useState<HTMLElement | null>(null)
   const [say, say_set] = useState<DrawnSay | null>(null)
+  const [told, told_set] = useState<SheetTold | null>(null)
 
   if (shown === null) return null
 
   const { ask: one, read } = shown
   const item = read?.item ?? null
-  const first = read?.response
+  const answer_told = sheet_told(told, one)
+  const rows = thumbs ? yes_place(item?.reply, answer_told, yes_at_set) : null
+  const drawn = drawn_place(one, item?.reply, say, answer_told?.drawn ?? null)
   const board = list.find((each) => each.id === one.board)
-  const lane = `${one.board} ${one.who ?? ''}`
+  const chat_id = one.chat ?? read?.chat ?? null
+  const lane = `${one.board} ${one.who ?? ''} ${chat_id ?? ''}`
   // At work as the request was read: as the ask ends its tray stays until the answer is read.
   const at_work = item !== null && item.reply === null && read?.state === 'working'
   const go = board === undefined ? null : go_to_board(props, one.board, list)
@@ -109,16 +123,8 @@ function AskPanel(props: Props) {
         close={() => onOpen(null)}
         turned={props.turned}
         foot={
-          reply ? (
-            <div className="ask-sheet__foot" data-reply="true">
-              {ask && (
-                <Reply key={lane} {...props} {...{ yes_at, say_set, first }}
-                  ask={one} claim={item?.claim ?? null} />
-              )}
-            </div>
-          ) : (
-            <Foot {...props} ask={one} page={page} />
-          )
+          <AskFoot {...{ all: props, ask, one, item, reply, page, yes_at, say_set, told_set,
+            first: read?.response, chat_id, lane }} />
         }
         pull={!side}
       >
@@ -131,8 +137,8 @@ function AskPanel(props: Props) {
             {item !== null && at_work && <Work item={item} board={one.board} who={one.who} />}
             <PlaceGo.Provider value={go}>
               {item !== null && at_work && <Drafted item={item} />}
-              <YesRows.Provider value={thumbs ? yes_place(item?.reply, yes_at_set) : null}>
-                <DrawnReplies.Provider value={drawn_place(one, item?.reply, say)}>
+              <YesRows.Provider value={rows}>
+                <DrawnReplies.Provider value={drawn}>
                   {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
                 </DrawnReplies.Provider>
               </YesRows.Provider>
@@ -147,15 +153,64 @@ function AskPanel(props: Props) {
 
 // Where an answer's questions stand in the sheet: the reply under it, which can send, puts them
 // there with their thumbs, and until it does they are read.
-function yes_place(text: string | null | undefined, at: (element: HTMLElement | null) => void) {
+type SheetTold = {
+  readonly board: string
+  readonly key: string
+  readonly picks: YesPicks | null
+  readonly when: string | null
+  readonly drawn: DrawnTold | null
+}
+
+const sheet_told = (told: SheetTold | null, ask: Ask): SheetTold | null =>
+  told !== null && told.board === ask.board && told.key === answer_key(ask) ? told : null
+
+type AskFootProps = {
+  all: Props
+  ask: Ask | null
+  one: Ask
+  item: ChatItem | null
+  reply: boolean
+  page: string | null
+  yes_at: HTMLElement | null
+  say_set: (say: DrawnSay | null) => void
+  told_set: Dispatch<SetStateAction<SheetTold | null>>
+  first: ChatResponse | undefined
+  chat_id: string | null
+  lane: string
+}
+
+function AskFoot(props: AskFootProps) {
+  const { all, ask, one, item, reply, page, yes_at, say_set, told_set, first, chat_id, lane } =
+    props
+  return reply ? (
+    <div className="ask-sheet__foot" data-reply="true">
+      {ask && (
+        <Reply key={lane} {...all} {...{ yes_at, say_set, told_set, first, chat_id }}
+          ask={one} claim={item?.claim ?? null} />
+      )}
+    </div>
+  ) : (
+    <Foot {...all} ask={one} page={page} />
+  )
+}
+
+function yes_place(
+  text: string | null | undefined,
+  told: SheetTold | null,
+  at: (element: HTMLElement | null) => void,
+) {
   const yes = text ? answer_yes(text) : null
 
   if (!text || yes === null) return null
 
+  const plain = told !== null && told.drawn === null
   const rows = (
     <div className="ask-sheet__yes">
       <div ref={at} />
-      {!yes_repeats(yes, text) && <YesTold asks={yes.asks} picks={null} when={null} />}
+      {(told !== null || !yes_repeats(yes, text)) && (
+        <YesTold asks={yes.asks} picks={plain ? told.picks : null}
+          when={plain ? told.when : null} />
+      )}
     </div>
   )
   return { text, rows }
@@ -166,13 +221,14 @@ function yes_place(text: string | null | undefined, at: (element: HTMLElement | 
 type DrawnSay = { readonly key: string; readonly send: NonNullable<DrawnReply['send']> }
 
 function drawn_place(
-  ask: Ask, text: string | null | undefined, say: DrawnSay | null,
+  ask: Ask, text: string | null | undefined, say: DrawnSay | null, told: DrawnTold | null,
 ): DrawnReply | null {
   if (!text) return null
 
   const key = answer_key(ask)
   const send = say?.key === key ? say.send : null
-  return { text, key, session: ask.board, at: send ? 'waits' : 'closed', told: null, send }
+  const at = send ? 'waits' : told !== null ? 'told' : 'closed'
+  return { text, key, session: ask.board, at, told, send }
 }
 
 type Shown = { ask: Ask; read: SheetItem | null | undefined }
@@ -588,11 +644,24 @@ type ReplyProps = Props & { ask: Ask; first?: ChatResponse } & {
   claim: BoardMember | null
   yes_at: HTMLElement | null
   say_set: (say: DrawnSay | null) => void
+  told_set: Dispatch<SetStateAction<SheetTold | null>>
+  chat_id: string | null
 }
 
-function Reply({ ask, claim, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
+function Reply({
+  ask,
+  claim,
+  asks,
+  onOpen,
+  first,
+  yes_at,
+  say_set,
+  told_set,
+  chat_id,
+}: ReplyProps) {
   const { who, who_id } = ask
-  useState(() => who !== null && chat_lane_keep(ask.board, who))
+  const lane_name = chat_id ?? who
+  useState(() => lane_name !== null && chat_lane_keep(ask.board, lane_name))
   const linked = use_linked(ask.board)
   const chat = { session: ask.board, linked, online: true, editor: null, viewing: false }
   const talk = use_board_chat({ ...chat, first }, 'sheet')
@@ -608,7 +677,9 @@ function Reply({ ask, claim, asks, onOpen, first, yes_at, say_set }: ReplyProps)
     !talk.joined.some((one) => (held.id === '' ? one.label === held.label : one.id === held.id))
   const lone = held === null && only !== null && to === only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
-  use_say(talk, ask, say_set, (held !== null && !gone) || lone)
+  const yes = talk.chat.items === null ? null : yes_chat(talk.chat, talk.composer.locals, talk.lane)
+  use_told(ask, yes, told_set)
+  use_say(talk.composer.say, ask, yes?.open ?? null, say_set, (held !== null && !gone) || lone)
 
   if (talk.chat.items === null) return null
 
@@ -626,18 +697,15 @@ function Reply({ ask, claim, asks, onOpen, first, yes_at, say_set }: ReplyProps)
     )
   }
 
-  const { composer, lane } = talk
-  const { open } = yes_chat(talk.chat, composer.locals, lane)
+  const { composer } = talk
+  const open = yes === null ? null : yes.open
   const waits = open !== null && open.key === answer_key(ask)
   return (
     <>
       {yes_at !== null &&
         waits &&
         open.drawn === undefined &&
-        createPortal(
-          <YesWaiting session={ask.board} open={open} send={composer.yes} />,
-          yes_at,
-        )}
+        createPortal(<YesWaiting session={ask.board} open={open} send={composer.yes} />, yes_at)}
       <ChatComposer
         role="draw"
         title=""
@@ -651,19 +719,55 @@ function Reply({ ask, claim, asks, onOpen, first, yes_at, say_set }: ReplyProps)
   )
 }
 
+function use_told(
+  ask: Ask, yes: YesThread | null, told_set: Dispatch<SetStateAction<SheetTold | null>>,
+) {
+  const key = answer_key(ask)
+  const told = yes === null ? undefined : yes.told.get(key)
+  const alone =
+    told !== undefined && yes !== null && yes_only(told.by, yes.rest.get(told.by.key))
+  const time = told === undefined ? null : `You, ${receipt_words(told.by)}`
+  const next: SheetTold | null = told === undefined || time === null
+    ? null
+    : {
+        board: ask.board,
+        key,
+        picks: told.picks,
+        when: alone ? time : null,
+        drawn: told.drawn ? { ...told.drawn, when: time } : null,
+      }
+  useEffect(() => {
+    told_set((was) => (same_told(was, next) ? was : next))
+  })
+  useEffect(() => () => told_set(null), [told_set])
+}
+
+function same_told(a: SheetTold | null, b: SheetTold | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  if (a.board !== b.board || a.key !== b.key || a.when !== b.when) return false
+  if (a.drawn?.ask !== b.drawn?.ask || a.drawn?.said !== b.drawn?.said) return false
+  if (a.drawn?.when !== b.drawn?.when) return false
+  const [one, two] = [a.picks, b.picks]
+  if (one === two) return true
+  if (one === null || two === null) return false
+  return one.length === two.length && one.every((pick, at) => pick === two[at])
+}
+
 // Lends the answer above the field its Send, while its visual's questions wait.
 function use_say(
-  { chat, composer, lane }: ReturnType<typeof use_board_chat>,
+  say: NonNullable<DrawnReply['send']>,
   ask: Ask,
+  open: YesThread['open'],
   say_set: (say: DrawnSay | null) => void,
   present: boolean,
 ) {
   const builds = use_features()?.chat_builds === true
-  const latest = useRef(composer.say)
-  latest.current = composer.say
+  const latest = useRef(say)
+  latest.current = say
   const key = answer_key(ask)
-  const open = builds && chat.items !== null ? yes_chat(chat, composer.locals, lane).open : null
-  const waits = present && open?.key === key && open.drawn !== undefined
+  const waits =
+    present && builds && open !== null && open.key === key && open.drawn !== undefined
   useEffect(() => {
     say_set(waits ? { key, send: (question, said) => latest.current(question, said) } : null)
     return () => say_set(null)
