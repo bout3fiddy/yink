@@ -233,3 +233,50 @@ test('serve names a live board process that holds the folder without answering',
   })
   if (outcome.kind === 'failure') expect(outcome.message).toContain(String(child.pid))
 })
+
+test('changing a workflow that is gone says the workflow does not exist', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-gone-'))
+  process.env.BOARD_DATA_DIR = directory
+  fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync',
+          pid: process.pid,
+          port: Number(url.port),
+          protocol: 4,
+          session: null,
+          draw_url: 'http://127.0.0.1/',
+          stage_url: 'http://127.0.0.1/',
+          stage_connected: false,
+        })
+      }
+      if (request.method === 'GET' && url.pathname === '/api/workflows') {
+        return Response.json({ version: 0, cursor: 0, workflows: [], runs: [] })
+      }
+      return new Response(null, { status: 404 })
+    },
+  })
+  cleanups.push(() => {
+    server.stop(true)
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  fs.writeFileSync(
+    path.join(directory, 'server.json'),
+    JSON.stringify({ pid: process.pid, port: server.port }),
+  )
+  const { workflow_command } = await import('./workflow_commands')
+  for (const change of [{ thinking: 'high' }, { schedule: 'on' }]) {
+    const outcome = await workflow_command('workflow-change', {
+      binding: undefined,
+      name: null,
+      id: '0123456789abcdef',
+      ...change,
+    } as Options)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'not_found' })
+  }
+})

@@ -366,7 +366,7 @@ export async function workflow_change(options: Options): Promise<Outcome> {
 
   const prior = await workflow_kept(options, command, id)
 
-  if (prior !== null && 'kind' in prior) return prior as Outcome
+  if ('kind' in prior) return prior
 
   const fields = fields_of(options, command, prior)
 
@@ -403,8 +403,16 @@ async function workflow_kept(options: Options, command: string, id: string) {
 
   const state = answer.body
   const workflow = state.workflows.find((w) => w.id === id)
-  assert(workflow === undefined || workflow.id === id, 'the workflow found is the one named')
-  return workflow ?? null
+
+  if (workflow === undefined) {
+    return failure('not_found', 'No such workflow.', {
+      action: 'retry',
+      command: 'yink workflow-list --json',
+    })
+  }
+
+  assert(workflow.id === id, 'the workflow found is the one named')
+  return workflow
 }
 
 export async function workflow_play(options: Options): Promise<Outcome> {

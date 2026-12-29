@@ -402,6 +402,12 @@ export class Workflows {
 
   change(id: string, edit: WorkflowEditAsked) {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
+    const prior = this.read().workflows.find((w) => w.id === id) ?? null
+
+    if (prior === null) {
+      return { ok: false as const, code: 'not_found' as const, message: 'No such workflow.' }
+    }
+
     const schedule = this.schedule_edit(id, edit)
 
     if (schedule === null) {
@@ -421,15 +427,9 @@ export class Workflows {
       thinking: edit.thinking,
       fallback: edit.fallback,
     }
-    const prior = this.read().workflows.find((w) => w.id === id) ?? null
     const change = workflow_change(this.read(), id, { ...words, schedule })
 
-    if (
-      change.ok &&
-      prior !== null &&
-      change.workflow !== undefined &&
-      change.workflow.name !== prior.name
-    ) {
+    if (change.ok && change.workflow !== undefined && change.workflow.name !== prior.name) {
       this.ports.renamed?.(prior.board, id, change.workflow.name)
     }
 
