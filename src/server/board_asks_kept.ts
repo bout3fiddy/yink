@@ -59,8 +59,18 @@ export function asks_kept_read(disk: Disk): readonly AskKept[] {
     throw new StorageError('Asks file holds an ask twice.')
   }
 
+  const ids = (saved as { workflow_ids?: unknown } | null)?.workflow_ids
+  const restored = ids !== null && typeof ids === 'object' && !Array.isArray(ids)
+    ? kept.map((ask) => {
+      const id = (ids as Record<string, unknown>)[ask.id]
+      return ask.workflow_id === undefined && typeof id === 'string' && workflow_id_pattern.test(id)
+        ? { ...ask, workflow_id: id }
+        : ask
+    })
+    : kept
+  assert(restored.every(ask_kept_valid), 'a kept workflow id is read back')
   assert(kept.length <= asks_kept_max, 'what is read is bounded')
-  return kept
+  return restored
 }
 
 const refused_marks = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
@@ -103,9 +113,15 @@ export function asks_kept_add(kept: readonly AskKept[], event: BoardEvent): read
 export function asks_kept_write(disk: Disk, kept: readonly AskKept[]): void {
   assert(kept.length > 0 && kept.length <= asks_kept_max, 'a board keeps a bounded history')
   assert(kept.every(ask_kept_valid), 'a kept ask is whole')
-  const lines = kept.map(({ who_id: _, ...line }) => line)
+  const lines = kept.map(({ who_id: _, workflow_id: __, ...line }) => line)
+  const workflow_ids = Object.fromEntries(
+    kept.flatMap((one) => one.workflow_id === undefined ? [] : [[one.id, one.workflow_id]]),
+  )
   assert(lines.every(ask_kept_valid), 'what is written is read back')
-  const payload = new TextEncoder().encode(JSON.stringify({ asks: lines }))
+  const saved = Object.keys(workflow_ids).length > 0
+    ? { asks: lines, workflow_ids }
+    : { asks: lines }
+  const payload = new TextEncoder().encode(JSON.stringify(saved))
   assert(payload.length <= asks_kept_bytes_max - 1024, 'the asks fit their file')
   disk.write_atomic(file, envelope_encode({ kind: 'asks', label: '-', payload }))
 }

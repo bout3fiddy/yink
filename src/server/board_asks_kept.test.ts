@@ -192,3 +192,25 @@ test('a kept ask saved under old refused marks is repaired and kept on Home', ()
   })
   expect(events.check(id(1), true, 30)).toMatchObject({ id: id(1), checked_at_ms: 30 })
 })
+
+test('a kept workflow ask reads on 1.13.0 and keeps its workflow id', () => {
+  const disk = new SimulatedDisk()
+  const workflow_id = '0123456789abcdef'
+  const ask: AskKept = {
+    workflow: true,
+    workflow_id,
+    id: id(1),
+    title: 'Weekly',
+    who: null,
+    page: null,
+    page_name: null,
+    at_ms: 10,
+    ended_ms: 20,
+    closed: false,
+    checked_at_ms: null,
+  }
+  asks_kept_write(disk, [ask])
+  const saved = new TextDecoder().decode(disk.read('asks.state')!)
+  expect(saved).not.toContain('"workflow_id"')
+  expect(asks_kept_read(disk)).toEqual([ask])
+})
