@@ -12,6 +12,7 @@
 //   permissions = "never-ask"
 //   folder = "~"
 
+import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -296,6 +297,34 @@ function asking_argv(agent: AgentConfig): string[] {
       ]
 }
 
+// Claude Code records what an agent was told when it first started, and says that again each time
+// it is resumed, whatever it is told by then: one that slept through an update never heard of it.
+// From this version on it can be told anew. An older one refuses to start with the option.
+const told_anew_from = [2, 1, 267] as const
+
+export function claude_told_anew(version: string): boolean {
+  const said = /^(\d+)\.(\d+)\.(\d+)\b/u.exec(version.trim())
+  if (said === null) return false
+
+  const numbers = said.slice(1).map(Number)
+  assert(numbers.length === told_anew_from.length, 'a version has three numbers')
+  const at = numbers.findIndex((number, index) => number !== told_anew_from[index])
+  assert(at >= -1 && at < numbers.length, 'they part at one of them, or nowhere')
+  return at < 0 || numbers[at]! > told_anew_from[at]!
+}
+
+// The version of the person's own Claude Code, as it says; nothing where it does not say.
+export function claude_version(agent: AgentConfig, cwd: string): string {
+  assert(agent_speaks(agent) === 'claude', 'only Claude Code is asked this way')
+  const [program, ...words] = agent.start.split(/\s+/u)
+  assert(program !== undefined && program !== '', 'a command has a program')
+  const said = spawnSync(program, [...words, '--version'], {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: version_ms_max,
+  })
+  return said.status === 0 ? said.stdout : ''
+}
+const version_ms_max = 5000
+
 // Claude Code's own command, as the person runs it, then how the host talks to it, then how it
 // asks: never, through the board, or as it decides. It may also read and write the folders
 // named, beside the one it starts in.
@@ -304,6 +333,7 @@ export function claude_argv(
   system: string,
   folders: readonly string[] = [],
   resume?: string,
+  told_anew = false,
 ): string[] {
   const words = agent.start.split(/\s+/u)
   assert(words.length > 0 && words[0] !== '', 'a command has a program')
@@ -313,7 +343,8 @@ export function claude_argv(
   )
   const asking = asking_argv(agent)
   const model = agent.model === undefined ? [] : ['--model', agent.model]
-  const resumed = resume === undefined ? [] : ['--resume', resume]
+  const anew = told_anew ? ['--system-prompt-snapshot', 'off'] : []
+  const resumed = resume === undefined ? [] : ['--resume', resume, ...anew]
   const added = folders.flatMap((folder) => ['--add-dir', folder])
   const argv = [
     ...stream_argv(words),

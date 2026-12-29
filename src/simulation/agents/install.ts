@@ -35,7 +35,11 @@ export function agents_install(world: World): void {
   const { mac } = world
   const live = (run: (world: World, program: Program) => void) =>
     ({ live: (program: Program) => run(world, program) })
-  mac.install('/opt/homebrew/bin/claude', live(claude_live))
+  mac.install('/opt/homebrew/bin/claude', {
+    ...live(claude_live),
+    answer: ({ args }) => args.includes('--version')
+      ? { code: 0, stdout: '2.1.358 (Claude Code)\n' } : { code: 1 },
+  })
   mac.install('/opt/homebrew/bin/codex', live(codex_live))
   mac.install(`${mac.home}/.local/bin/agy`, live(agy_live))
   mac.install('/bin/sleep', live((_, program) => {

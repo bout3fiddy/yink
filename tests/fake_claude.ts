@@ -40,6 +40,11 @@ async function observed(step: string, limit_ms: number) {
   throw Error('Missing test observation ' + step)
 }
 
+if (process.argv.includes('--version')) {
+  process.stdout.write('2.1.358 (Claude Code)\n')
+  process.exit(0)
+}
+
 const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`)
 // Each call says how much context it was sent, and each turn how much of the plan is left and
 // the model's window: Opus with 620,000 of a million, and 41% of the plan left at noon tomorrow.

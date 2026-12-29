@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  claude_argv,
+  claude_argv, claude_told_anew,
   codex_thread,
   prompt_config_path,
   prompt_read,
@@ -64,6 +64,19 @@ test('what an agent is told holds the prompt as its own paragraph, and nothing w
   const plain = host_system('/tmp/binding.json', null, directory, null)
   expect(plain).not.toContain('standing instructions')
   expect(told.replace(`${introduced}\n\n`, '')).toBe(plain)
+})
+
+test('Claude Code resumed is told what holds now, where it can be told anew', () => {
+  const [first, resumed] = [undefined, 'a-session'].map((id) =>
+    claude_argv(agent('claude'), 'now', [], id, true).join(' '))
+  expect(first).not.toContain('--system-prompt-snapshot')
+  expect(resumed).toContain('--resume a-session --system-prompt-snapshot off')
+  expect(claude_argv(agent('claude'), 'now', [], 'a-session')).not.toContain('off')
+
+  const can = ['2.1.267 (Claude Code)', '2.1.358', '2.2.0', '3.0.0']
+  const cannot = ['2.1.266 (Claude Code)', '2.0.999', '1.9.300', '', 'unknown']
+  expect(can.filter(claude_told_anew)).toEqual(can)
+  expect(cannot.filter(claude_told_anew)).toEqual([])
 })
 
 test('Claude Code, Codex and agy are each told the prompt', () => {

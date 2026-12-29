@@ -42,6 +42,8 @@ import {
   agents_config_path,
   agents_read,
   claude_argv,
+  claude_told_anew,
+  claude_version,
   agy_argv,
   agy_drawer_argv,
   codex_argv,
@@ -910,6 +912,8 @@ class AgentHost {
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
     const verb = resume === undefined ? 'starting' : 'resuming'
+    const told_anew = speaks === 'claude' && resume !== undefined &&
+      claude_told_anew(claude_version(agent, this.folder))
     this.log(`${verb} ${agent.name} in ${this.folder}`)
     const agy_bridge =
       speaks === 'agy' ? new AgyBridge(resume === undefined ? system : null, resume ?? null) : null
@@ -918,7 +922,7 @@ class AgentHost {
         ? codex_argv(agent)
         : speaks === 'agy'
           ? agy_argv(agent, resume)
-          : claude_argv(agent, system, this.folders_also(), resume),
+          : claude_argv(agent, system, this.folders_also(), resume, told_anew),
       thread: codex ? codex_thread(agent, system, this.folder, resume) : null,
       agy: agy_bridge,
       cwd: this.folder,
