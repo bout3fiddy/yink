@@ -376,7 +376,7 @@ export class PortMap {
     const confirmed =
       got !== null && got !== 'refused' && got !== 'unclear' &&
       got.port === way.port && got.lifetime_s > 0 &&
-      (got.address ?? way.address) === way.address
+      (way.via.by === 'pcp' ? got.address : (got.address ?? way.address)) === way.address
     if (confirmed) this.unconfirmed.delete(way)
     else this.unconfirmed.add(way)
     if (!this.open_ways.has(way)) {

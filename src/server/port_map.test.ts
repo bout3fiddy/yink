@@ -1078,3 +1078,39 @@ test('a renewal refused once leaves the live way to be renewed again', async () 
   await map.close(way!)
   expect(router.ways.size).toBe(0)
 })
+
+test('a PCP renewal is confirmed only by an answer naming its own address', async () => {
+  const router = new Router(['pcp'])
+  const deps = router.deps()
+  let change: ((answer: Uint8Array) => Uint8Array) | null = null
+  const map = new PortMap({
+    ...deps,
+    udp: (host, port, bytes, wait_ms, read) =>
+      deps.udp(host, port, bytes, wait_ms, (answer) =>
+        read(change === null ? answer : change(answer)),
+      ),
+  })
+  await map.look()
+  const way = await map.open(50_000, seen)
+  expect(way).not.toBeNull()
+
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  expect(await map.renew(way!)).toBe(true)
+
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  change = (answer) => {
+    const copy = new Uint8Array(answer)
+    copy.set([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 9, 9, 9, 9], 44)
+    return copy
+  }
+  expect(await map.renew(way!)).toBe(false)
+
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  change = (answer) => {
+    const copy = new Uint8Array(answer)
+    copy.fill(0, 44, 60)
+    return copy
+  }
+  expect(await map.renew(way!)).toBe(false)
+  await map.close(way!)
+})
