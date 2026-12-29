@@ -102,8 +102,15 @@ export async function native_scene(
     })
     outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
   } else {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    json_write_atomic(file, scene)
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      json_write_atomic(file, scene)
+    } catch {
+      return failure('scene_not_saved', 'The scene could not be saved.', {
+        action: 'fix_usage',
+        command: 'yink whiteboard-scene --out <file>',
+      })
+    }
   }
 
   const part = options.area === undefined ? {} : { area: options.area, page: scene_page(scene) }

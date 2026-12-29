@@ -37,7 +37,14 @@ export async function download_take(binding: Binding, options: Options) {
   }
 
   const file = path.resolve(options.out)
-  fs.writeFileSync(file, JSON.stringify(read.body), { mode: 0o600, flag: 'wx' })
+  try {
+    fs.writeFileSync(file, JSON.stringify(read.body), { mode: 0o600, flag: 'wx' })
+  } catch {
+    return failure('take_not_saved', 'The take could not be saved.', {
+      action: 'fix_usage',
+      command: 'yink whiteboard-take --out <file>',
+    })
+  }
   const phrases = Array.isArray(read.body.phrases) ? read.body.phrases.length : 0
   const shapes = Array.isArray(read.body.shapes) ? read.body.shapes.length : 0
   return success('take_saved', `Saved the take to ${file}.`, file, {

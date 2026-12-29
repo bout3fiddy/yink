@@ -1,0 +1,79 @@
+// The recording of a delivered request is saved only to a new file, and a file that cannot
+// be written is reported as a failed save with a new --out path to try.
+
+import { afterEach, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import type { Options } from './commands'
+import { whiteboard } from './whiteboard_commands'
+
+const session = '0123456789abcdef'
+const event_id = '01890f3c-8b1a-7def-8000-000000000001'
+const audio = new TextEncoder().encode('recorded sound')
+const digest = createHash('sha256').update(audio).digest('hex')
+const old_data = process.env.BOARD_DATA_DIR
+const temp_dirs: string[] = []
+
+afterEach(() => {
+  if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+  else process.env.BOARD_DATA_DIR = old_data
+  while (temp_dirs.length > 0) fs.rmSync(temp_dirs.pop()!, { recursive: true, force: true })
+})
+
+test('a voice recording whose output file cannot be written says so plainly', async () => {
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    res.writeHead(200, {
+      'content-type': 'audio/webm',
+      'content-length': String(audio.length),
+      'x-voice-sha256': digest,
+    })
+    res.end(audio)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+
+  try {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-save-')))
+    temp_dirs.push(base)
+    const data = path.join(base, 'data')
+    const binding = path.join(base, 'board.binding')
+    const blocked = path.join(base, 'blocked')
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) }), {
+      mode: 0o600,
+    })
+    fs.writeFileSync(blocked, 'not a directory')
+    process.env.BOARD_DATA_DIR = data
+
+    const options = {
+      out: path.join(blocked, 'voice.webm'),
+      event: event_id,
+      binding,
+    } as unknown as Options
+    const outcome = await whiteboard('whiteboard-voice', options)
+
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'voice_not_saved' })
+    if (outcome.kind === 'failure') {
+      expect(outcome.message).toMatch(/recording could not be saved/i)
+      expect(outcome.next_action).toEqual({
+        action: 'fix_usage',
+        command: 'yink whiteboard-voice --out <file>',
+      })
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

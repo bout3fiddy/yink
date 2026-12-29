@@ -39,8 +39,14 @@ export async function download_video(binding: Binding, options: Options) {
   if (typeof port !== 'number') return port
 
   const file = path.resolve(options.out)
-  const saved = await video_save(binding, port, id, file)
+  const saved = await video_save(binding, port, id, file).catch(() => undefined)
 
+  if (saved === undefined) {
+    return failure('video_not_saved', 'The video could not be saved.', {
+      action: 'fix_usage',
+      command: 'yink whiteboard-video --out <file>',
+    })
+  }
   if (saved === null) return refuse('No active video for this binding and event, or not whole.')
 
   return success('video_saved', `Saved the video to ${file}.`, file, {
@@ -104,6 +110,7 @@ async function video_write(
   const reader = body.getReader()
   let written = 0
   let phase: 'streaming' | 'checking' | 'discarded' = 'streaming'
+  let write_error: unknown = null
 
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
@@ -121,8 +128,9 @@ async function video_write(
       }
     }
     phase = written === bytes ? 'checking' : 'discarded'
-  } catch {
+  } catch (error) {
     phase = 'discarded'
+    write_error = error
   } finally {
     await handle.close()
   }
@@ -130,6 +138,7 @@ async function video_write(
   const whole = phase === 'checking' && hash.digest('hex') === sha256
 
   if (!whole) await fs.promises.rm(file, { force: true })
+  if (write_error !== null) throw write_error
 
   return whole
 }

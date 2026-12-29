@@ -477,8 +477,15 @@ function image_save(
       })
     }
   } else {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    image_write(file, bytes)
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      image_write(file, bytes)
+    } catch {
+      return failure('image_not_saved', 'The drawing could not be saved.', {
+        action: 'fix_usage',
+        command: `${command_fetch}${session_flag(session)} --out <file>`,
+      })
+    }
   }
   return success('image_saved', `Saved the drawing to ${file}`, file, {
     path: file,

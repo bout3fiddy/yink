@@ -35,7 +35,14 @@ export async function download_voice(binding: Binding, options: Options) {
   const { bytes, type, sha256 } = sound
   const length = bytes.length
   const file = path.resolve(options.out)
-  fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
+  try {
+    fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
+  } catch {
+    return failure('voice_not_saved', 'The recording could not be saved.', {
+      action: 'fix_usage',
+      command: 'yink whiteboard-voice --out <file>',
+    })
+  }
   return success('voice_saved', `Saved the recording to ${file}.`, file, {
     session: binding.session,
     event: id,
