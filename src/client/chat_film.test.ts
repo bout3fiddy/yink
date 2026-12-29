@@ -74,3 +74,71 @@ test('a video chosen on one board leaves another board upload alone', async () =
     env.restore()
   }
 })
+
+test('a fourth video in another chat keeps a chats waiting video', async () => {
+  const env = browser_install()
+  const doc = env.doc
+  const make = doc.createElement.bind(doc)
+  doc.createElement = ((tag: string) => {
+    const node = make(tag)
+    if (tag === 'video') {
+      Object.assign(node, { load: () => node.dispatchEvent(new Event('error')), pause() {} })
+    }
+    return node
+  }) as typeof doc.createElement
+  const page = window as unknown as { setTimeout: () => number; clearTimeout: () => void }
+  page.setTimeout = () => 0
+  page.clearTimeout = () => {}
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'XMLHttpRequest')
+  Object.defineProperty(globalThis, 'XMLHttpRequest', { configurable: true, value: FakeXHR })
+  const session = 'cccccccccccccccc'
+  const seen = new Map<string, Film>()
+  const chats = { a: `${session}-a`, b: `${session}-b` }
+  function Item({ id, chat }: { id: string; chat: string }) {
+    seen.set(id, use_film(session, chat, () => true, () => {}, () => {}))
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  const flush = async () => {
+    for (let i = 0; i < 40; i++) await Promise.resolve()
+  }
+  const send = async (id: string, name: string) => {
+    const bytes = new TextEncoder().encode(name)
+    const file = new File([bytes], `${name}.mp4`, { type: 'video/mp4' })
+    const at = requests.length
+    await act(async () => seen.get(id)!.choose(file))
+    const request = requests[at]
+    if (request === undefined) throw Error('request')
+    await act(async () => {
+      request.status = 200
+      request.response = {
+        code: 'video_kept',
+        video: { type: 'video/mp4', bytes: bytes.length, sha256: name.padEnd(64, '0') },
+      }
+      request.onload?.()
+      await flush()
+    })
+  }
+  const hash = (name: string) => name.padEnd(64, '0')
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          'div',
+          null,
+          ...Object.entries(chats).map(([id, chat]) => createElement(Item, { key: id, id, chat })),
+        ),
+      ),
+    )
+    await send('a', 'a1')
+    expect(seen.get('a')?.film_of(hash('a1'))).not.toBeNull()
+    for (const name of ['b2', 'c3', 'd4', 'e5']) await send('b', name)
+    expect(seen.get('b')?.film_of(hash('e5'))).not.toBeNull()
+    expect(seen.get('a')?.film_of(hash('a1'))).not.toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    if (before) Object.defineProperty(globalThis, 'XMLHttpRequest', before)
+    else Reflect.deleteProperty(globalThis, 'XMLHttpRequest')
+    env.restore()
+  }
+})

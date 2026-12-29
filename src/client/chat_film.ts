@@ -319,19 +319,43 @@ async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null>
   return blob === null ? null : { blob, ...drawn }
 }
 
-// A video arrived, held for the message it goes with; the oldest held for that board are let go.
-function film_remembered<T>(session: string, films: Map<string, T>, sha256: string, film: T) {
-  films.set(flight_key(session, sha256), film)
-  const prefix = `${session}\n`
+// A video arrived, held for the message it goes with; the oldest held for that chat are let go.
+const memory_key = (session: string, chat: string | undefined, sha256: string) =>
+  `${session}\n${chat ?? ''}\n${sha256}`
+
+function film_remembered<T>(
+  session: string,
+  chat: string | undefined,
+  films: Map<string, T>,
+  sha256: string,
+  film: T,
+) {
+  films.set(memory_key(session, chat, sha256), film)
+  const prefix = `${session}\n${chat ?? ''}\n`
   const held = [...films.keys()].filter((key) => key.startsWith(prefix))
 
   for (const old of held.slice(0, -films_max)) films.delete(old)
 }
 
-// Frames drawn and videos arrived this visit, by board and hash, for the tile to show and the sent
-// message to remember. The page holds them, not the board: a message may wait in another chat.
+// Frames drawn and videos arrived this visit, by board, chat and hash, for the tile to show and the
+// sent message to remember. The page holds them, not the board: a message may wait in another chat.
 const frames = new Map<string, string>()
 const films = new Map<string, KeptFilm>()
+
+function memory_get<T>(
+  map: Map<string, T>,
+  session: string,
+  chat: string | undefined,
+  sha256: string,
+): T | undefined {
+  const own = map.get(memory_key(session, chat, sha256))
+  if (own !== undefined) return own
+  const tail = `\n${sha256}`
+  for (const [key, value] of map) {
+    if (key.startsWith(`${session}\n`) && key.endsWith(tail)) return value
+  }
+  return undefined
+}
 
 // A video on its way to the Mac, for the message of one chat of one board.
 type Flight = {
@@ -421,9 +445,9 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
       flights.delete(held)
       flights_changed()
 
-      if (frame !== null) film_remembered(session, frames, kept.sha256, frame)
+      if (frame !== null) film_remembered(session, flight.chat, frames, kept.sha256, frame)
 
-      film_remembered(session, films, kept.sha256, { blob: file, poster })
+      film_remembered(session, flight.chat, films, kept.sha256, { blob: file, poster })
       const video = { session, ...kept, ...(seconds !== undefined && { seconds }) }
       landed(session, flight.chat, video)
     },
@@ -479,8 +503,8 @@ export function use_film(
     drop()
     video_set(undefined)
   }
-  const frame_of = (sha256: string) => frames.get(flight_key(session, sha256))
-  const film_of = (sha256: string) => films.get(flight_key(session, sha256)) ?? null
+  const frame_of = (sha256: string) => memory_get(frames, session, chat, sha256)
+  const film_of = (sha256: string) => memory_get(films, session, chat, sha256) ?? null
   return { arriving, choose, retry, remove, drop, frame_of, film_of }
 }
 
