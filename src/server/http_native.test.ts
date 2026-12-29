@@ -243,3 +243,49 @@ test('a malformed native edit or revert refusal names the unmet requirement', as
     registry.close()
   }
 })
+
+test('a revert after the host assignment changes names the changed host', async () => {
+  const { registry, session, token } = await linked()
+  try {
+    expect(registry.change_members(key, session, 'Second')).toMatchObject({
+      member: { label: 'Second' },
+    })
+    const proof = registry.membership_revision(key, session)
+    const reply = '{"sequence":1}'
+    let push: ((bytes: Uint8Array) => void) | null = null
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (bytes) => {
+          controller.enqueue(bytes)
+          controller.close()
+        }
+      },
+    })
+    const waiting = whiteboard_route(
+      new Request(`http://127.0.0.1/api/whiteboard/native/revert?session=${session}`, {
+        method: 'POST',
+        body: stream,
+        headers: {
+          authorization: `Bearer ${token}`,
+          'x-board-owner': owner,
+          'content-type': 'application/json',
+          'content-length': `${Buffer.byteLength(reply)}`,
+        },
+      }),
+      registry,
+      session,
+      key,
+      true,
+    )
+    expect(registry.change_members(key, session, null, 'initial', proof)).toEqual({ member: null })
+    expect(registry.members(session).map((member) => member.label)).toEqual(['Second'])
+    push!(new TextEncoder().encode(reply))
+    const answer = await waiting
+    const body = (await answer.json()) as { code?: string; message?: string }
+    expect(answer.status).toBe(403)
+    expect(body.code).toBe('not_authorized')
+    expect(body.message).toBe('The host assignment changed.')
+  } finally {
+    registry.close()
+  }
+})
