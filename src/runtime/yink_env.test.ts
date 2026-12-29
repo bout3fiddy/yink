@@ -99,3 +99,16 @@ test('settings_collect drops stale saved aliases and keeps YINK_* ahead of TLDRA
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('settings_read refuses a regular file with a second hard link', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-'))
+  try {
+    const file = path.join(root, 'settings.json')
+    const second = path.join(root, 'second.json')
+    settings_write(file, { YINK_PORT: '9999' })
+    fs.linkSync(file, second)
+    expect(settings_read(file)).toEqual({})
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

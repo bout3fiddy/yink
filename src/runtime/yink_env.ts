@@ -42,11 +42,23 @@ export function install_home(package_root: string): string {
 }
 
 export function settings_read(file: string): Record<string, string> {
+  let descriptor: number | null = null
   try {
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-    if (stat === undefined || !stat.isFile() || stat.size > settings_bytes_max) return {}
-    if ((stat.mode & 0o022) !== 0) return {}
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+    descriptor = fs.openSync(file, flags)
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    if (!stat.isFile() || (uid !== undefined && stat.uid !== uid) || stat.nlink !== 1) return {}
+    if (stat.size > settings_bytes_max || (stat.mode & 0o022) !== 0) return {}
+    const bytes = Buffer.alloc(stat.size)
+    let count = 0
+    while (count < bytes.length) {
+      const read = fs.readSync(descriptor, bytes, count, bytes.length - count, count)
+      if (read === 0) break
+      count += read
+    }
+    if (count !== bytes.length) return {}
+    const parsed = JSON.parse(bytes.toString('utf8')) as unknown
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
     const entries = Object.entries(parsed)
     if (entries.length > settings_entries_max) return {}
@@ -57,6 +69,12 @@ export function settings_read(file: string): Record<string, string> {
     return out
   } catch {
     return {}
+  } finally {
+    if (descriptor !== null) {
+      try {
+        fs.closeSync(descriptor)
+      } catch {}
+    }
   }
 }
 
