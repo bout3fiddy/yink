@@ -124,6 +124,9 @@ export type Asked = {
   readonly by: string;
   readonly to: string;
   readonly from?: string;
+
+  // The board of the agent asked, when that is another one.
+  readonly at?: string;
   readonly visiting: boolean;
   readonly text: string;
   readonly reply: string | null;
@@ -229,11 +232,15 @@ function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joine
   ]);
   for (const item of asked) {
     const entry = asked_of(item, joined, chats);
+
+    // Asked on another board by an agent that has left this one with no chat here: shown there.
+    if (item.at !== undefined && entry.visiting) continue;
+
     ordered.push({ order: item.prior_answers * 2 + 1, entry });
 
     // The agent asked is told in its own conversation too, the same line copied there, but
     // only into a chat this view already holds.
-    if (!entry.visiting) {
+    if (!entry.visiting && item.at === undefined) {
       const lane =
         item.to_chat === undefined ? item.to : lane_named(joined, item.to_chat);
       if (lane !== entry.lane && chats.has(lane)) {
@@ -309,6 +316,7 @@ function asked_of(
     by: item.by,
     to: item.to,
     ...(item.from !== undefined && { from: item.from }),
+    ...(item.at !== undefined && { at: item.at }),
     visiting,
     text: item.text,
     reply: item.reply,

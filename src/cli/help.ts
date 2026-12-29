@@ -892,8 +892,8 @@ sending, and retry with the same one: the board reads its age from it.`,
     [--wait <seconds>] --json
 Ask another agent on this board by name. The request is queued for that agent, delivered via poll
 or listen with asked_by set to your name, and answered with whiteboard-ack. Users see the exchange
-collapsed in the asking agent's chat thread. Use --message-file <path> to read UTF-8 text from a
-file instead of --message.
+collapsed in both agents' chat threads, on both boards. Use --message-file <path> to read UTF-8
+text from a file instead of --message.
 With --board, ask an agent on any other board, in any project (by board ID or name; use
 project-list and whiteboard-members --session <board> to discover targets). Of boards that share a
 name, one in your own project is meant; otherwise give the ID (board_ambiguous). The target

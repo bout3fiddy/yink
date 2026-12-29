@@ -40,10 +40,13 @@ function Pair({ by, to, agents }: { by: string; to: string; agents: readonly str
   )
 }
 
+// An agent by its name, with its board when that is another one.
+const named = (name: string, board: string | undefined) =>
+  board === undefined ? name : `${name} of ${board}`
+
 export function AskedLine({ asked, agents, time_of, actions }: Props) {
   const [open, open_set] = useState(false)
-  const asker = asked.from === undefined ? asked.by : `${asked.by} of ${asked.from}`
-  const who = `${asker} asked ${asked.to}`
+  const who = `${named(asked.by, asked.from)} asked ${named(asked.to, asked.at)}`
   const question = asked.question
   const pair = <Pair by={asked.by} to={asked.to} agents={agents} />
 

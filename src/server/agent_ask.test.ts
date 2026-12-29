@@ -359,7 +359,13 @@ test('across boards, a question waits on the board of the agent asked', async ()
   const shown = (await ux.chat()).asked
   expect(shown).toMatchObject([{ id: event, by: 'Sprocket', to: 'Sorrel', from: 'Mechanics' }])
   expect(shown.every(asked_item_valid)).toBe(true)
-  expect((await mechanics.chat()).asked).toBeUndefined()
+  const at_home = await mechanics.chat()
+  expect(at_home.asked).toBeUndefined()
+  expect(at_home.asked_away).toMatchObject([
+    { id: event, by: 'Sprocket', to: 'Sorrel', at: 'Board UX', state: 'queued', reply: null },
+  ])
+  expect(at_home.asked_away.every(asked_item_valid)).toBe(true)
+  expect((await ux.chat()).asked_away).toBeUndefined()
 
   // Answered there, it is read back by the asker with the board, and by nobody else.
   await ux.as(`ack?session=${ux.session}`, { event, state: 'received' })
@@ -370,10 +376,35 @@ test('across boards, a question waits on the board of the agent asked', async ()
     status: 200,
     body: { board: ux.session, state: 'updated', answer: 'Forty-eight.' },
   })
+  const after = await mechanics.chat()
+  expect(after.asked_away).toMatchObject([{ state: 'updated', reply: 'Forty-eight.' }])
+  expect(after.away).not.toBe(at_home.away)
+  expect(after.changes_count).toBe(at_home.changes_count)
   expect((await read(mechanics)).status).toBe(404)
   expect((await read(ux)).status).toBe(404)
   expect((await read(oars, ux.session)).body.code).toBe('unknown_event')
   registry.close()
+})
+
+test('after a restart, the asker’s chat still shows what it asked on another board', async () => {
+  const environment = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(environment)
+  environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const home = board_with_agent(registry, 'Mechanics', null, 'Sprocket')
+  const away = board_with_agent(registry, 'Erg', null, 'Oar')
+  const words = { key: request_id(1), to: 'Oar', message: 'How far?', board: away.session }
+  expect((await home.as(`ask?session=${home.session}`, words)).status).toBe(200)
+  const before = await home.chat()
+  registry.close()
+
+  const again = BoardRegistry.open(environment)
+  const url = `http://mac.local/api/whiteboard/chat?session=${home.session}`
+  const answer = await whiteboard_route(new Request(url), again, home.session, key, false)
+  const after = (await answer.json()) as any
+  expect(after.asked_away).toEqual(before.asked_away)
+  expect(after.asked_away).toMatchObject([{ by: 'Sprocket', to: 'Oar', at: 'Erg' }])
+  expect(after.away).toBe(before.away)
+  again.close()
 })
 
 test('across boards, a chain of agents asking agents still stops after the most in a row', () => {

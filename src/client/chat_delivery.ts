@@ -40,6 +40,7 @@ import {
   agent_messages_max,
   asked_item_valid,
   chat_item_valid,
+  listening_key_pattern,
   type ChatResponse,
 } from '../shared/board_chat'
 import { board_id_pattern, board_query } from '../shared/board_session'
@@ -898,8 +899,9 @@ export async function chat_fetch(
   gone?: AbortSignal,
   here?: string,
   roster?: string,
+  away?: string,
 ): Promise<ChatResponse | Denied | null> {
-  if (since !== null || !gone) return chat_request(session, since, gone, here, roster)
+  if (since !== null || !gone) return chat_request(session, since, gone, here, roster, away)
   gone.throwIfAborted()
   const read = first_read(session)
   read.readers++
@@ -920,10 +922,12 @@ async function chat_request(
   gone?: AbortSignal,
   here?: string,
   roster?: string,
+  away?: string,
 ): Promise<ChatResponse | Denied | null> {
   const known = here === undefined ? '' : `&here=${here}`
   const members = roster === undefined ? '' : `&roster=${roster}`
-  const after = since === null ? '' : `&since=${since}&wait=1${known}${members}`
+  const asked = away === undefined ? '' : `&away=${away}`
+  const after = since === null ? '' : `&since=${since}&wait=1${known}${members}${asked}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   // A held question goes with the page's others, on its one held connection (held_fetch.ts).
   const ask = since === null ? board_poll : held_fetch
@@ -999,16 +1003,18 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
     return null
   }
 
-  const asked = chat.asked
+  for (const asked of [chat.asked, chat.asked_away]) {
+    if (
+      asked !== undefined &&
+      (items === null ||
+        !Array.isArray(asked) ||
+        asked.length > events_count_max ||
+        !asked.every(asked_item_valid))
+    )
+      return null
+  }
 
-  if (
-    asked !== undefined &&
-    (items === null ||
-      !Array.isArray(asked) ||
-      asked.length > events_count_max ||
-      !asked.every(asked_item_valid))
-  )
-    return null
+  if (chat.away !== undefined && !listening_key_pattern.test(String(chat.away))) return null
 
   if (!presence_valid(value)) return null
 

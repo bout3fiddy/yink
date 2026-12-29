@@ -32,6 +32,7 @@ import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import {
+  asked_away_item,
   asked_item,
   chat_item,
   listening_key,
@@ -67,6 +68,8 @@ import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
+import { asks_key } from './asks_away'
+import type { EventsChat } from './board_events'
 import { gif_sheets } from './gif_sheets'
 import { gif_words } from './gif_words'
 import { feature_closed } from './http_features'
@@ -1307,28 +1310,38 @@ async function chat_held(
     if (roster !== listening_key(shown.map((member) => member.id))) return read()
   }
 
+  const away = url.searchParams.get('away')
+  if (away !== null && away !== away_key(registry, session)) return read()
+
   await wait_for_change(request, events, chat_wait_ms)
   assert(session.length > 0, 'a held reader still names its board')
   return read()
 }
 
+// What a reader sends back of the chat it shows: who is connected, the members, and what its
+// agents asked on other boards.
+const chat_keys = ['here', 'roster', 'away']
+const key_valid = (key: string | null) => key === null || listening_key_pattern.test(key)
+
 // The board's conversation, for any reader of the board. `since` is the change count the
 // reader last saw: when nothing has changed since, the answer is that number alone.
 function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const since = url.searchParams.get('since')
-  const here = url.searchParams.get('here')
-  const roster = url.searchParams.get('roster')
+  const behind = url.searchParams.get('away')
 
   if (since !== null && !/^\d{1,15}$/.test(since)) return invalid()
-  if (here !== null && !listening_key_pattern.test(here)) return invalid()
-  if (roster !== null && !listening_key_pattern.test(roster)) return invalid()
+
+  if (!chat_keys.every((name) => key_valid(url.searchParams.get(name)))) return invalid()
 
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const { changes_count, answers_count, events, messages } = lookup.board.events.chat()
-  const unchanged = since !== null && Number(since) === changes_count
+  const held = lookup.board.events.chat()
+  const { changes_count, answers_count, events, messages } = held
+  const away = away_key(registry, session)
+  const unchanged =
+    since !== null && Number(since) === changes_count && (behind === null || behind === away)
   const crew = registry.members(session).slice(0, agents_shown_max)
   // An agent of another board that asks here is of that board's members, not of these.
   const asks = events.flatMap(({ asked }) =>
@@ -1366,6 +1379,8 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     ...thinking_now(registry, session),
     ...gauges_now(registry, session),
     ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event, read)) }),
+    away,
+    ...(!unchanged && asked_away(registry, session, held, read)),
     ...(!unchanged &&
       messages.length > 0 && {
         messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({
@@ -1419,6 +1434,30 @@ async function say_route(
 
   assert(sent.key === value.key && sent.text === value.message, 'receipt matches durable words')
   return json_no_store({ session, key: sent.key, answer_seq: sent.answer_seq })
+}
+
+const away_key = (registry: BoardRegistry, session: string) =>
+  asks_key(registry.asks_away(session).map(({ event }) => event))
+
+// What this board's agents asked on other boards, each set after the answers given here before
+// it was asked.
+function asked_away(
+  registry: BoardRegistry, session: string, chat: EventsChat, read: ChatsRead,
+): Pick<ChatResponse, 'asked_away'> {
+  const away = registry.asks_away(session)
+  const answered = [
+    ...chat.events.flatMap((event) =>
+      event.answer_seq === undefined ? [] : [event.answered_at_ms ?? event.created_at_ms]),
+    ...chat.messages.map((message) => message.created_at_ms),
+  ]
+  assert(answered.length <= chat.answers_count, 'every answer held was counted')
+  const items = away.map(({ board, event }) => {
+    const later = answered.filter((at_ms) => at_ms > event.created_at_ms).length
+    const name = registry.find(board)?.name ?? board
+    return asked_away_item(event, name, chat.answers_count - later, read)
+  })
+  assert(items.length === away.length, 'each is shown once')
+  return items.length === 0 ? {} : { asked_away: items }
 }
 
 // A question as the chat shows it; one from another board names that board.

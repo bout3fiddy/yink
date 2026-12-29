@@ -154,6 +154,10 @@ export type AskedItem = {
   // then shown in the conversation of the agent asked.
   readonly from?: string
 
+  // Asked of an agent of another board: that board's name. It waits there, and is shown here in
+  // the asker's conversation too.
+  readonly at?: string
+
   // The chats of the asker, when it is of this board, and of the agent asked, each by the id of
   // the agent that began it.
   readonly by_chat?: string
@@ -175,6 +179,11 @@ export type ChatResponse = AgentPresence & {
 
   // What the agents asked one another, beside the person's requests, never among them.
   readonly asked?: readonly AskedItem[]
+
+  // What agents of this board asked on other boards, and a key of it that a reader sends back:
+  // apart from `asked`, since a page of an older Yink does not know them.
+  readonly asked_away?: readonly AskedItem[]
+  readonly away?: string
 
   // The agents' names, when a board has more than one to choose between.
   readonly agents?: readonly string[]
@@ -312,6 +321,34 @@ export function asked_item(
   return item
 }
 
+// The same question on the asker's own board, where `at` names the board asked and
+// `prior_answers` is counted among this board's answers. What the agent asked there puts to the
+// person is answered there.
+export function asked_away_item(
+  event: BoardEvent,
+  at: string,
+  prior_answers: number,
+  read: ChatsRead,
+): AskedItem {
+  assert(event.asked?.board !== undefined && event.text !== undefined, 'asked on another board')
+  const terminal = event_state_terminal(event.state)
+  const item: AskedItem = {
+    id: event.id,
+    by: event.asked.by.label,
+    to: event.asked.to.label,
+    text: event.text,
+    state: event.state,
+    reply: terminal ? (event.message ?? null) : null,
+    created_at_ms: event.created_at_ms,
+    answered_at_ms: event.answered_at_ms ?? null,
+    prior_answers,
+    at,
+    by_chat: member_chat(read(event.asked.by)),
+  }
+  assert(asked_item_valid(item), 'the board serves only what a reader accepts')
+  return item
+}
+
 // Read by the page from the network: every field is checked before it is shown.
 export function asked_item_valid(value: unknown): value is AskedItem {
   const item = value as Record<string, unknown> | null
@@ -319,15 +356,17 @@ export function asked_item_valid(value: unknown): value is AskedItem {
   if (!item || typeof item !== 'object') return false
 
   const reply = item.reply
-  const from = item.from
+  const { from, at } = item
+  const board_name = (name: unknown) =>
+    typeof name === 'string' && name.length > 0 && name.length <= board_name_length_max
   return (
     typeof item.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(item.id) &&
     member_label_valid(item.by) &&
     member_label_valid(item.to) &&
-    (from === undefined
-      ? item.by !== item.to
-      : typeof from === 'string' && from.length > 0 && from.length <= board_name_length_max) &&
+    (from === undefined || (at === undefined && board_name(from))) &&
+    (at === undefined || (item.to_chat === undefined && board_name(at))) &&
+    (from !== undefined || at !== undefined || item.by !== item.to) &&
     (item.by_chat === undefined || (from === undefined && member_label_valid(item.by_chat))) &&
     (item.to_chat === undefined || member_label_valid(item.to_chat)) &&
     request_text_valid(item.text) &&

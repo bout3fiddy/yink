@@ -184,9 +184,18 @@ type Reader =
   | { phase: 'reading' | 'restarting'; stop: AbortController }
   | { phase: 'waiting'; timer: number }
 
+// Who a reader shows as connected and as members, in the keys the board compares.
+function keys_shown(shown: ChatShown | null): { here?: string; roster?: string } {
+  if (shown === null) return {}
+
+  const roster = listening_key(shown.members.map((member) => member.id))
+  return { here: listening_key(shown.listening, shown.sleeping), roster }
+}
+
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
   let reader: Reader = { phase: 'empty' }
   let since: number | null = null
+  let away: string | undefined
   let shown: ChatShown | null = null
   let starting = false
 
@@ -194,9 +203,8 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   // question that got no answer, as while the network is out, is told apart: the page asks
   // again, rather than taking silence for the board's last word.
   const read = async (gone: AbortSignal): Promise<'news' | 'answered' | 'none'> => {
-    const here = shown === null ? undefined : listening_key(shown.listening, shown.sleeping)
-    const roster = shown === null ? undefined : listening_key(shown.members.map((m) => m.id))
-    const chat = window.document.hidden ? null : await ask(session, since, gone, here, roster)
+    const { here, roster } = keys_shown(shown)
+    const chat = window.document.hidden ? null : await ask(session, since, gone, here, roster, away)
 
     if (reader.phase === 'ended' || chat === null) return 'none'
 
@@ -213,7 +221,7 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
 
     if (next === null) return 'answered'
 
-    if (chat.items !== null) since = chat.changes_count
+    if (chat.items !== null) [since, away] = [chat.changes_count, chat.away]
 
     show((shown = next))
     return 'news'
@@ -281,7 +289,7 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
 
   if (items !== null) {
     const messages = chat.messages ?? []
-    const asked = chat.asked ?? []
+    const asked = [...(chat.asked ?? []), ...(chat.asked_away ?? [])]
     const offer = { startable, starting, started, crew, members, sleeping, thinking, gauges }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
@@ -329,9 +337,10 @@ const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') 
 
 async function chat_read(
   session: string, since: number | null, gone: AbortSignal, here?: string, roster?: string,
+  away?: string,
 ) {
   try {
-    return await chat_fetch(session, since, gone, here, roster)
+    return await chat_fetch(session, since, gone, here, roster, away)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -700,10 +709,11 @@ export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly 
   const items = chat.items?.filter((item) => kept(chat_of(all, item.claim, item.text))) ?? null
   const messages = chat.messages.filter((said) => kept(chat_of(all, said.author, null)))
   const asked = chat.asked?.filter(
-    // A question from another board sits in the conversation of the agent asked here, so its
-    // chat alone is the one kept; the asker's name here is another board's, by chance.
+    // A question from another board sits in the conversation of the agent asked here, and one
+    // asked there in the asker's: the other's name here is another board's, by chance.
     (one) =>
-      one.from === undefined
+      one.at !== undefined ? kept(chat_named(one.by, one.by_chat))
+        : one.from === undefined
         ? kept(chat_named(one.by, one.by_chat)) || kept(chat_named(one.to, one.to_chat))
         : kept(chat_named(one.to, one.to_chat)),
   )

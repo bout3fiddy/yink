@@ -84,6 +84,7 @@ import { BoardStream } from './board_stream'
 import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { Starts } from './starts'
+import { AsksAway, type AskAway } from './asks_away'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
 import {
@@ -370,6 +371,11 @@ export class BoardRegistry {
 
   // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
   private readonly asleep = new Set<string>()
+
+  // What agents asked on other boards, for the chats of the boards they are of. Journals not
+  // read since the start are read the first time a chat asks.
+  private readonly asks = new AsksAway()
+  private asks_read = false
   private agents: AgentsWatch = {}
 
   agents_watch(watch: AgentsWatch): void {
@@ -552,9 +558,33 @@ export class BoardRegistry {
     this.reopened = saved !== null
   }
 
+  // What the agents of a board asked on other boards, oldest first.
+  asks_away(session: string): AskAway[] {
+    assert(this.find(session) !== null, 'a listed board has its chat')
+
+    if (!this.asks_read) {
+      for (const { id } of this.sessions) this.events_read(id)
+      this.asks_read = true
+    }
+
+    const away = this.asks.of(session, (board) => this.find(board) !== null)
+    assert(away.every(({ event }) => event.asked?.board === session), 'its own agents asked')
+    return away
+  }
+
+  // A journal read or committed: the chats of the boards whose agents asked there are told.
+  private asks_note(id: string, events: readonly BoardEvent[]): void {
+    assert(board_id_pattern.test(id), 'a journal noted is of a board named by its id')
+    for (const asker of this.asks.note(id, events)) {
+      assert(asker !== id, 'a board tells its own readers itself')
+      this.boards.get(asker)?.events.listeners_changed()
+    }
+  }
+
   private seed_answers(session: string, events: readonly BoardEvent[]): void {
     assert(board_id_pattern.test(session), 'answers belong to a named board')
     assert(events.length <= events_count_max, 'a journal is bounded')
+    this.asks_note(session, events)
     let answers = this.answers_elapsed_ms.get(session)
     if (answers === undefined) {
       answers = new Map()
@@ -662,6 +692,7 @@ export class BoardRegistry {
   stream_note(id: string, events: readonly BoardEvent[]): void {
     assert(events.length <= events_count_max, 'a journal noted is bounded')
     assert(board_id_pattern.test(id), 'a journal noted is of a board named by its id')
+    this.asks_note(id, events)
 
     try {
       this.stream.observe(id, events, this.now_ms())

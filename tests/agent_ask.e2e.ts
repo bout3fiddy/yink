@@ -206,6 +206,7 @@ test('an agent of another board is asked there, from any project or none', async
     // Named by its board, by name or id, from its own project and from a board in none.
     const question = 'Which gap did the phone layout settle on?'
     const key = '018f1f2e-7b3c-7a11-8a22-0123456789ac'
+    const next_key = '018f1f2e-7b3c-7a11-8a22-0123456789ad'
     const words = ['--message', question, '--idempotency-key', key]
     const ask = (binding: string, board: string, to = 'Sorrel') =>
       cli('whiteboard-ask', '--binding', binding, '--to', to, '--board', board, ...words)
@@ -236,9 +237,18 @@ test('an agent of another board is asked there, from any project or none', async
     await expect(line).toContainText('answered')
     await ipad.screenshot({ path: info.outputPath('asked-across-answered.png') })
 
-    // The asker's own board shows none of it.
+    // The asker's own board shows it too, naming the board asked; the next shows as it comes.
     await ipad.goto(`${origin}/s/${session}`)
     await chat_open(ipad)
-    await expect(messages(ipad).locator('.chat__asked')).toHaveCount(0)
+    const away = messages(ipad).locator('.chat__asked')
+    await expect(away.filter({ hasText: 'Agent asked Sorrel of Board UX' })).toContainText(
+      'answered',
+    )
+    await expect(away.filter({ hasText: 'Agent asked Loner of Loose' })).toContainText('waiting')
+    const more = ['--message', 'And on a tablet?', '--idempotency-key', next_key]
+    const again = ['--binding', file, '--to', 'Sorrel', '--board', other]
+    expect(cli('whiteboard-ask', ...again, ...more).code).toBe('asked_waiting')
+    await expect(away.filter({ hasText: 'And on a tablet?' })).toContainText('waiting')
+    await ipad.screenshot({ path: info.outputPath('asked-across-home.png') })
   })
 })
