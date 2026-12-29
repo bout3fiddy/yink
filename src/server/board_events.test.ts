@@ -486,3 +486,58 @@ test('a tick that landed unconfirmed is not erased by ticking another old ask', 
   expect(kept_after.find((one) => one.id === first.id)?.checked_at_ms).toBe(3000)
   expect(kept_after.find((one) => one.id === second.id)?.checked_at_ms).toBe(4000)
 })
+
+test('a failed draft retirement keeps its approval receipt', async () => {
+  const { StorageError } = await import('./storage')
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  try {
+    const created = registry.create('Drafts')
+    if (created.kind !== 'created') throw new Error('board not created')
+    const lookup = registry.board(created.session.id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const draft = board.multiplayer.draft_create({
+      guest_id: 'guest', guest_name: 'Sam', agent: null, text: 'Draw a cat', shapes: [], now_ms: 1,
+    })
+    if (typeof draft === 'string') throw new Error(draft)
+    const event = board.queue_accepted_guest_draft({
+      request_id: request_id(1), text: draft.text, guest_name: 'Sam',
+      approval: { draft: draft.id, digest: approval_digest(draft.bundle_hash, undefined) },
+      shapes: [],
+    })
+    if (typeof event === 'string') throw new Error(event)
+    board.events.poll()
+    expect(board.events.ack(event.id, 'received')).toMatchObject({ state: 'received' })
+    expect(board.events.ack(event.id, 'updated', 'Done', { revision: 0, now_ms: 2 }))
+      .toMatchObject({ state: 'updated' })
+    const disk = env.disks.get(created.session.id)!
+    const write_atomic = disk.write_atomic.bind(disk)
+    let fail_room = true
+    disk.write_atomic = (name, bytes, approval) => {
+      if (fail_room && name === 'multiplayer.state') {
+        throw new StorageError('Could not write multiplayer.state.')
+      }
+      return write_atomic(name, bytes, approval)
+    }
+    for (let n = 2; n <= events_count_max; n++) {
+      const queued = board.events.queue('sketch_notify', 'a'.repeat(16), 10 + n,
+        `10000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`,
+        { request_id: request_id(n), text: `Question ${n}`, include_sketch: false })
+      if (typeof queued === 'string') throw new Error(queued)
+    }
+    try {
+      board.events.queue('sketch_notify', 'a'.repeat(16), 100,
+        '20000000-0000-7000-8000-000000000000',
+        { request_id: request_id(events_count_max + 1), text: 'One more', include_sketch: false })
+    } catch (error) {
+      if (error instanceof StorageError) fail_room = false
+    }
+    fail_room = false
+    const receipt = board.events.approval(draft.id, draft.bundle_hash, undefined)
+    const held = board.multiplayer.list_drafts().some((one) => one.id === draft.id)
+    expect(receipt === null && held).toBe(false)
+  } finally {
+    registry.destroy()
+  }
+})

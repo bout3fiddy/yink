@@ -1485,6 +1485,8 @@ export class BoardEvents {
     )
     const approval = next.some((event) => !!event.approval)
 
+    if (retired !== undefined) this.retirement?.(retired)
+
     try {
       this.disk.transaction(() => {
         if (kept !== undefined) asks_kept_write(this.disk, kept)
@@ -1513,7 +1515,6 @@ export class BoardEvents {
       retired_through_ms: watermark, retired_keys: future, answers_count, changes_count,
     }
     if (kept !== undefined) this.kept = kept
-    if (retired !== undefined) this.retirement?.(retired)
     this.changed()
     this.observer?.(next)
     for (const hash of this.videos_released) released.add(hash)
