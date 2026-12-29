@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
 
 export const names_service = 'https://names.yink.app'
 export const https_name_file = 'https.name'
@@ -75,8 +76,15 @@ export function private_write(file: string, text: string): void {
   assert(path.isAbsolute(file), 'a private file is written by its full path')
   assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
   const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'w' })
-  fs.renameSync(temporary, file)
+  temporary_remove(temporary)
+  try {
+    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    fs.renameSync(temporary, file)
+  } finally {
+    temporary_remove(temporary)
+  }
+  folder_forced(path.dirname(file))
 }
 
 // Our name and our handshake address move between zones by the same rule.

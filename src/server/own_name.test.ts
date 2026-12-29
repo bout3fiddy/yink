@@ -96,3 +96,47 @@ test('a failed private write does not block the next attempt', async () => {
   await expect(handshake_ensure(dir, names)).resolves.toBe(handshake)
   expect(fs.readFileSync(file, 'utf8')).toBe(`${handshake}\n`)
 })
+
+test('migrating https.name keeps an identity after a power cut', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync']
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  const directory = '/home/person/board'
+  const label = 'k3f9q2mz7x4c'
+  const secret = 'a'.repeat(64)
+  const original = `${JSON.stringify({ name: `${label}.tldraw-sync.com`, secret })}\n`
+  try {
+    files.make_folder(directory, 0o700, uid)
+    files.make_file(`${directory}/${https_name_file}`, original, 0o600, uid)
+    expect(identity_read(directory)).toMatchObject({ name: `${label}.yink.app`, secret })
+    files.power_cut((bound) => (bound > 2 ? bound - 1 : 0))
+    expect(identity_read(directory)).toMatchObject({ name: `${label}.yink.app`, secret })
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+})
