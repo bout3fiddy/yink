@@ -69,3 +69,81 @@ test('a line with no room for any phrase still goes out, as the request it was',
   const line = takes_fitted(request, [take('a', 2)], 40)
   expect(read(line)).toEqual(request)
 })
+
+async function taking_room() {
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { whiteboard_route } = await import('../server/http_whiteboard')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const owner = 'voice-test'
+  const key = '1'.repeat(64)
+  const link = registry.link(owner)
+  if (link.kind !== 'created') throw Error('No test board')
+  const session = link.session.id
+  const binding = { session, owner, token: registry.credential(key, session, owner) }
+  const found = registry.board(session)
+  if (found.kind !== 'board') throw Error('No test room')
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request) =>
+      whiteboard_route(request, registry, session, key, true).catch(
+        () => new Response(null, { status: 503 }),
+      ),
+  })
+  const port = server.port
+  if (port === undefined) throw Error('No listening port')
+  return { board: found.board, binding, port, registry, server }
+}
+
+test('a local staging error leaves a phrase waiting instead of unheard', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { takes_hear } = await import('./listen_take')
+  const { board, binding, port, registry, server } = await taking_room()
+  const take = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  const controller = new AbortController()
+  const blocker = path.join(os.tmpdir(), `blocked-tmp-${process.pid}`)
+  fs.writeFileSync(blocker, 'not a folder')
+  const came = process.env.TMPDIR
+  process.env.TMPDIR = blocker
+  const hearing = takes_hear(
+    binding,
+    port,
+    async () => 'the words that were said',
+    controller.signal,
+  )
+
+  try {
+    await Bun.sleep(60)
+    expect(
+      board.takes.piece({
+        take,
+        page: 'page:page',
+        phrase: 1,
+        piece: 0,
+        start_ms: 0,
+        end_ms: 1000,
+        ids: [],
+        closed: true,
+        audio: webm.toString('base64'),
+      }),
+    ).toBe('kept')
+    for (let tries = 0; tries < 40; tries += 1) {
+      if (board.takes.view(take)?.phrases[0]?.state !== 'closed') break
+      await Bun.sleep(25)
+    }
+    expect(board.takes.view(take)?.phrases[0]?.state).toBe('closed')
+  } finally {
+    controller.abort()
+    await hearing
+    server.stop(true)
+    registry.destroy()
+    if (came === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = came
+    fs.rmSync(blocker, { force: true })
+  }
+})

@@ -124,8 +124,17 @@ export async function takes_hear(
 
     // Whatever the transcriber made of it is told, even nothing: the board then offers the
     // phrase again only when there is more of it. Words for the sound so far never settle a
-    // phrase, though another listener was given it whole meanwhile.
-    const words = await heard_words(sound, binding.session, hearer).catch(() => '')
+    // phrase, though another listener was given it whole meanwhile. A local failure to stage
+    // or hear it is no word at all: the phrase stays to be offered again.
+    let words: string
+
+    try {
+      words = await heard_words(sound, binding.session, hearer)
+    } catch {
+      await rested(retry_ms, signal)
+      continue
+    }
+
     const { take, phrase, pieces, whole } = sound
     const body = JSON.stringify({ take, phrase, pieces, words, whole })
     const route = `${whiteboard_path}take/heard?${query}`
