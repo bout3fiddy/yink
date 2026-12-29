@@ -338,6 +338,14 @@ export function upnp_address_read(answer: string): string | null {
   return parts.join('.')
 }
 
+function ipv4_plain(address: string): string | null {
+  const parts = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(address)?.slice(1).map(Number)
+  if (parts === undefined || parts.some((part) => !Number.isInteger(part) || part > 255)) {
+    return null
+  }
+  return parts.join('.')
+}
+
 // Whether the router's way at a port leads to this computer's port, from its answer to
 // GetSpecificPortMappingEntry. Null: the answer does not say.
 export function upnp_mapping_read(answer: string, local: string, internal: number): boolean | null {
@@ -347,5 +355,8 @@ export function upnp_mapping_read(answer: string, local: string, internal: numbe
   const client = /<NewInternalClient>\s*([^<\s]+)\s*<\/NewInternalClient>/i.exec(plain)?.[1]
   const port = /<NewInternalPort>\s*(\d{1,5})\s*<\/NewInternalPort>/i.exec(plain)?.[1]
   if (client === undefined || port === undefined) return null
-  return client === local && Number(port) === internal
+  const from = ipv4_plain(client)
+  const here = ipv4_plain(local)
+  if (from === null || here === null) return null
+  return from === here && Number(port) === internal
 }
