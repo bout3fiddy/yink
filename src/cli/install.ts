@@ -17,7 +17,7 @@ import {
 import { assert } from '../shared/assert'
 import { sleep, which } from '../runtime/runtime'
 import { data_directory, repo_root } from './board_process'
-import { api_request, board_find } from './board_client'
+import { api_request, board_find, type Found } from './board_client'
 import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
 import { path_draw, path_pairing, path_status } from '../shared/constants'
@@ -284,15 +284,28 @@ function transcriber(): string | null {
   return fs.existsSync(program) ? program : null
 }
 
+function board_not_ready(found: Found): number | null {
+  if (found.kind === 'running') return null
+  if (found.kind === 'not_responding') {
+    const { pid, port } = found.state
+    process.stderr.write(
+      `not_responding: a board process (pid ${pid}) holds port ${port} but does not answer. ` +
+        `Stop process ${pid}, then run yink start\n`,
+    )
+    return 1
+  }
+  process.stderr.write('not_running: start the board first: yink start\n')
+  return 1
+}
+
 // `yink unpair`: every paired device forgotten, on every network at once. The handshake
 // server is told by the running board (relay_client.ts), with nothing for this command to do.
 export async function unpair_main(): Promise<number> {
   const found = await board_find(data_directory())
+  const not_ready = board_not_ready(found)
 
-  if (found.kind !== 'running') {
-    process.stderr.write('not_running: start the board first: yink start\n')
-    return 1
-  }
+  if (not_ready !== null) return not_ready
+  assert(found.kind === 'running', 'a ready board is running')
 
   const port = found.status.port
   const answer = await api_request(port, '/api/devices/forget', '{}', machine_headers())
@@ -323,11 +336,10 @@ export async function unpair_main(): Promise<number> {
 // there. Opened within ten minutes, it lets that device start, end and allow agents.
 export async function pair_main(): Promise<number> {
   const found = await board_find(data_directory())
+  const not_ready = board_not_ready(found)
 
-  if (found.kind !== 'running') {
-    process.stderr.write('not_running: start the board first: yink start\n')
-    return 1
-  }
+  if (not_ready !== null) return not_ready
+  assert(found.kind === 'running', 'a ready board is running')
 
   const answer = await api_request(found.status.port, '/api/devices/code', '{}', machine_headers())
   const code = answer.kind === 'answer' && answer.status === 200 ? answer.body.code : null

@@ -27,6 +27,12 @@ async function daemon_find(): Promise<
   { readonly port: number; readonly generation: string | undefined } | Outcome
 > {
   const found = await board_find(data_directory())
+  if (found.kind === 'not_responding') {
+    const { pid, port } = found.state
+    return failure('not_responding',
+      `A board process (pid ${pid}) holds port ${port} but does not answer.`,
+      { action: 'ask_human', message: `Stop process ${pid}, then run yink start.` })
+  }
   if (found.kind !== 'running') {
     return failure('not_running', 'No board is running on this computer.', {
       action: 'run',

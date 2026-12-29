@@ -56,6 +56,12 @@ const not_running = () =>
 async function asked_as(options: Options, command: string): Promise<Asked | Outcome> {
   const found = await board_find(data_directory())
 
+  if (found.kind === 'not_responding') {
+    const { pid, port } = found.state
+    return failure('not_responding',
+      `A board process (pid ${pid}) holds port ${port} but does not answer.`,
+      { action: 'ask_human', message: `Stop process ${pid}, then run yink start.` })
+  }
   if (found.kind !== 'running') return not_running()
 
   const port = found.status.port

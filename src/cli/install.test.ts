@@ -342,3 +342,49 @@ test('a bad install option names its cause and how to recover', async () => {
     }
   }
 })
+
+test('pair and unpair name a board process that holds the folder without answering', async () => {
+  const net = await import('node:net')
+  const { process_is_board } = await import('../server/server_state')
+  const { board_find } = await import('./board_client')
+  const { pair_main, unpair_main } = await import('./install')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-stuck-')))
+  const data = path.join(root, 'data')
+  fs.mkdirSync(data, { mode: 0o700 })
+  const script = path.join(root, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n')
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  for (let tries = 0; tries < 100 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+  const server = net.createServer((socket) => socket.destroy())
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: child.pid, port }), {
+    mode: 0o600,
+  })
+  const saved = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = data
+  const said: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((chunk: unknown) => (said.push(String(chunk)), true)) as typeof write
+  try {
+    expect((await board_find(data)).kind).toBe('not_responding')
+    for (const run of [pair_main, unpair_main]) {
+      said.length = 0
+      expect(await run()).toBe(1)
+      expect(said.join('')).toContain(String(child.pid))
+      expect(said.join('')).toContain('Stop process')
+    }
+  } finally {
+    process.stderr.write = write
+    if (saved === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = saved
+    child.kill()
+    await child.exited
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

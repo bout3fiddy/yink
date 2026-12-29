@@ -355,6 +355,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
 
   const found = await board_find(data_directory())
 
+  if (found.kind === 'not_responding') return refused(board_not_responding(found.state))
   if (found.kind !== 'running') return refused('not_running: start the board first')
 
   const { pid, port, generation, protocol } = found.status
@@ -491,6 +492,12 @@ function adopt_valid(
   }
 
   return { binding_file: file, resume }
+}
+
+function board_not_responding(state: ServerState): string {
+  const { pid, port } = state
+  return `not_responding: a board process (pid ${pid}) holds port ${port} but does not answer. ` +
+    `Stop process ${pid}, then run yink start`
 }
 
 function refused(line: string): number {
