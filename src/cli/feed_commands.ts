@@ -167,9 +167,15 @@ function read_text_or_stdin(
 
 export function feed_list(): Outcome {
   const dir = feeds_dir()
+  let folder: fs.Stats | undefined
+  try { folder = fs.lstatSync(dir, { throwIfNoEntry: false }) } catch { folder = undefined }
+  if (folder !== undefined && !folder.isDirectory()) {
+    return failure('feed_error', sentence(`${dir} is not an ordinary folder.`),
+      { action: 'ask_human', message: `Check that ${dir} is a directory this user can read.` })
+  }
   let entries: string[]
   try {
-    entries = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+    entries = folder === undefined ? [] : fs.readdirSync(dir)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return failure('feed_error', sentence(`Could not read feeds directory ${dir}: ${msg}`), {
@@ -191,12 +197,12 @@ export function feed_list(): Outcome {
     if (!feed_name_valid(name)) continue
     const full = path.join(dir, file)
     try {
-      const st = fs.statSync(full)
-      if (!st.isFile()) continue
-      const wal = `${full}-wal`
+      const st = fs.lstatSync(full, { throwIfNoEntry: false })
+      if (st === undefined || !st.isFile() || st.nlink !== 1) continue
+      const wal = fs.lstatSync(`${full}-wal`, { throwIfNoEntry: false })
       let updated_ms = Math.round(st.mtimeMs)
-      if (fs.existsSync(wal)) {
-        updated_ms = Math.max(updated_ms, Math.round(fs.statSync(wal).mtimeMs))
+      if (wal !== undefined && wal.isFile() && wal.nlink === 1) {
+        updated_ms = Math.max(updated_ms, Math.round(wal.mtimeMs))
       }
       feeds.push({
         name,

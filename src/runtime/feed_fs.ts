@@ -14,11 +14,15 @@ export type FeedDirWatch = {
 
 export function feed_dir_ensure(directory: string): void {
   fs.mkdirSync(directory, { recursive: true })
+  if (!fs.lstatSync(directory).isDirectory()) {
+    throw new Error(`${directory} is not an ordinary folder.`)
+  }
 }
 
 export function feed_file_sig(file: string): FeedFileSig {
   try {
-    const st = fs.statSync(file)
+    const st = fs.lstatSync(file)
+    if (!st.isFile() || st.nlink !== 1) return { exists: false, ino: 0, sig: '' }
     return {
       exists: true,
       ino: st.ino,

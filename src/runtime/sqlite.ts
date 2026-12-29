@@ -1,7 +1,9 @@
 // The release runs under Node or Bun. Only this small common surface is
 // used, including the positional bindings supported by both runtimes.
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import { assert } from '../shared/assert'
 import { runtime } from './runtime'
 
@@ -77,14 +79,60 @@ export function sqlite_open(file: string): Sqlite {
   }
 }
 
+const sqlite_side_files = ['-wal', '-shm', '-journal'] as const
+type FeedOwn = { readonly dev: number; readonly ino: number }
+
+function feed_refused(file: string): string {
+  return `${file} is not an ordinary feed file.`
+}
+
+function feed_lstat(file: string): fs.Stats | undefined {
+  try { return fs.lstatSync(file, { throwIfNoEntry: false }) } catch { return undefined }
+}
+
+function ordinary_file(file: string): FeedOwn | null {
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW
+  let descriptor: number
+  try {
+    descriptor = fs.openSync(file, flags)
+  } catch {
+    return null
+  }
+  try {
+    const stat = fs.fstatSync(descriptor)
+    return stat.isFile() && stat.nlink === 1 ? { dev: stat.dev, ino: stat.ino } : null
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
+function sqlite_feed_own(file: string): FeedOwn | null {
+  assert(file.length > 0, 'a database file is named')
+  const folder = feed_lstat(path.dirname(file))
+  if (folder === undefined || !folder.isDirectory()) return null
+  const beside = sqlite_side_files.every((side) => {
+    const side_stat = feed_lstat(`${file}${side}`)
+    return side_stat === undefined || (side_stat.isFile() && side_stat.nlink === 1)
+  })
+  if (!beside) return null
+  return ordinary_file(file)
+}
+
 export function sqlite_open_readonly(file: string): Sqlite {
   const load = createRequire(import.meta.url)
   const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
   const driver = load(name)
+  const own = sqlite_feed_own(file)
+  if (own === null) throw new Error(feed_refused(file))
   const db: Sqlite =
     runtime === 'bun'
       ? new driver.Database(file, { readonly: true })
       : new driver.DatabaseSync(file, { readOnly: true })
+  const kept = sqlite_feed_own(file)
+  if (kept === null || kept.dev !== own.dev || kept.ino !== own.ino) {
+    db.close()
+    throw new Error(feed_refused(file))
+  }
   db.exec('PRAGMA query_only = ON')
   db.exec('PRAGMA busy_timeout = 1000')
   return {
@@ -116,15 +164,47 @@ export type QueryOutcome = { readonly ok: true; readonly rows: readonly QueryRow
 export const query_timeout_ms = 1000
 
 const runner_source = `
-const fs = require('node:fs'), bun = typeof Bun !== 'undefined';
+const fs = require('node:fs'), path = require('node:path'), bun = typeof Bun !== 'undefined';
 const driver = require(bun ? 'bun:sqlite' : 'node:sqlite');
 const Db = bun ? driver.Database : driver.DatabaseSync;
 const ask = JSON.parse(fs.readFileSync(0, 'utf8'));
-const db = bun ? new Db(ask.file, { readonly: true }) : new Db(ask.file, { readOnly: true });
-db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
+const flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW;
+const own = (file) => {
+  let fd;
+  try { fd = fs.openSync(file, flags); } catch (error) { return null; }
+  try {
+    const st = fs.fstatSync(fd);
+    return st.isFile() && st.nlink === 1 ? st.dev + ':' + st.ino : null;
+  } finally { fs.closeSync(fd); }
+};
+const feed_lstat = (file) => {
+  try { return fs.lstatSync(file, { throwIfNoEntry: false }); } catch (error) { return undefined; }
+};
+const folder_kept = () => {
+  const at = feed_lstat(path.dirname(ask.file));
+  return at !== undefined && at.isDirectory();
+};
+const sides_kept = () => ['-wal', '-shm', '-journal'].every((side) => {
+  const at = feed_lstat(ask.file + side);
+  return at === undefined || (at.isFile() && at.nlink === 1);
+});
+const refused = () => {
+  const error = ask.file + ' is not an ordinary feed file.';
+  for (let i = 0; i < ask.items.length; i += 1)
+    console.log(JSON.stringify({ i, ok: false, error }));
+};
 const norm = (v) => v === null || v === undefined ? null
   : typeof v === 'string' || typeof v === 'number' ? v
   : typeof v === 'bigint' ? Number(v) : typeof v === 'boolean' ? (v ? 1 : 0) : String(v);
+const seen = folder_kept() && sides_kept() ? own(ask.file) : null;
+if (seen === null) {
+  refused();
+} else {
+const db = bun ? new Db(ask.file, { readonly: true }) : new Db(ask.file, { readOnly: true });
+db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
+if (own(ask.file) !== seen || !folder_kept() || !sides_kept()) {
+  db.close(); refused();
+} else {
 for (let i = 0; i < ask.items.length; i += 1) {
   const item = ask.items[i];
   try {
@@ -142,6 +222,7 @@ for (let i = 0; i < ask.items.length; i += 1) {
   }
 }
 db.close();
+} }
 `
 
 export function sqlite_work_run(
@@ -149,6 +230,10 @@ export function sqlite_work_run(
 ): readonly QueryOutcome[] | null {
   assert(file.length > 0, 'a bounded query names a database file')
   assert(items.length > 0, 'a bounded batch holds a query')
+  if (sqlite_feed_own(file) === null) {
+    const error = feed_refused(file)
+    return items.map((): QueryOutcome => ({ ok: false, error }))
+  }
   let ran: ReturnType<typeof spawnSync> | null = null
   try {
     ran = spawnSync(process.execPath, ['-e', runner_source], {
