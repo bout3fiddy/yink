@@ -5,8 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { toml_parse } from '../runtime/runtime'
 import { assert } from '../shared/assert'
-import { folder_forced, text_write } from './board_context'
+import { text_write } from './board_context'
+import { folder_held } from './context_files'
 import { key_plain, voice_config_path } from './install_voice'
+
+const folder_flags =
+  fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+const file_flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
 
 export function giphy_config_path(): string {
   const file = path.join(path.dirname(voice_config_path()), 'giphy.toml')
@@ -14,12 +19,37 @@ export function giphy_config_path(): string {
   return file
 }
 
+function folder_open_plain(folder: string, create: boolean): number | null {
+  if (create) {
+    try {
+      fs.mkdirSync(path.dirname(folder), { recursive: true, mode: 0o700 })
+      fs.mkdirSync(folder, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+    }
+  }
+  try {
+    return fs.openSync(folder, folder_flags)
+  } catch {
+    return null
+  }
+}
+
+function close_quietly(descriptor: number | null): void {
+  if (descriptor === null) return
+  try {
+    fs.closeSync(descriptor)
+  } catch {}
+}
+
 export function giphy_key(): string | null {
-  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  const folder = path.dirname(giphy_config_path())
+  const held = folder_open_plain(folder, false)
+  if (held === null) return null
   let descriptor: number | null = null
 
   try {
-    descriptor = fs.openSync(giphy_config_path(), flags)
+    descriptor = fs.openSync(path.join(folder_held(held, folder), 'giphy.toml'), file_flags)
     const stat = fs.fstatSync(descriptor)
 
     if (
@@ -40,19 +70,24 @@ export function giphy_key(): string | null {
   } catch {
     return null
   } finally {
-    if (descriptor !== null) {
-      try {
-        fs.closeSync(descriptor)
-      } catch {}
-    }
+    close_quietly(descriptor)
+    close_quietly(held)
   }
 }
 
 export function giphy_key_keep(key: string): void {
   assert(key_plain(key), 'only a plain key is kept')
   const file = giphy_config_path()
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  text_write(file, `# The key GIFs are looked for with, on giphy.com.\nkey = "${key}"\n`)
-  folder_forced(path.dirname(file))
+  const folder = path.dirname(file)
+  const held = folder_open_plain(folder, true)
+  if (held === null) throw new Error(`Cannot keep the Giphy key in ${folder}.`)
+  try {
+    text_write(
+      path.join(folder_held(held, folder), 'giphy.toml'),
+      `# The key GIFs are looked for with, on giphy.com.\nkey = "${key}"\n`,
+    )
+  } finally {
+    close_quietly(held)
+  }
   assert(giphy_key() === key, 'the key reads back')
 }

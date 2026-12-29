@@ -52,3 +52,20 @@ test('a Giphy key file other users can read is not used', () => {
     }
   })
 })
+
+test('the Giphy key is read and kept only in its own ordinary folder', () => {
+  with_config(() => {
+    const root = process.env.XDG_CONFIG_HOME!
+    const folder = path.join(root, 'tldraw-sync')
+    const outside = path.join(root, 'outside')
+    const key = 'abcdefghijklmnopqrstuvwx'
+    fs.mkdirSync(outside, { mode: 0o700 })
+    fs.writeFileSync(path.join(outside, 'giphy.toml'), `key = "${key}"\n`, { mode: 0o600 })
+    fs.symlinkSync(outside, folder)
+
+    expect(giphy_key()).toBeNull()
+    expect(() => giphy_key_keep('zyxwvutsrqponmlkjihgfedc')).toThrow()
+    expect(fs.readdirSync(outside)).toEqual(['giphy.toml'])
+    expect(fs.readFileSync(path.join(outside, 'giphy.toml'), 'utf8')).toBe(`key = "${key}"\n`)
+  })
+})
