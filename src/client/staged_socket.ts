@@ -307,8 +307,10 @@ export class StagedSocket implements Socket {
     assert(this.partial, 'steps belong to a staged opening')
 
     // The board is drawn before anything it does not show is taken in.
-    if (batch !== undefined && (this.has === null || this.waited < turns_before_rest)) {
+    if (batch !== undefined && this.waited < turns_before_rest) {
       this.waited += 1
+    } else if (batch !== undefined && this.has === null) {
+      this.looks += 1
     } else if (batch !== undefined) {
       this.rest = rest
       if (this.due === 0 && !rest.length) this.phase = 'applying'
@@ -317,7 +319,11 @@ export class StagedSocket implements Socket {
       this.tell({ type: 'data', data: [{ type: 'patch', diff: batch, serverClock: this.clock }] })
     } else if (told && this.phase === 'applying' && this.has?.(this.last) === true) {
       return this.confirmed()
-    } else if (++this.looks > looks_max) {
+    } else {
+      this.looks += 1
+    }
+
+    if (this.looks > looks_max) {
       // A batch never came, or its last record was removed as it did. Ask for everything.
       this.halt()
       return this.inner.restart()

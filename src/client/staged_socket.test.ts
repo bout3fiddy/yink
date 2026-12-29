@@ -740,3 +740,42 @@ test('a page that cannot take the whole drawing asks for it again', async () => 
   world.settle()
   expect(world.page_documents()).toEqual(world.documents())
 })
+
+test('a staged opening with no mounted store still restarts on its own', () => {
+  for (const late of [false, true]) {
+    let restarts = 0
+    const turns: (() => void)[] = []
+    const whole = atom('board whole', true)
+    const inner = new ClientSocket(
+      () => {},
+      () => {
+        restarts += 1
+      },
+    )
+    const staged = new StagedSocket(
+      inner,
+      (run) => {
+        turns.push(run)
+        return () => {
+          const at = turns.indexOf(run)
+          if (at >= 0) turns.splice(at, 1)
+        }
+      },
+      whole,
+    )
+    inner.status_set('online')
+    const parts = late ? 1 : 2
+    inner.message_deliver({ type: 'connect', hydrationType: 'wipe_all', serverClock: 1, parts })
+    inner.message_deliver({
+      type: 'custom',
+      data: { part: 0, diff: { 'shape:a': ['put', { id: 'shape:a' }] } },
+    })
+    for (let turn = 1; turn <= 700; turn += 1) {
+      if (late && turn === 100) staged.watch(() => true)
+      turns.shift()?.()
+    }
+    expect(restarts).toBe(late ? 0 : 1)
+    expect(whole.get()).toBe(late)
+    staged.close()
+  }
+})
