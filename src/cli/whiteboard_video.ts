@@ -93,7 +93,9 @@ async function video_write(
   bytes: number,
   sha256: string,
 ): Promise<boolean> {
-  const handle = await fs.promises.open(file, 'wx', 0o600).catch(async (error: unknown) => {
+  const partial = `${file}.${process.pid}.partial`
+  await fs.promises.rm(partial, { force: true })
+  const handle = await fs.promises.open(partial, 'wx', 0o600).catch(async (error: unknown) => {
     await body.cancel()
     throw error
   })
@@ -128,7 +130,14 @@ async function video_write(
 
   const whole = phase === 'checking' && hash.digest('hex') === sha256
 
-  if (!whole) await fs.promises.rm(file, { force: true })
+  if (whole) {
+    try {
+      await fs.promises.link(partial, file)
+    } catch (error) {
+      write_error = error
+    }
+  }
+  await fs.promises.rm(partial, { force: true })
   if (write_error !== null) throw write_error
 
   return whole

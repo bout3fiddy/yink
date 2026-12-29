@@ -1,0 +1,80 @@
+import { expect, test } from 'bun:test'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+const entry = path.join(import.meta.dir, 'main.ts')
+const session = '0123456789abcdef'
+const event = '00000000-0003-7aaa-8000-000000000003'
+const video = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(300_000, 7)])
+const sha256 = createHash('sha256').update(video).digest('hex')
+const first_chunk = 4096
+async function fake_board() {
+  let full = false
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        app: 'tldraw-sync', port: (server.address() as { port: number }).port,
+        pid: process.pid, session: null,
+      }))
+    } else if (url.pathname !== '/api/whiteboard/video' ||
+      url.searchParams.get('session') !== session || url.searchParams.get('event') !== event) {
+      response.writeHead(404)
+      response.end()
+    } else {
+      response.writeHead(200, {
+        'content-type': 'video/mp4', 'content-length': String(video.length),
+        'x-video-sha256': sha256,
+      })
+      if (full) response.end(video)
+      else response.write(video.subarray(0, first_chunk))
+    }
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    port: (server.address() as { port: number }).port,
+    set_full: (value: boolean) => { full = value },
+    stop: () => { server.closeAllConnections(); server.close() },
+  }
+}
+function download(dir: string, binding: string, out: string) {
+  return Bun.spawn([
+    process.execPath, entry, 'whiteboard-video', '--binding', binding,
+    '--event', event, '--out', out, '--json',
+  ], {
+    cwd: dir, env: { ...process.env, BOARD_DATA_DIR: dir },
+    stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+  })
+}
+test('an interrupted video download leaves no file and a later save succeeds', async () => {
+  const board = await fake_board()
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-cli-')))
+  try {
+    fs.writeFileSync(path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }))
+    const binding = path.join(dir, 'binding')
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'owner', token: 'a'.repeat(64) }),
+      { mode: 0o600 })
+    const out = path.join(dir, 'film.mp4')
+    const first = download(dir, binding, out)
+    const arrived = () => fs.readdirSync(dir).some((name) => name.startsWith('film.mp4') &&
+      fs.statSync(path.join(dir, name)).size >= first_chunk)
+    for (let step = 0; step < 4000 && !arrived(); step++) await Bun.sleep(5)
+    first.kill('SIGKILL')
+    await first.exited
+    const leftover = fs.existsSync(out) ? fs.statSync(out).size : 0
+    board.set_full(true)
+    const second = download(dir, binding, out)
+    const stdout = await new Response(second.stdout).text()
+    await second.exited
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'video_saved', bytes: video.length, sha256 })
+    expect({ leftover, out: fs.existsSync(out) && fs.readFileSync(out).equals(video) })
+      .toEqual({ leftover: 0, out: true })
+  } finally {
+    board.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
