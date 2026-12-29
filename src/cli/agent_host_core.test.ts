@@ -1183,3 +1183,23 @@ test('kept work the board no longer holds does not keep the host open', () => {
   expect(core.idle()).toBe(true)
   expect(kept).toEqual([])
 })
+
+test('a later Stop fails work sent after an earlier Stop', () => {
+  const { core, written, acks } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
+  core.claude(replay(first.uuid))
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const [second] = written(core.request({ id: id(2), state: 'queued', text: 'P' }))
+  const [third] = written(core.request({ id: id(3), state: 'queued', text: 'Q' }))
+  expect(acks(core.claude(result('', 'error_during_execution')))).toEqual([])
+
+  core.claude(replay(second.uuid))
+  core.claude(replay(third.uuid))
+  expect(written(core.stop(id(2)))[0].request.subtype).toBe('interrupt')
+  const stopped = core.claude(result('', 'error_during_execution'))
+  expect(acks(stopped)).toContainEqual({
+    kind: 'ack', id: id(3), state: 'failed', message: stopped_along_message,
+    turn: { id: id(2), part: 'stopped' },
+  })
+  expect(written(stopped)).toEqual([])
+})

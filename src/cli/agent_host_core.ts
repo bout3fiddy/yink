@@ -276,7 +276,7 @@ export class HostCore {
   // How many times each request in hand was cut, for as long as it is in hand.
   private readonly cuts = new Map<string, number>()
   private readonly rebounds = new Set<string>()
-  private readonly after_stop = new Set<string>()
+  private readonly after_stop = new Map<string, ReadonlySet<string>>()
 
   private naming = false
   private naming_echoed = false
@@ -469,7 +469,7 @@ export class HostCore {
     const stopping = sender === 'person' && personal(request) &&
       (this.turn.phase === 'interrupting' ||
         [...this.sent.values()].some((one) => this.stopped.has(one.id)))
-    if (stopping) this.after_stop.add(request.id)
+    if (stopping) this.after_stop.set(request.id, new Set(this.stopped))
     if (sender !== null && (sender !== 'person' || !personal(request))) {
       this.held.push(request)
 
@@ -846,6 +846,12 @@ export class HostCore {
     ]
   }
 
+  private is_after_stop(id: string, stopped_turn: ReadonlySet<string>): boolean {
+    if (this.stopped.has(id)) return false
+    const owners = this.after_stop.get(id)
+    return owners !== undefined && [...owners].some((owner) => stopped_turn.has(owner))
+  }
+
   private rebound(id: string) {
     return this.rebounds.has(id) ? { rebind: true as const } : {}
   }
@@ -938,8 +944,11 @@ export class HostCore {
 
     const turn = this.turn.requests.map(request => request.id)
     const interrupted = this.turn.phase === 'interrupting'
+    const stopped_turn = new Set(
+      this.turn.requests.filter(({ id }) => this.stopped.has(id)).map(({ id }) => id),
+    )
     const after = interrupted && message.subtype !== 'success'
-      ? this.turn.requests.filter(({ id }) => !this.stopped.has(id) && this.after_stop.has(id))
+      ? this.turn.requests.filter(({ id }) => this.is_after_stop(id, stopped_turn))
       : []
     const after_ids = new Set(after.map(({ id }) => id))
 
