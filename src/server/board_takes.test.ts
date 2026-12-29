@@ -538,3 +538,33 @@ test('a take change after an unconfirmed write preserves the piece that landed',
   expect(takes.stop(id(1), 2000)).toBe('kept')
   expect(open().hear_next()?.pieces).toBe(2)
 })
+
+test('a new take gives way only to the oldest take of its own sender', () => {
+  const { open } = board()
+  const takes = open()
+  const guest = 'a'.repeat(32)
+  const stranger = 'b'.repeat(32)
+  const fresh = (n: number) => piece(1, 0, { take: id(n), audio: '', closed: true })
+
+  // The guest's take is the oldest; the owner fills the rest and starts one more.
+  expect(takes.piece(fresh(1), guest)).toBe('kept')
+  for (let n = 2; n <= takes_kept_max; n += 1) {
+    expect(takes.piece(fresh(n))).toBe('kept')
+  }
+  expect(takes.piece(fresh(takes_kept_max + 1))).toBe('kept')
+  expect(takes.view(id(1))).not.toBeNull()
+  expect(takes.view(id(2))).toBeNull()
+  expect(takes.view(id(takes_kept_max + 1))).not.toBeNull()
+
+  // A sender with no take of its own is refused instead of taking another's place.
+  expect(takes.piece(fresh(99), stranger)).toBe('full')
+  expect(takes.view(id(1))).not.toBeNull()
+
+  const { open: fresh_open } = board()
+  const alone = fresh_open()
+  for (let n = 1; n <= takes_kept_max; n += 1) {
+    expect(alone.piece(fresh(n), guest)).toBe('kept')
+  }
+  expect(alone.piece(fresh(99))).toBe('full')
+  expect(alone.view(id(1))).not.toBeNull()
+})

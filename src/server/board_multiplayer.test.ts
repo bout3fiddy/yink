@@ -493,3 +493,34 @@ test('a saved guest draft with one shape attached twice accepts once', async () 
     registry.destroy()
   }
 })
+
+test('owner chat posts never evict a guest history when full', async () => {
+  const { guest_chat_messages_max } = await import('../shared/multiplayer')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const created = registry.create('Chat board')
+    if (created.kind !== 'created') throw new Error('board not created')
+    const lookup = registry.board(created.session.id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const chat = lookup.board.multiplayer
+    expect(chat.post_message('guest', 'guest-one', 'Sam', 'first words')).not.toBeNull()
+    expect(chat.post_message('owner', null, 'Owner', 'owner first')).not.toBeNull()
+    for (let n = 0; n < guest_chat_messages_max - 2; n += 1) {
+      expect(chat.post_message('guest', 'guest-one', 'Sam', `flood ${n}`)).not.toBeNull()
+    }
+    expect(chat.list_messages()).toHaveLength(guest_chat_messages_max)
+
+    expect(chat.post_message('owner', null, 'Owner', 'owner second')).not.toBeNull()
+    const texts = chat.list_messages().map((message) => message.text)
+    expect(texts).toHaveLength(guest_chat_messages_max)
+    expect(texts[0]).toBe('first words')
+    expect(texts).not.toContain('owner first')
+    expect(texts.at(-1)).toBe('owner second')
+
+    expect(chat.post_message('guest', 'guest-two', 'Lee', 'stranger')).toBeNull()
+    expect(chat.list_messages().map((message) => message.text)).toEqual(texts)
+  } finally {
+    registry.destroy()
+  }
+})

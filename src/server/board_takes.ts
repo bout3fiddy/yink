@@ -445,14 +445,10 @@ export class BoardTakes {
       return 'full'
     }
 
-    // A new take takes the place of the oldest when the board holds as many as it keeps.
-    // A guest may only take the place of one of its own takes.
+    // A new take takes the place of the sender's own oldest when the board holds as many as
+    // it keeps, and only one of its own: another sender's take never gives way for it.
     const full = at < 0 && takes.length >= takes_kept_max
-    const evict = full
-      ? guest_id === null
-        ? 0
-        : takes.findIndex((take) => take.guest_id === guest_id)
-      : -1
+    const evict = full ? takes.findIndex((take) => (take.guest_id ?? null) === guest_id) : -1
     if (full && evict < 0) return 'full'
     const others = at < 0 ? takes.filter((_, i) => i !== evict).slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))

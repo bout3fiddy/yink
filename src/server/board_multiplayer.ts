@@ -444,14 +444,12 @@ export class BoardMultiplayer {
     assert(order > (this.messages.at(-1)?.order ?? 0), 'a post follows all earlier messages')
     let kept = this.messages
     if (kept.length + 1 > guest_chat_messages_max) {
-      if (author_kind === 'guest') {
-        const own = kept.findIndex((entry) =>
-          entry.message.author_kind === 'guest' && entry.message.author_id === author_id)
-        if (own < 0) return null
-        kept = kept.filter((_, index) => index !== own)
-      } else {
-        kept = kept.slice(1)
-      }
+      const own = kept.findIndex((entry) =>
+        author_kind === 'guest'
+          ? entry.message.author_kind === 'guest' && entry.message.author_id === author_id
+          : entry.message.author_kind === 'owner')
+      if (own < 0) return null
+      kept = kept.filter((_, index) => index !== own)
     }
     const next = [...kept, { message, order }]
     this.commit(next, this.drafts, this.changes_count + 1)
