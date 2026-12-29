@@ -76,7 +76,7 @@ export function update_answer(
   const age_ms = record === null ? Infinity : now_ms - record.at_ms
   assert(record === null || version_valid(record.to), 'an update goes to a release')
 
-  if (update_in_flight(record, now_ms)) {
+  if (update_in_flight(record, now_ms) && record.to !== version_here) {
     return { ...base, latest: record.to, state: 'updating' }
   }
 

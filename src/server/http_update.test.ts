@@ -457,3 +457,17 @@ test('a failed first release check is retried on the next read', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a record that reached the running version is done, not updating', () => {
+  const switched = { state: 'updating', from: '0.0.1', to: version_here } as const
+  expect(update_answer({ ...switched, at_ms: at(2) }, version_here, null, now_ms)).toMatchObject({
+    state: 'done',
+    from: '0.0.1',
+  })
+  expect(
+    update_answer({ ...switched, at_ms: at(11) }, version_here, null, now_ms),
+  ).toMatchObject({ state: 'done', from: '0.0.1' })
+  expect(update_answer({ ...switched, at_ms: at(61) }, version_here, null, now_ms).state).toBe(
+    'idle',
+  )
+})

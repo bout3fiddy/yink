@@ -849,3 +849,25 @@ test('a kept release whose staging marker names a reused PID is replaced', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a leftover record for the running version does not block a CLI update', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        update_record_write(
+          {
+            state: 'updating',
+            from: '0.0.1',
+            to: package_json.version,
+            at_ms: Date.now(),
+          },
+          data,
+        )
+        expect(await update_main(['99.0.0'])).toBe(0)
+        expect(starts()).toBe(1)
+        expect(update_record_read(data)).toMatchObject({ state: 'done', to: '99.0.0' })
+      },
+    ),
+  ))

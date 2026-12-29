@@ -356,7 +356,9 @@ function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): st
   // the live lock above and does not refuse its own handoff record.
   if (!quiet) {
     const record = update_record_read(directory)
-    if (update_in_flight(record, now_ms)) return busy_words(record.to)
+    if (update_in_flight(record, now_ms) && record.to !== version_here) {
+      return busy_words(record.to)
+    }
   }
   return null
 }
