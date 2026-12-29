@@ -106,3 +106,27 @@ test('the human summary says a count of one in the singular', () => {
   ]
   expect(summary_said(two_each)).toContain('Not kept: 2 records dropped, 2 days full')
 })
+
+test('a day file reached by a link or a second name is not read', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'taps-read-'))
+  try {
+    const folder = path.join(directory, 'telemetry')
+    const outside = path.join(directory, 'outside.jsonl')
+    fs.mkdirSync(folder)
+    fs.writeFileSync(outside, `${JSON.stringify(tap(noon, 'Send'))}\n`)
+    const file = path.join(folder, telemetry_file(telemetry_day(noon)))
+
+    fs.writeFileSync(file, `${JSON.stringify(tap(noon, 'Send'))}\n`)
+    expect(telemetry_read(folder, [telemetry_day(noon)]).map((one) => one.name)).toEqual(['Send'])
+
+    fs.rmSync(file)
+    fs.symlinkSync(outside, file)
+    expect(telemetry_read(folder, [telemetry_day(noon)])).toEqual([])
+
+    fs.rmSync(file)
+    fs.linkSync(outside, file)
+    expect(telemetry_read(folder, [telemetry_day(noon)])).toEqual([])
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

@@ -192,30 +192,36 @@ export async function telemetry_prune(
   log: (line: string) => void,
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'telemetry is pruned in a definite place')
-  const days = (await fs.promises.readdir(directory))
-    .map((name) => day_file_pattern.exec(name)?.[1] ?? null)
-    .filter((day): day is string => day !== null && day < today)
-    .sort()
-  const sizes = await Promise.all(
-    days.map((day) => file_size(path.join(directory, telemetry_file(day)))),
-  )
-  const cutoff = days_before(today, telemetry_days_kept - 1)
-  let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
+  const folder = await day_open(directory, day_folder_flags)
+  try {
+    const held = folder_held(folder.fd, directory)
+    const days = (await fs.promises.readdir(held))
+      .map((name) => day_file_pattern.exec(name)?.[1] ?? null)
+      .filter((day): day is string => day !== null && day < today)
+      .sort()
+    const sizes = await Promise.all(
+      days.map((day) => file_size(path.join(held, telemetry_file(day)))),
+    )
+    const cutoff = days_before(today, telemetry_days_kept - 1)
+    let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
 
-  for (const [index, day] of days.entries()) {
-    const over = kept_bytes + telemetry_day_bytes_max > telemetry_kept_bytes_max
+    for (const [index, day] of days.entries()) {
+      const over = kept_bytes + telemetry_day_bytes_max > telemetry_kept_bytes_max
 
-    if (day >= cutoff && !over) break
+      if (day >= cutoff && !over) break
 
-    try {
-      await fs.promises.rm(path.join(directory, telemetry_file(day)), { force: true })
-      kept_bytes -= sizes[index]!
-    } catch (error) {
-      log(`telemetry: ${telemetry_file(day)} was left: ${String(error).slice(0, 120)}`)
+      try {
+        await fs.promises.rm(path.join(held, telemetry_file(day)), { force: true })
+        kept_bytes -= sizes[index]!
+      } catch (error) {
+        log(`telemetry: ${telemetry_file(day)} was left: ${String(error).slice(0, 120)}`)
+      }
     }
-  }
 
-  assert(days.every((day) => day < today), 'today is never pruned')
+    assert(days.every((day) => day < today), 'today is never pruned')
+  } finally {
+    await folder.close()
+  }
 }
 
 // The day so many days before another, by the calendar.

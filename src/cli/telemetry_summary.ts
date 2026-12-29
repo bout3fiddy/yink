@@ -4,12 +4,17 @@
 // for how long, what they press most, what they press again and again, where they go back and
 // forth, and how long Home takes to show its data.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { TelemetryRecord } from '../shared/telemetry'
-import { telemetry_day, telemetry_days_kept, telemetry_file } from '../server/telemetry_store'
+import {
+  telemetry_day,
+  telemetry_day_bytes_max,
+  telemetry_days_kept,
+  telemetry_file,
+} from '../server/telemetry_store'
 import { data_directory } from './board_process'
+import { file_text_read, folder_use } from './context_files'
 import type { Options } from './commands'
 import { failure, success, type Outcome } from './output'
 
@@ -189,25 +194,30 @@ export function telemetry_read(directory: string, days: readonly string[]): Tele
   assert(path.isAbsolute(directory), 'telemetry is read from a definite place')
   const records: TelemetryRecord[] = []
 
-  for (const day of days) {
-    let text: string
+  try {
+    folder_use([directory], (held) => {
+      for (const day of days) {
+        const text = file_text_read(
+          path.join(held, telemetry_file(day)),
+          telemetry_day_bytes_max + 128,
+        )
 
-    try {
-      text = fs.readFileSync(path.join(directory, telemetry_file(day)), 'utf8')
-    } catch {
-      continue
-    }
+        if (text === null) continue
 
-    for (const line of text.split('\n')) {
-      try {
-        const value = JSON.parse(line) as TelemetryRecord
-        if (typeof value?.t === 'number' && typeof value.ev === 'string') {
-          records.push({ ...value, page: value.page ?? '', scr: value.scr ?? '' })
+        for (const line of text.split('\n')) {
+          try {
+            const value = JSON.parse(line) as TelemetryRecord
+            if (typeof value?.t === 'number' && typeof value.ev === 'string') {
+              records.push({ ...value, page: value.page ?? '', scr: value.scr ?? '' })
+            }
+          } catch {
+            // A line cut short by a full disk, or the empty one after the last.
+          }
         }
-      } catch {
-        // A line cut short by a full disk, or the empty one after the last.
       }
-    }
+    })
+  } catch {
+    return records
   }
 
   return records
