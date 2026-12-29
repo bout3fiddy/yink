@@ -255,8 +255,11 @@ const finite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7
 const within = (value: unknown, low: number, high: number): boolean =>
   value === undefined || (finite(value) && value >= low && value <= high)
+const unplain =
+  /[\0-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+const words_plain = (value: string) => !unplain.test(value)
 const words = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= script_text_length_max
+  typeof value === 'string' && value.length <= script_text_length_max && words_plain(value)
 const ids_valid = (value: unknown, max: number): value is string[] =>
   Array.isArray(value) &&
   value.length <= max &&
@@ -292,12 +295,16 @@ function props_valid(value: unknown): boolean {
   let bytes = Infinity
 
   try {
-    bytes = new TextEncoder().encode(JSON.stringify(value)).length
+    let plain = true
+    const json = JSON.stringify(value, (key, held) => {
+      if (!words_plain(key) || (typeof held === 'string' && !words_plain(held))) plain = false
+      return held
+    })
+    bytes = new TextEncoder().encode(json).length
+    return plain && bytes <= script_props_bytes_max
   } catch {
     return false
   }
-
-  return bytes <= script_props_bytes_max
 }
 
 // A line's points given as a list of {x, y}, keyed as tldraw keeps them: a0 to az, then b00 on.
@@ -509,7 +516,8 @@ export function script_request_read(value: unknown): ScriptRequest | null {
 
   if (kind === 'failed') {
     try {
-      return { kind, message: String(message).slice(0, 200) }
+      const said = String(message).slice(0, 200).split(unplain).join('')
+      return { kind, message: said }
     } catch {
       return null
     }

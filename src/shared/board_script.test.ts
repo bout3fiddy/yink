@@ -512,3 +512,40 @@ test('a script edit refuses a stroke whose packed path cannot be read', async ()
   })
   expect(updated).toEqual({ ok: true })
 })
+
+test('script words keep hidden marks out of labels edits props and failures', () => {
+  const hidden = ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066', '\u{e0041}', '\x07']
+  for (const mark of hidden) {
+    const text = `safe${mark}text`
+    expect(script_request_read({ kind: 'label', id: 'shape:a', text })).toBeNull()
+    expect(script_request_read({
+      kind: 'edit', call: 1, edit: { update: [{ id: 'shape:a', text }] },
+    })).toBeNull()
+    expect(script_request_read({
+      kind: 'edit', call: 1, edit: { add: [{ type: 'text', x: 0, y: 0, text }] },
+    })).toBeNull()
+    expect(script_request_read({
+      kind: 'edit', call: 1,
+      edit: { update: [{ id: 'shape:a', props: { nested: [{ value: text }] } }] },
+    })).toBeNull()
+    expect(script_request_read({ kind: 'failed', message: text })).toEqual({
+      kind: 'failed', message: 'safetext',
+    })
+    expect(script_request_read({
+      kind: 'edit', call: 1,
+      edit: { update: [{ id: 'shape:a', props: { [text]: { x: 0, y: 0 } } }] },
+    })).toBeNull()
+  }
+
+  const plain = 'hello \u{1f469}\u200d\u{1f4bb}\nnext\tline'
+  expect(script_request_read({ kind: 'label', id: 'shape:a', text: plain })).toEqual({
+    kind: 'label', id: 'shape:a', text: plain,
+  })
+  expect(script_request_read({
+    kind: 'edit', call: 1,
+    edit: { update: [{ id: 'shape:a', text: plain, props: { note: plain } }] },
+  })).toMatchObject({ kind: 'edit', call: 1 })
+  expect(script_request_read({ kind: 'failed', message: plain })).toEqual({
+    kind: 'failed', message: plain,
+  })
+})
