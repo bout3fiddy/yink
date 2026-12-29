@@ -676,6 +676,8 @@ test('a woken agent resumes on the model it slept with', async () => {
       `#!${process.execPath}`,
       "import fs from 'node:fs'",
       "import { createInterface } from 'node:readline'",
+      "if (process.argv.includes('--version')) { console.log('2.1.358 (Claude Code)'); " +
+        'process.exit(0) }',
       `fs.appendFileSync(${JSON.stringify(argv)}, process.argv.slice(2).join(' ') + '\\n')`,
       "const sid = '88888888-8888-4888-8888-888888888888'",
       'const p = (o) => console.log(JSON.stringify({ ...o, session_id: sid }))',
@@ -709,6 +711,7 @@ test('a woken agent resumes on the model it slept with', async () => {
         return words[words.indexOf('--model') + 1]
       }
       expect(model()).toBe('model-old')
+      expect(fs.readFileSync(argv, 'utf8')).toContain('--system-prompt-snapshot off')
       fs.rmSync(argv)
       fs.writeFileSync(config, config_text('model-new'))
       const request = '00000000-0001-7aaa-8000-0000000000c1'
