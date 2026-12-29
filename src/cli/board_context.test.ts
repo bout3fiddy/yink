@@ -334,3 +334,28 @@ test('a link at the folder name a pointer remembers is never returned', () => {
   expect(fs.lstatSync(filed!).isDirectory()).toBe(true)
   expect(filed).toBe(real)
 })
+
+test('a link or a second name in place of the board words is refused', () => {
+  const home = temporary()
+  const outside = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const secret = path.join(outside, 'secret.md')
+    const words = 'Words the board must not read or change.\n'
+    fs.writeFileSync(secret, words)
+    const file = path.join(folder, 'AGENTS.md')
+
+    const replaced = (make: () => void) => {
+      fs.rmSync(file, { force: true })
+      make()
+      expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('EEXIST')
+      expect(fs.readFileSync(secret, 'utf8')).toBe(words)
+    }
+
+    replaced(() => fs.symlinkSync(secret, file))
+    replaced(() => fs.linkSync(secret, file))
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

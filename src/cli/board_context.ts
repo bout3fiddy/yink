@@ -212,8 +212,8 @@ export function folder_ensure(
     folder_use([made], (at) =>
       temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md')),
     )
-    file_ensure(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
-    file_ensure(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')
+    file_ensure_own(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
+    file_ensure_own(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')
     folders_ensure(folder, held)
   })
   parts_ensure(home)
@@ -347,6 +347,13 @@ function file_ensure(file: string, text: string): void {
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
     file_forced(file)
   }
+}
+
+function file_ensure_own(file: string, text: string): void {
+  const held = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (held !== undefined && held.isFile() && held.nlink === 1) return
+  fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+  file_forced(file)
 }
 
 const agents_template = (board: string) => `# ${board}\n\nAbout: \n`
